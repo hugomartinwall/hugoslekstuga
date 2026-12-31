@@ -294,6 +294,8 @@ export type RideResult = {
   tricks: { name: TrickName; count: number }[];
   /** Kicked out, or went down. */
   made: boolean;
+  /** What stood in the corner at its last moment, when it came to less than that, and what took the rest: he fell, the wave shut on him in the tube, or he left it from in there. */
+  cut?: { from: number; by: "fell" | "shut" | "left" };
   /** Which records it broke. */
   best: ("score" | "height" | "speed" | "barrel" | "metres")[];
 };

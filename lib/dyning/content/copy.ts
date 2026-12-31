@@ -276,8 +276,18 @@ export function rideSpoken(r: RideResult, best: string | null): string {
   return `${scoreText(r.score)} out of ten. ${Math.round(r.seconds)} seconds${inside}, on a wave of ${metresText(r.height)} metres.${best ? ` ${best}.` : ""} ${rideLine(r)}`;
 }
 
-/** One dry line for the card. The judge is somewhere on the beach, and has seen worse. */
-export function rideLine(r: RideResult): string {
+/** Why it came to less than what had stood in the corner a moment before. */
+const CUT: Readonly<Record<NonNullable<RideResult["cut"]>["by"], string>> = {
+  fell: "until you fell.",
+  shut: "until the wave shut on you.",
+  left: "until you left.",
+};
+
+/** One dry line for the card, and before it what became of the rest of the figure. */
+export const rideLine = (r: RideResult): string => `${r.cut ? `${scoreText(r.cut.from)}, ${CUT[r.cut.by]} ` : ""}${dryLine(r)}`;
+
+/** The judge is somewhere on the beach, and has seen worse. */
+function dryLine(r: RideResult): string {
   if (!r.made) {
     if (r.score >= 7) return "Worth the swim.";
     if (r.score >= 4) return "It was going so well.";

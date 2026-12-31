@@ -26,7 +26,10 @@ const says = (words: string, hint: string): boolean => {
 };
 const long = (d: Shown): number => d.to - d.from;
 
-describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", () => {
+// A minute of his life is a second or two here, and on a machine that has other things to do a good deal more.
+const PATIENCE = 120_000;
+
+describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout: PATIENCE }, () => {
   let sea: Sea;
   let solid: Solid;
   beforeAll(async () => {
@@ -34,7 +37,7 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", () => {
     const survey = surveyOf(world);
     sea = createSea(world);
     solid = createSolid(await unpackLand(bytes("land.v1.bin")), survey.groundAt, groundFabric(survey));
-  });
+  }, PATIENCE);
   beforeEach(standIn);
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -206,7 +209,7 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", () => {
       const off = passive.all("ride-over");
       rides = off.map((e) => ({ on: passive.all("wave-on").filter((w) => w.t < e.t).at(-1)!.t, off: e.t }));
       vi.unstubAllGlobals();
-    });
+    }, PATIENCE);
 
     it("he is never asked anywhere while he rides, also not while his board is in the air", () => {
       expect(rides.length).toBeGreaterThan(2);
@@ -227,6 +230,23 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", () => {
       const card = passive.read("card").find((c) => c.kind === "result")!;
       expect(card.from).toBeLessThan(map[0].from + 1.5);
       expect(card.to).toBeGreaterThan(map[0].from);
+    });
+
+    it("he reads, and hears, why a fall came to less than what had stood in the corner", () => {
+      const v = visit();
+      const corner = v.root.querySelector(".dy-score")!;
+      let was = 0;
+      for (let n = 1; n <= 2; n++) {
+        expect(v.play(60, () => (v.s.hud().ride ? ((was = Number(corner.textContent)), false) : v.all("ride-over").length >= n))).toBe(true);
+        const { ride } = v.all("ride-over")[n - 1];
+        expect(ride.made).toBe(false);
+        expect(Math.abs(ride.cut!.from - was)).toBeLessThan(0.1);
+        v.play(1);
+        for (const words of [v.card(), v.heard()]) {
+          expect(words).toContain(ride.score.toFixed(2));
+          expect(words).toContain(`${ride.cut!.from.toFixed(2)}, until`);
+        }
+      }
     });
 
     it("what is up when a ride begins and nobody has read comes again after it, and what he has read does not come at once", () => {

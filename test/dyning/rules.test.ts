@@ -210,6 +210,31 @@ describe("the judge: when a ride is a ride", () => {
     f.judge.stop(last);
     expect(last).toHaveLength(1);
   });
+
+  it("says what stood in the corner when it came to less than that, and what took the rest", () => {
+    /** On a wave for a good while, in the tube at the end of it or not: what he can read by then, and how the ride ended. */
+    const ends = (inside: boolean, end: "fall" | "leave" | "kick out"): { corner: number; ride: RideResult } => {
+      const f = film();
+      f.ride();
+      f.to({ B: 0 }, 9);
+      if (inside) f.to({ B: 1.2, barrel: 1 }, 14);
+      const corner = f.judge.live()!.score;
+      if (end === "fall") f.fall();
+      else if (end === "leave") f.judge.stop(f.events);
+      else {
+        f.to({ sigma: -1.2, onFace: 0, barrel: 0 }, 0.1);
+        f.to({}, 0.6);
+      }
+      return { corner, ride: f.over()! };
+    };
+    for (const [inside, end, by] of [[false, "fall", "fell"], [true, "fall", "shut"], [true, "leave", "left"]] as const) {
+      const { corner, ride } = ends(inside, end);
+      expect(ride.cut, by).toEqual({ from: corner, by });
+      expect(ride.score, by).toBeLessThan(corner - 0.1);
+    }
+    // What was ridden to its end is worth what it said, and so is what he left with the sky over him.
+    for (const [inside, end] of [[false, "kick out"], [true, "kick out"], [false, "leave"]] as const) expect(ends(inside, end).ride, `${end} ${inside}`).not.toHaveProperty("cut");
+  });
 });
 
 describe("the judge: what is done on it", () => {

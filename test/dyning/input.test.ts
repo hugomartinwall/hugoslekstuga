@@ -1136,7 +1136,7 @@ function words(): [string, string][] {
   walk({ ...copy }, "copy");
   const ride = (score: number, more = {}) => ({ break: null, score, seconds: 21, height: 4.2, topSpeed: 14, barrel: 0, metres: 200, tricks: [], made: true, best: [], ...more });
   for (const s of [0.4, 2.5, 4.5, 6.5, 8.5, 9.8]) {
-    for (const more of [{}, { made: false }, { barrel: 3.4 }, { made: false, height: 9 }, { seconds: 30 }]) out.push(["ride", copy.rideLine(ride(s, more))], ["ride", copy.rideSpoken(ride(s, more), copy.bestWord(["score"]))]);
+    for (const more of [{}, { made: false, cut: { from: s + 1.13, by: "fell" as const } }, { barrel: 3.4, cut: { from: s + 1.13, by: "left" as const } }, { made: false, height: 9, cut: { from: s + 1.13, by: "shut" as const } }, { seconds: 30 }]) out.push(["ride", copy.rideLine(ride(s, more))], ["ride", copy.rideSpoken(ride(s, more), copy.bestWord(["score"]))]);
   }
   for (let d = 0; d < 1; d += 0.02) out.push(["hour", copy.hourWord(d)]);
   out.push(["chart", copy.chartLabel("Plask", true, 1.2, 3, 24, ["Byn", "Fyren"])]);
@@ -1167,6 +1167,24 @@ describe("the words", () => {
       }
     }
     for (const { rows } of Object.values(copy.LEGEND)) for (const r of rows) for (const k of r.keys) expect(legend(k), k).toMatch(/^<(kbd|svg)/);
+  });
+
+  it("say why a ride came to less than what stood in the corner, to whoever reads it and to whoever hears it", () => {
+    const ride = { break: null, score: 4.04, seconds: 25, height: 6.6, topSpeed: 12, barrel: 0, metres: 200, tricks: [], made: false, best: [] };
+    const plain = copy.rideLine(ride);
+    const said = new Set<string>();
+    for (const by of ["fell", "shut", "left"] as const) {
+      const line = copy.rideLine({ ...ride, cut: { from: 8.19, by } });
+      expect(line).toMatch(/^8\.19, until [^.]+\. /);
+      expect(line.endsWith(` ${plain}`)).toBe(true);
+      // Beside a photograph there is room for so much in two lines.
+      expect(line.length).toBeLessThan(70);
+      expect(copy.rideSpoken({ ...ride, cut: { from: 8.19, by } }, null).endsWith(line)).toBe(true);
+      said.add(line);
+    }
+    expect(said.size).toBe(3);
+    // Old ones know nothing of it.
+    expect(plain).not.toMatch(/\d/);
   });
 
   it("cannot be made into something else on the way to the page", () => {
