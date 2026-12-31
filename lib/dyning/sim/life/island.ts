@@ -14,7 +14,7 @@ import type { Spot } from "../../land/format";
 import type { BoardId, HudState, Look, Medal, RideEvent, V3, Ware } from "../../types";
 import type { Roam } from "../roam";
 import { createCoins, type Coins } from "./coins";
-import type { Solid } from "./contract";
+import { makeTouch, type Solid } from "./contract";
 import { createHere, type Offer, type PromptKey } from "./here";
 import type { Purse } from "./purse";
 import { createRuns, type GhostBook, type Runs } from "./runs";
@@ -26,6 +26,9 @@ export const ISLAND = {
   /** A ware: so near, m, and no further off his nose than this, radians. */
   wareReach: 1.3,
   wareWide: Math.PI / 3,
+  /** And with no wall between: seen from over his feet, m, to so far before it, m. What it hangs on is no wall. */
+  wareEyes: 1.5,
+  wareBefore: 0.4,
   /** What he has just paid for, or just given back, the key leaves alone for so long, s: two presses in a hurry are one. */
   rests: 1,
   /** Racks this near his hammock are his own, m. */
@@ -357,6 +360,26 @@ export function createIsland(w: IslandWorld): Island {
     return it.using && needed(garmentOf(it.id)!.part) ? null : "wear";
   }
 
+  const wall = makeTouch();
+  const eyes: V3 = [0, 0, 0];
+  const way: V3 = [0, 0, 0];
+  /** Whoever stands here has a wall between him and that ware: he is not in the shop, he is behind it. */
+  function walled(x: number, y: number, z: number, s: Spot): boolean {
+    const dx = s.p[0] + Math.sin(s.yaw) * ISLAND.wareBefore - x;
+    const dz = s.p[2] + Math.cos(s.yaw) * ISLAND.wareBefore - z;
+    const far = Math.hypot(dx, dz);
+    // From further off he is asked nothing anyway.
+    if (far < 0.05 || far > ISLAND.wareReach + 1) return false;
+    eyes[0] = x;
+    eyes[1] = y + ISLAND.wareEyes;
+    eyes[2] = z;
+    way[0] = dx / far;
+    way[2] = dz / far;
+    return solid.ray(eyes, way, far, wall);
+  }
+  /** What is behind something even for him who stands right before it is in a glass case of its own, and that is no wall. */
+  const cased = new Set(used.filter((s) => (s.k === "board" || s.k === "wear") && walled(s.p[0] + Math.sin(s.yaw) * ISLAND.wareReach, s.p[1], s.p[2] + Math.cos(s.yaw) * ISLAND.wareReach, s)));
+
   const list: Offer[] = [];
   function offers(): readonly Offer[] {
     list.length = 0;
@@ -368,6 +391,7 @@ export function createIsland(w: IslandWorld): Island {
       // His own doorstep is a view as well, but the first thing he is told there is how one walks: a prompt would stand in its place.
       if (step0 && s.k === "photo") continue;
       if ((s.k === "talk" || s.k === "sell") && !w.somebody(s.id)) continue;
+      if ((s.k === "board" || s.k === "wear") && !cased.has(s) && walled(p[0], p[1], p[2], s)) continue;
       const how = USED[s.k]!;
       list.push({ id: s.id, key: keyOf(s), name: nameOf(s), at: s.p, reach: how.reach, wide: how.wide, spot: s, use: () => use(s) });
     }

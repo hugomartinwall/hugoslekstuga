@@ -1741,6 +1741,30 @@ describe.runIf(existsSync(LAND))("the real island", () => {
     expect(sees(solid, [start[0] - 8, start[1], start[2] + 1], start)).toBe(true);
   });
 
+  it("everything in the shop is offered to whoever stands before it, and nothing to somebody with his nose to the wall outside", () => {
+    const g = play({ land: solid });
+    g.s.goTo("shop");
+    g.wait(3);
+    const floor = makeTouch();
+    /** What he is asked about who stands at x, z and looks at a place, and has been asked about nothing before. */
+    const at = (x: number, z: number, to: V3): string | null => {
+      for (const [a, b] of [[22.5, -75], [x, z]]) {
+        g.s.put([a, solid.floor(a, 6, b, 3, floor) ? floor.p[1] : solid.ground(a, b), b], Math.atan2(to[0] - x, to[2] - z));
+        g.wait(0.6);
+      }
+      return g.s.hud().ware?.id ?? null;
+    };
+    const wares = land.spots.filter((s) => s.k === "board" || s.k === "wear");
+    // A step to the side where something else hangs in the way.
+    for (const s of wares) {
+      const [out, along] = [[Math.sin(s.yaw), Math.cos(s.yaw)], [Math.cos(s.yaw), -Math.sin(s.yaw)]];
+      expect([0, 0.5, -0.5].some((a) => at(s.p[0] + out[0] + along[0] * a, s.p[2] + out[1] + along[1] * a, s.p) === s.note), s.note).toBe(true);
+    }
+    // Behind the boards is the street, behind those in the window the yard; the others stand about the room.
+    const about = ["guldfisken", "flipflops", "sneakers", "solglasogon", "runda", "glasogon_sport"];
+    for (const s of wares) if (!about.includes(s.note!)) expect(at(s.p[0] - Math.sin(s.yaw) * 0.95, s.p[2] - Math.cos(s.yaw) * 0.95, s.p), `${s.note}, from outside`).toBeNull();
+  });
+
   it("he comes out of his door, nobody asks him anything, and the first word is how one walks", () => {
     const g = play({ land: solid });
     g.s.goTo("home");
