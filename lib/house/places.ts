@@ -111,7 +111,7 @@ export const INSIDES: Record<RoomName, { min: [number, number, number]; max: [nu
 };
 
 /** What stands behind a column in the cellar, or behind the guest book, is seen (and flown to) a little from the right. Degrees. */
-export const ASIDE: Partial<Record<string, number>> = { focus: 7, lorem: 7, sudoku: 7, sjokort: 12 };
+export const ASIDE: Partial<Record<string, number>> = { focus: 7, lorem: 7, roll: 7, sudoku: 7, sjokort: 12 };
 
 /** The hollow of the wave: where the camera flies through. */
 export const TUBE = { x: 1.0, y: 4.32 } as const;
