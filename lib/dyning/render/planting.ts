@@ -925,7 +925,8 @@ varying vec2 vFade; varying vec4 vKin; varying vec3 vP; varying vec3 vL; varying
   #ifdef SWAYS
   {
     // Bark has no leaves painted on it, and keeps its own colour.
-    if (uv.y < 0.0005) vLook = vec4(0.0, vLook.y, 0.0, vLook.z);
+    // Below nought in y says bark to the light: no sun comes through a trunk.
+    if (uv.y < 0.0005) vLook = vec4(0.0, -1.0, 0.0, vLook.z);
     // No two crowns the same, though they come from three moulds.
     if (vLook.x > 0.0) transformed += objectNormal * way.y * 0.055 * sin(transformed.x * 1.1 + luck.x * 40.0) * sin(transformed.z * 1.3 + transformed.y + luck.y * 30.0) * size;
     vL = transformed + luck.xyx * 19.0;
@@ -1020,7 +1021,7 @@ const LEAF_LIGHT = /* glsl */ `
     // And through it: a leaf against the sun is the brightest green there is.
     float against = max(dot(-geometryViewDir, directLight.direction), 0.0);
     float through = 0.15 * clamp(0.45 - nl, 0.0, 1.0) + 0.85 * pow(against, 5.0) * clamp(0.75 - nl * 0.6, 0.0, 1.0);
-    reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.45, 1.3, 0.42) * sun * through;
+    if (vLook.y >= 0.0) reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.45, 1.3, 0.42) * sun * through;
   }
   #endif
   reflectedLight.indirectDiffuse *= dim * open;

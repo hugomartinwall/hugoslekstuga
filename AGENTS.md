@@ -1056,6 +1056,9 @@ Legitimate hits:
   third-party call.
 - `scripts/bake-sjokort-graph.ts` — fetches OSM water + seamark-hazard data,
   but at **author time** only (build tool, never shipped). Not a runtime fetch.
+- `lib/dyning/load.ts`, `lib/dyning/audio/library.ts` and
+  `lib/dyning/ui/chart.tsx` — the big wave's own **same-origin** files: its
+  models, its island, its recordings (`public/dyning/`).
 
 Honest "no analytics" copy also matches the grep (the site description
 in `app/layout.tsx` and the homepage's screen-reader intro in
