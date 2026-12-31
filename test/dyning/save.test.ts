@@ -1,0 +1,250 @@
+import { describe, expect, it } from "vitest";
+import { better, createStore, KEY, noSave, parseSave, type StorageLike } from "../../lib/dyning/save";
+import type { DyningSave, RideResult } from "../../lib/dyning/types";
+
+/**
+ * What the game keeps on the device: five keys behind lib/dyning/save.ts,
+ * over storages handed in here. Nothing in it may ever be lost by a second
+ * tab, a storage that is blocked, or a record somebody has written in.
+ */
+
+class Memory implements StorageLike {
+  readonly map = new Map<string, string>();
+  getItem(key: string): string | null {
+    return this.map.get(key) ?? null;
+  }
+  setItem(key: string, value: string): void {
+    this.map.set(key, value);
+  }
+}
+
+/** As a private window's, or a full one's. */
+class Blocked implements StorageLike {
+  getItem(): string | null {
+    throw new Error("SecurityError");
+  }
+  setItem(): void {
+    throw new Error("QuotaExceededError");
+  }
+}
+
+const ride = (part: Partial<RideResult> = {}): RideResult => ({
+  break: "langdans", score: 5.21, seconds: 30, height: 4.8, topSpeed: 15.2, barrel: 1.4, metres: 320, tricks: [], made: true, best: [], ...part,
+});
+
+describe("the keys", () => {
+  it("are the game's own, under the site's namespace", () => {
+    expect(KEY).toEqual({
+      save: "hugoslekstuga:dyning:save",
+      muted: "hugoslekstuga:dyning:muted",
+      music: "hugoslekstuga:dyning:music",
+      motion: "hugoslekstuga:dyning:motion",
+      quality: "hugoslekstuga:dyning:quality",
+    });
+  });
+
+  it("nothing is read or written before it is asked for", () => {
+    let calls = 0;
+    createStore({
+      getItem: () => (calls++, null),
+      setItem: () => void calls++,
+    });
+    expect(calls).toBe(0);
+  });
+});
+
+describe("the record", () => {
+  it("is empty to begin with", () => {
+    expect(createStore(new Memory()).readSave()).toEqual({ v: 1, breaks: {}, floats: [], places: [], rides: 0, taught: [] });
+  });
+
+  it("comes back as it was written", () => {
+    const local = new Memory();
+    const a = createStore(local);
+    a.rideEnded(ride());
+    a.rideEnded(ride({ break: "mormor", score: 8.4, height: 12.1 }));
+    a.rideEnded(ride({ break: null }));
+    a.floatFound(7);
+    a.floatFound(3);
+    a.placeSeen("bryggan");
+    const kept = a.learned("steer");
+    expect(kept).toEqual({
+      v: 1,
+      breaks: {
+        langdans: { score: 5.21, height: 4.8, speed: 15.2, barrel: 1.4, metres: 320, rides: 1 },
+        mormor: { score: 8.4, height: 12.1, speed: 15.2, barrel: 1.4, metres: 320, rides: 1 },
+      },
+      floats: [3, 7],
+      places: ["bryggan"],
+      rides: 3,
+      taught: ["steer"],
+    });
+    expect(createStore(local).readSave()).toEqual(kept);
+    expect([...local.map.keys()]).toEqual([KEY.save]);
+  });
+
+  it("keeps the best of each thing by itself, and says which were beaten", () => {
+    const s = createStore(new Memory());
+    // The first of anything is a first of everything: only the score is news.
+    expect(s.rideEnded(ride()).best).toEqual(["score"]);
+    expect(s.rideEnded(ride({ score: 4, height: 6 })).best).toEqual(["height"]);
+    expect(s.rideEnded(ride({ score: 5.21, topSpeed: 15.2, height: 6 })).best).toEqual([]);
+    const last = s.rideEnded(ride({ score: 9.1, height: 3, topSpeed: 18, barrel: 6.2, metres: 900 }));
+    expect(last.best).toEqual(["score", "speed", "barrel", "metres"]);
+    expect(last.save.breaks.langdans).toEqual({ score: 9.1, height: 6, speed: 18, barrel: 6.2, metres: 900, rides: 4 });
+    // Out on the open sea there is nothing to beat.
+    expect(s.rideEnded(ride({ break: null, score: 10 })).best).toEqual([]);
+  });
+
+  it("does not count a float or a place twice", () => {
+    const s = createStore(new Memory());
+    s.floatFound(4);
+    s.floatFound(4);
+    s.placeSeen("fyren");
+    s.placeSeen("fyren");
+    s.learned("carve");
+    const { floats, places, taught } = s.learned("carve");
+    expect({ floats, places, taught }).toEqual({ floats: [4], places: ["fyren"], taught: ["carve"] });
+  });
+
+  it("two tabs meet in the better of each", () => {
+    const local = new Memory();
+    const a = createStore(local);
+    const b = createStore(local);
+    a.readSave();
+    b.readSave();
+    a.rideEnded(ride({ score: 7, height: 4 }));
+    a.floatFound(1);
+    b.rideEnded(ride({ score: 6, height: 5 }));
+    b.floatFound(2);
+    b.placeSeen("grytan");
+    const kept = a.readSave();
+    expect(kept.breaks.langdans).toMatchObject({ score: 7, height: 5, rides: 2 });
+    expect(kept.floats).toEqual([1, 2]);
+    expect(kept.places).toEqual(["grytan"]);
+    expect(kept.rides).toBe(2);
+  });
+
+  it("a storage that was emptied meanwhile takes nothing away from a tab that is open", () => {
+    const local = new Memory();
+    const s = createStore(local);
+    s.floatFound(5);
+    local.map.clear();
+    expect(s.readSave().floats).toEqual([5]);
+    s.floatFound(6);
+    expect(createStore(local).readSave().floats).toEqual([5, 6]);
+  });
+
+  it("hands out copies: nobody writes in it by accident", () => {
+    const s = createStore(new Memory());
+    s.rideEnded(ride());
+    const one = s.readSave();
+    one.floats.push(99);
+    one.breaks.langdans!.score = 10;
+    expect(s.readSave().floats).toEqual([]);
+    expect(s.readSave().breaks.langdans!.score).toBe(5.21);
+    expect(noSave()).not.toBe(noSave());
+  });
+
+  it("merging is the same both ways round, and with itself", () => {
+    const a: DyningSave = { ...noSave(), breaks: { plask: { score: 3, height: 2, speed: 9, barrel: 0, metres: 40, rides: 2 } }, floats: [9, 1], rides: 4, taught: ["go"] };
+    const b: DyningSave = { ...noSave(), breaks: { plask: { score: 2, height: 3, speed: 8, barrel: 1, metres: 60, rides: 1 }, strupen: { score: 9, height: 6, speed: 16, barrel: 5, metres: 90, rides: 1 } }, floats: [1, 2], rides: 2, taught: ["map"] };
+    const ab = better(a, b);
+    const ba = better(b, a);
+    expect(ab.breaks).toEqual(ba.breaks);
+    expect(ab.floats).toEqual([1, 2, 9]);
+    expect([...ab.taught].sort()).toEqual([...ba.taught].sort());
+    expect(better(ab, ab)).toEqual(ab);
+    expect(ab.breaks.plask).toEqual({ score: 3, height: 3, speed: 9, barrel: 1, metres: 60, rides: 2 });
+  });
+});
+
+describe("a record somebody has been in", () => {
+  it("anything that is not a record is none", () => {
+    for (const raw of [null, "", "{", "null", "7", '"hej"', "[]", "{}", '{"v":2,"rides":9}', '{"v":"1"}']) expect(parseSave(raw)).toEqual(noSave());
+  });
+
+  it("what cannot be read is left out, and the rest is kept", () => {
+    const raw = JSON.stringify({
+      v: 1,
+      rides: -4,
+      floats: [3, "4", 5.5, -1, 1e9, null, 3, 8],
+      places: ["fyren", 7, "", "x".repeat(400), "fyren"],
+      taught: { steer: true },
+      breaks: {
+        langdans: { score: 99, height: "tall", speed: null, barrel: 2.123456, metres: 200, rides: 3 },
+        strupen: "deep",
+        mormor: { score: 6, height: 11, speed: 20, barrel: 0, metres: 300 },
+        atlantis: { score: 10, rides: 1 },
+      },
+    });
+    expect(parseSave(raw)).toEqual({
+      v: 1,
+      rides: 0,
+      floats: [3, 8],
+      places: ["fyren"],
+      taught: [],
+      breaks: {
+        langdans: { score: 10, height: 0, speed: 0, barrel: 2.12, metres: 200, rides: 3 },
+        mormor: { score: 6, height: 11, speed: 20, barrel: 0, metres: 300, rides: 1 },
+      },
+    });
+  });
+
+  it("is played on from, and is whole again the first time it is written", () => {
+    const local = new Memory();
+    local.setItem(KEY.save, '{"v":1,"floats":"all of them","breaks":{"plask":{"score":4,"rides":1}}}');
+    const s = createStore(local);
+    s.floatFound(2);
+    expect(JSON.parse(local.getItem(KEY.save)!)).toEqual({
+      v: 1, breaks: { plask: { score: 4, height: 0, speed: 0, barrel: 0, metres: 0, rides: 1 } }, floats: [2], places: [], rides: 0, taught: [],
+    });
+  });
+
+  it("takes nothing in that is not a number from a ride either", () => {
+    const s = createStore(new Memory());
+    const { save } = s.rideEnded(ride({ score: NaN, height: Infinity, topSpeed: -3 }));
+    expect(save.breaks.langdans).toEqual({ score: 0, height: 0, speed: 0, barrel: 1.4, metres: 320, rides: 1 });
+  });
+});
+
+describe("a storage that says no", () => {
+  it.each([["blocked", new Blocked()], ["none at all", null]])("%s: the game plays from memory and says nothing", (_, local) => {
+    const s = createStore(local);
+    expect(s.readSave()).toEqual(noSave());
+    s.rideEnded(ride());
+    s.floatFound(1);
+    expect(s.readSave()).toMatchObject({ rides: 1, floats: [1] });
+    s.writeMuted(true);
+    s.writeMusic(false);
+    s.writeMotion("on");
+    s.writeQuality("low");
+    expect([s.readMuted(), s.readMusic(), s.readMotion(), s.readQuality()]).toEqual([true, false, "on", "low"]);
+  });
+});
+
+describe("the settings", () => {
+  it("are what a new visitor gets, until they are set", () => {
+    const s = createStore(new Memory());
+    expect([s.readMuted(), s.readMusic(), s.readMotion(), s.readQuality()]).toEqual([false, true, "auto", "auto"]);
+  });
+
+  it("come back in another tab", () => {
+    const local = new Memory();
+    const a = createStore(local);
+    a.writeMuted(true);
+    a.writeMusic(false);
+    a.writeMotion("off");
+    a.writeQuality("high");
+    const b = createStore(local);
+    expect([b.readMuted(), b.readMusic(), b.readMotion(), b.readQuality()]).toEqual([true, false, "off", "high"]);
+    expect([...local.map.keys()].sort()).toEqual([KEY.motion, KEY.music, KEY.muted, KEY.quality].sort());
+  });
+
+  it("and nonsense in them is as good as nothing", () => {
+    const local = new Memory();
+    for (const k of Object.values(KEY)) local.setItem(k, "banana");
+    const s = createStore(local);
+    expect([s.readMuted(), s.readMusic(), s.readMotion(), s.readQuality()]).toEqual([false, true, "auto", "auto"]);
+  });
+});
