@@ -1,7 +1,46 @@
 /* The house: a night sky, cream paint, red planks. Everything that shines is
    in the picture; the words stay plain and out of its way. */
 
+/* Two voices. Gasoek One, letters like sawn blocks, for names and nothing else
+   (the same letters hang in the sky over the house), and Familjen Grotesk, a
+   Swedish grotesque, for everything that is said. The two "until" are what is
+   there before them: Arial, made as wide and as high, so that no line moves.
+   (The addresses are in lib/house/type.ts too.) */
+@font-face {
+  font-family: "House block";
+  font-weight: 400;
+  font-display: swap;
+  src: url("/house/type/gasoek.woff2?v=a20eecc8") format("woff2");
+}
+
+@font-face {
+  font-family: "House text";
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/house/type/familjen.woff2?v=5c2a8221") format("woff2");
+}
+
+@font-face {
+  font-family: "House block until";
+  src: local("Arial");
+  ascent-override: 93.18%;
+  descent-override: 23.13%;
+  line-gap-override: 0%;
+  size-adjust: 124.5%;
+}
+
+@font-face {
+  font-family: "House text until";
+  src: local("Arial");
+  ascent-override: 108.37%;
+  descent-override: 23.79%;
+  line-gap-override: 0%;
+  size-adjust: 94.59%;
+}
+
 :root {
+  --font-block: "House block", "House block until";
+  --font-text: "House text", "House text until";
   --night: #0b1226;
   --cream: #fff3da;
   --soft: rgb(255 243 218 / 0.78);

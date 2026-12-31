@@ -92,9 +92,10 @@ and phosphor, exists in one place: down in the cellar, on the old machines.
    page, and nothing is missing but the show. (A phone takes the graphics card
    from a page that is out of sight: the house is built again when the page is
    looked at, `mend` in `Stage.tsx`.)
-2. **The words stay plain.** Two fonts (`app/(house)/fonts.ts`): Gasoek One for
-   names, Familjen Grotesk for everything that is said. Short sentences. Hugo
-   does this for fun, and the About page says that and stops.
+2. **The words stay plain.** Two fonts, small files of our own
+   (`lib/house/type.ts`): Gasoek One for names, Familjen Grotesk for everything that
+   is said. Short sentences. Hugo does this for fun, and the About page says that
+   and stops.
 3. **The picture keeps clear of the words.** Mark them with `data-caption` and the
    camera shifts its lens; never lay a panel over the house.
 4. **It has to run on a phone.** `light` is the phone's version: half-size light

@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { preload } from "react-dom";
 import { pathFor } from "@/lib/clusters";
 import type { HouseHandle, Thing } from "@/lib/house/engine/house";
 import type { Sound } from "@/lib/house/engine/sound";
@@ -9,6 +10,7 @@ import type { Pads } from "@/lib/house/engine/camera";
 import { listening } from "@/lib/house/listening";
 import { FIND_NAMES, ROOM_NAMES } from "@/lib/house/names";
 import type { RoomName, StopName } from "@/lib/house/places";
+import { TYPE } from "@/lib/house/type";
 import { findTool, tools } from "@/lib/tools";
 import { isGameSlug } from "@/lib/clusters";
 
@@ -78,6 +80,8 @@ export default function Stage({ lost = false }: { lost?: boolean }) {
   const [cover, setCover] = useState<"" | "white" | "dark">("");
   const [built, setBuilt] = useState(1); // so many times
   const start = lost ? "attic" : START[path];
+  // the words are in the page's first picture (a game has letters of its own)
+  if (start) for (const font of TYPE) preload(font, { as: "font", type: "font/woff2", crossOrigin: "anonymous" });
 
   // the light we flew into stays until the next page is there
   useEffect(() => {
