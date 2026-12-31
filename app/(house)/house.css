@@ -1,0 +1,693 @@
+/* The house: a night sky, cream paint, red planks. Everything that shines is
+   in the picture; the words stay plain and out of its way. */
+
+:root {
+  --night: #0b1226;
+  --cream: #fff3da;
+  --soft: rgb(255 243 218 / 0.78);
+  --red: #cf4027;
+  --red-deep: #8f2412;
+  --ochre: #e8a72e;
+  --sea: #38b7a8;
+  --edge: clamp(1.1rem, 4.5vw, 4.5rem);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--night);
+  color: var(--cream);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scrollbar-color: rgb(255 243 218 / 0.35) transparent;
+}
+
+html[data-over] {
+  cursor: pointer;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-text), system-ui, sans-serif;
+  font-size: clamp(1.05rem, 0.98rem + 0.32vw, 1.3rem);
+  font-weight: 500;
+  line-height: 1.42;
+  letter-spacing: -0.005em;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overflow-x: clip;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+figure {
+  margin: 0;
+  padding: 0;
+}
+
+ul {
+  list-style: none;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 3px solid var(--ochre);
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+
+::selection {
+  background: var(--red);
+  color: var(--cream);
+}
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------ the stage */
+
+.stage {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: clip;
+  background: linear-gradient(#0a1230, #1b2547 46%, #5b4a5e 58%, #0d1430 72%, #090d1c);
+}
+
+.stage canvas,
+.stage .poster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.stage .poster {
+  object-fit: cover;
+  transition: opacity 0.9s ease;
+}
+
+.stage canvas {
+  opacity: 0;
+  transition: opacity 0.7s ease;
+}
+
+.stage[data-phase="here"] canvas {
+  opacity: 1;
+}
+
+.stage[data-phase="here"] .poster {
+  opacity: 0;
+}
+
+/* while the lamps are being lit: a thread of light along the bottom */
+.lighting {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  transition: opacity 0.6s ease 0.2s;
+}
+
+.lighting span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, var(--ochre));
+  transform-origin: 0 0;
+  transform: scaleX(var(--done, 0));
+  transition: transform 0.4s ease;
+}
+
+.stage:not([data-phase="loading"]) .lighting {
+  opacity: 0;
+}
+
+/* the name of what the pointer rests on */
+.tag {
+  position: absolute;
+  left: 18px;
+  top: 20px;
+  display: grid;
+  padding: 0.5rem 0.8rem 0.55rem;
+  background: var(--cream);
+  color: #2b1710;
+  border-radius: 3px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.45), inset 0 -2px 0 rgb(120 70 30 / 0.25);
+  opacity: 0;
+  transition: opacity 0.16s ease;
+  pointer-events: none;
+  white-space: nowrap;
+  will-change: transform;
+}
+
+.tag b {
+  font-family: var(--font-block), sans-serif;
+  font-weight: 400;
+  font-size: 1.06rem;
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+}
+
+.tag i {
+  font-style: normal;
+  font-size: 0.86rem;
+  line-height: 1.25;
+  opacity: 0.82;
+}
+
+.tag[data-on] {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .tag {
+    display: none;
+  }
+}
+
+/* the light one flies into, kept until the next page is there */
+.cover {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  opacity: 0;
+  pointer-events: none;
+  background: #0b0c14;
+  transition: opacity 0.5s ease;
+}
+
+.cover[data-on] {
+  opacity: 1;
+  transition: none;
+}
+
+.cover[data-on="white"] {
+  background: #f4fffd;
+}
+
+/* ---------------------------------------------------------------- words */
+
+.page {
+  position: relative;
+  z-index: 1;
+  /* a sideways drag turns the house, up and down still scrolls */
+  touch-action: pan-y pinch-zoom;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.caption {
+  -webkit-user-select: text;
+  user-select: text;
+  text-shadow: 0 1px 2px rgb(5 9 22 / 0.75), 0 0 22px rgb(5 9 22 / 0.8);
+}
+
+.name {
+  font-family: var(--font-block), sans-serif;
+  font-weight: 400;
+  font-size: clamp(3.4rem, 1.6rem + 6.6vw, 8.6rem);
+  line-height: 0.92;
+  letter-spacing: -0.005em;
+  text-shadow: 0 2px 0 #b59a74, 0 4px 0 #8a7150, 0 10px 26px rgb(5 9 22 / 0.7);
+}
+
+.small {
+  font-size: 0.86em;
+  color: var(--soft);
+}
+
+/* the bar at the top */
+.bar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: max(0.9rem, env(safe-area-inset-top)) var(--edge) 0;
+  pointer-events: none;
+}
+
+.bar a,
+.bar button {
+  pointer-events: auto;
+}
+
+.bar .home {
+  margin-right: auto;
+  font-family: var(--font-block), sans-serif;
+  font-size: 1.25rem;
+  line-height: 1;
+  text-decoration: none;
+  padding: 0.75rem 0;
+  text-shadow: 0 2px 14px rgb(5 9 22 / 0.9);
+  opacity: 1;
+  transition: opacity 0.35s ease;
+}
+
+.bar nav {
+  display: flex;
+  margin-left: auto;
+}
+
+.bar .sound {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-right: -11px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  filter: drop-shadow(0 1px 6px rgb(5 9 22 / 0.95));
+  opacity: 0.8;
+  transition: opacity 0.2s ease, color 0.2s ease;
+}
+
+.bar .sound:hover,
+.bar .sound[aria-pressed="true"] {
+  opacity: 1;
+}
+
+.bar .sound[aria-pressed="true"] {
+  color: var(--ochre);
+}
+
+.bar nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 0.9rem;
+  font-size: 1.02rem;
+  font-weight: 600;
+  text-decoration: none;
+  text-shadow: 0 1px 12px rgb(5 9 22 / 0.95), 0 0 3px rgb(5 9 22 / 0.6);
+}
+
+.bar nav a span {
+  background: linear-gradient(currentColor, currentColor) 0 100% / 0 2px no-repeat;
+  padding-bottom: 3px;
+  transition: background-size 0.25s ease;
+}
+
+.bar nav a:hover span,
+.bar nav a[aria-current] span {
+  background-size: 100% 2px;
+}
+
+/* a key: a painted plank with two brass nails */
+.plank {
+  --lift: 0px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3.5rem;
+  padding: 0.55rem 2.3rem 0.7rem;
+  font-family: var(--font-block), sans-serif;
+  font-size: 1.32rem;
+  line-height: 1.1;
+  letter-spacing: 0.012em;
+  text-decoration: none;
+  text-shadow: 0 1px 0 rgb(80 12 0 / 0.55);
+  color: var(--cream);
+  border-radius: 4px;
+  background:
+    radial-gradient(circle at 1rem 50%, #ffe2a0 0 1.5px, #b9822e 2px 3.6px, rgb(60 8 0 / 0.5) 4px 5px, transparent 5.5px),
+    radial-gradient(circle at calc(100% - 1rem) 50%, #ffe2a0 0 1.5px, #b9822e 2px 3.6px, rgb(60 8 0 / 0.5) 4px 5px, transparent 5.5px),
+    repeating-linear-gradient(91deg, rgb(255 190 150 / 0.05) 0 3px, transparent 3px 11px, rgb(70 8 0 / 0.07) 11px 13px, transparent 13px 29px),
+    linear-gradient(#dc4c30, #c43a22);
+  box-shadow:
+    inset 0 1px 0 rgb(255 205 170 / 0.55),
+    inset 0 -4px 0 rgb(90 14 2 / 0.42),
+    0 2px 0 var(--red-deep),
+    0 12px 24px rgb(3 6 16 / 0.5);
+  transform: translateY(var(--lift));
+  transition: transform 0.16s cubic-bezier(0.3, 1.6, 0.5, 1), filter 0.16s ease, box-shadow 0.16s ease;
+}
+
+.plank:hover {
+  --lift: -3px;
+  filter: brightness(1.09) saturate(1.05);
+}
+
+.plank:active {
+  --lift: 2px;
+  box-shadow:
+    inset 0 1px 0 rgb(255 205 170 / 0.4),
+    inset 0 -1px 0 rgb(90 14 2 / 0.4),
+    0 1px 0 var(--red-deep),
+    0 4px 10px rgb(3 6 16 / 0.5);
+}
+
+.quiet {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.28em;
+  text-decoration-color: rgb(255 243 218 / 0.45);
+  transition: text-decoration-color 0.2s ease;
+}
+
+.quiet:hover {
+  text-decoration-color: var(--ochre);
+}
+
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1.6rem;
+  margin-top: 1.5rem;
+}
+
+/* --------------------------------------------------------- the front page */
+
+.scene {
+  position: relative;
+  height: 150svh;
+}
+
+.scene:first-child {
+  height: 125svh;
+}
+
+.scene:last-of-type {
+  height: 125svh;
+}
+
+.hold {
+  position: sticky;
+  top: 0;
+  height: 100svh;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  padding: 6rem var(--edge) clamp(2rem, 7svh, 5rem);
+}
+
+.hold .caption {
+  max-width: 27rem;
+  opacity: clamp(0, calc((var(--near, 0) - 0.42) * 3.2), 1);
+  transform: translateY(calc((1 - var(--near, 0)) * 3rem));
+}
+
+.scene:not([data-here]) .caption {
+  visibility: hidden;
+}
+
+.scene .name + p {
+  margin-top: 1rem;
+}
+
+.scene-first .caption {
+  max-width: 24rem;
+}
+
+/* the lift: a small drawing of the house, to go to a storey */
+.lift {
+  position: fixed;
+  right: calc(var(--edge) - 0.6rem);
+  top: 50%;
+  z-index: 3;
+  transform: translateY(-50%);
+  display: grid;
+  gap: 0;
+}
+
+.lift a {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 34px;
+}
+
+.lift a::before {
+  content: "";
+  width: var(--w, 16px);
+  height: 22px;
+  background: rgb(255 243 218 / 0.34);
+  clip-path: var(--cut, none);
+  border-radius: 1px;
+  transition: background 0.25s ease, transform 0.25s ease;
+}
+
+.lift a:hover::before {
+  background: rgb(255 243 218 / 0.8);
+}
+
+.lift a[data-on]::before {
+  background: var(--ochre);
+  transform: scale(1.12);
+}
+
+.lift a span {
+  position: absolute;
+  right: 100%;
+  margin-right: 0.35rem;
+  padding: 0.2rem 0.55rem 0.25rem;
+  white-space: nowrap;
+  font-size: 0.92rem;
+  font-weight: 600;
+  background: rgb(9 14 32 / 0.82);
+  border-radius: 3px;
+  opacity: 0;
+  transform: translateX(6px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  pointer-events: none;
+}
+
+.lift a:hover span,
+.lift a:focus-visible span {
+  opacity: 1;
+  transform: none;
+}
+
+/* --------------------------------------------------------- about, and the hall */
+
+.about,
+.hall {
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 6.5rem var(--edge) 4rem;
+}
+
+.about .caption {
+  width: min(29rem, 100%);
+}
+
+.about p {
+  margin-top: 1.1rem;
+}
+
+.about .name {
+  font-size: clamp(3.4rem, 1.4rem + 6vw, 7.4rem);
+}
+
+.hall .caption {
+  width: min(33rem, 100%);
+}
+
+.hall .name {
+  font-size: clamp(2.7rem, 1.3rem + 3.9vw, 5.2rem);
+}
+
+.hall .name + p {
+  margin-top: 0.8rem;
+}
+
+.hall h2 {
+  margin: 1.5rem 0 0.2rem;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--ochre);
+}
+
+.shelf {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 1.6rem;
+}
+
+.shelf a {
+  display: block;
+  padding: 0.34rem 0 0.4rem;
+  text-decoration: none;
+  line-height: 1.2;
+}
+
+.shelf b {
+  font-weight: 700;
+  background: linear-gradient(var(--ochre), var(--ochre)) 0 100% / 0 2px no-repeat;
+  transition: background-size 0.22s ease;
+}
+
+.shelf small {
+  display: block;
+  font-size: 0.8em;
+  color: var(--soft);
+}
+
+.shelf a:hover b,
+.shelf a:focus-visible b {
+  background-size: 100% 2px;
+}
+
+/* a plain floor of dark under the words where the picture is busy */
+.about::before,
+.hall::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: min(62rem, 78%);
+  background: linear-gradient(90deg, rgb(7 11 26 / 0.86), rgb(7 11 26 / 0.62) 45%, transparent);
+  pointer-events: none;
+}
+
+.about > *,
+.hall > * {
+  position: relative;
+}
+
+/* ------------------------------------------------------- taller than wide */
+
+@media (max-aspect-ratio: 1/1) {
+  .hold {
+    padding-bottom: max(1.6rem, calc(env(safe-area-inset-bottom) + 1rem));
+  }
+
+  .hold::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 52%;
+    background: linear-gradient(transparent, rgb(7 11 26 / 0.72) 46%, rgb(7 11 26 / 0.92));
+    opacity: clamp(0, calc((var(--near, 0) - 0.42) * 3.2), 1);
+    pointer-events: none;
+  }
+
+  .scene-first .hold::before {
+    height: 34%;
+  }
+
+  .hold .caption {
+    position: relative;
+    max-width: 100%;
+  }
+
+  .lift {
+    display: none;
+  }
+
+  .plank {
+    width: 100%;
+  }
+
+  .keys {
+    width: 100%;
+  }
+
+  .about,
+  .hall {
+    justify-content: flex-start;
+    padding-top: 56svh;
+  }
+
+  .about::before,
+  .hall::before {
+    inset: 38svh 0 0;
+    width: auto;
+    background: linear-gradient(transparent, rgb(7 11 26 / 0.88) 24svh, rgb(7 11 26 / 0.96));
+  }
+}
+
+@media (max-width: 26rem) {
+  .bar .home {
+    font-size: 1.05rem;
+  }
+
+  .bar nav a {
+    padding: 0 0.6rem;
+    font-size: 0.98rem;
+  }
+
+  .shelf {
+    gap: 0 1rem;
+  }
+}
+
+/* low, wide windows: a phone on its side */
+@media (max-height: 32rem) and (min-aspect-ratio: 1/1) {
+  .hold,
+  .about,
+  .hall {
+    padding-top: 4rem;
+    padding-bottom: 1.2rem;
+  }
+
+  .name,
+  .about .name,
+  .hall .name {
+    font-size: 2.6rem;
+  }
+
+  .keys {
+    margin-top: 0.8rem;
+  }
+
+  .lift {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+
+  .hold .caption {
+    transform: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .plank {
+    border: 2px solid ButtonText;
+  }
+
+  .lift a::before {
+    background: ButtonText;
+  }
+
+  .lift a[data-on]::before {
+    background: Highlight;
+  }
+}
