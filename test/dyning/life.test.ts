@@ -1217,7 +1217,7 @@ describe("something with wheels", () => {
     // Into the seat and not on to it by magic.
     expect(leap).toBeLessThan(0.09);
     expect(leap).toBeGreaterThan(0.01);
-    expect(s.hud()).toMatchObject({ mode: "foot", prompt: null });
+    expect(s.hud()).toMatchObject({ mode: "foot", prompt: { key: "off", name: "seat", quiet: true } });
     expect(s.man().pose.crouch).toBe(0.25);
     const lost = g.all("route").length;
     let far = 0;
@@ -1235,7 +1235,7 @@ describe("something with wheels", () => {
     expect(far).toBeGreaterThan(20);
     expect(gap).toBeLessThan(0.05);
     expect(g.all("route").length).toBe(lost);
-    expect(s.hud()).toMatchObject({ route: null, prompt: null, hint: "trolley" });
+    expect(s.hud()).toMatchObject({ route: null, prompt: { key: "off", quiet: true }, hint: "trolley" });
     expect(g.all("coin").length).toBeGreaterThan(1);
     // The board key does nothing up there.
     g.press("board", 0.3);

@@ -556,6 +556,27 @@ describe("in the game", () => {
     expect(s.hud().prompt).toEqual({ key: "borrow", name: "the keeper's moped" });
   }
 
+  it("has a key to get off by, for whoever has nothing but a thumb to press it with", () => {
+    const g = play();
+    const { s, mopeds } = g;
+    beside(g, [-56, 5, -49.5], Math.PI / 2);
+    g.press("act", 0.8);
+    expect(mopeds.his?.id).toBe("fyren");
+    // The thumb's key is there as long as there is something for it to do (input/touch.ts), and on a keyboard nothing stands in the picture while he drives.
+    for (let i = 0; i < 90; i++) {
+      g.step({ y: 1 });
+      expect(s.hud().prompt, `step ${i}`).toEqual({ key: "off", name: "seat", quiet: true });
+    }
+    // Once he has stood there for a while it is worth saying to everybody.
+    g.wait(4, { y: -1 });
+    g.wait(3.5);
+    expect(s.man().pose.move).toBe("moped");
+    expect(s.hud().prompt).toEqual({ key: "off", name: "seat", quiet: false });
+    g.press("act", 2);
+    expect(mopeds.his).toBeNull();
+    expect(s.hud().prompt?.key).not.toBe("off");
+  });
+
   it("is borrowed, carries him and his board, pays for a jump, and is left on its stand", () => {
     const g = play();
     const { s, mopeds } = g;

@@ -414,6 +414,7 @@ describe("what the key does", () => {
   });
 
   it("knows the evening from the morning, and on from off", () => {
+    expect(copy.promptWords({ key: "off", name: "seat" }, null)).toEqual({ line: "Get off", short: "Get off" });
     expect(copy.promptWords({ key: "sleep", name: "" }, null, 0.5).line).toBe("Sleep till evening");
     expect(copy.promptWords({ key: "sleep", name: "" }, null, 0.8).line).toBe("Sleep till morning");
     expect(copy.promptWords({ key: "sleep", name: "" }, null, 0.1).line).toBe("Sleep till morning");

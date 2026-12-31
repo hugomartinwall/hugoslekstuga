@@ -337,7 +337,7 @@ export function promptWords(p: NonNullable<HudState["prompt"]>, ware: Ware | nul
     case "wear":
       return same(ware?.using ? "Take it off" : "Put it on");
     case "off":
-      return same(p.name === "up" ? "Climb up" : p.name === "sand" ? "Step off" : "Slide in");
+      return same(p.name === "up" ? "Climb up" : p.name === "sand" ? "Step off" : p.name === "seat" ? "Get off" : "Slide in");
     case "talk":
       return { line: p.name ? `Talk to ${p.name}` : "Say something", short: "Talk" };
     case "sleep":
@@ -572,6 +572,7 @@ export const LEGEND: Readonly<Record<HintHands, { title: string; rows: readonly 
       { on: "land", keys: ["B"], does: "The board: down, up, or whistle" },
       { on: "land", keys: ["mouse"], does: "Look around" },
       { on: "land", keys: ["W", "S"], does: "On a moped: gas, brake" },
+      { on: "land", keys: ["E"], does: "On a moped: get off" },
       { on: "both", keys: ["R"], does: "Back to the line-up" },
       { on: "both", keys: ["M", "Esc"], does: "Map and pause" },
       { on: "both", keys: ["N"], does: "Sound" },
@@ -607,6 +608,7 @@ export const LEGEND: Readonly<Record<HintHands, { title: string; rows: readonly 
       { on: "both", keys: ["X"], does: "The thing in front of you" },
       { on: "land", keys: ["Y"], does: "The board: down, up, or whistle" },
       { on: "land", keys: ["stick"], does: "On a moped: gas, brake and turn" },
+      { on: "land", keys: ["X"], does: "On a moped: get off" },
       { on: "sea", keys: ["Y"], does: "Back to the line-up" },
       { on: "both", keys: ["View"], does: "Map and pause" },
     ],
