@@ -17,7 +17,7 @@ import { face } from "./face";
 import "./dyning.css";
 
 /**
- * Dyning, the page: a full screen of water with a front door, a few words
+ * Surferdude, the page: a full screen of water with a front door, a few words
  * on it, and two panels.
  *
  * The game itself (lib/dyning/game.ts, and three with it) is fetched once

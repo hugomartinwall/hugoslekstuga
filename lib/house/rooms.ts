@@ -29,12 +29,12 @@ export type Work = {
 
 export const WORKS: readonly Work[] = [
   {
-    slug: "dyning",
-    title: "Dyning",
+    slug: "surferdude",
+    title: "Surferdude",
     kind: "game",
     line: "There is a wave in the sitting room. On the other side of it is a whole island.",
-    href: "/games/dyning",
-    action: "Play Dyning",
+    href: "/games/surferdude",
+    action: "Play Surferdude",
     room: "surf",
     ready: true,
   },

@@ -9,19 +9,19 @@
  */
 import type { BreakId, DyningView, RideResult, TrickName } from "../types";
 
-export const TITLE = "Dyning";
+export const TITLE = "Surferdude";
 export const TAGLINE = "Big waves. Warm water. Nowhere to be.";
 
 /** The root's label for a screen reader: what this is and how to play it, in a breath. */
 export const ROOT_LABEL =
-  "Dyning, a surfing game. You stand on a board off a small island, and the waves come from the south. Left and right turn, up goes faster, down slows, Space crouches and springs. M opens the map, R takes you back to the line-up, Escape pauses.";
+  "Surferdude, a surfing game. You stand on a board off a small island, and the waves come from the south. Left and right turn, up goes faster, down slows, Space crouches and springs. M opens the map, R takes you back to the line-up, Escape pauses.";
 
 // ---------------------------------------------------------------- the front door
 
 /** What is being done meanwhile, in order. Each has its share of the water. */
 export const LOADING: readonly string[] = ["Filling the sea", "Warming it up", "Planting palms", "Waking the birds", "Waxing the board"];
 /** For a screen reader. */
-export const LOADING_LABEL = "Loading Dyning";
+export const LOADING_LABEL = "Loading Surferdude";
 export const READY = "Tap or press any key";
 
 /** When there is nothing to play. `noWebgl` is the browser's doing, `broken` is ours or the network's, `lost` is the graphics card's. */

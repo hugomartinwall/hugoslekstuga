@@ -59,7 +59,7 @@ the old games. Tailwind v4 in the archive only.
 
 One detailed miniature playhouse, cut open like a doll's house, on a winter
 evening. It keeps growing: **every new thing gets a room of its own.** The
-sitting room has a wave in it (Dyning, the surfing game), the workshop is the
+sitting room has a wave in it (Surferdude, the surfing game), the workshop is the
 About page, the cellar is the memory hall, and the attic is where the next room
 is being built. "Potentially fun" is the line, on the plank under the name.
 
@@ -124,12 +124,14 @@ scripts/house/poster.mjs` takes the still pictures (loading, share image, home
 screen icon) the same way: run it when a room, a lamp or a stop has changed.
 `test/house/` holds what can be held without a graphics card.
 
-## Dyning — the big wave one
+## Surferdude — the big wave one
 
-`/games/dyning` (Swedish for *swell*), behind the wave in the sitting room: one
-open tropical island, four waves, no levels. It is not one of the arcade's games:
-no entry in `lib/tools.ts`, no icon, no cabinet, no drawn share card, and a look of
-its own (every class begins with `dy-`; nothing is imported from `components/`).
+`/games/surferdude`, behind the wave in the sitting room: one open tropical island,
+four waves, no levels. It was called Dyning (Swedish for *swell*) for its first day,
+and that is still its name in the code, on the class names (`dy-`) and in what
+visitors have saved (`hugoslekstuga:dyning:*`); `/games/dyning` leads to it for good.
+It is not one of the arcade's games: no entry in `lib/tools.ts`, no icon, no cabinet,
+no drawn share card, and a look of its own (nothing is imported from `components/`).
 Its engine is in `lib/dyning/`, what it loads is in `public/dyning/`, and the
 scripts that made that are in `scripts/dyning/`. **Its guide is
 `lib/dyning/README.md`: read it before touching the water.** The shape of a wave is

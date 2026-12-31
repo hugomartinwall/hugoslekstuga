@@ -201,7 +201,7 @@ export function createPost(renderer: THREE.WebGLRenderer, opts: { lens: boolean;
   const filmMat = mat(FILM, {
     uColor: { value: null }, uBloom: { value: null }, uLens: { value: null }, uDepth: { value: null }, uRes: v2(), uTime: { value: 0 },
     uExposure: { value: 1.07 }, uBloomMix: { value: 0.06 }, uUseLens: { value: opts.lens ? 1 : 0 }, uWhite: { value: 0 }, uDark: { value: 0 },
-    // so much light that the film turns it into the white of foam: #fff8ec, the first thing one sees in Dyning
+    // so much light that the film turns it into the white of foam: #fff8ec, the first thing one sees in Surferdude
     uWhiteColor: { value: new THREE.Color(10, 7, 4) },
   });
   const edges = mat(EDGES, { uColor: { value: film.texture }, uTexel: v2() });

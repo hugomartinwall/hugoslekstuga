@@ -3,16 +3,16 @@ import { pageMetadata } from "@/lib/site";
 import Client from "./Client";
 
 /**
- * Dyning is not in the registry (lib/tools.ts): that is the catalogue of
+ * Surferdude is not in the registry (lib/tools.ts): that is the catalogue of
  * the old playhouse, and this belongs to the new one. So the page says
  * what it is itself. Its share picture is a frame of the game, the
  * opengraph-image file beside this one.
  */
 export const metadata = pageMetadata({
-  title: "Dyning",
+  title: "Surferdude",
   description:
-    "A surfing game you can wander off in. Dyning is Swedish for swell: it comes in from the open sea, bends round one tropical island and breaks where the reef makes it. Four waves, from a soft one in the lagoon to a thirteen-metre one outside. Runs entirely in your tab.",
-  path: "/games/dyning",
+    "A surfing game you can wander off in. The swell comes in from the open sea, bends round one tropical island and breaks where the reef makes it. Four waves, from a soft one in the lagoon to a thirteen-metre one outside. Runs entirely in your tab.",
+  path: "/games/surferdude",
 });
 
 /**

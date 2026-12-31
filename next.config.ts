@@ -39,6 +39,13 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
+      // The surfing game was called Dyning on its first day. The address has
+      // been shared, so it leads to the game for as long as there is one.
+      {
+        source: "/games/dyning",
+        destination: "/games/surferdude",
+        permanent: true,
+      },
       // Picker was folded into Roll (which now has a "remove winners as
       // they spin" mode). Anyone with a /tools/picker bookmark lands on
       // the wheel instead.

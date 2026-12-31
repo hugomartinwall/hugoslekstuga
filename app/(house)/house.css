@@ -198,7 +198,7 @@ html:not([data-live]) .lighting {
   transition: none;
 }
 
-/* the foam that Dyning's page begins with */
+/* the foam that the game's page begins with */
 .cover[data-on="white"] {
   background: #fff8ec;
 }

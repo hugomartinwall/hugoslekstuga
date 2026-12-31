@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ROOM_NAMES } from "@/lib/house/names";
 
 /** A small drawing of the house at the edge of the window: press a storey. */
 const FLOORS = [
-  { stop: "attic", says: "Next room", w: "24px", cut: "polygon(50% 0, 100% 100%, 0 100%)" },
-  { stop: "surf", says: "Dyning", w: "28px", cut: "none" },
+  { stop: "attic", says: ROOM_NAMES.attic[0], w: "24px", cut: "polygon(50% 0, 100% 100%, 0 100%)" },
+  { stop: "surf", says: ROOM_NAMES.surf[0], w: "28px", cut: "none" },
   { stop: "workshop", says: "For fun", w: "20px", cut: "none" },
-  { stop: "cellar", says: "Memory hall", w: "34px", cut: "none" },
+  { stop: "cellar", says: ROOM_NAMES.cellar[0], w: "34px", cut: "none" },
 ] as const;
 
 export default function Lift() {

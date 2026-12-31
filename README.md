@@ -6,7 +6,7 @@ Live at https://hugoslekstuga.com
 
 It is a miniature playhouse on a winter evening, cut open like a doll's house.
 Every new thing gets a room of its own: walk up to it, and in. The first is
-**Dyning**, a game about a wave in the sitting room. Everything from before the
+**Surferdude**, a game about a wave in the sitting room. Everything from before the
 house was built is down in the cellar, in the **memory hall**: nine small tools
 and five games, all of them still working.
 
