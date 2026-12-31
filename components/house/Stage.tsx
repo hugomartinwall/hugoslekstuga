@@ -43,19 +43,32 @@ function parse(text: string | null | undefined): Thing | null {
   return null;
 }
 
+/**
+ * How high the window is with a phone's browser bars in view, and how much of
+ * the picture is behind them. The picture is always as high as the window is
+ * without them (house.css), so that it stays as it is when they slide away.
+ */
+function heights(): { h: number; under: number } {
+  const stage = document.querySelector<HTMLElement>(".stage");
+  const h = stage?.querySelector<HTMLElement>(".low")?.offsetHeight || window.innerHeight;
+  return { h, under: stage ? Math.max(0, 1 - h / stage.offsetHeight) : 0 };
+}
+
 /** Room for the words: which side of the window they cover, and how much. */
 function padsOf(section: HTMLElement): Pads {
   const box = section.querySelector<HTMLElement>("[data-caption]");
-  if (!box) return NONE;
+  const { h, under } = heights();
+  /** So much of the window at the bottom, and what is behind the bars below it. */
+  const below = (share: number): Pads => ({ ...NONE, b: under + (1 - under) * share });
+  if (!box) return below(0);
   const w = window.innerWidth;
-  const h = window.innerHeight;
-  if (w / h < 1) return { ...NONE, b: Math.min(0.46, (box.offsetHeight + h * 0.05) / h) };
+  if (w / h < 1) return below(Math.min(0.46, (box.offsetHeight + h * 0.05) / h));
   const side = box.dataset.caption;
   const share = Math.min(0.42, (box.offsetWidth + w * 0.04) / w);
-  if (side === "left") return { ...NONE, l: share };
-  if (side === "right") return { ...NONE, r: share };
-  if (side === "below") return { ...NONE, b: Math.min(0.3, (box.offsetHeight + h * 0.03) / h) };
-  return { ...NONE, l: Number(box.dataset.room ?? 0) };
+  if (side === "left") return { ...below(0), l: share };
+  if (side === "right") return { ...below(0), r: share };
+  if (side === "below") return below(Math.min(0.3, (box.offsetHeight + h * 0.03) / h));
+  return { ...below(0), l: Number(box.dataset.room ?? 0) };
 }
 
 /** `lost`: this is the 404, whatever the address says; the attic is there. */
@@ -359,6 +372,7 @@ function House({ start, leave, stayed, visit }: HouseProps) {
         <img className="poster" src={`${poster}-wide.webp`} alt="" fetchPriority="high" />
       </picture>
       <canvas ref={canvas} />
+      <div className="low" />
       <div className="lighting" style={{ "--done": done } as React.CSSProperties}>
         <span />
       </div>
@@ -401,7 +415,7 @@ function sync(house: HouseHandle | null, flying: boolean): void {
   const sections = [...document.querySelectorAll<HTMLElement>("[data-stop]")];
   if (!sections.length) return;
   document.documentElement.toggleAttribute("data-live", true);
-  const h = window.innerHeight;
+  const { h } = heights();
   const line = window.scrollY + h / 2;
   const mids = sections.map((s) => {
     const r = s.getBoundingClientRect();
