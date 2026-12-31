@@ -656,6 +656,42 @@ describe("off the board and on it", () => {
   });
 });
 
+describe("a number that is none", () => {
+  // Every frame of him is made from the one before it. So a single one of these, wherever it came from, would stay in him for good, and a man who is nowhere is not drawn.
+  const isSomewhere = (s: IslandSurfer): boolean => {
+    let ok = true;
+    s.group.updateMatrixWorld(true);
+    s.group.traverse((o) => {
+      ok &&= o.matrixWorld.elements.every(Number.isFinite);
+    });
+    return ok;
+  };
+
+  for (const then of ["foot", "surf"] as const) {
+    it(`costs him one frame, and not the rest of the day: next he is ${then === "foot" ? "on his feet" : "on his board"}`, () => {
+      const moves = unpackMoves(bytes);
+      const s = createSurfer({ man: { scene: load(MEN[0]) }, boards: null, moves }, { ground: flat });
+      const m = stands();
+      let t = 0;
+      const step = (mode: "foot" | "surf"): void => s.update(1 / 60, frame({ mode, man: m, time: (t += 1 / 60) }));
+      for (let i = 0; i < 30; i++) step("foot");
+      expect(isSomewhere(s)).toBe(true);
+      // One bad moment, in every picture there is of him.
+      const kept = [...moves.all.values()].map((c) => c.q.slice());
+      for (const c of moves.all.values()) c.q.fill(NaN);
+      step("foot");
+      expect(isSomewhere(s)).toBe(false);
+      [...moves.all.values()].forEach((c, i) => c.q.set(kept[i]));
+      for (let i = 0; i < 90; i++) {
+        step(then);
+        expect(isSomewhere(s), `frame ${i}`).toBe(true);
+      }
+      const hips = s.body.skeleton.bones.find((b) => b.name === "hips")?.getWorldPosition(new THREE.Vector3());
+      expect(hips?.y).toBeGreaterThan(0.6);
+    });
+  }
+});
+
 describe("several at once", () => {
   it("lays one move over another without losing either", () => {
     const m = new Mix();
