@@ -148,6 +148,58 @@ describe("the small things", () => {
     expect(moved.map(([name]) => name)).toEqual([]);
   }, 20_000);
 
+  it("still answer in a house that holds still", () => {
+    // two houses, and in one of them somebody presses something
+    const house = () => {
+      const models = build();
+      let seen = 0; // clouds and glints: what is seen, and is no part
+      const toys = createToys(models, { knock() {}, puff: () => seen++, glint: () => seen++, radio: () => seen++ });
+      return {
+        toys: toys.toys,
+        /** A tenth of a second later. */
+        later() {
+          for (let i = 0; i < 6; i++) toys.step(context(0, "surf", { still: true }));
+          const out: number[] = [seen, toys.mood.cellarLamp, toys.mood.cellarAux];
+          each(models, (o) => out.push(...o.position.toArray(), ...o.quaternion.toArray(), ...o.scale.toArray()));
+          return out;
+        },
+      };
+    };
+    const left = house();
+    left.later();
+    const poses = Array.from({ length: 8 }, () => left.later());
+    const mute = left.toys.filter((_, i) => {
+      const touched = house();
+      touched.later();
+      touched.toys[i].press(1);
+      return !poses.some((pose) => touched.later().some((x, k) => Math.abs(x - pose[k]) > 2e-3));
+    });
+    // these are only heard (the mouse in the wall has not come out)
+    expect(mute.map((t) => `${t.room}/${t.name}`).sort()).toEqual(["out/tide", "surf/clock", "workshop/fire", "workshop/mouse"]);
+  }, 20_000);
+
+  it("go on with what they are doing when more rooms arrive", () => {
+    const models = build();
+    const toys = createToys(models);
+    const press = (name: string) => toys.toys.find((x) => x.name === name)?.press(1);
+    let t = 20;
+    const run = (seconds: number, now = toys) => {
+      for (let i = 0; i < seconds / DT; i++, t += DT) now.step(context(t, "cellar"));
+    };
+    press("switch"); // off
+    press("jumper"); // and off he goes
+    run(1.4);
+    const dark = toys.mood.cellarAux;
+    const jumper = models.get("surf")!.parts.get("jumper")!;
+    const air = jumper.position.clone();
+    expect(dark).toBeLessThan(0.1);
+    const more = createToys(models);
+    run(DT, more);
+    expect(more.mood.cellarAux).toBeCloseTo(dark, 1);
+    expect(jumper.position.distanceTo(air)).toBeLessThan(0.2);
+    expect(more.toys.map((x) => x.name)).toEqual(toys.toys.map((x) => x.name));
+  });
+
   it("know what they are called when they are found in the ground", () => {
     const finds = Object.keys(MODELS.land?.anchors ?? {}).filter((a) => a.startsWith("find:")).map((a) => a.slice(5));
     expect(finds.length).toBeGreaterThan(6);

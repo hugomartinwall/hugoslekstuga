@@ -187,10 +187,10 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   const hooks: Hooks = {
     knock,
     puff(at, size) {
-      particles?.puff(at, size, time);
+      particles?.puff(at, size, ran);
     },
     glint(at) {
-      particles?.glint(at, time);
+      particles?.glint(at, ran);
     },
     radio: () => opts.onRadio?.(),
   };
@@ -642,7 +642,8 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   let camSy = 0;
 
   // ------------------------------------------------------------- time
-  let time = 0;
+  let time = 0; // for all that moves by itself: in a house that holds still it does not pass
+  let ran = 0; // and for what is over in a second: this one does
   let last = 0;
   let ready = false;
   let allHere = false;
@@ -708,6 +709,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
 
   function tick(dt: number): void {
     if (!reduced) time += dt;
+    ran += dt;
     shared.uTime.value = time;
     if (refit) {
       aim();
@@ -788,6 +790,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       u.uLampGain.value = roomOf("surf").uLampGain.value;
       u.uAuxGain.value = roomOf("workshop").uAuxGain.value;
       u.uLens.value.set(Math.exp(now.far.x), light ? 0.05 : 0.11);
+      u.uNow.value = ran;
     }
     for (const [name, sign] of [["surf_l", -1], ["surf_r", 1], ["workshop_l", -1], ["workshop_r", 1]] as const) {
       const o = name.startsWith("surf") ? opened.surf.x : opened.workshop.x;
@@ -948,7 +951,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     if (!ready) return;
     // a house that holds still is a photograph: once it has settled, one is enough
     idle += dt;
-    if (reduced && idle > 10) return;
+    if (reduced && idle > 30) return;
     // while the rooms arrive, and in a flight, every machine is slow
     settled = allHere && !flight ? settled + real / 1000 : 0;
     if (settled > 2 && governor.frame(real)) resize();
