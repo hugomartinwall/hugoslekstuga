@@ -183,7 +183,8 @@ const STANDS: ReadonlySet<Move> = new Set<Move>(["ground", "land", "balance", "r
 const SWIMS: ReadonlySet<Move> = new Set<Move>(["swim", "under"]);
 
 export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make: MakeWalker, cut: () => void): Roam {
-  const plank = createPlank(sea, createChannels(sea, rounds), id);
+  const channels = createChannels(sea, rounds);
+  const plank = createPlank(sea, channels, id);
   let mode: Mode = "surf";
   let solid: Solid | null = null;
   let man: Walker | null = null;
@@ -790,6 +791,7 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
       now = t;
       view = seen;
       hold();
+      channels.warm();
       if (late.length > 0) {
         const all = late;
         late = [];

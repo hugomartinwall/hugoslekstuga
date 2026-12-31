@@ -539,6 +539,30 @@ describe("his board when he is not on it", () => {
     expect(h).toBeLessThan(2);
   });
 
+  it("the net it goes by is made a little at a time, and is the same net", () => {
+    let asked = 0;
+    const counted = { ...sea, depth: (x: number, z: number) => (asked++, sea.depth(x, z)) };
+    const slow = createChannels(counted, SOLIDS);
+    let most = 0;
+    for (let i = 0; i < 20 * 60; i++) {
+      const before = asked;
+      slow.warm();
+      most = Math.max(most, asked - before);
+    }
+    const all = asked;
+    expect(all).toBeGreaterThan(50_000);
+    expect(most).toBeLessThan(all / 50);
+    // It is all there: nobody waits for it when he whistles, and nothing more is made after that.
+    const home = slow.home();
+    expect(asked).toBe(all);
+    expect(home.far).toEqual(createChannels(sea, SOLIDS).home().far);
+    // Whoever whistles while it is being made gets the same way as anybody.
+    const half = createChannels(sea, SOLIDS);
+    for (let i = 0; i < 520; i++) half.warm();
+    expect(half.wayTo(100, 90).far).toEqual(slow.wayTo(100, 90).far);
+    expect(half.home().far).toEqual(home.far);
+  });
+
   it("what takes two hands he does not do with it, and is told so once", () => {
     const g = play();
     g.ashore();
