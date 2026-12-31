@@ -322,6 +322,8 @@ export function createErrands(w: ErrandWorld): Errands {
     }, true);
   }
   function hat(): void {
+    // The key stands there for a moment after it has been pressed (here.ts), and thumbs are quick.
+    if (book.now?.id !== "cap" || book.now.step !== 1) return;
     const spot = spots.get(CAP.from)!;
     const up = there(CAP.from, CAP.voice);
     roam.gesture("put", 0.5);
@@ -408,6 +410,7 @@ export function createErrands(w: ErrandWorld): Errands {
     say("", text);
   }
   function brought(): void {
+    if (!inBag()) return;
     const { hurt } = book.now!;
     const spot = spots.get(CAT.from)!;
     const up = there(CAT.from, CAT.voice);

@@ -289,6 +289,29 @@ describe("something for the bag", () => {
     expect(v.money()).toBe(60);
   });
 
+  // What is offered stays on the glass for a moment after it is gone, and a thumb is quicker than that.
+  it.each([...CARRIES.map((c) => ({ id: c.id, to: c.to, step: 0 as const, left: c.count })), { id: CAP.id, to: CAP.from, step: 1 as const, left: 2 }, { id: CAT.id, to: CAT.from, step: 1 as const, left: 1 }])(
+    "$id: pressed twice, handed over once",
+    ({ id, to, step, left }) => {
+      const v = visit({ local: known(4, { now: { id, step, left, secs: 20, hurt: 0 }, finds: id === "cap" ? ["cap", "mug"] : [] }) });
+      v.go(to);
+      const give = v.errands.offers(v.him.p).find((o) => o.id === `give:${id}`)!;
+      give.use();
+      give.use();
+      v.wait(0.1);
+      give.use();
+      v.wait(20);
+      expect(v.all.filter((e) => e.k === "money")).toHaveLength(1);
+      expect(v.did.filter((d) => d === "put")).toHaveLength(1);
+      expect(v.errands.bag).toBeNull();
+      // And whoever writes about it writes it once.
+      v.wait(ERRANDS.later * 2, [], true);
+      const wrote = v.wrote.map((w) => w.text);
+      expect(wrote.length).toBeGreaterThan(0);
+      expect(new Set(wrote).size).toBe(wrote.length);
+    },
+  );
+
   it("one thing at a time: with something in the bag nobody gives him another", () => {
     const v = visit({ local: known(3) });
     v.talk("prata-barbro");
