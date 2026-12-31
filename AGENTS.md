@@ -10,6 +10,39 @@ A small playhouse of single-purpose, browser-only tools. This file is the
 short orientation for whoever — human or agent — is about to write code in
 this repo.
 
+## Two sites in one
+
+The site started over in 2026-12. The repository now holds two sites, and
+they share no stylesheet, no font and no component:
+
+- **The archive**, `app/(archive)/`: everything built before. The tools
+  and games are at the addresses they always had, the old homepage is at
+  `/memory-hall/old-playhouse` and the old About page at
+  `/memory-hall/old-about`. Its look is `app/(archive)/globals.css` and
+  `components/`.
+- **The house**, `app/(house)/`: the new site. `/`, `/about` and
+  `/memory-hall`, the page that leads into the archive. Its stylesheet is
+  `app/(house)/house.css`; it has no Tailwind.
+
+Each has its own root layout, with its own `<html>`, and every page is in
+one of the two (there is no `app/layout.tsx`). So going from one to the
+other is a full page load: nothing unmounts and no clean-up of React's
+runs, which is what `lib/leave-game.ts` is for. Both use `lib/`: the
+registry, `lib/site.ts`, and `lib/archive.ts`, which says where the hall
+and the two old pages are. Old code asks there and never writes `/` or
+`/about`, which are the new site's. An address nobody has gets
+`app/global-not-found.tsx`, or the archive's own 404 when it is under
+`/tools` or `/games`.
+
+**The archive is frozen.** Fix what breaks in it; do not restyle it,
+reword it or add to it. The new site imports nothing from it: what it
+needs of its own goes in `components/house/` and `lib/house/`, which the
+old stylesheet does not read. `test/site/two-sites.test.ts` holds the two
+apart.
+
+The rest of this file was written for what is now the archive. The three
+house rules, the things not to do and the privacy audit hold for both.
+
 ## Stack
 
 Next 16 (Turbopack) + React 19 + Tailwind v4 + TypeScript.
@@ -45,7 +78,7 @@ The July re-skin changed the colours and kept the old shapes, so round
 white-ringed pills sat next to stepped panels and every card's hairline
 broke at its corners. v2 fixed the shapes. **Everything framed is
 stepped; nothing is rounded, ringed in white, or dashed.** The rules
-live in `app/globals.css` under "The kit" (in `@layer components`, so a
+live in `app/(archive)/globals.css` under "The kit" (in `@layer components`, so a
 Tailwind utility on the same element still wins) and in `components/ui/`.
 The rule is about framed page elements. Inside Knuff's canvas the white
 ring is the game's one signal (he is fast: a weapon), and what is
@@ -132,7 +165,7 @@ press.
 `html.style.overflow` in new code: the older game routes still do, and
 two owners of one inline value write each other's stale copy back. A
 game route locks the page the way Knuff's does: `game-open` on `<html>`
-(`html.game-open` in `app/globals.css`, beside `html.dialog-open`), put
+(`html.game-open` in `app/(archive)/globals.css`, beside `html.dialog-open`), put
 on when the route mounts and taken off when it unmounts, with nothing
 saved or restored. That is the pattern for a new game route.
 
@@ -159,7 +192,7 @@ room is the exception: its floor is canvases, which this mode leaves
 dark, and Highlight on near-black cannot be seen in a light theme, so a
 key in the room (`[data-home="room"]`) draws the band inside itself.
 
-**Dev trap.** After editing `app/globals.css`, check the stylesheet the
+**Dev trap.** After editing `app/(archive)/globals.css`, check the stylesheet the
 dev server actually serves (curl the css chunk and grep for the rule).
 Turbopack sometimes misses a write; a second write fixes it.
 
@@ -171,7 +204,7 @@ utilities were no-ops; the tokens are deleted now).
 
 A dev-only bench at `/lab/kit` shows every piece in every accent.
 
-**Fonts** (loaded in `app/layout.tsx`): Jersey 15 (`--font-display`,
+**Fonts** (loaded in `app/(archive)/layout.tsx`): Jersey 15 (`--font-display`,
 big display only — it ships weight 400 only, `globals.css` normalizes
 bold rendering), Chivo Mono (`--font-sans`, all body copy), Silkscreen
 (`--font-pixel`, micro-labels and badges).
@@ -190,9 +223,9 @@ colour is doing a job the skin cannot do:
 
 ## The three house rules (internal — not displayed, still load-bearing)
 
-These aren't shown on `/about` anymore (Hugo trimmed it to a hero +
-"things you won't find here" — sparse on purpose). They still hold as
-the working constraints when you build:
+These aren't shown on the old About page anymore (Hugo trimmed it to a
+hero + "things you won't find here" — sparse on purpose). They still hold
+as the working constraints when you build:
 
 1. **One thing, sharply** — if a tool grows past one thing, it splits.
 2. **Quiet by default** — no analytics, no accounts, no third-party
@@ -206,8 +239,9 @@ whole site runs client-side (sjökort's sanctioned tile fetches aside —
 see rule 4). Overrun, the surviving game, is single-player and needs no
 server.
 
-The on-`/about` brand voice was rewritten 2026-07-04 (Hugo's notes,
-two rounds). It lives in three pieces in `app/about/Client.tsx`: the
+The old About page's brand voice was rewritten 2026-07-04 (Hugo's notes,
+two rounds). It lives in three pieces in
+`app/(archive)/memory-hall/old-about/Client.tsx`: the
 **dictionary-entry hero** ("about" eyebrow → "lekstuga" → "noun ·
 swedish · [lek·stoo·ga]", no definitions — the word stands alone),
 the **"potentially useful." keycap** (Hugo's line, echoing the
@@ -256,10 +290,13 @@ engine lives in `lib/knuff/`; see its own section below.
 The multiplayer games munch + noodle were shut down 2026-08 — not fun
 enough — taking the WebSocket server and the Fly.io app with them.)
 The retired tool slugs (case, cleantext, convert, diff, pdf, qr, read,
-typing, stretch) 308-redirect to `/?retired=<slug>` in `next.config.ts`,
+typing, stretch) 308-redirect to
+`/memory-hall/old-playhouse?retired=<slug>` in `next.config.ts`,
 and the retired game slugs (munch, noodle) do the same from
 `/games/<slug>` — HomeShell greets the broken bookmark with a quip.
-Don't reuse a retired slug for something new.
+`/?retired=<slug>`, where they went before, is sent on too: browsers
+remember a permanent redirect. Don't reuse a retired slug for something
+new.
 
 ## Source-of-truth files
 
@@ -272,8 +309,10 @@ Don't reuse a retired slug for something new.
 - `lib/colors.ts` — single source for the 8 accent colours (+ `INK_HEX`
   / `CREAM_HEX` literals for canvas code that can't read CSS variables)
 - `lib/site.ts` — the site's address, name and tagline, and
-  `toolMetadata()` / `pageMetadata()`: what a page says about itself in
-  its `<head>` (see "Tool page shape")
+  `toolMetadata()` / `pageMetadata()` / `homeMetadata()`: what a page says
+  about itself in its `<head>` (see "Tool page shape")
+- `lib/archive.ts` — where the memory hall, the old homepage and the old
+  About page are
 - `lib/hugo/sprite.ts` — the canonical Hugo pixel sprite (see below)
 - `lib/hugo-state.ts` — Hugo's shared mood/memory store
 - `lib/advice-engine.ts` — the Advice draw logic (see below)
@@ -305,15 +344,15 @@ ship its page. Use the helpers in `lib/colors.ts` — never hand-roll a
 
 Every tool is three files:
 
-- `app/tools/<slug>/Client.tsx` — `"use client"`, the actual UI
-- `app/tools/<slug>/page.tsx` — server-component wrapper that exports
-  `metadata = toolMetadata("<slug>")` (from `lib/site.ts`) and renders
-  `<Client />`
-- `app/tools/<slug>/opengraph-image.tsx` — one-line wrapper around
+- `app/(archive)/tools/<slug>/Client.tsx` — `"use client"`, the actual UI
+- `app/(archive)/tools/<slug>/page.tsx` — server-component wrapper that
+  exports `metadata = toolMetadata("<slug>")` (from `lib/site.ts`) and
+  renders `<Client />`
+- `app/(archive)/tools/<slug>/opengraph-image.tsx` — one-line wrapper around
   `renderToolOG("<slug>")` from `lib/og.tsx`, under a first line that
   carries the card's fingerprint (see "The card's address" below)
 
-Same shape for the games at `app/games/<slug>/`.
+Same shape for the games at `app/(archive)/games/<slug>/`.
 The split is so each page ships its own `<title>` and `<meta description>`
 — client components can't export `metadata`.
 
@@ -324,20 +363,21 @@ it), and the title and description are the same text in `<title>`, the
 og: tags and the twitter: tags. It has to say all of it, because Next
 merges a page's metadata into its layout's one level deep: a page that
 sets `openGraph` replaces the layout's whole object. For the same reason
-the root layout says only what is true of every page. Never put a
-canonical link or an og:url there: it carried the homepage's until
+the root layouts say only what is true of every page (`SITE_HEAD`). Never
+put a canonical link or an og:url there: it carried the homepage's until
 2026-11, and every tool, the 404 and the lab said they were the
-homepage. The homepage sets its own in `app/page.tsx`. A page outside
-the registry uses `pageMetadata({ title, description, path })`. Those
-are the only places an address is written: under `app/`, a canonical
-link or a share block by hand, anywhere but the layout, the homepage
-and `/about`, fails `test/site/page-head.test.ts`.
+homepage. The two homepages, new and old, use `homeMetadata(path)`. Any
+other page outside the registry uses
+`pageMetadata({ title, description, path })`. `lib/site.ts` is the only
+place an address is written: a canonical link or a share block by hand
+anywhere under `app/` fails `test/site/page-head.test.ts`.
 
 The share image is not set by hand: Next adds the folder's
 opengraph-image file to the page's share block. A page that sets
 `openGraph` and has no image file of its own gets no picture at all, so
-`/about`, which shows the site's, hands the layout's image on
-(`app/about/page.tsx` is the pattern).
+one that shows the site's hands it on with `withSiteImage()`
+(`app/(archive)/memory-hall/old-about/page.tsx` is the pattern). The root
+layouts do too: the site's image is in `app/`, above both of them.
 
 **The card's address.** The `?…` on an og:image address is a hash of
 the wrapper file alone, not of `lib/og.tsx`, where the picture is drawn,
@@ -351,6 +391,10 @@ address. The site image (`app/opengraph-image.tsx`) is held the same
 way. Its fingerprint is still kept in that suite and not in its file,
 because its address had to stay when the cards got theirs; it moves
 into the file the next time its picture changes (the suite says how).
+Inside a route group Next adds a suffix as well
+(`/tools/advice/opengraph-image-1haf8i`). The cards' addresses without it,
+from before the archive, are kept alive by
+`app/(archive)/{tools,games}/[slug]/opengraph-image/route.ts`.
 
 **The words on a card** are set in a hand-drawn face (GLYPHS in
 `lib/og.tsx`: capitals, figures and a few marks). A character it does
@@ -447,7 +491,7 @@ moments (`hugoMoodEvent`, `hugoSawTool`); renderers read it.
   proximity lifts his eyelids, idle blinks, swarm-hover gaze tracking,
   drag-and-spring with sparkle puff, spam-click play-dead with
   whole-page tantrum, Konami-code somersault, shift+click opens
-  HugoRoom, tab-hidden sleep, and on `/` a **long-press starts
+  HugoRoom, tab-hidden sleep, and on the homepage a **long-press starts
   Hugo's Parkour**. (The old long-press leash is deleted.) From the
   keyboard, Enter or Space is a tap and Shift+Enter is a shift+click;
   a click that did not come from a pointer (a screen reader's
@@ -492,8 +536,8 @@ All `window` CustomEvents, prefixed `hugoslekstuga:`:
 
 ## Hugo's Parkour
 
-Long-press the corner Hugo on `/` and the room grows gravity — and
-since 2026-07-04 the homepage is only the **first screen** of a
+Long-press the corner Hugo on the homepage and the room grows gravity —
+and since 2026-07-04 the homepage is only the **first screen** of a
 two-level adventure. Level 1 on foot ("closing time at the arcade"),
 level 2 on a **moped** ("the ride home"). Five modules:
 
@@ -579,13 +623,14 @@ engine as the only draw path — don't sample `adviceEntries` directly.
 
 ## The homepage — a room and a list
 
-The homepage is built twice from the same parts, and the window's size
+The homepage, at `/memory-hall/old-playhouse` since the site started
+over, is built twice from the same parts, and the window's size
 picks which: the room needs 48rem by 35rem (768 by 560px at the usual
 text size, and never less than that in px, because the room's parts are
 drawn in px). One question, asked in two places that must agree:
 `ROOM_MEDIA` in `lib/home-layout.ts` (HomeShell reads it with
 matchMedia and mounts the swarm) and the stylesheet's `room:` / `list:`
-variants in `app/globals.css` (they show one wrapper and hide the
+variants in `app/(archive)/globals.css` (they show one wrapper and hide the
 other). The two numbers and the reason for 35rem live beside
 `ROOM_MIN_HEIGHT_REM`; the stylesheet carries a copy of the query, and
 `test/home/room-media.test.ts` fails when the copy drifts. Use `room:`
@@ -761,7 +806,8 @@ unmounts and a Next route does, twice under StrictMode:
   preventDefaults from `window` to the **canvas** — on a real site the
   originals killed page scroll and right-click everywhere.
 - **Escape quits** (game2 left it unbound; CrazyGames owned it for
-  fullscreen), and the seam panels carry a BACK TO PLAYHOUSE action.
+  fullscreen), and the seam panels carry a BACK TO THE MEMORY HALL
+  action.
 - **Reduced motion, which game2 had none of.** `render/motion.ts` is
   Adventure's module with Greyrot's key. It suppresses camera shake,
   snaps the traversal↔combat framing transition, and drops the
@@ -834,7 +880,7 @@ Things that make it unlike the other games:
 - **Keyboard input is bound on `window`** for the life of the mount (the
   route is full-bleed and the interface takes focus), and removed on
   destroy. Escape pauses in play, backs out of menus, and on the home
-  screen leaves for the playhouse; `P` also pauses.
+  screen leaves for the memory hall; `P` also pauses.
 - **Equipment portraits are rendered once per page** into data URLs by a
   second, short-lived WebGL context (`equipment-art.ts`), cached at module
   scope in `scene.ts`.
@@ -857,7 +903,7 @@ unmounts and a Next route does, twice under StrictMode:
   touch-action: none }`, `*`, `#app`) became the scoped `.sm-` shell
   block; the touch joystick is positioned inside `root` instead of
   fixed to the viewport.
-- BACK TO PLAYHOUSE actions on the home screen and the pause menu.
+- BACK TO THE MEMORY HALL actions on the home screen and the pause menu.
 - The dev-only review tooling (`review-art/media/video.ts`, the Vite
   middleware) stayed behind; `review.ts` came along because the tests
   and the balance script drive its pilot.
@@ -999,7 +1045,7 @@ dev handle is `window.__knuff`, development only.
    keyed `hugoslekstuga:*`.
 4. **Don't fetch live data at runtime.** If a feature needs live data,
    the feature doesn't ship. **One sanctioned exception:** the Sjökort tool
-   (`app/tools/sjokort/`) fetches map tiles from OpenStreetMap and
+   (`app/(archive)/tools/sjokort/`) fetches map tiles from OpenStreetMap and
    OpenSeaMap — a nautical chart can't be a static snapshot. The tile
    servers see an anonymous `give me tile XYZ` request, never the user;
    GPS position is read via the browser Geolocation API and **never
@@ -1015,7 +1061,7 @@ dev handle is `window.__knuff`, development only.
    documented. Don't add *more* runtime fetches to other tools.
    (The parkour win panel's outbound link to getlegacies.com/beta is an
    `<a>`, not a fetch — also sanctioned.)
-5. **Don't quietly reword the brand voice on `/about`** — the
+5. **Don't quietly reword the brand voice on the old About page** — the
    dictionary-entry hero, the "potentially useful." keycap (and its
    HEDGES rotation), and the dust-silhouette labels/notes. Change
    any of them only when explicitly asked.
@@ -1035,8 +1081,8 @@ rg -n 'fetch\(|gtag|analytics|googletagmanager|cdn\.|XMLHttpRequest' \
 ```
 
 Legitimate hits:
-- `app/tools/strip/Client.tsx` reading a local `URL.createObjectURL` blob.
-- `app/tools/sjokort/**` — map-tile fetches (OSM + OpenSeaMap) and the
+- `app/(archive)/tools/strip/Client.tsx` reading a local `URL.createObjectURL` blob.
+- `app/(archive)/tools/sjokort/**` — map-tile fetches (OSM + OpenSeaMap) and the
   browser Geolocation calls. The one sanctioned runtime-fetch tool; see
   rule 4 above. GPS never leaves the device.
 - `lib/sjokort/routing.worker.ts` — `fetch('/sjokort/graph.v1.bin')`, the
@@ -1046,11 +1092,11 @@ Legitimate hits:
   but at **author time** only (build tool, never shipped). Not a runtime fetch.
 
 Honest "no analytics" copy also matches the grep (the site description
-in `app/layout.tsx` and the homepage's screen-reader intro in
+in `lib/site.ts` and the homepage's screen-reader intro in
 `components/HomeShell.tsx`): words, not network calls. The footer's
 line is "No tracking, no accounts." and does not match. When auditing,
 exclude the
-sjökort tool and its lib: append `--glob '!app/tools/sjokort/**'
+sjökort tool and its lib: append `--glob '!app/(archive)/tools/sjokort/**'
 --glob '!lib/sjokort/**' --glob '!scripts/**'` to scope the grep to the
 tools that are supposed to be fetchless.
 
@@ -1117,16 +1163,16 @@ experiments, new colour/typography sets, palette swaps, hero
 treatments. Anything you'd otherwise prototype in CodePen.
 
 **Don't use it for**: a draft of a real tool. Tools land in
-`app/tools/<slug>/` from the start — the lab is for *exploring shape*,
+`app/(archive)/tools/<slug>/` from the start — the lab is for *exploring shape*,
 not for hiding work-in-progress functionality.
 
 **Adding a lab experiment**:
 
-1. `app/lab/<slug>/page.tsx` — optional server wrapper. If you need
-   `"use client"` (most do, because the lab is interactive), pair with
-   `app/lab/<slug>/Client.tsx`.
-2. Add an entry to the `EXPERIMENTS` array in `app/lab/page.tsx` so the
-   index lists it.
+1. `app/(archive)/lab/<slug>/page.tsx` — optional server wrapper. If you
+   need `"use client"` (most do, because the lab is interactive), pair with
+   `app/(archive)/lab/<slug>/Client.tsx`.
+2. Add an entry to the `EXPERIMENTS` array in `app/(archive)/lab/page.tsx`
+   so the index lists it.
 3. No need to touch `lib/tools.ts`, `lib/clusters.ts`, or `app/sitemap.ts`
    — lab routes are deliberately invisible to the regular site.
 
@@ -1150,9 +1196,9 @@ Mechanical steps once it's earned a slot:
    painter in `lib/hugo/cabinet-screens.ts`. Every entry, tool or game,
    gets a 12×12 icon in `lib/pixel-icons.ts` under its slug. The footer
    index and the search palette pick the new entry up from the registry.
-2. Create `app/tools/<slug>/Client.tsx` (`"use client"`) and the server
-   wrapper `page.tsx` exporting `metadata = toolMetadata("<slug>")`.
-3. Create `app/tools/<slug>/opengraph-image.tsx` — a one-line wrapper
+2. Create `app/(archive)/tools/<slug>/Client.tsx` (`"use client"`) and the
+   server wrapper `page.tsx` exporting `metadata = toolMetadata("<slug>")`.
+3. Create `app/(archive)/tools/<slug>/opengraph-image.tsx` — a one-line wrapper
    around `renderToolOG("<slug>")` from `lib/og.tsx`. Copy any existing
    tool's OG file as the template and update the slug, the alt string
    and the fingerprint in its first line (step 5 says which).
