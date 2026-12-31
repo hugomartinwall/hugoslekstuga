@@ -795,7 +795,7 @@ html[data-live] .scene:not([data-here]) .caption {
   }
 
   .plank {
-    width: 100%;
+    width: min(100%, 27rem);
   }
 
   .keys {
