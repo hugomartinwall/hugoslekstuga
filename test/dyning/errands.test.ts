@@ -67,9 +67,9 @@ const land = joinLand([
 const solid = createSolid(land, () => 0, () => "sand");
 const at = (id: string): V3 => land.spots.find((s) => s.id === id)!.p;
 
-type Opening = { local?: Memory; day?: number; who?: (spot: string) => boolean };
+type Opening = { local?: Memory; day?: number; who?: (spot: string) => boolean; isle?: Solid; level?: number };
 /** Somebody who can be put anywhere, and who does what his hands are told at once. */
-function visit({ local = new Memory(), day = 0.4, who = () => true }: Opening = {}) {
+function visit({ local = new Memory(), day = 0.4, who = () => true, isle = solid, level = -1 }: Opening = {}) {
   const store = createStore(local);
   const purse = createPurse(store);
   const him = { mode: "foot" as Mode, move: "ground" as Move, p: [200, 0, 200] as V3, v: [0, 0, 0] as V3, yaw: 0, busy: false, seated: false, landed: true };
@@ -79,7 +79,7 @@ function visit({ local = new Memory(), day = 0.4, who = () => true }: Opening = 
   let queue: ((out: RideEvent[]) => void)[] = [];
   let hour = day;
   let t = 0;
-  let sea = -1;
+  let sea = level;
   const roam = {
     get mode() { return him.mode; }, get move() { return him.move; }, get p() { return him.p; }, get v() { return him.v; }, get yaw() { return him.yaw; },
     get busy() { return him.busy; }, get seated() { return him.seated; }, get landed() { return him.landed; },
@@ -89,7 +89,7 @@ function visit({ local = new Memory(), day = 0.4, who = () => true }: Opening = 
     },
   } as unknown as ErrandWorld["roam"];
   const errands: Errands = createErrands({
-    solid, roam, purse, water: () => sea, now: () => t, day: () => hour, between: () => 0, write: (by, text) => wrote.push({ who: by, text }), hint() {}, learn() {},
+    solid: isle, roam, purse, water: () => sea, now: () => t, day: () => hour, between: () => 0, write: (by, text) => wrote.push({ who: by, text }), hint() {}, learn() {},
     somebody: who, mouth: (name) => (name === NOON.voice && who("torn-prat") ? [at("torn-murare")[0], 1.2, at("torn-murare")[2]] : null), him: () => him.p, seen: () => 0,
     book: { read: store.readErrands, write: store.writeErrands },
   });
@@ -168,7 +168,8 @@ const texts = (): string[] => {
   for (const w of ALL) out.push(w.call, w.wish, ...w.ask, w.where);
   for (const c of CARRIES) out.push(c.line, c.give, c.leave, ...c.thanks.map((r) => r[1]), ...c.later.map((r) => r[2]), c.forgot[1], ...Object.values(c.lost ?? {}));
   for (const f of CAP.finds) out.push(f.take, f.said, f.back);
-  out.push(CAP.thanks, CAP.later[1], CAP.forgot[1], CAT.lift, CAT.lifted, CAT.huff, CAT.fell, CAT.wet, CAT.give, ...CAT.thanks.map((r) => r[1]), CAT.later[1], CAT.forgot[1]);
+  out.push(CAP.thanks, CAP.leave, CAP.note, CAP.found[1], CAP.later[1], CAP.forgot[1]);
+  out.push(CAT.lift, CAT.lifted, CAT.huff, CAT.fell, CAT.wet, CAT.left, CAT.waits, CAT.give, CAT.leave, CAT.note, CAT.found[1], ...CAT.thanks.map((r) => r[1]), CAT.later[1], CAT.forgot[1]);
   for (const p of DENNIS.proofs) out.push(p.want, p.line, p.got);
   out.push(ORANGES.call, ...ORANGES.done.map((r) => r[1]));
   return out.filter((s) => s !== "");
@@ -459,6 +460,27 @@ describe("the captain's cap", () => {
     v.use("give:cap");
     expect(v.money()).toBe(CAP.pay);
   });
+
+  it("is hung up when the captain has gone home: paid all the same, and he writes about all of it", () => {
+    const v = visit({ local: known(2), who: (s) => s !== "prata-kapten" });
+    for (const i of [0, 1, 3]) {
+      aboard(v, i);
+      v.use(`find:${CAP.finds[i].id}`);
+    }
+    const from = v.all.length;
+    v.go("prata-kapten");
+    expect(v.errands.offers(v.him.p)[0].name).toBe(CAP.leave);
+    v.use("give:cap");
+    expect(v.all.slice(from).filter((e) => e.k === "use")).toEqual([expect.objectContaining({ what: "sign", id: "prata-kapten" })]);
+    v.wait(20);
+    // Nobody is there, so nobody says anything.
+    expect(v.said(from)).toEqual([CAP.note]);
+    expect(v.money()).toBe(CAP.pay + 2 * CAP.each);
+    v.wait(ERRANDS.later * 3, [], true);
+    const wrote = v.wrote.map((w) => w.text);
+    expect(wrote).toEqual(expect.arrayContaining([CAP.found[1], CAP.finds[1].back, CAP.finds[3].back]));
+    expect(wrote).not.toContain(CAP.finds[2].back);
+  });
 });
 
 describe("Skorpan", () => {
@@ -523,6 +545,138 @@ describe("Skorpan", () => {
     v.wait(0.5);
     expect(v.errands.cat!.p[0]).toBeCloseTo(20, 1);
     expect(v.said()).toContain(CAT.wet);
+  });
+
+  /** She is in the bag, that has been written down, and he has walked a bit with her since. */
+  const fetched = (v: Visit): void => {
+    seek(v);
+    v.use("cat");
+    v.wait(4);
+    v.him.p = [40, 0, 10];
+    v.wait(1);
+  };
+  /** Every visit begins on the water, also one that begins at home: for less than half a second, before the door opens (game.ts, begin). */
+  const door = (v: Visit): void => {
+    v.him.mode = "surf";
+    v.him.p = [0, -1, 400];
+    v.wait(0.4);
+    v.him.mode = "foot";
+    v.him.p = [100, 0, 100];
+    v.wait(1);
+  };
+  it("is still in the bag when the page has been loaded again", () => {
+    const local = new Memory();
+    const v = visit({ local });
+    fetched(v);
+    v.errands.keep();
+    const w = visit({ local, day: 0.69 });
+    door(w);
+    expect(w.errands.bag).toEqual({ thing: "cat", left: 1 });
+    expect(w.errands.line?.line).toBe(CAT.home);
+    expect(w.said()).toEqual([]);
+    w.go("prata-tvatt");
+    w.use("give:cat");
+    expect(w.money()).toBe(CAT.pay);
+  });
+
+  it("goes to sea with nobody: she sits where he last stood, also when that was before the page was loaded again", () => {
+    const local = new Memory();
+    const v = visit({ local });
+    fetched(v);
+    v.errands.keep();
+    // By the other door, straight on to a wave.
+    const w = visit({ local, day: 0.69 });
+    w.him.mode = "surf";
+    w.him.p = [0, -1, 400];
+    w.wait(20);
+    expect(w.errands.bag).toBeNull();
+    expect(w.said()).toEqual([CAT.wet]);
+    expect(w.errands.cat!.p).toEqual([40, 0, 10]);
+    // A book from before that was written down: nobody knows where he stood, and she has a roof.
+    const x = visit({ local: known(1, { now: { id: "cat", step: 1, left: 1, secs: 30, hurt: 0 } }) });
+    const roof = visit({ local: known(1) }).errands.cat!.p;
+    x.him.mode = "surf";
+    x.him.p = [0, -1, 400];
+    x.wait(20);
+    expect(x.errands.bag).toBeNull();
+    expect(x.errands.cat!.p).toEqual(roof);
+    expect(x.errands.line?.line).toBe(CAT.line);
+  });
+
+  it("is never let out in the air or in the water: a moped over the edge of the quay, a fall in the shallows", () => {
+    const v = visit();
+    fetched(v);
+    // He counts as on the ground as long as he sits on it, also over the sea.
+    v.him.p = [60, 7, 10];
+    v.wait(1);
+    v.him.move = "swim";
+    v.him.p = [66, -1, 10];
+    v.wait(0.5);
+    expect(v.errands.cat!.p).toEqual([40, 0, 10]);
+    v.him.move = "ground";
+    v.wait(5);
+    fetched(v);
+    // The sea is over his ankles here.
+    v.sea = 0.2;
+    v.him.p = [80, 0, 10];
+    v.wait(0.5, [{ k: "tumble", hard: 12 }]);
+    expect(v.errands.bag).toBeNull();
+    expect(v.errands.cat!.p).toEqual([40, 0, 10]);
+  });
+
+  it("where he let her out she is, and the line says so", () => {
+    const local = new Memory();
+    const v = visit({ local });
+    v.talk("prata-tvatt");
+    expect(v.errands.line?.line).toBe(CAT.line);
+    fetched(v);
+    v.wait(0.5, [{ k: "tumble", hard: 12 }]);
+    expect(v.errands.line).toMatchObject({ line: CAT.left, at: [40, 0, 10] });
+    // Maja knows it, too, and so does the page that is loaded again.
+    expect(v.talk("prata-tvatt")).toBe(CAT.waits);
+    v.errands.keep();
+    const w = visit({ local });
+    expect(w.errands.line).toMatchObject({ line: CAT.left, at: [40, 0, 10] });
+  });
+
+  it("nobody fetched her: the next morning Maja writes about it, and somebody else may ask him for something", () => {
+    const v = visit({ local: known(1) });
+    v.talk("prata-tvatt");
+    v.wait(ERRANDS.rested + 10, [], true);
+    expect(v.talk("prata-bageri")).toBeNull();
+    v.sleep();
+    expect(v.errands.line).toBeNull();
+    v.wait(ERRANDS.later + 5, [], true);
+    expect(v.wrote.map((w) => w.text)).toContain(CAT.forgot[1]);
+    v.hour = 0.4;
+    expect(v.talk("prata-bageri")).toBe(carry("buns").ask[0]);
+  });
+
+  it("in the bag she stays there over the night, and is let out at the door when Maja has gone home", () => {
+    let up = false;
+    const v = visit({ who: (s) => s !== "prata-tvatt" || up });
+    fetched(v);
+    v.wait(ERRANDS.rested + 10, [], true);
+    v.sleep();
+    expect(v.errands.bag).toEqual({ thing: "cat", left: 1 });
+    const from = v.all.length;
+    v.go("prata-tvatt");
+    expect(v.errands.offers(v.him.p)[0].name).toBe(CAT.leave);
+    v.use("give:cat");
+    // It is read, and nobody says it.
+    expect(v.all.slice(from).filter((e) => e.k === "use")).toEqual([expect.objectContaining({ what: "sign", id: "prata-tvatt" })]);
+    expect(v.all.slice(from).filter((e) => e.k === "say")).toEqual([expect.objectContaining({ who: "", text: CAT.note })]);
+    expect(v.money()).toBe(CAT.pay);
+    expect(v.errands.cat).toMatchObject({ home: true });
+    v.wait(ERRANDS.later + 5, [], true);
+    expect(v.wrote.map((w) => w.text)).toContain(CAT.found[1]);
+    expect(v.wrote.map((w) => w.text)).not.toContain(CAT.forgot[1]);
+    // And with Maja there it is as it was.
+    up = true;
+    const w = visit({ who: () => up });
+    fetched(w);
+    w.go("prata-tvatt");
+    expect(w.errands.offers(w.him.p)[0].name).toBe(CAT.give);
   });
 });
 
@@ -947,6 +1101,25 @@ describe.skipIf(!existsSync(LAND))("the island itself", () => {
       expect(d, r.where).not.toBeNull();
       expect(Math.abs(d!), r.where).toBeLessThan(0.7);
     }
+  });
+
+  it("Skorpan is never left where nobody gets to her: a book that says so has her back on her roof", () => {
+    const left = (p: V3): V3 | null => visit({ isle: solid, level: 0, local: known(1, { now: { id: "cat", step: 0, left: 1, secs: 0, hurt: 0 }, cat: { p, yaw: 0 } }) }).errands.book.cat?.p ?? null;
+    // In the street, on the pier and on a roof she may stay.
+    for (const id of ["prata-tvatt", "kallbad-5", "torn-prat"]) {
+      const { p } = spot(id)!;
+      const q = left(p);
+      expect(q, id).not.toBeNull();
+      expect(Math.hypot(q![0] - p[0], q![1] - p[1], q![2] - p[2]), id).toBeLessThan(0.3);
+    }
+    // Under the sea, where she was for everybody who had loaded the page with her in the bag; out at sea; in the air.
+    expect(left([0, -1.154, 0])).toBeNull();
+    expect(left([900, 0.5, 900])).toBeNull();
+    const [x, y, z] = spot("prata-tvatt")!.p;
+    expect(left([x, y + 6, z])).toBeNull();
+    // And in the wall of the laundry.
+    expect(solid.ray([x, y + 0.4, z], [0, 0, -1], 12, t)).toBe(true);
+    expect(left([x, y, t.p[2] - 0.1])).toBeNull();
   });
 
   it("every crate stands at the top of something, and what falls out of it goes down that", () => {

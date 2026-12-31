@@ -108,6 +108,8 @@ const HARD = {
   run: 4.4,
   huff: 3.2,
   sees: 15,
+  /** So long on the water, s, and he has gone out there with her: a visit begins there for a moment, also one that begins at his own door. */
+  out: 5,
   /** After so long, s, a thing that has not got there by the morning has been forgotten. */
   forgets: 240,
   /** How far off he may be and still be told the rest, m. */
@@ -118,6 +120,7 @@ const reads = (text: string): number => Math.max(2.4, Math.min(7, 1.2 + text.len
 const words = <T extends readonly unknown[]>(table: ByLeft<T>, share: number): readonly [number, ...T] => table.find((r) => share >= r[0]) ?? table[table.length - 1];
 const filled = (text: string, left: number, count: number): string => text.replace("{left}", String(left)).replace("{count}", String(count));
 const NONE: readonly Offer[] = [];
+const AROUND: readonly V3[] = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
 /** Two different errands never roll the same dice. */
 const ORDER: readonly ErrandId[] = ["wax", "cones", "buns", "record", "parcel", "letter", "cap", "cat", "proof", "noon", "twins"];
 
@@ -142,8 +145,9 @@ export function createErrands(w: ErrandWorld): Errands {
   let huff = 0;
   let snubbed = false;
   let aired = 0;
-  /** The last dry place he stood at with the cat on his back. */
-  const dry: { p: V3; yaw: number } = { p: [0, 0, 0], yaw: 0 };
+  /** Has he stood anywhere yet in this visit, and how long has he been on the water, s. */
+  let ashore = false;
+  let afloat = 0;
   let line: ErrandLine | null = null;
 
   const fruit: { p: V3; yaw: number; spilt: boolean; list: readonly Orange[] } = { p: [0, 0, 0], yaw: 0, spilt: false, list: [] };
@@ -173,9 +177,10 @@ export function createErrands(w: ErrandWorld): Errands {
 
   // ---------------------------------------------------------------- said, paid and written
 
-  function say(who: string, text: string, spot: Spot | null = null): void {
+  /** `note`: it is not said, it is read there. */
+  function say(who: string, text: string, spot: Spot | null = null, note = false): void {
     todo.push((out) => {
-      if (spot) out.push({ k: "use", what: who || text !== NOTE ? "talk" : "sign", id: spot.id, pos: [...spot.p], note: spot.note ?? null });
+      if (spot) out.push({ k: "use", what: note ? "sign" : "talk", id: spot.id, pos: [...spot.p], note: spot.note ?? null });
       out.push({ k: "say", who, text, seconds: reads(text) });
       quiet = Math.max(quiet, reads(text));
     });
@@ -227,7 +232,7 @@ export function createErrands(w: ErrandWorld): Errands {
     if (!spoken) {
       roam.gesture("put", 0.5);
       if (there(e.to, who)) say(who, thanks, spot);
-      else say("", NOTE, spot);
+      else say("", NOTE, spot, true);
     }
     pay(e.id, e.pay(left) + (quick ? e.quick!.more : 0), e.line);
     const [, by, text] = words(e.later, share);
@@ -283,18 +288,22 @@ export function createErrands(w: ErrandWorld): Errands {
   }
   function hat(): void {
     const spot = spots.get(CAP.from)!;
+    const up = there(CAP.from, CAP.voice);
     roam.gesture("put", 0.5);
-    say(CAP.voice, CAP.thanks, spot);
+    if (up) say(CAP.voice, CAP.thanks, spot);
+    else say("", CAP.note, spot, true);
+    later(...(up ? CAP.later : CAP.found));
     let after = reads(CAP.thanks);
     let more = 0;
     for (const f of finds.slice(1)) {
       if (!book.finds.includes(f.id)) continue;
       more++;
-      then(CAP.voice, f.back, spot, after);
+      // Nobody is there: then he writes what he would have said.
+      if (up) then(CAP.voice, f.back, spot, after);
+      else later(CAP.who, f.back);
       after = reads(f.back);
     }
     pay("cap", CAP.pay + CAP.each * more, more ? `A cap from '61, and ${more === 1 ? "one thing" : `${more} things`} more` : "A cap from '61");
-    later(...CAP.later);
     book.finds = [];
     finish("cap");
   }
@@ -308,6 +317,8 @@ export function createErrands(w: ErrandWorld): Errands {
     return r ? CAT.where.replace("{where}", r.where) : "";
   };
   const inBag = (): boolean => book.now?.id === "cat" && book.now.step === 1;
+  /** What there is to sit on there: close under him, and out of the water. Nothing, under a moped that has just left the quay. */
+  const perch = (p: V3): V3 | null => (solid.floor(p[0], p[1] + 0.6, p[2], 1.4, hit) && hit.p[1] > w.water(p[0], p[2]) + 0.35 ? [...hit.p] : null);
   const seen: { -readonly [K in keyof CatSeen]: CatSeen[K] } = { p: [0, 0, 0], yaw: 0, look: null, huff: false, home: false };
   /** Where she is, when she is not on his back. */
   function whereCat(): CatSeen | null {
@@ -343,15 +354,20 @@ export function createErrands(w: ErrandWorld): Errands {
       const secs = book.now?.secs ?? 0;
       book.now = { id: "cat", step: 1, left: 1, secs, hurt };
       book.cat = null;
-      dry.p = [...roam.p];
-      dry.yaw = roam.yaw;
+      foothold();
       change();
       say("", CAT.lifted);
     });
   }
-  /** She is out of the bag, and sits there. */
-  function out(p: V3, yaw: number, text: string): void {
-    book.cat = { p: stood(p), yaw };
+  /** As long as she is in the bag: the last dry place he stood at. There she is let out when he goes to sea. */
+  function foothold(): void {
+    if (!inBag() || roam.mode !== "foot" || roam.move !== "ground") return;
+    const p = perch(roam.p);
+    if (p) book.cat = { p, yaw: roam.yaw };
+  }
+  /** She is out of the bag, and sits there. If nobody knows where that would be, she has a roof. */
+  function out(to: Book["cat"], text: string): void {
+    book.cat = to;
     book.now!.step = 0;
     huff = HARD.huff;
     change();
@@ -360,28 +376,29 @@ export function createErrands(w: ErrandWorld): Errands {
   function brought(): void {
     const { hurt } = book.now!;
     const spot = spots.get(CAT.from)!;
+    const up = there(CAT.from, CAT.voice);
     roam.gesture("put", 0.6);
-    say(CAT.voice, words(CAT.thanks, hurt > 0 ? 0 : 1)[1], spot);
+    if (up) say(CAT.voice, words(CAT.thanks, hurt > 0 ? 0 : 1)[1], spot);
+    else say("", CAT.note, spot, true);
     pay("cat", CAT.pay, "Skorpan, delivered");
-    later(...CAT.later);
+    later(...(up ? CAT.later : CAT.found));
     book.cat = null;
     finish("cat");
   }
   function mind(dt: number, events: readonly RideEvent[]): void {
     huff = Math.max(0, huff - dt);
     if (inBag()) {
-      const now = book.now!;
-      now.secs += dt;
-      if (roam.mode === "foot" && roam.move === "ground" && roam.p[1] > w.water(roam.p[0], roam.p[2]) + 0.35) {
-        dry.p[0] = roam.p[0];
-        dry.p[1] = roam.p[1];
-        dry.p[2] = roam.p[2];
-        dry.yaw = roam.yaw;
+      if (roam.mode === "surf" || roam.move === "swim" || roam.move === "under") {
+        afloat += dt;
+        if (ashore || afloat > HARD.out) out(book.cat, CAT.wet);
+        return;
       }
-      if (roam.mode === "surf" || roam.move === "swim" || roam.move === "under") out(dry.p, dry.yaw, CAT.wet);
-      else if (events.some((e) => e.k === "tumble")) {
-        now.hurt++;
-        out(roam.p, roam.yaw + 2.2, CAT.fell);
+      ashore = true;
+      afloat = 0;
+      if (events.some((e) => e.k === "tumble")) {
+        book.now!.hurt++;
+        const p = perch(roam.p);
+        out(p ? { p, yaw: roam.yaw + 2.2 } : book.cat, CAT.fell);
       }
       return;
     }
@@ -563,7 +580,7 @@ export function createErrands(w: ErrandWorld): Errands {
     }
     if (is(CAT.from, CAT.voice)) {
       const where = seenAt();
-      if (now?.id === "cat") return now.step === 0 && where ? where : null;
+      if (now?.id === "cat") return now.step === 1 ? null : book.cat ? CAT.waits : where || null;
       if (!now && roofs.length > 0 && wants("cat", CAT.after)) {
         const text = CAT.ask[again("cat")];
         book.now = { id: "cat", step: 0, left: 1, secs: 0, hurt: 0 };
@@ -602,11 +619,11 @@ export function createErrands(w: ErrandWorld): Errands {
     }
     if (now?.id === "cap" && now.step === 1) {
       const to = at(CAP.from);
-      if (by(to) && w.somebody(CAP.from)) list.push({ id: "give:cap", key: "do", name: CAP.give, at: to, reach: HARD.reach, wide: 1.7, pull: 1.2, use: hat });
+      if (by(to)) list.push({ id: "give:cap", key: "do", name: there(CAP.from, CAP.voice) ? CAP.give : CAP.leave, at: to, reach: HARD.reach, wide: 1.7, pull: 1.2, use: hat });
     }
     if (inBag()) {
       const to = at(CAT.from);
-      if (by(to) && w.somebody(CAT.from)) list.push({ id: "give:cat", key: "do", name: CAT.give, at: to, reach: HARD.reach, wide: 1.7, pull: 1.2, use: brought });
+      if (by(to)) list.push({ id: "give:cat", key: "do", name: there(CAT.from, CAT.voice) ? CAT.give : CAT.leave, at: to, reach: HARD.reach, wide: 1.7, pull: 1.2, use: brought });
     } else if ((!now || now.id === "cat") && book.last.cat !== book.day && huff <= 0) {
       const c = whereCat();
       if (c && by(c.p) && Math.hypot(roam.v[0], roam.v[2]) < HARD.slow) list.push({ id: "cat", key: "do", name: CAT.lift, at: c.p, reach: HARD.cat, wide: 2.2, pull: 0.8, use: lift });
@@ -656,7 +673,8 @@ export function createErrands(w: ErrandWorld): Errands {
     snubbed = false;
     wishIn = ERRANDS.wish * 0.5;
     const { now } = book;
-    if (now && now.secs > HARD.forgets && !(now.id === "cap" && now.step === 1)) {
+    // What he has fetched is in his bag, and stays there.
+    if (now && now.secs > HARD.forgets && !((now.id === "cap" || now.id === "cat") && now.step === 1)) {
       const e = CARRIES.find((c) => c.id === now.id);
       const words = e ? e.forgot : now.id === "cap" ? CAP.forgot : now.id === "cat" ? CAT.forgot : null;
       if (words) later(...words);
@@ -713,7 +731,7 @@ export function createErrands(w: ErrandWorld): Errands {
       }
       if (now.id === "cap") return now.step === 0 ? make(CAP, CAP.line, "", finds[0]?.at ?? null, `${CAP.ask[0]} ${CAP.where}`) : make(CAP, CAP.home, now.left > 1 ? `and ${now.left - 1} more` : "", at(CAP.from), CAP.ask[0]);
       if (now.id === "cat") {
-        return now.step === 0 ? make(CAT, CAT.line, "", whereCat()?.p ?? null, `${CAT.ask[0]} ${seenAt()}`.trim()) : make(CAT, CAT.home, "", at(CAT.from), CAT.ask[0]);
+        return now.step === 0 ? make(CAT, book.cat ? CAT.left : CAT.line, "", whereCat()?.p ?? null, `${CAT.ask[0]} ${book.cat ? CAT.waits : seenAt()}`.trim()) : make(CAT, CAT.home, "", at(CAT.from), CAT.ask[0]);
       }
     }
     if (book.noon && hour() < NOON.shut) {
@@ -754,7 +772,7 @@ export function createErrands(w: ErrandWorld): Errands {
     }
     const e = book.now ? CARRIES.find((c) => c.id === book.now!.id) : undefined;
     if (e) carry(e, dt, own);
-    else if (book.now?.id === "cap") book.now.secs += dt;
+    else if (book.now) book.now.secs += dt;
     if (roofs.length > 0) mind(dt, own);
     pose(own);
     pelle.step(dt, own);
@@ -781,6 +799,7 @@ export function createErrands(w: ErrandWorld): Errands {
     look -= dt;
     if (look <= 0) {
       look = HARD.every;
+      foothold();
       watchCrate();
       callOut();
       if (pelle.racer) elsewhere.add(PELLE.voice);
@@ -800,6 +819,12 @@ export function createErrands(w: ErrandWorld): Errands {
     if (stale && rest > 2) keep();
   }
 
+  // Nobody gets to her under the sea or in a wall, and there are books that say she is there.
+  if (book.cat) {
+    const p = perch(book.cat.p);
+    const walled = p !== null && AROUND.some((d) => solid.ray([p[0], p[1] + 0.9, p[2]], d, 0.25, hit));
+    book.cat = p && !walled ? { p, yaw: book.cat.yaw } : null;
+  }
   // A new visit is a new day, when the last one was long enough.
   if (book.since >= ERRANDS.rested) morning();
   line = told();
@@ -808,7 +833,11 @@ export function createErrands(w: ErrandWorld): Errands {
     offers,
     talk,
     step,
-    keep,
+    // The page may go now: what goes on all the time, and is written down only now and then, is written down as it stands.
+    keep() {
+      stale ||= book.now !== null || book.later.length > 0;
+      keep();
+    },
     get line() {
       return line;
     },

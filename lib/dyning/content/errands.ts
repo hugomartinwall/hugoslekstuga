@@ -229,7 +229,10 @@ export type Find = {
 /** Which way is up on board: she leans. */
 export const ABOARD_UP: V3 = [-0.11, 0.978, -0.177];
 
-export const CAP: Wish & { line: string; home: string; pay: number; each: number; give: string; thanks: string; finds: readonly Find[]; later: readonly [Who, string]; forgot: readonly [Who, string] } = {
+/** What is given back at a door where nobody may be: what the key says then, what the note there says, and who writes when it has been found. */
+type Left = { leave: string; note: string; found: readonly [Who, string] };
+
+export const CAP: Wish & Left & { line: string; home: string; pay: number; each: number; give: string; thanks: string; finds: readonly Find[]; later: readonly [Who, string]; forgot: readonly [Who, string] } = {
   id: "cap", who: "blom", voice: "Kapten Blom", dye: dyeOf("blom"), from: "prata-kapten", after: 2,
   call: "You have a board. I have a question.",
   wish: "It is windy up here without a cap. I know where it is, too.",
@@ -240,6 +243,8 @@ export const CAP: Wish & { line: string; home: string; pay: number; each: number
   pay: 240,
   each: 40,
   give: "Give him the cap",
+  leave: "Hang up the cap",
+  note: "Back soon. Hang it on the bench. The money is under the stone.",
   thanks: "It fits. So it was not the cap that had shrunk.",
   finds: [
     { id: "cap", model: "cap", p: [307.9, 7.2, 355.59], yaw: 2.06, take: "Take the captain's cap", said: "It hangs on the wheel. Of course it does.", back: "" },
@@ -248,6 +253,7 @@ export const CAP: Wish & { line: string; home: string; pay: number; each: number
     { id: "duck", model: "duck", p: [302.68, 5.33, 355.94], yaw: -0.4, take: "Take the rubber duck", said: "A rubber duck. The only one who stayed on board.", back: "And the duck. I always said that he would make it." },
   ],
   later: ["blom", "I have a cap again. People have started asking me about the weather."],
+  found: ["blom", "My cap hung on the bench. It fits. So it was not the cap that had shrunk."],
   forgot: ["blom", "The cap can stay where it is. It has the better view."],
 };
 
@@ -256,13 +262,16 @@ export const CAP: Wish & { line: string; home: string; pay: number; each: number
 /** Where she may be sitting: always at an edge one sees from the street, always within two steps of where one can run (the route Taken, and the one up the bell tower). `where` is how one says it. */
 export type Roof = { p: V3; yaw: number; where: string };
 
-export const CAT: Wish & { line: string; home: string; pay: number; lift: string; lifted: string; huff: string; fell: string; wet: string; give: string; thanks: ByLeft; roofs: readonly Roof[]; later: readonly [Who, string]; forgot: readonly [Who, string] } = {
+export const CAT: Wish & Left & { line: string; left: string; waits: string; home: string; pay: number; lift: string; lifted: string; huff: string; fell: string; wet: string; give: string; thanks: ByLeft; roofs: readonly Roof[]; later: readonly [Who, string]; forgot: readonly [Who, string] } = {
   id: "cat", who: "maja", voice: "Tvätt-Maja", dye: dyeOf("maja"), from: "prata-tvatt", after: 0,
   call: "Have you seen a cat? Grey. Cream in front. Looks disappointed.",
   wish: "Skorpan is on a roof again. She can get down. She wants to be fetched.",
   ask: ["Skorpan is on a roof again. She can get down. She wants to be fetched.", "She is up there again. I think she likes the lift."],
   where: "Somebody has seen her {where}.",
   line: "Skorpan is on a roof",
+  /** When she has got out of his bag on the way: under the map, and said by Maja. */
+  left: "Skorpan is where you left her",
+  waits: "She is where you left her. She can walk. She has decided not to.",
   home: "Skorpan to Tvätt-Maja",
   pay: 150,
   lift: "Sit down with Skorpan",
@@ -271,6 +280,8 @@ export const CAT: Wish & { line: string; home: string; pay: number; lift: string
   fell: "Skorpan gets out, to walk for a bit.",
   wet: "Skorpan stays ashore. She has read about water.",
   give: "Let Skorpan out",
+  leave: "Let Skorpan out here",
+  note: "Back soon. Let her out. She lives here. The money is under the stone.",
   thanks: [
     [1, "There you are. And who is this you have brought?"],
     [0, "There you are. She says you fell. She says it was not her."],
@@ -287,6 +298,7 @@ export const CAT: Wish & { line: string; home: string; pay: number; lift: string
     { p: [65.53, 12.36, -105.67], yaw: 1.18, where: "up by the telescope" },
   ],
   later: ["maja", "Skorpan is home. She found the service adequate."],
+  found: ["maja", "Somebody let Skorpan out at my door. She is pretending she walked."],
   forgot: ["maja", "Skorpan came home by herself. She has not said a word about it."],
 };
 
