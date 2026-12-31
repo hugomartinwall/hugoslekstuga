@@ -41,8 +41,10 @@ import json
 import math
 import os
 import random
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 import bpy  # first: it brings bmesh and mathutils with it
@@ -877,17 +879,23 @@ class Module:
         e = e * 255 + np.random.default_rng(1).uniform(-0.5, 0.5, e.shape[:2])[..., None] * 0.9
         q = (np.clip(e, 0, 255) + 0.5).astype(np.uint8)
         im = Image.fromarray(q, "RGB") if group == "lamp" else Image.fromarray(q.mean(axis=2).astype(np.uint8), "L").convert("RGB")
-        os.makedirs(PUBLIC, exist_ok=True)
-        im.save(os.path.join(PUBLIC, f"{self.name}_{group}.webp"), quality=90, method=6)
+        im.save(self._waiting(f"{self.name}_{group}.webp"), quality=90, method=6)
         s = im.resize((im.width // 2, im.height // 2), Image.LANCZOS)
-        s.save(os.path.join(PUBLIC, f"{self.name}_{group}.s.webp"), quality=86, method=6)
+        s.save(self._waiting(f"{self.name}_{group}.s.webp"), quality=86, method=6)
+
+    def _waiting(self, file):
+        """A room is delivered whole, by export(): new light on the old model
+        is a room in pieces, and a bake takes minutes."""
+        if not getattr(self, "_shed", None):
+            self._shed = tempfile.mkdtemp(prefix=f"house_{self.name}_")
+        return os.path.join(self._shed, file)
 
     # ------------------------------------------------------ export
 
     def export(self):
         os.makedirs(PUBLIC, exist_ok=True)
         os.makedirs(DATA, exist_ok=True)
-        raw = os.path.join(PUBLIC, f"{self.name}.raw.glb")
+        raw = self._waiting(f"{self.name}.raw.glb")
         bpy.ops.object.select_all(action="DESELECT")
         for o in self.objects:
             o.select_set(True)
@@ -917,11 +925,17 @@ class Module:
         data = dict(name=self.name, maps=maps, anchors=self.anchors,
                     parts={p.name: dict(baked=p.baked, at=[round(c, 4) for c in p.origin]) for p in self.parts.values() if p.faces},
                     materials=mats)
-        json.dump(data, open(js, "w"), indent=1)
-        r = subprocess.run(["node", os.path.join(HERE, "pack.mjs"), raw, os.path.join(PUBLIC, f"{self.name}.glb")], capture_output=True, text=True)
+        r = subprocess.run(["node", os.path.join(HERE, "pack.mjs"), raw, self._waiting(f"{self.name}.glb")], capture_output=True, text=True)
         print(r.stdout.strip() or r.stderr[-1500:])
-        if r.returncode == 0:
-            os.remove(raw)
+        if r.returncode:
+            sys.exit(f"[{self.name}] was not packed; what was baked is in {self._shed}")
+        os.remove(raw)
+        for f in os.listdir(self._shed):
+            shutil.move(os.path.join(self._shed, f), os.path.join(PUBLIC, f))
+        os.rmdir(self._shed)
+        self._shed = None
+        with open(js, "w") as f:
+            json.dump(data, f, indent=1)
 
     def finish(self):
         a = sys.argv[1:]
