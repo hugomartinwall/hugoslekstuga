@@ -8,19 +8,23 @@
  * comes the shower, which is not a house but has no other home.
  */
 import * as THREE from "three";
-import { BUILDINGS, FALL, SOLIDS, type Put, type Solid } from "../content/places";
+import { BUILDINGS, FALL, LIGHT, SOLIDS, type Put, type Solid } from "../content/places";
 import type { World } from "../sea/field";
 import { createSea, makeWater, type Sea } from "../sea/sea";
 import type { Light, QualityTier } from "../types";
 import { AIR_GLSL, air, dress } from "./light";
 import { WIND, plantingWork, type Planting } from "./planting";
-import { SEABED_UNIFORMS, atOnce, dice, inPieces, noise, ramp, type Work } from "./seabed";
-import { SHADE, SHADE_GLSL, surveyOf, terrainWork, type Survey, type Terrain } from "./terrain";
+import { SEABED_UNIFORMS, dice, inPieces, noise, ramp, type Work } from "./seabed";
+import { SHADE, SHADE_GLSL, surveyOf, terrainWork, type Terrain } from "./terrain";
 
 export type Island = {
   group: THREE.Group;
+  /** The earth itself and what grows on it: for what they are told later (photographs, where the houses stand). */
+  readonly ground: Terrain;
+  readonly plants: Planting;
   /** Once a frame, after the camera has been moved (and its matrices with it). `time` is the sea's own. */
-  update(camera: THREE.PerspectiveCamera, light: Light, time: number, dt: number): void;
+  /** `beside`: triangles in the picture that are not the island's own: the plants take what is left. */
+  update(camera: THREE.PerspectiveCamera, light: Light, time: number, dt: number, beside?: number): void;
   setQuality(q: QualityTier): void;
   /** Round things in the water that a rider bumps into. */
   solids: Solid[];
@@ -31,13 +35,10 @@ export type Island = {
 
 export type IslandOptions = { world: World; flora: { scene: THREE.Group }; places: { scene: THREE.Group }; quality: QualityTier };
 
-/** The whole island, now. It takes two or three seconds, and the page stands still meanwhile. */
-export const createIsland = (opts: IslandOptions): Island => atOnce(islandWork(opts));
-
 /**
- * The same island, a few milliseconds at a time, with a `breath` between
- * (a turn of the event loop, or the next frame), so that whatever is
- * moving on the page goes on moving.
+ * The whole island: two or three seconds of work, a few milliseconds at a
+ * time, with a `breath` between (a turn of the event loop, or the next
+ * frame), so that whatever is moving on the page goes on moving.
  */
 export const buildIsland = (opts: IslandOptions, breath: () => Promise<unknown>, ms = 8): Promise<Island> => inPieces(islandWork(opts), breath, ms);
 
@@ -52,13 +53,15 @@ function* islandWork(opts: IslandOptions): Work<Island> {
   group.add(ground.mesh, plants.group, houses.group, shower.group);
   return {
     group,
+    ground,
+    plants,
     stats: { ground: ground.stats, plants: plants.stats, buildings: houses.stats },
-    update(camera, light, time, dt) {
+    update(camera, light, time, dt, beside = 0) {
       ground.update(camera, light, time);
       houses.update(camera, light, time, dt);
       shower.update(camera, time);
       // Last, so that they know what there is room for.
-      plants.update(camera, ground.stats.triangles + houses.stats.triangles);
+      plants.update(camera, ground.stats.triangles + houses.stats.triangles + beside);
     },
     setQuality(q) {
       plants.setQuality(q);
@@ -473,7 +476,7 @@ const TIERS: Record<QualityTier, HouseTier> = {
 /** Houses closer together than this go into one draw call, m. */
 const SQUARE = 58;
 /** What bobs: half its length and half its width, m, and how fast it answers the water, 1/s. */
-const HULLS: Record<string, readonly [number, number, number]> = { boat: [2.6, 0.9, 5], canoe: [2.9, 0.8, 7], buoy: [1.1, 1.1, 6] };
+const HULLS: Record<string, readonly [number, number, number]> = { buoy: [1.1, 1.1, 6] };
 
 type Drawn = { mesh: THREE.Mesh<THREE.InstancedBufferGeometry>; at: THREE.InstancedBufferAttribute; turn: THREE.InstancedBufferAttribute; tris: number };
 type Afloat = { put: Put; x: number; y: number; z: number; turn: THREE.Quaternion; awake: boolean };
@@ -488,27 +491,9 @@ export type Buildings = {
   dispose(): void;
 };
 
-function placed(p: Put, s: Survey, out: THREE.Matrix4): THREE.Matrix4 {
-  const ground = p.on === "ground" || p.on === "hung" ? s.groundAt(p.x, p.z) : 0;
-  const y = ground + (p.y ?? 0);
+function placed(p: Put, out: THREE.Matrix4): THREE.Matrix4 {
   const k = p.scale ?? 1;
-  if (p.to) {
-    // Hung between two things: as long as the way is.
-    const [x1, z1] = p.to;
-    const dx = x1 - p.x;
-    const dz = z1 - p.z;
-    const dy = p.on === "hung" ? s.groundAt(x1, z1) - ground : 0;
-    const e = new THREE.Euler(0, Math.atan2(-dz, dx), Math.atan2(dy, Math.hypot(dx, dz)), "YZX");
-    return out.compose(new THREE.Vector3(p.x, y, p.z), new THREE.Quaternion().setFromEuler(e), new THREE.Vector3(Math.hypot(dx, dy, dz) / 6, k, k));
-  }
-  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-(p.tilt ?? 0), p.yaw, 0, "YXZ"));
-  if (p.on === "ground" && p.node === "canoe") {
-    // Pulled up on the sand it lies as the sand does.
-    const e = 1.5;
-    const up = new THREE.Vector3(s.groundAt(p.x - e, p.z) - s.groundAt(p.x + e, p.z), 2 * e, s.groundAt(p.x, p.z - e) - s.groundAt(p.x, p.z + e)).normalize();
-    q.premultiply(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), up));
-  }
-  return out.compose(new THREE.Vector3(p.x, y, p.z), q, new THREE.Vector3(k, k, k));
+  return out.compose(new THREE.Vector3(p.x, 0, p.z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, p.yaw, 0)), new THREE.Vector3(k, k, k));
 }
 
 /** How high the water over (x, z) is. It is carried sideways too: look once where it is, then where what is here came from. */
@@ -519,8 +504,6 @@ function levelOf(sea: Sea): (x: number, z: number, t: number) => number {
     return sea.at(2 * x - a.x, 2 * z - a.z, t, water).y;
   };
 }
-
-export const createBuildings = (world: World, places: THREE.Object3D, quality: QualityTier): Buildings => atOnce(buildingsWork(world, places, quality));
 
 function* buildingsWork(world: World, places: THREE.Object3D, quality: QualityTier): Work<Buildings> {
   const survey = surveyOf(world);
@@ -622,10 +605,10 @@ function* buildingsWork(world: World, places: THREE.Object3D, quality: QualityTi
   }
   const lampsOf = (p: Put, m: THREE.Matrix4) => (mouldFor(p.node, 0)?.lamps ?? []).map((l) => l.clone().applyMatrix4(m));
   for (const [key, puts] of squares) {
-    const mine = puts.map((p) => ({ p, at: placed(p, survey, new THREE.Matrix4()) }));
+    const mine = puts.map((p) => ({ p, at: placed(p, new THREE.Matrix4()) }));
     const lit = mine.flatMap(({ p, at }) => {
       const all = lampsOf(p, at);
-      for (const l of all) lamps.push({ at: l, size: p.node === "lighthouse" && l.y - at.elements[13] > 9 ? -5 : 1.5 });
+      for (const l of all) lamps.push({ at: l, size: 1.5 });
       return all;
     });
     const geos: THREE.InstancedBufferGeometry[] = [];
@@ -639,7 +622,9 @@ function* buildingsWork(world: World, places: THREE.Object3D, quality: QualityTi
     const ball = geos[0].boundingSphere!.clone();
     chunks.push({ ball, lods: geos.map((g, i) => drawn(g, 1, `buildings:${key}_lod${i}`)), afloat: [] });
   }
-  for (const l of lamps) if (l.size < 0) uniforms.uFrom.value.copy(l.at);
+  // The light itself: the house round it came with the island, its beam is made here. (Below nought: a lamp that looks round.)
+  uniforms.uFrom.value.set(LIGHT.x, LIGHT.y, LIGHT.z);
+  lamps.push({ at: uniforms.uFrom.value.clone(), size: -5 });
 
   // ---------------- what floats: one by one, or five buoys would be drawn when one is in view
   const still = new THREE.Matrix4();

@@ -12,14 +12,23 @@
  * each stands is in a texture; what is sent each frame is only the list of
  * numbers of those in view. A plant near the edge between two levels is in
  * both lists, and each draws the pixels the other leaves out.
+ *
+ * Now that somebody walks here: nothing with a trunk stands where the ground
+ * was cleared (survey.clear), in a meadow, on a path or in a wall, there are
+ * single trees everywhere under the knots of treetops, and when the close
+ * models have come (near.v1.glb) they take the place of the finest level.
  */
 import * as THREE from "three";
-import { BUILDINGS, FALL, PLACES, SOLIDS } from "../content/places";
+import { FALL, LIGHT, PLACES, SOLIDS } from "../content/places";
+import type { Land } from "../land/format";
 import type { World } from "../sea/field";
 import type { QualityTier } from "../types";
 import { dress } from "./light";
 import { SEABED_UNIFORMS, atOnce, dice, fbm, ramp, type Work } from "./seabed";
-import { FOREST, LAND, SHADE, SHADE_GLSL, STONE, STONE_GLSL, WOOD_GLSL, reliefTexture, surveyWork, type Survey } from "./terrain";
+import { castOf } from "./shade";
+import {
+  CAST, CAST_GLSL, FOREST, LAND, SHADE, SHADE_GLSL, STONE, STONE_GLSL, SURF, SURF_GLSL, THROUGH_GLSL, TRUNKS, UNDER_GLSL, WOOD_GLSL, ZONE, barenessAt, meadowAt, onFoot, readWays, reliefTexture, surveyWork, waysOf, type Survey,
+} from "./terrain";
 
 // ---------------------------------------------------------------- the kinds
 
@@ -48,6 +57,18 @@ type Kind = {
   leaves?: readonly [number, number];
   /** Takes the forest's colours (WOOD_GLSL) instead of quite its own. */
   wood?: number;
+  /** Close by near.ts has better ones: these begin where its ring ends. */
+  yields?: boolean;
+};
+
+/** Its stem at breast height, m, by model, and whether he can climb it (palms). Whoever is not in here is low, or a stone. */
+const STEMS: Partial<Record<string, readonly [radius: number, palm: boolean]>> = {
+  palm_a: [0.20, true], palm_b: [0.20, true], palm_c: [0.19, true], tree_a: [0.46, false], tree_b: [0.50, false], tree_c: [0.38, false], flamboyant: [0.44, false], pandanus: [0.32, false],
+};
+
+/** The foot of what has a trunk, by model: how far out its roots reach, and how far down they go by themselves, m. */
+const FEET: Partial<Record<string, readonly [wide: number, deep: number]>> = {
+  palm_a: [0.5, 0.7], palm_b: [0.5, 0.7], palm_c: [0.5, 0.6], tree_a: [1.3, 0.55], tree_b: [1.4, 0.55], tree_c: [1.05, 0.55], flamboyant: [1.2, 0.55], pandanus: [0.6, 0.35],
 };
 
 /** Trees and what grows under them. */
@@ -71,10 +92,10 @@ const KINDS = [
   { id: "near_c", node: "tree_c", reach: [28, 125], end: 175, meets: true, sway: 0.32, tall: 9.5, shade: [0, 0], ...T },
   { id: "flamboyant", node: "flamboyant", stuff: "leaf", reach: [42, 190], end: 1500, sway: 0.3, tall: 7.8, shade: [7, 0.7], lean: 0.3, leaves: [1, 7] },
   { id: "pandanus", node: "pandanus", stuff: "leaf", reach: [30], end: 370, sway: 0.26, tall: 5, shade: [2.4, 0.5], lean: 0 },
-  { id: "bush", node: "bush", stuff: "leaf", reach: [22], end: 330, sway: 0.13, tall: 1.5, shade: [1.8, 0.6], lean: 0.7, leaves: [0.9, 3.1], wood: 0.45 },
-  { id: "hibiscus", node: "hibiscus", stuff: "leaf", reach: [22], end: 330, sway: 0.13, tall: 2, shade: [1.6, 0.6], lean: 0.7, leaves: [0.7, 2.9] },
-  { id: "fern", node: "fern", stuff: "leaf", reach: [], end: 72, sway: 0.1, tall: 0.8, shade: [1.3, 0.35], lean: 0.8 },
-  { id: "grass", node: "grass", stuff: "leaf", reach: [], end: 78, sway: 0.13, tall: 0.6, shade: [0, 0], lean: 0.9 },
+  { id: "bush", node: "bush", stuff: "leaf", reach: [22, 74], end: 330, sway: 0.13, tall: 1.5, shade: [1.8, 0.6], lean: 0.7, leaves: [0.9, 3.1], wood: 0.45 },
+  { id: "hibiscus", node: "hibiscus", stuff: "leaf", reach: [22, 80], end: 330, sway: 0.13, tall: 2, shade: [1.6, 0.6], lean: 0.7, leaves: [0.7, 2.9] },
+  { id: "fern", node: "fern", stuff: "leaf", reach: [], end: 72, sway: 0.1, tall: 0.8, shade: [1.3, 0.35], lean: 0.8, yields: true },
+  { id: "grass", node: "grass", stuff: "leaf", reach: [], end: 78, sway: 0.13, tall: 0.6, shade: [0, 0], lean: 0.9, yields: true },
   { id: "canopy_a", node: "canopy_a", tall: 8.6, ...C },
   { id: "canopy_b", node: "canopy_b", tall: 10.9, ...C },
   { id: "canopy_c", node: "canopy_c", tall: 6.8, ...C },
@@ -98,8 +119,9 @@ type Id = (typeof KINDS)[number]["id"];
 const indexOf = new Map<string, number>(KINDS.map((k, i) => [k.id, i]));
 
 type Tier = {
-  /** Triangles in view at most, the ground and the houses with them. */
+  /** Triangles in view at most, the ground with them: from the water, and while he walks (there are houses then, and grass, and what is far off stands behind what is near). */
   most: number;
+  foot: number;
   /** Shares of the distances in KINDS: where the detail changes, and where things end. */
   reach: number;
   end: number;
@@ -111,12 +133,31 @@ type Tier = {
   small: number;
   /** Two levels cross with a fine screen of pixels, or simply change over. */
   screen: boolean;
+  /** How far round him each leaf throws its own shadow, m; further off (as far as shade.ts looks) a crown does as a whole. 0: nobody does, and the ground paints them. */
+  throws: number;
 };
 const TIERS: Record<QualityTier, Tier> = {
-  high: { most: 880_000, reach: 1, end: 1, first: 0, wood: [980, 1360], small: 1, screen: true },
-  medium: { most: 385_000, reach: 0.66, end: 0.8, first: 0, wood: [540, 780], small: 0.7, screen: true },
-  low: { most: 142_000, reach: 0.5, end: 0.62, first: 1, wood: [300, 450], small: 0.4, screen: false },
+  high: { most: 880_000, foot: 460_000, reach: 1, end: 1, first: 0, wood: [980, 1360], small: 1, screen: true, throws: 25 },
+  medium: { most: 385_000, foot: 300_000, reach: 0.66, end: 0.8, first: 0, wood: [540, 780], small: 0.7, screen: true, throws: 15 },
+  low: { most: 142_000, foot: 112_000, reach: 0.5, end: 0.62, first: 1, wood: [300, 450], small: 0.4, screen: false, throws: 0 },
 };
+
+
+/** Where he is (x, y, z of his chest; w 1) while he is on land: leaves between him and the eye step aside. near.ts keeps it. */
+export const SIGHT = { uMan: { value: new THREE.Vector4(0, 0, 0, 0) } };
+/**
+ *   float dySight(vec3 P)
+ * 0 where a leaf may be seen, 1 where it would be in the way: right in front of the eye, or on the line from there to him.
+ * Needs uEye declared before it.
+ */
+export const SIGHT_GLSL = /* glsl */ `
+uniform vec4 uMan;
+float dySight(vec3 P) {
+  vec3 v = P - uEye; float gone = 1.0 - smoothstep(0.7, 2.1, length(v));
+  if (uMan.w > 0.5) { vec3 to = uMan.xyz - uEye; float l = max(length(to), 0.01); to /= l; float t = dot(v, to); gone = max(gone, (1.0 - smoothstep(0.45, 1.05, length(v - to * t))) * step(0.0, t) * (1.0 - smoothstep(l - 1.2, l - 0.5, t))); }
+  return gone;
+}
+`;
 
 /** One wind for everything that moves: which way (x, z), how hard 0..1.6. The trades, out of the north-east, as in spray.ts. */
 export const WIND = { uWind: { value: new THREE.Vector4(-Math.SQRT1_2, Math.SQRT1_2, 1, 0) } };
@@ -174,7 +215,7 @@ function inward(s: Survey): Float32Array {
 }
 
 /** Where the trees of a knot stand, m from its middle. */
-const KNOT = [[0.3, 0.6], [-5.0, 3.1], [4.8, -3.2], [-3.4, -5.2]] as const;
+const KNOT = [[0.6, 4.6], [-4.7, -2.6], [4.9, -3.4]] as const;
 
 const TRE = PLACES.find((p) => p.id === "tre-palmer");
 
@@ -203,7 +244,22 @@ function* scatter(s: Survey): Work<number[]> {
     const e = 5;
     const gx = (s.groundAt(x + e, z) - s.groundAt(x - e, z)) / (2 * e);
     const gz = (s.groundAt(x, z + e) - s.groundAt(x, z - e)) / (2 * e);
-    out.push(k, x, (o.y ?? s.groundAt(x, z)) - (o.sink ?? 0), z, o.s ?? 1, o.yaw ?? r() * TAU, gx, gz, r(), Math.min(1, Math.max(0, o.hue ?? hueAt(x, z))), o.shut ?? 0, o.rank ?? r());
+    const size = o.s ?? 1;
+    const here = o.y ?? s.groundAt(x, z);
+    let y = here - (o.sink ?? 0);
+    // On a hillside the ground falls away under the roots on one side, and there a tree stood on its toes with daylight
+    // under it. It goes as deep as it takes, or as deep as it can without its lowest boughs lying on the ground.
+    const { node, lean } = KINDS[k];
+    const foot = o.y === undefined ? FEET[node] : undefined;
+    if (foot) {
+      for (let i = 0; i < 8; i++) {
+        const dx = foot[0] * size * Math.cos((i * Math.PI) / 4);
+        const dz = foot[0] * size * Math.sin((i * Math.PI) / 4);
+        y = Math.min(y, s.groundAt(x + dx, z + dz) - lean * (gx * dx + gz * dz) + foot[1] * size - 0.03);
+      }
+      y = Math.max(y, here - 2.6 * size);
+    }
+    out.push(k, x, y, z, size, o.yaw ?? r() * TAU, gx, gz, r(), Math.min(1, Math.max(0, o.hue ?? hueAt(x, z))), o.shut ?? 0, o.rank ?? r());
   };
   const pick = <T>(from: readonly (readonly [T, number])[]): T => {
     let q = r() * from.reduce((a, b) => a + b[1], 0);
@@ -259,9 +315,11 @@ function* scatter(s: Survey): Work<number[]> {
   };
   const islet = (x: number, z: number) => x > 60 && z > 60;
   const nearTre = (x: number, z: number) => TRE !== undefined && Math.hypot(x - TRE.x, z - TRE.z) < TRE.r;
-  const lit = BUILDINGS.filter((b) => b.on === "ground" && b.node !== "canoe");
+  // His own house and the light have stood here longest: the forest grew round them.
+  const HOME = { x: -68, z: -45, yaw: (6 * Math.PI) / 180 };
+  const lit = [{ ...HOME, room: 5.5 }, { ...LIGHT, room: 9 }];
   /** Room for the houses: nothing on them, and nothing tall right in front of a door. */
-  const clear = (x: number, z: number, room: number) => lit.every((b) => Math.hypot(x - b.x, z - b.z) > (b.node === "lighthouse" ? 9 : 5.5) + room) && dry(x, z, room);
+  const clear = (x: number, z: number, room: number) => lit.every((b) => Math.hypot(x - b.x, z - b.z) > b.room + room) && dry(x, z, room);
   /** Nothing stands in the stream, nor in front of the shower. */
   const dry = (x: number, z: number, room: number): boolean => {
     if (Math.abs(x - FALL.x) > 60 || z > FALL.top.z + 12 || z < FALL.z - 20) return true;
@@ -288,9 +346,9 @@ function* scatter(s: Survey): Work<number[]> {
     }
   }
 
-  // By the shack: somebody has a garden.
-  for (const b of BUILDINGS) {
-    if (b.node !== "shack") continue;
+  // By his house: somebody before him had a garden.
+  {
+    const b = HOME;
     r = dice(17);
     const c = Math.cos(b.yaw);
     const n = Math.sin(b.yaw);
@@ -314,8 +372,8 @@ function* scatter(s: Survey): Work<number[]> {
   }
 
   // By the light: two palms that have given in to the wind, and one that stands on the other side of the door.
-  for (const b of BUILDINGS) {
-    if (b.node !== "lighthouse") continue;
+  {
+    const b = LIGHT;
     r = dice(19);
     for (const [dx, dz, node, size, yaw] of [
       [12.5, 5.5, "palm_a", 0.86, -0.7],
@@ -337,10 +395,9 @@ function* scatter(s: Survey): Work<number[]> {
     }
   }
 
-  // The shower: columns for it to come over, with higher ones to both sides, and green that leans out to look.
+  // The shower: its face, with the cave behind the water, is a model of its own. Here only the columns on both sides of it, and green that leans out to look.
   for (const [dx, dz, node, size, yaw] of [
-    [1.3, -1.9, "cliff_b", 0.87, 0], [-11, -0.9, "cliff_a", 0.76, -0.22], [11.8, -0.7, "cliff_a", 0.71, 0.28],
-    [-24, 4.5, "cliff_b", 0.62, -0.6], [25.5, 5, "cliff_b", 0.6, 0.6], [-35, 9.5, "cliff_a", 0.4, -0.8], [36, 10, "cliff_a", 0.42, 0.8],
+    [-35, 9.5, "cliff_a", 0.4, -0.8], [36, 10, "cliff_a", 0.42, 0.8],
   ] as const) put(node, FALL.x + dx, FALL.z + dz, { s: size, yaw: Math.PI + yaw, y: -1.7 });
   r = dice(29);
   for (const [dx, dz, node, size, yaw] of [
@@ -351,8 +408,6 @@ function* scatter(s: Survey): Work<number[]> {
     tall.take(FALL.x + dx, FALL.z + dz, 3);
     put(node, FALL.x + dx, FALL.z + dz, { s: size, yaw: Math.PI + yaw, sink: 0.15 });
   }
-  for (const [dx, dz, node, size] of [[-6.4, -2.6, "rock_c", 0.8], [-8.6, -0.4, "rock_a", 1.3], [7.2, -1.8, "rock_b", 1.5], [9.6, 0.4, "rock_c", 1.0], [4.9, -0.2, "rock_d", 1.1]] as const)
-    put(node, FALL.x + dx, FALL.z + dz, { s: size, y: -0.5 });
 
   /** How high a sheaf of columns can stand here with its whole foot in the hill. Where a column stops in the air it shows a black sole. */
   const footing = (b: boolean, x: number, z: number, size: number, yaw: number): number => {
@@ -447,7 +502,7 @@ function* scatter(s: Survey): Work<number[]> {
     const deep = deepAt(x, z);
     if (deep < 2 || deep > (y > 12 ? 160 : 26) || s.read(s.rock, x, z) > 0.4 || nearTre(x, z) || !clear(x, z, 8)) return;
     if (r() > 0.13 || s.slopeAt(x, z) > 0.8) return;
-    if (tall.take(x, z, 11)) put("flamboyant", x, z, { s: 0.85 + 0.35 * r(), sink: deep > 24 ? -1.2 : 0.3 });
+    if (tall.take(x, z, 11)) put("flamboyant", x, z, { s: (0.85 + 0.35 * r()) * (deep > 24 ? 1.16 : 1), sink: 0.3 });
   });
 
   // Trees behind the hedge. Further in nobody sees a trunk, and knots of treetops do.
@@ -461,7 +516,7 @@ function* scatter(s: Survey): Work<number[]> {
     if (!tall.take(x, z, (small ? 5.4 : 7.4) + 1.8 * r())) return;
     const node = pick<Id>([["tree_a", 0.38], ["tree_c", 0.36], ["tree_b", small ? 0 : 0.16 + 0.2 * ramp(8, 22, deep)]]);
     // Low at the edge, taller behind: the forest comes down to the beach like a wave.
-    const size = (0.62 + 0.42 * ramp(2, 20, deep)) * (0.86 + 0.34 * r()) * (small ? 0.72 : 1);
+    const size = (0.66 + 0.42 * ramp(2, 16, deep)) * (0.86 + 0.34 * r()) * (small ? 0.72 : 1);
     put(node, x, z, { s: size, sink: 0.3, shut: 0.15 + 0.75 * ramp(5, 22, deep), rank: 0.4 * r() });
     void y;
   });
@@ -482,13 +537,20 @@ function* scatter(s: Survey): Work<number[]> {
     const yaw = r() * TAU;
     const hue = hueAt(x, z);
     put(node, x, z, { s: size, yaw, sink: 1.4 * size, shut: 0.3 + 0.3 * r(), rank: 0.3 * r(), hue });
-    // Where a board can come near, three trees stand ready in the same spot.
-    if (s.shoreAt(x, z) > 205) return;
+    // Close by, single trees stand ready in the same spot. Those far from the sea throw dice of their own: they came later,
+    // and nothing else was to move for them.
+    const usual = r;
+    if (s.shoreAt(x, z) > 205) r = dice(Math.abs(Math.round(x * 13) * 31 + Math.round(z * 13)));
     for (const [dx, dz] of KNOT) {
       const a = Math.cos(yaw) * dx + Math.sin(yaw) * dz + 1.6 * (r() - 0.5);
       const b = Math.cos(yaw) * dz - Math.sin(yaw) * dx + 1.6 * (r() - 0.5);
-      put(pick<Id>([["near_a", 0.44], ["near_c", 0.42], ["near_b", 0.14]]), x + a * size, z + b * size, { s: size * (0.62 + 0.26 * r()), sink: 0.5, shut: 0.55 + 0.35 * r(), rank: 0.3 * r(), hue: hue + 0.2 * (r() - 0.5) });
+      // He walks under them: the lowest boughs hang over his head, but for the ones the wind has kept small up on the ridge.
+      const grown = size * (0.62 + 0.26 * r());
+      const node_ = pick<Id>([["near_a", 0.44], ["near_c", 0.42], ["near_b", 0.14]]);
+      const least = node_ === "near_b" ? 0.66 : 0.92;
+      put(node_, x + a * size, z + b * size, { s: grown + Math.max(0, least + 0.34 * grown - grown) * ramp(230, 120, y), sink: 0.3, shut: 0.55 + 0.35 * r(), rank: 0.3 * r(), hue: hue + 0.2 * (r() - 0.5) });
     }
+    r = usual;
   });
 
   // What stands head and shoulders over the rest: giants, and palms along the ridges.
@@ -498,7 +560,7 @@ function* scatter(s: Survey): Work<number[]> {
     const e = 16;
     const ridge = y - (s.groundAt(x + e, z) + s.groundAt(x - e, z) + s.groundAt(x, z + e) + s.groundAt(x, z - e)) / 4;
     const palms = fbm(x / 90 + 31, z / 90 + 12, 3) + 0.16 * ramp(0, 3, ridge) - 0.4 * ramp(110, 200, y);
-    if (r() < 0.06 + 0.6 * ramp(0.05, 0.35, palms)) put(r() < 0.7 ? "hill_a" : "hill_b", x, z, { s: 0.92 + 0.3 * r(), sink: -2.2, shut: 0.5, rank: 0.5 * r() });
+    if (r() < 0.06 + 0.6 * ramp(0.05, 0.35, palms)) put(r() < 0.7 ? "hill_a" : "hill_b", x, z, { s: 1.06 + 0.32 * r(), sink: 0.15, shut: 0.5, rank: 0.5 * r() });
     else if (r() < 0.3) put("tree_b", x, z, { s: 0.95 + 0.35 * r(), sink: 1, shut: 0.6, rank: 0.5 * r() });
   });
 
@@ -614,6 +676,34 @@ function* scatter(s: Survey): Work<number[]> {
     if (low.take(x, z, 2.6)) put(r() < 0.5 ? "coral_a" : "coral_b", x, z, { s: Math.min(1.3, -y * 0.45) * (0.5 + 0.7 * r()), sink: 0.15 });
   });
   return out;
+}
+
+/**
+ * Does it stay, where people have cleared the ground? What was planted before
+ * they came is gone through again at the end, so the rest of the island is
+ * the same as it was. luck: a number of its own, 0..1.
+ */
+function stays(s: Survey, k: Kind, x: number, z: number, size: number, luck: number): boolean {
+  const stem = STEMS[k.node];
+  const knot = k.node.startsWith("canopy");
+  // The shower's face is a model of its own: a bank or a rock of ours in it comes up through the floor of its cave.
+  if (/^(bank|rock)/.test(k.id) && Math.abs(x - FALL.x - 4) < 34 && z > FALL.z - 12 && z < FALL.z + 22) return false;
+  if (k.stuff === "coral" || k.node.startsWith("cliff")) return true;
+  const room = knot ? 3.6 * size : stem ? 2 : 1;
+  let clear = s.read(s.clear, x, z);
+  for (let a = 0; a < 6; a++) clear = Math.max(clear, s.read(s.clear, x + Math.sin(a * 1.0472) * room, z + Math.cos(a * 1.0472) * room));
+  if (k.stuff === "rock") return clear < 0.6;
+  const open = meadowAt(x, z);
+  if (knot) return clear < 0.66 && open < 0.5;
+  if (stem) {
+    const [, palm] = stem;
+    if (clear > 0.73) return false;
+    if (clear > 0.52) return palm && luck < 0.4;
+    return open < 0.35 || luck < (palm ? 0.12 : k.node === "flamboyant" ? 0.5 : 0.03);
+  }
+  if (clear > 0.96 || barenessAt(s, x, z) > 0.3) return false;
+  if (k.node === "bush" || k.node === "hibiscus") return luck < (open > 0.4 ? 0.22 : clear > 0.6 ? 0.35 : 1);
+  return true;
 }
 
 // ---------------------------------------------------------------- the models
@@ -766,6 +856,80 @@ function palmFarOff(g: THREE.BufferGeometry): [soft: THREE.BufferGeometry, star:
   return [soft, star];
 }
 
+/** The same round thing with fewer corners: all that share a cube of `cell` metres become one. For what is far off. */
+function coarser(g: THREE.BufferGeometry, cell: number): THREE.BufferGeometry {
+  const names = ["position", "normal", "color", "uv"].filter((n) => g.hasAttribute(n));
+  const from = names.map((n) => g.getAttribute(n));
+  const pos = from[0];
+  const at = new Map<string, number>();
+  const sums: number[][] = [];
+  const mine = Array.from({ length: pos.count }, (_, i) => {
+    const key = [pos.getX(i), pos.getY(i), pos.getZ(i)].map((v) => Math.round(v / cell)).join();
+    let k = at.get(key);
+    if (k === undefined) {
+      k = sums.length;
+      at.set(key, k);
+      sums.push([0, ...from.flatMap((a) => Array.from({ length: a.itemSize }, (_n, c) => (a === from[2] || a === from[3] ? a.getComponent(i, c) : 0)))]);
+    }
+    const s = sums[k];
+    s[0]++;
+    // Where they lie and how they face is shared; a colour is one of theirs, or a bush in flower would turn brown.
+    for (let c = 0; c < 3; c++) s[1 + c] += pos.getComponent(i, c);
+    for (let c = 0; c < 3; c++) s[4 + c] += from[1].getComponent(i, c);
+    return k;
+  });
+  const index: number[] = [];
+  const seen = new Set<string>();
+  const corners = g.index ? g.index.count : pos.count;
+  for (let t = 0; t + 2 < corners; t += 3) {
+    const [a, b, c] = [t, t + 1, t + 2].map((q) => mine[g.index ? g.index.getX(q) : q]);
+    if (a === b || b === c || c === a) continue;
+    const key = [a, b, c].sort((x, y) => x - y).join();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    index.push(a, b, c);
+  }
+  const out = new THREE.BufferGeometry();
+  out.setIndex(index);
+  let o = 1;
+  names.forEach((name, i) => {
+    const wide = from[i].itemSize;
+    const px = new Float32Array(sums.length * wide);
+    sums.forEach((s, k) => {
+      const l = name === "position" ? s[0] : name === "normal" ? Math.hypot(s[o], s[o + 1], s[o + 2]) || 1 : 1;
+      for (let c = 0; c < wide; c++) px[k * wide + c] = s[o + c] / l;
+    });
+    out.setAttribute(name, new THREE.BufferAttribute(px, wide));
+    o += wide;
+  });
+  return out;
+}
+
+/** A crown without the loose leaves that hang straight down from it: from the sea they fray its edge, from beside the tree they are black thorns. */
+function thornless(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const ix = g.index;
+  const wind = g.getAttribute("uv");
+  if (!ix || !wind) return g;
+  const pos = g.getAttribute("position");
+  const used = new Uint16Array(pos.count);
+  for (let i = 0; i < ix.count; i++) used[ix.getX(i)]++;
+  const keep: number[] = [];
+  for (let t = 0; t + 2 < ix.count; t += 3) {
+    const face = [ix.getX(t), ix.getX(t + 1), ix.getX(t + 2)];
+    // Loose: it shares no corner with the rest. And bark is no leaf.
+    if (face.every((i) => used[i] === 1 && wind.getY(i) >= 0.0005)) {
+      const [low, mid, high] = face.map((i) => new THREE.Vector3().fromBufferAttribute(pos, i)).sort((a, b) => a.y - b.y);
+      const tip = low.sub(mid.add(high).multiplyScalar(0.5));
+      if (tip.y < -0.72 * tip.length()) continue;
+    }
+    keep.push(...face);
+  }
+  const out = new THREE.BufferGeometry();
+  for (const name of Object.keys(g.attributes)) out.setAttribute(name, g.getAttribute(name));
+  out.setIndex(keep);
+  return out;
+}
+
 /** Every level of detail of every kind that is in the file. */
 function modelsIn(scene: THREE.Object3D): Map<string, THREE.BufferGeometry[]> {
   const found = new Map<string, THREE.BufferGeometry[]>();
@@ -792,6 +956,14 @@ function modelsIn(scene: THREE.Object3D): Map<string, THREE.BufferGeometry[]> {
     // The little one is gone before it would be a star.
     if (star && name !== "palm_c") all.push(star);
   }
+  for (const name of ["bush", "hibiscus"]) {
+    const all = found.get(name);
+    if (all?.length === 2 && all[1].hasAttribute("normal") && all[1].hasAttribute("color")) all.push(coarser(all[1], 0.62));
+  }
+  for (const name of ["tree_a", "tree_b", "tree_c", "flamboyant"]) {
+    const all = found.get(name);
+    if (all?.[2]) all[2] = thornless(all[2]);
+  }
   if (!["canopy_a", "canopy_b", "canopy_c"].some((k) => found.has(k))) found.set("canopy_a", [plainCrown()]);
   // A kind that is missing lends the place of its nearest relation.
   for (const [a, ...others] of [
@@ -806,6 +978,48 @@ function modelsIn(scene: THREE.Object3D): Map<string, THREE.BufferGeometry[]> {
     if (other) found.set(a, found.get(other) as THREE.BufferGeometry[]);
   }
   return found;
+}
+
+/** The models of near.v1.glb by name, and the picture they are cut out of. */
+export type Close = { models: Map<string, THREE.BufferGeometry>; colour: THREE.Texture | null; relief: THREE.Texture | null };
+export function closeModels(scene: THREE.Object3D): Close {
+  const out: Close = { models: new Map(), colour: null, relief: null };
+  scene.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    out.models.set(o.name, o.geometry as THREE.BufferGeometry);
+    const m = o.material as THREE.MeshStandardMaterial;
+    out.colour ??= m.map;
+    out.relief ??= m.normalMap;
+  });
+  for (const t of [out.colour, out.relief]) if (t) t.anisotropy = 4;
+  return out;
+}
+
+/**
+ * The middle of a stem at any height, from a model's own bark: how far it has
+ * strayed from its foot halfway up and at its top, m. Palms lean, and whoever
+ * climbs one has to go with it.
+ */
+function strayOf(g: THREE.BufferGeometry): readonly [high: number, x1: number, z1: number, x2: number, z2: number] {
+  const p = g.getAttribute("position");
+  const w = g.getAttribute("uv");
+  let top = 0;
+  for (let i = 0; i < p.count; i++) if (w.getY(i) < 0.0005) top = Math.max(top, p.getY(i));
+  const at = (from: number, to: number): [number, number] => {
+    let [x, z, n] = [0, 0, 0];
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i) / (top || 1);
+      if (w.getY(i) >= 0.0005 || y < from || y > to) continue;
+      x += p.getX(i);
+      z += p.getZ(i);
+      n++;
+    }
+    return n ? [x / n, z / n] : [0, 0];
+  };
+  const [x0, z0] = at(-0.02, 0.05);
+  const [x1, z1] = at(0.38, 0.62);
+  const [x2, z2] = at(0.9, 1);
+  return [top, x1 - x0, z1 - z0, x2 - x0, z2 - z0];
 }
 
 // ---------------------------------------------------------------- the shaders
@@ -892,6 +1106,12 @@ uniform highp sampler2D uPlants; uniform highp sampler2D uKinds; uniform sampler
 uniform vec4 uBand[${slots}];
 uniform vec3 uEye; uniform vec4 uWind; uniform float uTime;
 varying vec2 vFade; varying vec4 vKin; varying vec3 vP; varying vec3 vL; varying vec3 vNo; varying vec4 vHill; flat varying vec4 vLook;
+#ifdef SWAYS
+uniform sampler2D uZone;
+#endif
+#ifdef CARD
+attribute vec2 uv1; varying vec3 vCut; uniform sampler2D uBedTile;
+#endif
 `,
   normal: /* glsl */ `
   int who = int(aId & 1048575u) * 2; int what = int(aId >> 20u);
@@ -910,6 +1130,9 @@ varying vec2 vFade; varying vec4 vKin; varying vec3 vP; varying vec3 vL; varying
 `,
   place: /* glsl */ `
   float seen = distance(uEye, pa.xyz) * (0.96 + 0.08 * luck.x);
+  #ifdef CASTS
+  band = vec4(-1.0, -1.0, 1e6, 2e6); way.w = -1.0;
+  #endif
   vFade = vec2(band.y > 0.0 ? clamp((seen - band.x) / (band.y - band.x), 0.0, 1.0) : 1.0, clamp((seen - band.z) / (band.w - band.z), 0.0, 1.0));
   float size = pa.w;
   // Where nothing takes its place it shrinks into what it stands on; a screen of dots would show against the hill.
@@ -924,6 +1147,10 @@ varying vec2 vFade; varying vec4 vKin; varying vec3 vP; varying vec3 vL; varying
   vLook = look;
   #ifdef SWAYS
   {
+    // From beside them the stems of a wood stand in its shade: browner than they were painted for whoever looks from the sea.
+    #if ( defined( USE_COLOR ) || defined( USE_COLOR_ALPHA ) ) && ! defined( CARD )
+    if (uv.y < 0.0005 && vLook.x > 0.0) vColor.rgb *= mix(vec3(0.62, 0.55, 0.47), vec3(1.0), smoothstep(60.0, 150.0, seen));
+    #endif
     // Bark has no leaves painted on it, and keeps its own colour.
     // Below nought in y says bark to the light: no sun comes through a trunk.
     if (uv.y < 0.0005) vLook = vec4(0.0, -1.0, 0.0, vLook.z);
@@ -950,13 +1177,28 @@ varying vec2 vFade; varying vec4 vKin; varying vec3 vP; varying vec3 vL; varying
   if (vFade.x <= 0.0 || vFade.y >= 1.0) transformed = pa.xyz;
   vP = transformed;
   vKin = vec4(luck, position.y / way.y);
+  #ifdef SWAYS
+    // Low things under tall ones: there the sky is made of leaves.
+    float roof = way.y < 2.6 ? textureLod(uZone, pa.xz / uLandSize + 0.5, 0.0).a : 0.0;
+    vKin.z = max(vKin.z, roof * 0.9); vKin.w *= 1.0 - roof;
+  #endif
+  #ifdef CARD
+    vCut = vec3(uv1, position.y * pa.w);
+    // Grass wears what the ground under it wears, green or straw: the same sum as in near.ts, whose grass ends where this begins.
+    if (way.y < 0.7) { vLook.x = 2.0; vKin.y = smoothstep(0.42, 0.66, textureLod(uBedTile, pa.zx * 0.131 + 0.3, 0.0).b + (textureLod(uBedTile, pa.xz * 0.0163, 0.0).b - 0.5) * 0.9); }
+  #endif
 `,
 });
 
 const PLANT_PARS = /* glsl */ `
+#ifdef CARD
+varying vec3 vCut; uniform sampler2D uLeafMap; uniform sampler2D uLeafRelief; uniform float uLeafWide; uniform sampler2D uZone; uniform sampler2D uBedTile; uniform float uLandSize;
+#endif
 varying vec2 vFade; varying vec4 vKin; varying vec3 vP; varying vec3 vL; varying vec3 vNo; varying vec4 vHill; flat varying vec4 vLook;
 uniform vec3 uEye; uniform sampler2D uLeaves;
+${SIGHT_GLSL}
 ${SHADE_GLSL}
+${CAST_GLSL}
 `;
 
 const SCREEN_DOOR = /* glsl */ `
@@ -969,7 +1211,7 @@ const SCREEN_DOOR = /* glsl */ `
 `;
 
 const LEAF_COLOUR = /* glsl */ `
-  float away = length(vViewPosition);
+  float thin = 1.0; float lit = 1.0; float away = length(vViewPosition);
   vec3 N = normalize(vNo);
   vec3 dx = dFdx(vL) * vLook.y, dy = dFdy(vL) * vLook.y;
   float hollow = 1.0;
@@ -1000,17 +1242,84 @@ const LEAF_COLOUR = /* glsl */ `
     float green = smoothstep(0.98, 1.30, diffuseColor.g / max(diffuseColor.r, 1e-3));
     diffuseColor.rgb *= mix(vec3(0.90, 0.98, 1.08), vec3(1.10, 1.02, 0.86), vKin.y) * mix(vec3(1.0), vec3(0.76, 0.97, 1.05), green);
     // A trunk stands in the shade of its own crown.
-    diffuseColor.rgb *= 1.0 - vLook.w * mix(0.35, 0.92, smoothstep(40.0, 170.0, away));
+    diffuseColor.rgb *= 1.0 - vLook.w * mix(0.12, 0.92, smoothstep(30.0, 170.0, away));
   }
   diffuseColor.rgb = dyMoon(diffuseColor.rgb * mix(0.86, 1.14, vKin.x) * hollow);
 `;
 
+/**
+ * Close by: every leaf is cut out of the picture, veins, holes and all, and the
+ * trunk wears photographed bark. The colours of the forest are the same as
+ * further off, so nothing changes hue where the levels meet.
+ */
+const CARD_COLOUR = /* glsl */ `
+  float thin = 0.0; float lit = 1.0; float away = length(vViewPosition);
+  vec3 N = normalize(vNo); vec3 tint = diffuseColor.rgb * 2.0; diffuseColor.a = 1.0;
+  float hollow = 1.0;
+  // Which way the picture lies on the surface: from how its place in it changes from pixel to pixel.
+  vec3 px_ = dFdx(vP), py_ = dFdy(vP); vec2 cut = vCut.xy, cx_ = dFdx(vCut.xy), cy_ = dFdy(vCut.xy);
+  // The inside of a crown is a lump with leaves painted on: as big as those before it, whatever the size of the lump.
+  bool inner = vLook.y >= 0.0 && vCut.x > ${(1728 / 2048).toFixed(5)} && vCut.y < ${(320 / 2048).toFixed(5)};
+  if (inner) {
+    vec3 an = abs(N), lx = dFdx(vL), ly = dFdy(vL); const float per = 0.52; const float wide = ${(320 / 2048).toFixed(5)};
+    vec2 q = an.y > 0.62 ? vL.xz : an.x > an.z ? vL.zy : vL.xy;
+    cx_ = (an.y > 0.62 ? lx.xz : an.x > an.z ? lx.zy : lx.xy) * per * wide; cy_ = (an.y > 0.62 ? ly.xz : an.x > an.z ? ly.zy : ly.xy) * per * wide;
+    cut = vec2(${(1728 / 2048).toFixed(5)}, 0.0) + (fract(q * per) * 0.95 + 0.025) * wide;
+  }
+  float turn_ = cx_.x * cy_.y - cy_.x * cx_.y; vec3 T = (px_ * cy_.y - py_ * cx_.y) * sign(turn_); vec3 B = (py_ * cx_.x - px_ * cy_.x) * sign(turn_);
+  T /= max(length(T), 1e-9); B /= max(length(B), 1e-9);
+  if (vLook.y < 0.0) {
+    diffuseColor.rgb = vec3(0.158, 0.105, 0.062) * tint;
+    if (uSurfOn.x > 0.0) {
+      vec4 mean = uSurfMean[S_BARK]; float s = 8.0 * mean.w;
+      Lay bark = dyLayAt(L_BARK, mean, vCut.xy * s, cx_ * s, cy_ * s);
+      diffuseColor.rgb *= bark.k * (0.42 + 1.15 * bark.h); N = normalize(N + (T * bark.n.x + B * bark.n.y) * 2.0);
+    }
+    // Moss on the side the sun never sees.
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.060, 0.092, 0.020) * (0.5 + 1.5 * dot(diffuseColor.rgb, vec3(3.0))), smoothstep(0.15, 0.95, -N.z * 0.6 + 0.3 * sin(vP.y * 2.3 + vP.x * 3.0) + 0.25) * smoothstep(5.0, 1.0, vCut.z) * 0.55 * vHill.w);
+  } else {
+    vec4 px = textureGrad(uLeafMap, cut, cx_, cy_);
+    float aside = dySight(vP);
+    if (aside > 0.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < aside) discard;
+    // It has holes, as leaves have, and no rim.
+    if (inner) {
+      float rim = 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition)));
+      if (dot(px.rgb, vec3(5.0, 9.0, 3.0)) < smoothstep(0.30, 0.95, rim) * 1.5 || textureLod(uBedTile, (vP.xz + vP.y * 0.6) * 0.43, 0.0).b > 0.56) discard;
+      px.a = 1.0;
+    }
+    // Smaller pictures of it are paler at the edges: ask for less there, or a crown thins out as one walks away.
+    float level = 0.5 * log2(max(max(dot(cx_, cx_), dot(cy_, cy_)) * uLeafWide * uLeafWide, 1.0));
+    px.a *= 1.0 + 0.22 * level;
+    diffuseColor.a = smoothstep(0.42, 0.42 + max(fwidth(px.a), 0.02), px.a);
+    if (diffuseColor.a <= 0.01) discard;
+    vec3 rel = textureGrad(uLeafRelief, cut, cx_, cy_).rgb;
+    N = normalize(N + (T * (rel.r - 0.5) + B * (rel.g - 0.5)) * 1.5);
+    vec3 own = px.rgb * tint;
+    float l = sqrt(dot(own, vec3(0.26, 0.64, 0.10))) * 1.42;
+    // Only what is green takes the forest's greens: a flower and a twig keep their own.
+    float green = smoothstep(0.98, 1.30, own.g / max(own.r, 1e-3));
+    vec3 wood = dyWood(clamp(l * 0.96, 0.0, 1.0), vKin.y);
+    own *= vLook.x > 1.5 ? mix(vec3(0.80, 1.0, 0.76), vec3(1.34, 1.10, 0.78), vKin.y) : mix(vec3(1.0), mix(vec3(0.90, 0.98, 1.08), vec3(1.10, 1.02, 0.86), vKin.y) * vec3(0.80, 0.98, 1.0), green);
+    diffuseColor.rgb = mix(own, wood, vLook.z * 0.78 * green);
+    thin = rel.b * 1.15 * (0.35 + 0.65 * green);
+    if (!gl_FrontFacing) hollow = 0.92;
+  }
+  // In the shade of the others: patches of sun on trunks and bushes, less of it the closer the crowns stand.
+  { vec2 roof = dyUnder(vP, px_.xz, py_.xz, vCut.z, away); lit = mix(roof.x, 1.0, max(smoothstep(2.2, 5.5, vCut.z), dyReal(vP))); }
+  diffuseColor.rgb = dyMoon(diffuseColor.rgb * mix(0.86, 1.14, vKin.x) * hollow);
+`;
+
 const LEAF_LIGHT = /* glsl */ `
-  float sunHere = dyShade(vP.xz);
+  float sunHere = dyShade(vP.xz) * lit;
+  // What stands between it and the sun: the houses, and the trees with their own upper branches. A leaf lets some of it round and through.
+  if (sunHere > 0.01) { float past = dyCastStill(vP + uSunDir * 0.12, uSunDir); sunHere *= vLook.y < 0.0 ? past : mix(0.34, 1.0, past); }
   // Deep in a thicket the light comes from the top only.
   float dim = mix(1.0, 0.24 + 0.76 * smoothstep(0.05, 0.8, vKin.w), vKin.z);
   // What stands out on the beach is not in the hill's shade.
   float open = mix(min(1.0, 0.55 + 0.5 * vHill.w), vHill.w, min(1.0, vLook.z * 1.3));
+  // Whoever stands in there sees more of it than somebody who looks in from outside.
+  float inside = 1.0 - smoothstep(45.0, 130.0, away);
+  dim = mix(dim, 1.0, 0.40 * inside);
   #if NUM_DIR_LIGHTS > 0
   {
     vec3 sun = directLight.color * RECIPROCAL_PI * sunHere * dim * mix(1.0, open, 0.45);
@@ -1021,10 +1330,13 @@ const LEAF_LIGHT = /* glsl */ `
     // And through it: a leaf against the sun is the brightest green there is.
     float against = max(dot(-geometryViewDir, directLight.direction), 0.0);
     float through = 0.15 * clamp(0.45 - nl, 0.0, 1.0) + 0.85 * pow(against, 5.0) * clamp(0.75 - nl * 0.6, 0.0, 1.0);
-    if (vLook.y >= 0.0) reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.45, 1.3, 0.42) * sun * through;
+    if (vLook.y >= 0.0) reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.45, 1.3, 0.42) * sun * through * thin;
   }
   #endif
   reflectedLight.indirectDiffuse *= dim * open;
+  #if NUM_DIR_LIGHTS > 0
+  reflectedLight.indirectDiffuse += diffuseColor.rgb * directLight.color * RECIPROCAL_PI * dyThroughLeaves(vKin.z) * inside * (0.35 + 0.65 * dyShade(vP.xz)) * (0.75 + 0.35 * N.y);
+  #endif
 `;
 
 /** Coral is seen by whoever has just fallen off, from a metre away: knobs and pits, and algae where it pleased. */
@@ -1048,6 +1360,7 @@ const STONE_COLOUR = /* glsl */ `
 
 const STONE_LIGHT = /* glsl */ `
   float sunHere = dyShade(vP.xz);
+  { vec3 flat_ = normalize(vNo); if (sunHere > 0.01 && dot(flat_, uSunDir) > 0.0) sunHere *= dyCast(vP, flat_); }
   reflectedLight.directDiffuse *= sunHere;
   if (st.wet > 0.01) {
     // The water lies over the cracks: it shines the way the stone lies, not the way each crack does.
@@ -1089,6 +1402,14 @@ export type Planting = {
   group: THREE.Group;
   /** What was handed to the renderer this frame. */
   readonly stats: { triangles: number; calls: number; plants: number; detail: number };
+  /** What he could run into, by fives: x, foot y, z, radius (negative: a palm, he can climb it), height. A new list after setLand. */
+  readonly trunks: Float32Array;
+  /** The same trunks, by fours: how far the stem has strayed from over its foot halfway up (x, z) and at its height (x, z), m. A curve through the three. */
+  readonly bends: Float32Array;
+  /** What was built and where people run: takes away what stands in it. A little every frame. */
+  setLand(land: Land, ready?: () => void): void;
+  /** The close models (near.v1.glb), when they arrive. `ring`: how far near.ts draws grass and ferns; the ones here begin there. */
+  setNear(close: Close, ring: number): void;
   /** `beside`: triangles in view this frame that are not plants. The plants take what the budget has left. */
   update(camera: THREE.PerspectiveCamera, beside?: number): void;
   setQuality(q: QualityTier): void;
@@ -1106,7 +1427,12 @@ export function* plantingWork(world: World, flora: THREE.Object3D, quality: Qual
   const s = yield* surveyWork(world);
   const models = modelsIn(flora);
   yield;
-  const list = yield* scatter(s);
+  const all_ = yield* scatter(s);
+  const list: number[] = [];
+  for (let i = 0; i < all_.length; i += STRIDE) {
+    if (stays(s, KINDS[all_[i]], all_[i + 1], all_[i + 3], all_[i + 4], all_[i + 8])) for (let q = 0; q < STRIDE; q++) list.push(all_[i + q]);
+    if (i % (STRIDE * 8192) === 0) yield;
+  }
 
   // ---------------- put them in order: by square, by kind, the ones that matter first
   const half = s.size / 2;
@@ -1123,6 +1449,8 @@ export function* plantingWork(world: World, flora: THREE.Object3D, quality: Qual
   }
   yield;
   order.sort((a, b) => keys[a] - keys[b]);
+  /** What each is, in order: all that anybody asks for later. The list itself is six megabytes, and goes when its shade is laid. */
+  const kindAt = Uint8Array.from(order, (i) => list[i * STRIDE]);
   yield;
 
   const count = order.length;
@@ -1209,6 +1537,41 @@ export function* plantingWork(world: World, flora: THREE.Object3D, quality: Qual
     shadow(q);
     if (q % 4096 === 4095) yield;
   }
+  list.length = order.length = 0;
+
+  // ---------------- what one can run into
+  const stray = new Map<string, ReturnType<typeof strayOf>>();
+  for (const node of Object.keys(STEMS)) {
+    const g = models.get(node)?.[1] ?? models.get(node)?.[0];
+    if (g) stray.set(node, strayOf(g));
+  }
+  /** Which plant each trunk belongs to. */
+  let trunks = new Float32Array(0);
+  let bends = new Float32Array(0);
+  const fell = () => {
+    const t: number[] = [];
+    const b: number[] = [];
+    for (let q = 0; q < count; q++) {
+      const node = KINDS[kindAt[q]].node;
+      const stem = STEMS[node];
+      const way = stray.get(node);
+      const size = data[q * 8 + 3];
+      if (!stem || !way || size <= 0) continue;
+      const [cx, sx] = [Math.cos(data[q * 8 + 4]), Math.sin(data[q * 8 + 4])];
+      const y = data[q * 8 + 1];
+      const foot = s.groundAt(data[q * 8], data[q * 8 + 2]);
+      // A tree is in the way as far up as its trunk goes: about where it forks.
+      const high = stem[1] ? way[0] * size + y - foot : Math.min(way[0], node === "tree_b" ? 10 : node === "pandanus" ? 3 : 3.4) * size + y - foot;
+      if (high < 0.8) continue;
+      t.push(data[q * 8], foot, data[q * 8 + 2], stem[1] ? -stem[0] * size : stem[0] * size, high);
+      b.push((cx * way[1] + sx * way[2]) * size, (cx * way[2] - sx * way[1]) * size, (cx * way[3] + sx * way[4]) * size, (cx * way[4] - sx * way[3]) * size);
+    }
+    trunks = Float32Array.from(t);
+    bends = Float32Array.from(b);
+    TRUNKS.list = trunks;
+  };
+  fell();
+  yield;
 
   // ---------------- one mesh for each kind and level of detail
   const group = new THREE.Group();
@@ -1241,27 +1604,35 @@ export function* plantingWork(world: World, flora: THREE.Object3D, quality: Qual
     ...SHADE,
     ...WIND,
     ...LAND,
+    ...CAST,
     uPlants: { value: plants },
     uLeaves: { value: leaves },
     uBand: { value: bands },
     uKinds: { value: kindMap },
     uEye: { value: new THREE.Vector3() },
+    uZone: ZONE.uZone,
+    uBedTile: SEABED_UNIFORMS.uBedTile,
+    uLeafMap: { value: null as THREE.Texture | null },
+    uLeafRelief: { value: null as THREE.Texture | null },
+    uLeafWide: { value: 2048 },
+    ...SIGHT,
   };
   const read = plantRead(slotCount);
 
-  const cloth = (stuff: Kind["stuff"], screen: boolean): THREE.MeshLambertMaterial => {
-    const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: stuff === "leaf" ? THREE.DoubleSide : THREE.FrontSide });
+  type Stuff = Kind["stuff"] | "card";
+  const cloth = (stuff: Stuff, screen: boolean): THREE.MeshLambertMaterial => {
+    const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: stuff === "leaf" || stuff === "card" ? THREE.DoubleSide : THREE.FrontSide, alphaToCoverage: stuff === "card" });
     m.name = `plants:${stuff}`;
-    m.defines = { ...(screen ? { SCREEN: "" } : {}), ...(stuff === "leaf" ? { SWAYS: "" } : {}) };
+    m.defines = { ...(screen ? { SCREEN: "" } : {}), ...(stuff === "leaf" || stuff === "card" ? { SWAYS: "" } : {}), ...(stuff === "card" ? { CARD: "" } : {}) };
     m.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, uniforms, stuff === "rock" ? STONE : stuff === "coral" ? { uBedTile: SEABED_UNIFORMS.uBedTile } : {});
+      Object.assign(shader.uniforms, uniforms, stuff === "rock" ? STONE : stuff === "card" ? SURF : {});
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", `#include <common>\n${read.head}`)
         .replace("#include <color_pars_vertex>", ON_IT.vertex)
         .replace("#include <beginnormal_vertex>", read.normal)
         .replace("#include <begin_vertex>", read.place);
       const [more, colour, light] =
-        stuff === "leaf" ? [WOOD_GLSL, LEAF_COLOUR, LEAF_LIGHT] : stuff === "rock" ? [STONE_GLSL, STONE_COLOUR, STONE_LIGHT] : ["uniform sampler2D uBedTile;", CORAL_COLOUR, ""];
+        stuff === "leaf" ? [WOOD_GLSL + THROUGH_GLSL, LEAF_COLOUR, LEAF_LIGHT] : stuff === "card" ? [WOOD_GLSL + SURF_GLSL + UNDER_GLSL + THROUGH_GLSL, CARD_COLOUR, LEAF_LIGHT] : stuff === "rock" ? [STONE_GLSL, STONE_COLOUR, STONE_LIGHT] : ["uniform sampler2D uBedTile;", CORAL_COLOUR, ""];
       shader.fragmentShader = shader.fragmentShader
         .replace("#include <common>", `#include <common>\n${PLANT_PARS}${more}`)
         .replace("#include <color_pars_fragment>", ON_IT.fragment)
@@ -1269,13 +1640,15 @@ export function* plantingWork(world: World, flora: THREE.Object3D, quality: Qual
         .replace("#include <color_fragment>", `#include <color_fragment>\n${colour}`)
         // The models' normals say which way a crown faces, so a leaf seen from behind is lit the same: no flipping.
         .replace("#include <normal_fragment_begin>", NORMAL)
+        // Whose shadow falls on it is asked of shade.ts; three's own small map is his alone.
+        .replace("#include <lights_fragment_begin>", "#undef USE_SHADOWMAP\n#include <lights_fragment_begin>")
         .replace("#include <aomap_fragment>", light);
     };
     m.customProgramCacheKey = () => `dyning-${stuff}-${screen}-${slotCount}`;
     return dress(m);
   };
   const cloths = new Map<string, THREE.MeshLambertMaterial>();
-  const clothFor = (stuff: Kind["stuff"], screen: boolean) => {
+  const clothFor = (stuff: Stuff, screen: boolean) => {
     const key = `${stuff}${screen}`;
     const had = cloths.get(key);
     if (had) return had;
@@ -1302,10 +1675,171 @@ export function* plantingWork(world: World, flora: THREE.Object3D, quality: Qual
     return { kind, lod, mesh, ids, attr, n: 0, tris: (g.index ? g.index.count : g.getAttribute("position").count) / 3 };
   });
   const slotsOf = KINDS.map((_, k) => slots.map((q, i) => (q.kind === k ? i : -1)).filter((i) => i >= 0));
+  // The leaves of close by come later: their program is made at the door with the others, not when he stands under them.
+  const early = new THREE.Mesh(slots[0].mesh.geometry, clothFor("card", TIERS[quality].screen));
+  early.name = "plants:early";
+  early.visible = false;
+  group.add(early);
+
+  // ---------------- what they throw on the ground
+  /*
+   * The pictures of the shadows (shade.ts) are taken from where the sun stands, of everything round him: also of the trees
+   * behind his back, which are in none of the lists above. So these have lists of their own, filled while the picture is
+   * being taken. Close to him it is the leaves, further off the lumps they hang on. The wind does not blow in them: a
+   * picture is taken only when he has walked on, and a shadow that has jumped is worse than one that stands still.
+   */
+  type Thrower = { mesh: THREE.Mesh<THREE.InstancedBufferGeometry>; ids: Uint32Array; attr: THREE.InstancedBufferAttribute; n: number; tag: number };
+  const throwers: Thrower[] = [];
+  /** By kind: who throws for it close by, and further off. */
+  const throwerOf = new Map<number, readonly [fine: Thrower | null, coarse: Thrower | null]>();
+  const depth = (cut: boolean): THREE.MeshDepthMaterial => {
+    const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
+    m.name = `plants:shadow${cut ? ":leaves" : ""}`;
+    m.defines = { ...m.defines, SCREEN: "", SWAYS: "", CASTS: "", ...(cut ? { CARD: "" } : {}) };
+    m.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, uniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", `#include <common>\n${read.head}`)
+        .replace("#include <begin_vertex>", `${read.normal}\n${read.place.replaceAll("uTime", "0.0")}`);
+      // The dark inside of a crown is a lump, and no lump is as shut as that: a third of the sun finds its way past.
+      // And where one crown hangs over the next nothing at all would reach the ground. So there are shafts: the same holes in everything that one ray of the sun goes through.
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", `#include <common>
+flat varying vec4 vLook; varying vec3 vP; uniform sampler2D uBedTile; uniform sampler2D uLeafMap;
+#ifdef CARD
+varying vec3 vCut;
+#endif`)
+        .replace("#include <map_fragment>", `
+if (vLook.y >= 0.0) {
+  vec2 ray = (mat3(viewMatrix) * vP).xy;
+  if (textureLod(uBedTile, ray * 0.17, 0.0).b * 0.55 + textureLod(uBedTile, ray.yx * 0.47 + 0.3, 0.0).b * 0.45 > 0.552) discard;
+}
+#ifdef CARD
+if (vLook.y >= 0.0) { if (texture(uLeafMap, vCut.xy).a < 0.45) discard; if (vCut.x > ${(1728 / 2048).toFixed(5)} && vCut.y < ${(320 / 2048).toFixed(5)} && textureLod(uBedTile, (vP.xz + vP.y * 0.6) * 0.43, 0.0).b > 0.46) discard; }
+#else
+if (vLook.y >= 0.0 && vLook.x > 0.0 && textureLod(uBedTile, (vP.xz + vP.y * 0.6) * 0.43, 0.0).b > 0.54) discard;
+#endif`);
+    };
+    m.customProgramCacheKey = () => `dyning-shadow-${cut}-${slotCount}`;
+    return m;
+  };
+  /** On a layer the eye does not see. shade.ts looks at all of them. */
+  const HIDDEN = 5;
+  const plain = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  const depths = [depth(true), depth(false)] as const;
+  // And so for what they throw their shadows in: shade.ts looks for it at the door.
+  for (const d of depths) {
+    const m = new THREE.Mesh(slots[0].mesh.geometry, plain);
+    m.name = "plants:early shadow";
+    m.customDepthMaterial = d;
+    m.visible = false;
+    group.add(m);
+  }
+  const thrower = (g: THREE.BufferGeometry, slot: number, cut: boolean, room: number): Thrower => {
+    const ids = new Uint32Array(room);
+    const attr = new THREE.InstancedBufferAttribute(ids, 1);
+    attr.setUsage(THREE.DynamicDrawUsage);
+    const ig = new THREE.InstancedBufferGeometry();
+    ig.index = g.index;
+    for (const name of ["position", "normal", "uv", "uv1"]) if (g.hasAttribute(name)) ig.setAttribute(name, g.getAttribute(name));
+    ig.setAttribute("aId", attr);
+    ig.instanceCount = 0;
+    const mesh = new THREE.Mesh(ig, plain);
+    mesh.name = `plants:shadow:${KINDS[slots[slot].kind].node}${cut ? "" : "_far"}`;
+    mesh.customDepthMaterial = depths[cut ? 0 : 1];
+    mesh.castShadow = true;
+    mesh.frustumCulled = false;
+    mesh.matrixAutoUpdate = false;
+    mesh.layers.set(HIDDEN);
+    group.add(mesh);
+    const it = { mesh, ids, attr, n: 0, tag: slot << 20 };
+    throwers.push(it);
+    return it;
+  };
+  const lightward = new THREE.Vector3();
+  /** The picture is about to be taken with this camera: who is in it? */
+  const pose = (c: THREE.Camera): void => {
+    for (const q of throwers) q.n = 0;
+    const o = c as THREE.OrthographicCamera;
+    const wide = castOf(c) === "wide" && tier.throws > 0;
+    if (wide) {
+      const half_ = o.right;
+      const m = c.matrixWorldInverse.elements;
+      lightward.setFromMatrixColumn(c.matrixWorld, 2);
+      const rise = Math.max(0, lightward.y);
+      for (const cell of cells) {
+        if (Math.abs(m[0] * cell.x + m[4] * cell.y + m[8] * cell.z + m[12]) > half_ + cell.r || Math.abs(m[1] * cell.x + m[5] * cell.y + m[9] * cell.z + m[13]) > half_ + cell.r) continue;
+        for (const run of cell.runs) {
+          const pair = throwerOf.get(run.kind);
+          if (!pair) continue;
+          const { tall } = KINDS[run.kind];
+          for (let q = run.from; q < run.from + run.n; q++) {
+            const at = q * 8;
+            const size = data[at + 3];
+            if (size <= 0) continue;
+            const y = data[at + 1] + tall * size * 0.6;
+            const [px, pz] = [data[at], data[at + 2]];
+            const u = Math.abs(m[0] * px + m[4] * y + m[8] * pz + m[12]);
+            const v = Math.abs(m[1] * px + m[5] * y + m[9] * pz + m[13]);
+            const wide_ = tall * size * 0.55 + 1;
+            if (u > half_ + wide_ || v > half_ + wide_) continue;
+            // So far up the light's way that its shadow goes over all our heads.
+            const off = (px - last.x) * lightward.x + (y - last.y) * lightward.y + (pz - last.z) * lightward.z;
+            if (y + tall * size * 0.4 - Math.max(0, off - 8) * rise < last.y - 16) continue;
+            const by = pair[Math.hypot(u, v) < tier.throws + wide_ * 0.5 ? 0 : 1] ?? pair[1] ?? pair[0];
+            if (!by || by.n >= by.ids.length) continue;
+            by.ids[by.n++] = by.tag | q;
+          }
+        }
+      }
+      CAST.uLeafy.value = 1;
+    } else if (castOf(c) === "wide") CAST.uLeafy.value = 0;
+    for (const q of throwers) {
+      q.mesh.geometry.instanceCount = q.n;
+      if (!q.n) continue;
+      q.attr.clearUpdateRanges();
+      q.attr.addUpdateRange(0, q.n);
+      q.attr.needsUpdate = true;
+    }
+  };
+  /** Called when the close models are here. */
+  const raise = (close: Close): void => {
+    const lead = new THREE.Mesh(new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(9), 3)), plain);
+    lead.name = "plants:shadow";
+    lead.castShadow = true;
+    lead.frustumCulled = false;
+    lead.layers.set(HIDDEN);
+    // The first of them in line: it fills the lists of the others, who come after it.
+    lead.onBeforeShadow = (_r, _o, _c, c) => pose(c);
+    group.add(lead);
+    const byNode = new Map<string, readonly [Thrower | null, Thrower | null]>();
+    KINDS.forEach((k: Kind, i) => {
+      if (k.stuff === "coral" || k.yields || k.node.startsWith("canopy") || !slotsOf[i].length) return;
+      let pair = byNode.get(k.node);
+      if (!pair) {
+        const mine = slotsOf[i];
+        // A shadow has no veins: the leaves of the second level are enough, and a picture of the wood costs a third.
+        const fine = close.models.get(`${k.node}_far`) ?? close.models.get(k.node);
+        const rough = models.get(k.node)?.[Math.min(1, mine.length - 1)];
+        pair = [fine ? thrower(fine, mine[0], true, 256) : null, rough ? thrower(rough, mine[Math.min(1, mine.length - 1)], false, 1024) : null];
+        byNode.set(k.node, pair);
+      }
+      throwerOf.set(i, pair);
+    });
+    group.userData.casts = ((group.userData.casts as number | undefined) ?? 0) + 1;
+  };
 
   // ---------------- each frame
   let tier = TIERS[quality];
+  /** How far near.ts has things on the ground, m; and whether the close models are here. */
+  let ring = 0;
+  let close_ = false;
+  let digging: { work: Work<void>; ready?: () => void } | null = null;
+  let before = performance.now();
   let detail = 1;
+  /** onFoot in terrain.ts; and how much of what he sees is trees close by: 1 deep in the wood. */
+  let walks = 0;
+  let within = 0;
   const stats = { triangles: 0, calls: 0, plants: 0, detail: 1 };
   const frustum = new THREE.Frustum();
   const both = new THREE.Matrix4();
@@ -1317,21 +1851,25 @@ export function* plantingWork(world: World, flora: THREE.Object3D, quality: Qual
   const measure = (zoom: number) => {
     // First the far ends come nearer: painted treetops take over from planted ones, and nobody can tell. Only then does the detail give way.
     const close = 0.55 + 0.45 * ramp(0.7, 1, detail);
-    const forest = FOREST.uForest.value.set(tier.wood[0] * close, tier.wood[1] * close);
+    // Deep in the wood nobody sees the next hill, or only a hand's breadth of it.
+    const shut = close * (1 - 0.62 * within);
+    const forest = FOREST.uForest.value.set(tier.wood[0] * shut, tier.wood[1] * shut);
     const f = tier.reach * Math.min(1, detail / 0.85) * zoom;
+    // How far the middle levels go while he walks among them: from out there one sees all of a wood, from in here its first three rows.
+    const lower = f * (1 - 0.42 * walks);
     for (let k = 0; k < KINDS.length; k++) {
       const mine = slotsOf[k];
       const kind: Kind = KINDS[k];
-      const gone = kind.end === "wood" ? forest.y : kind.meets ? kind.end * f : kind.end * tier.end * Math.min(1.4, zoom) * (kind.end < 700 ? close : 1);
+      const gone = kind.end === "wood" ? forest.y : kind.meets ? kind.end * f : kind.end * tier.end * Math.min(1.4, zoom) * (kind.end < 700 ? close * (1 - 0.35 * walks) : 1);
       const going = kind.end === "wood" ? forest.x : gone * (kind.meets ? 1 - SOFT : 0.84);
-      let b1 = kind.from === "wood" ? forest.y : kind.from ? kind.from * f : 0;
-      let b0 = kind.from === "wood" ? forest.x : b1 * (1 - SOFT);
+      let b1 = kind.from === "wood" ? forest.y : kind.from ? kind.from * f : kind.yields ? ring : 0;
+      let b0 = kind.from === "wood" ? forest.x : b1 * (kind.yields ? 0.8 : 1 - SOFT);
       for (let at = 0; at < mine.length; at++) {
         const slot = slots[mine[at]];
         const lastOne = at === mine.length - 1;
         const reach = kind.reach[slot.lod];
-        const far = lastOne || reach === undefined ? gone : Math.min(gone, reach * f);
-        if ((!lastOne && slot.lod < tier.first) || far <= b1) {
+        const far = lastOne || reach === undefined ? gone : Math.min(gone, reach * (slot.lod === 0 ? f * (1 - 0.18 * walks) : lower));
+        if ((!lastOne && slot.lod < (close_ ? 0 : tier.first)) || far <= b1) {
           bands[mine[at]].set(-2, -1, -2, -1); // never
           continue;
         }
@@ -1373,11 +1911,115 @@ export function* plantingWork(world: World, flora: THREE.Object3D, quality: Qual
   return {
     group,
     stats,
+    get trunks() {
+      return trunks;
+    },
+    get bends() {
+      return bends;
+    },
+    setNear(close, far) {
+      uniforms.uLeafMap.value = close.colour;
+      uniforms.uLeafRelief.value = close.relief;
+      uniforms.uLeafWide.value = (close.colour?.image as { width?: number } | undefined)?.width ?? 2048;
+      ring = far;
+      close_ = close.colour !== null;
+      if (!close_) return;
+      for (const slot of slots) {
+        const k: Kind = KINDS[slot.kind];
+        // Grass and ferns begin where near.ts ends, and look like its own do there. The second level of a tree is cut out of the same leaves.
+        const g = close.models.get(k.yields || slot.lod === 1 ? `${k.node}_far` : k.node);
+        // Only where the finest level is for close by: a kind with one level alone goes on to the horizon.
+        if (!g || slot.lod > 1 || (!k.reach.length && !k.yields)) continue;
+        const old = slot.mesh.geometry;
+        const ig = new THREE.InstancedBufferGeometry();
+        ig.index = g.index;
+        for (const name of ["position", "normal", "color", "uv", "uv1"]) if (g.hasAttribute(name)) ig.setAttribute(name, g.getAttribute(name));
+        ig.setAttribute("aId", slot.attr);
+        ig.instanceCount = 0;
+        slot.mesh.geometry = ig;
+        slot.mesh.material = clothFor("card", TIERS[quality].screen);
+        slot.tris = (g.index ? g.index.count : g.getAttribute("position").count) / 3;
+        old.dispose();
+      }
+      raise(close);
+    },
+    setLand(land, ready) {
+      TRUNKS.busy = true;
+      digging = {
+        ready,
+        work: (function* (): Work<void> {
+          const ways = yield* waysOf(s, land);
+          // Where somebody runs: every line of every route, foot by foot, a metre and a half to each side.
+          const lines: number[] = [];
+          for (const line of [...land.routes.map((q) => q.line.map((k) => k.p)), ...land.walks])
+            for (let i = 1; i < line.length; i++) lines.push(...line[i - 1], ...line[i]);
+          const across_ = Math.ceil(s.size / 16);
+          const plots = new Map<number, number[]>();
+          const plot = (x: number, z: number) => Math.floor((z + half) / 16) * across_ + Math.floor((x + half) / 16);
+          for (let q = 0; q < count; q++) {
+            const k: Kind = KINDS[kindAt[q]];
+            if (k.stuff === "coral" || k.node.startsWith("cliff")) continue;
+            const at = plot(data[q * 8], data[q * 8 + 2]);
+            const has = plots.get(at);
+            if (has) has.push(q);
+            else plots.set(at, [q]);
+            // In a wall, or through a floor.
+            if (readWays(ways, data[q * 8], data[q * 8 + 2], 2) > 0) data[q * 8 + 3] = 0;
+            if (q % 4096 === 4095) yield;
+          }
+          for (let i = 0; i < lines.length; i += 6) {
+            const [ax, ay, az, bx, by, bz] = lines.slice(i, i + 6);
+            const [lx, lz] = [bx - ax, bz - az];
+            const ll = lx * lx + lz * lz || 1;
+            const seen = new Set<number>();
+            for (let t = 0; t <= 1; t += Math.min(1, 6 / Math.sqrt(ll)))
+              for (const ox of [-6, 6]) for (const oz of [-6, 6]) seen.add(plot(ax + lx * t + ox, az + lz * t + oz));
+            for (const at of seen)
+              for (const q of plots.get(at) ?? []) {
+                const node = KINDS[kindAt[q]].node;
+                const size = data[q * 8 + 3];
+                if (size <= 0) continue;
+                const [px, pz] = [data[q * 8] - ax, data[q * 8 + 2] - az];
+                const t = Math.max(0, Math.min(1, (px * lx + pz * lz) / ll));
+                // A stem beside the way is part of it; a crown at his height is not.
+                const wide = STEMS[node] ? (STEMS[node]?.[0] ?? 0.4) * size : node.startsWith("rock") ? 1.2 * size : node === "grass" ? 0 : node.startsWith("canopy") ? -9 : 1.0 * size;
+                const y = ay + (by - ay) * t;
+                // Over it, on a roof or a rope, nothing low is in anybody's way.
+                const foot = data[q * 8 + 1];
+                if (y > foot + (STEMS[node] ? 9 : 1.6) * Math.max(size, 0.6) || y < foot - 3) continue;
+                if (Math.hypot(px - lx * t, pz - lz * t) < 1.6 + wide) data[q * 8 + 3] = 0;
+              }
+            if (i % 240 === 0) yield;
+          }
+          plants.needsUpdate = true;
+          fell();
+          // Who is gone throws no shadow either.
+          group.userData.casts = ((group.userData.casts as number | undefined) ?? 0) + 1;
+          TRUNKS.busy = false;
+        })(),
+      };
+    },
     update(camera, beside = 0) {
+      const now = performance.now();
+      const slice = Math.min(50, Math.max(2.5, (now - before) * 0.12));
+      before = now;
+      if (digging) {
+        const from = now;
+        while (digging && performance.now() - from < slice) {
+          if (!digging.work.next().done) continue;
+          digging.ready?.();
+          digging = null;
+        }
+      }
       const eye = camera.position;
       uniforms.uEye.value.copy(eye);
       both.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       frustum.setFromProjectionMatrix(both);
+      walks = onFoot(s, eye);
+      let roof = 0;
+      for (let a = 0; a < 8; a++) roof += s.read(s.cover, eye.x + Math.sin(a * 0.7854) * (a & 1 ? 9 : 20), eye.z + Math.cos(a * 0.7854) * (a & 1 ? 9 : 20)) / 8;
+      // Slowly: the far trees come and go as he walks in and out, and nobody is to see them do it.
+      within += (walks * ramp(0.45, 0.8, roof) - within) * 0.02;
       // A narrow lens brings things nearer.
       measure(Math.min(2.2, Math.max(0.6, 0.62 / Math.tan((camera.fov * Math.PI) / 360))));
 
@@ -1445,8 +2087,9 @@ export function* plantingWork(world: World, flora: THREE.Object3D, quality: Qual
       stats.detail = detail;
       // Too much in view: draw things in a little, and let them out again when there is room.
       const all = stats.triangles + beside;
-      if (all > tier.most) detail = Math.max(0.35, detail * (all > tier.most * 1.25 ? 0.96 : 0.99));
-      else if (all < tier.most * 0.88) detail = Math.min(1, detail * 1.006);
+      const most = tier.most + (tier.foot - tier.most) * walks;
+      if (all > most) detail = Math.max(0.35, detail * (all > most * 1.25 ? 0.96 : 0.99));
+      else if (all < most * 0.88) detail = Math.min(1, detail * 1.006);
     },
     // While somebody is riding: so only numbers change, and no shader is built anew. How two levels cross stays as it was at the start.
     setQuality(q) {
@@ -1456,6 +2099,9 @@ export function* plantingWork(world: World, flora: THREE.Object3D, quality: Qual
     dispose() {
       for (const q of slots) q.mesh.geometry.dispose();
       for (const m of cloths.values()) m.dispose();
+      for (const q of throwers) q.mesh.geometry.dispose();
+      for (const m of [...depths, plain]) m.dispose();
+      CAST.uLeafy.value = 0;
       plants.dispose();
       kindMap.dispose();
       leaves.dispose();

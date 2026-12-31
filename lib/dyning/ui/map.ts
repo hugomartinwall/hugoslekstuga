@@ -16,6 +16,7 @@
  *   island.destroy();
  */
 import { readPlane, type Plane, type World } from "../sea/field";
+import { keep } from "./again";
 
 /** What is on the page: the place in its middle, m, and how many CSS px a metre is. */
 export type ChartView = { x: number; z: number; scale: number };
@@ -212,9 +213,10 @@ export function soften(p: Plane): Plane {
   return { n, data };
 }
 
-export function createIsland(world: World): Island | null {
-  const canvas = document.createElement("canvas");
-  canvas.setAttribute("aria-hidden", "true");
+/** All of it that lies in the graphics card, for one canvas: the printing press, and the lamp over the printed sheet. */
+type Press = { print(w: number, h: number, dpx: number, view: ChartView): void; light(w: number, h: number, dpx: number, time: number, lightX: number, lightY: number): void; destroy(): void };
+
+function createPress(canvas: HTMLCanvasElement, world: World, soft: Plane): Press | null {
   // It is drawn without a hole anywhere, but must not say so here: a canvas that is known to be opaque is laid down without blending, and where the round shape the page opens in cuts it off there was black.
   const gl = canvas.getContext("webgl2", { alpha: true, antialias: false, depth: false, stencil: false, powerPreference: "low-power", preserveDrawingBuffer: false });
   if (!gl) return null;
@@ -225,7 +227,7 @@ export function createIsland(world: World): Island | null {
   gl.bindVertexArray(none);
 
   /** One plane of numbers. Whole floats where they are looked up one by one, halves where the card does the blending. */
-  const planes = ([["uGround", world.height, false], ["uSoft", soften(world.height), false], ["uT", world.T, false], ["uH", world.H, true], ["uB", world.B, true], ["uF", world.F, true]] as const).map(([name, p, blend]) => {
+  const planes = ([["uGround", world.height, false], ["uSoft", soft, false], ["uT", world.T, false], ["uH", world.H, true], ["uB", world.B, true], ["uF", world.F, true]] as const).map(([name, p, blend]) => {
     const t = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texImage2D(gl.TEXTURE_2D, 0, blend ? gl.R16F : gl.R32F, p.n, p.n, 0, gl.RED, gl.FLOAT, p.data);
@@ -257,58 +259,30 @@ export function createIsland(world: World): Island | null {
   ["uInk", "uSwell", "uForm"].forEach((name, i) => gl.uniform1i(where(live, name), i));
   gl.uniform1f(where(live, "uPeriod"), world.period);
 
-  let w = 0;
-  let h = 0;
-  let dpx = 1;
-  let view: ChartView = { x: 0, z: 0, scale: 0.3 };
-  let printed = false;
-
-  function printSheet(): void {
-    if (!gl) return;
-    printed = true;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, sheet);
-    plates.forEach((t, i) => {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, t);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-      for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
-      for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0);
-    });
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
-    gl.viewport(0, 0, w, h);
-    gl.useProgram(print);
-    planes.forEach(([, t], i) => {
-      gl.activeTexture(gl.TEXTURE0 + i);
-      gl.bindTexture(gl.TEXTURE_2D, t);
-    });
-    gl.uniform4f(u.view, view.x, view.z, 1 / (view.scale * dpx), dpx);
-    gl.uniform2f(u.page, w, h);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  }
-
   return {
-    canvas,
-    world,
-    size(cw, ch, ratio) {
-      const k = Math.min(Math.max(1, Math.min(ratio, 3)), Math.sqrt(MOST / Math.max(1, cw * ch)));
-      const nw = Math.max(1, Math.round(cw * k));
-      const nh = Math.max(1, Math.round(ch * k));
-      if (nw === w && nh === h) return;
-      w = canvas.width = nw;
-      h = canvas.height = nh;
-      dpx = nw / Math.max(1, cw);
-      printed = false;
+    print(w, h, dpx, view) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, sheet);
+      plates.forEach((t, i) => {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+        for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0);
+      });
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
+      gl.viewport(0, 0, w, h);
+      gl.useProgram(print);
+      planes.forEach(([, t], i) => {
+        gl.activeTexture(gl.TEXTURE0 + i);
+        gl.bindTexture(gl.TEXTURE_2D, t);
+      });
+      gl.uniform4f(u.view, view.x, view.z, 1 / (view.scale * dpx), dpx);
+      gl.uniform2f(u.page, w, h);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     },
-    look(v) {
-      if (v.x === view.x && v.z === view.z && v.scale === view.scale) return;
-      view = v;
-      printed = false;
-    },
-    draw(time, lightX, lightY) {
-      if (w === 0 || gl.isContextLost()) return;
-      if (!printed) printSheet();
+    light(w, h, dpx, time, lightX, lightY) {
       gl.viewport(0, 0, w, h);
       gl.useProgram(live);
       plates.forEach((t, i) => {
@@ -331,6 +305,66 @@ export function createIsland(world: World): Island | null {
       gl.deleteProgram(print);
       gl.deleteProgram(live);
       gl.getExtension("WEBGL_lose_context")?.loseContext();
+    },
+  };
+}
+
+export function createIsland(world: World): Island | null {
+  let w = 0;
+  let h = 0;
+  let dpx = 1;
+  let view: ChartView = { x: 0, z: 0, scale: 0.3 };
+  let printed = false;
+  /** The last moment that was asked for: a picture that comes back while nothing moves has to know which. */
+  let last: [number, number, number] | null = null;
+
+  const soft = soften(world.height);
+  const first = document.createElement("canvas");
+  first.setAttribute("aria-hidden", "true");
+  const kept = keep(first, (c) => createPress(c, world, soft), (is) => {
+    printed = false;
+    if (is && last) draw(...last);
+  });
+  if (!kept.is) {
+    kept.destroy();
+    return null;
+  }
+
+  function draw(time: number, lightX: number, lightY: number): void {
+    last = [time, lightX, lightY];
+    const press = kept.is;
+    if (!press || w === 0) return;
+    if (!printed) {
+      printed = true;
+      press.print(w, h, dpx, view);
+    }
+    press.light(w, h, dpx, time, lightX, lightY);
+  }
+
+  return {
+    get canvas() {
+      return kept.canvas;
+    },
+    world,
+    size(cw, ch, ratio) {
+      const k = Math.min(Math.max(1, Math.min(ratio, 3)), Math.sqrt(MOST / Math.max(1, cw * ch)));
+      const nw = Math.max(1, Math.round(cw * k));
+      const nh = Math.max(1, Math.round(ch * k));
+      if (nw === w && nh === h) return;
+      w = kept.canvas.width = nw;
+      h = kept.canvas.height = nh;
+      dpx = nw / Math.max(1, cw);
+      printed = false;
+    },
+    look(v) {
+      if (v.x === view.x && v.z === view.z && v.scale === view.scale) return;
+      view = v;
+      printed = false;
+    },
+    draw,
+    destroy() {
+      const { canvas } = kept;
+      kept.destroy();
       canvas.remove();
     },
   };

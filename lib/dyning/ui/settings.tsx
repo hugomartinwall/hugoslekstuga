@@ -2,8 +2,23 @@
  * The two kinds of setting there are: a row of words where one is chosen,
  * and the hour of the day.
  */
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { SETTINGS, hourText, hourWord } from "../content/copy";
+
+/**
+ * Some radios, and in front of them what they are about. Not a fieldset:
+ * Safari lays the legend of one out by itself, whatever the styles say, and
+ * every row gets a line more.
+ */
+export function Radios({ label, className, long, children }: { label: string; className: string; long?: boolean; children: ReactNode }) {
+  const id = useId();
+  return (
+    <div role="radiogroup" aria-labelledby={id} className={className} data-long={long || undefined}>
+      <p id={id}>{label}</p>
+      <div>{children}</div>
+    </div>
+  );
+}
 
 export type ChoiceProps<T extends string> = {
   label: string;
@@ -17,17 +32,14 @@ export type ChoiceProps<T extends string> = {
 export function Choice<T extends string>({ label, value, options, onChange, long }: ChoiceProps<T>) {
   const name = useId();
   return (
-    <fieldset className="dy-choice" data-long={long || undefined}>
-      <legend>{label}</legend>
-      <div>
-        {options.map(([v, word]) => (
-          <label key={v}>
-            <input type="radio" name={name} value={v} checked={v === value} onChange={() => onChange(v)} />
-            <span>{word}</span>
-          </label>
-        ))}
-      </div>
-    </fieldset>
+    <Radios label={label} className="dy-choice" long={long}>
+      {options.map(([v, word]) => (
+        <label key={v}>
+          <input type="radio" name={name} value={v} checked={v === value} onChange={() => onChange(v)} />
+          <span>{word}</span>
+        </label>
+      ))}
+    </Radios>
   );
 }
 

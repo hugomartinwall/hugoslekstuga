@@ -4,21 +4,25 @@ import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { BREAKS } from "@/lib/dyning/content/breaks";
 import { CORNER, HOUSE, ROOT_LABEL, type FailedWhy, type HintHands } from "@/lib/dyning/content/copy";
+import type { HandsPrefs } from "@/lib/dyning/input/controls";
+import type { Land } from "@/lib/dyning/land/format";
 import { browserStorage, createStore } from "@/lib/dyning/save";
-import type { DyningHandle, DyningView } from "@/lib/dyning/types";
+import type { DyningHandle, DyningView, HudState, StationId } from "@/lib/dyning/types";
 import { Chart, type Island } from "@/lib/dyning/ui/chart";
 import { Door, type DoorState } from "@/lib/dyning/ui/door";
 import { createHud, type Hud } from "@/lib/dyning/ui/hud";
 import { useLinger } from "@/lib/dyning/ui/linger";
+import type { Town } from "@/lib/dyning/ui/town";
 import { Wash } from "@/lib/dyning/ui/wash";
 import { swallowPresses } from "@/lib/pointer";
 import { face } from "./face";
 import "./dyning.css";
+import "@/lib/dyning/input/thumbs.css";
 
 /**
  * Surferdude, the page: a full screen of water with a front door, a few words
  * and a small map on it, and one page behind that: the chart, with what can
- * be set beside it.
+ * be set beside it and his phone lying on it.
  *
  * The game itself (lib/dyning/game.ts, and three with it) is fetched once
  * this has mounted, never on the server and never with the first load; the
@@ -28,8 +32,10 @@ import "./dyning.css";
  * chart, and hears from the game only when something changes.
  */
 
-/** What the game last said, and what the page saw at that moment: the hour, and how far the sea had come. */
-type Now = { view: DyningView; hands: HintHands; day: number; time: number };
+/** What the page saw a moment ago: the hour, how far the sea had come, how much he is talked about, and what somebody wants from him. */
+type Seen = { day: number; time: number; stoke: number; errand: NonNullable<HudState["errand"]> | null };
+/** What the game last said, and that. */
+type Now = Seen & { view: DyningView; hands: HintHands };
 
 const STILL = "(prefers-reduced-motion: reduce)";
 const onStill = (f: () => void): (() => void) => {
@@ -48,12 +54,18 @@ export default function Client() {
   const water = useRef<HTMLDivElement>(null);
   const game = useRef<DyningHandle | null>(null);
   const hud = useRef<Hud | null>(null);
-  const seen = useRef({ day: 0.69, time: 0 });
+  const seen = useRef<Seen>({ day: 0.69, time: 0, stoke: 0, errand: null });
   const router = useRouter();
   const [now, setNow] = useState<Now | null>(null);
   const [door, setDoor] = useState<DoorState | "gone">("loading");
   const [why, setWhy] = useState<FailedWhy>("broken");
   const [island, setIsland] = useState<Island | null>(null);
+  // The island as it is built, and how somebody wants the keys and the thumbs: the game has both, from the moment it is there.
+  const [land, setLand] = useState<Land | null>(null);
+  const [town, setTown] = useState<Town | null>(null);
+  const [prefs, setPrefs] = useState<HandsPrefs | null>(null);
+  // Nobody but this page turns it on or off, and with the game it is gone.
+  const [tuned, setTuned] = useState<StationId | null>(null);
 
   // What was asked for the last time counts from the first moment, before there is a game to ask.
   const still = useSyncExternalStore(onStill, () => window.matchMedia(STILL).matches, () => false);
@@ -83,6 +95,7 @@ export default function Client() {
         swallowPresses();
         game.current?.openMap();
       },
+      at: () => game.current?.promptAt() ?? null,
     });
     hud.current = words;
 
@@ -99,7 +112,7 @@ export default function Client() {
             // The key for the sound has no button on the water, and silence says nothing about itself.
             if (view.phase === "play" && muted !== null && muted !== view.muted) words.say(view.muted ? CORNER.hushed : CORNER.heard);
             muted = view.muted;
-            words.know(view.save);
+            words.know(view.save, view.life);
             setNow({ view, hands: (root.dataset.hands as HintHands | undefined) ?? "keys", ...seen.current });
             // Before it is up the promise says so as well, and why.
             if (view.phase === "failed" && handle) {
@@ -111,13 +124,29 @@ export default function Client() {
           onHud(state, frame) {
             seen.current.day = frame.day;
             seen.current.time = frame.time;
+            seen.current.stoke = state.stoke;
+            seen.current.errand = state.errand ?? null;
             words.frame(state, frame);
           },
           onPhoto: (print) => words.photo(print),
+          onSnap: (print, name) => words.snap(print, name),
         });
         if (life.signal.aborted) return handle.destroy();
         game.current = handle;
         words.sea(handle.world);
+        words.land(handle.land);
+        setLand(handle.land);
+        setPrefs(handle.hands());
+        // What is built, from above: worked out a little at a time, while he looks at the door or at his first wave.
+        void import("@/lib/dyning/ui/town")
+          .then(({ createTown }) => createTown(handle!.land, handle!.world, () => life.signal.aborted))
+          .then((t) => {
+            if (life.signal.aborted) return;
+            words.town(t);
+            setTown(t);
+          })
+          // Without it the maps are what they were.
+          .catch(() => {});
         // Nobody has come in yet: the sea waits behind the door, so that the way down to the water is seen from its beginning.
         handle.pause();
         setDoor("ready");
@@ -134,10 +163,12 @@ export default function Client() {
       game.current = null;
       hud.current = null;
       words.destroy();
-      canvas.remove();
+      // Not only the first: the game may have had to take another one (`DyningView.mending`).
+      for (const c of root.querySelectorAll(":scope > canvas")) c.remove();
       html.classList.remove("game-open");
       setDoor("loading");
       setNow(null);
+      setTuned(null);
     };
   }, []);
 
@@ -167,7 +198,7 @@ export default function Client() {
   return (
     <div className={`dy ${face.variable}`} data-calm={calm || undefined}>
       <div ref={water} className="dy-water" role="application" aria-label={ROOT_LABEL} tabIndex={0} inert={!playing} />
-      {map.here && now && (
+      {map.here && now && prefs && (
         <Chart
           view={now.view}
           hands={now.hands}
@@ -175,6 +206,16 @@ export default function Client() {
           time={now.time}
           calm={calm}
           near={near.id}
+          stoke={now.stoke}
+          errand={now.errand}
+          tuned={tuned}
+          onTune={(id) => {
+            setTuned(id);
+            game.current?.radio(id);
+          }}
+          land={land}
+          town={town}
+          prefs={prefs}
           leaving={map.leaving}
           island={island}
           onIsland={setIsland}
@@ -186,6 +227,12 @@ export default function Client() {
           onSound={(on) => game.current?.setMuted(!on)}
           onMusic={(on) => game.current?.setMusic(on)}
           onDay={(d) => game.current?.setDay(d)}
+          onPrefer={(h) => {
+            setPrefs(h);
+            game.current?.prefer(h);
+          }}
+          onWear={(part, id) => game.current?.wear(part, id)}
+          onRide={(id) => game.current?.ride(id)}
         />
       )}
       {door !== "gone" && (
@@ -197,6 +244,17 @@ export default function Client() {
           onOpen={() => {
             setDoor("leaving");
             game.current?.resume();
+          }}
+          onAshore={() => {
+            const g = game.current;
+            if (!g) return;
+            setDoor("walking");
+            void g.begin("home").then(() => {
+              // Somebody may have gone home meanwhile, or the picture may have: then it is not this door any more.
+              if (game.current !== g) return;
+              setDoor((d) => (d === "walking" ? "leaving" : d));
+              g.resume();
+            });
           }}
           onGone={() => setDoor("gone")}
         />

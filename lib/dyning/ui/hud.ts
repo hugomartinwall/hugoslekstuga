@@ -1,11 +1,14 @@
 /**
- * The words on the water.
+ * The words on the water, and on land.
  *
  *   const hud = createHud(root, { onMap });
  *   hud.sea(world)            what the small map is of, once it is there
- *   hud.know(save)            what has been seen and found: when it changes
+ *   hud.land(land)            the island with all that stands on it, once that is there
+ *   hud.town(town)            the same from straight above, for the small map (town.ts), when it has been worked out
+ *   hud.know(save, life)      what has been seen and found, and what is his: when it changes
  *   hud.frame(state, frame)   once a drawn frame
  *   hud.photo(print)          right after the frame that ended a ride, if somebody took a picture of it
+ *   hud.snap(print, name)     he has had his picture taken before a view, and that is what the view is called
  *   hud.say(word)             a word in the corner: something was switched with a key that has no button here
  *   hud.show(on)              gone behind a panel, and before the picture
  *   hud.destroy()
@@ -18,31 +21,48 @@
  * The top left is one place for one number: how big the next wave is and
  * when, or, once somebody is on it, what the ride is worth. The lower left
  * is where a film puts its titles. The top right is the small map
- * (minimap.ts), which is also the one button there is. The middle belongs
- * to the surfer.
+ * (minimap.ts), which is also the one button there is, and under it is what
+ * he has in his pocket (pocket.ts). The middle belongs to the surfer, and
+ * when he walks, to whatever he stands before (afoot.ts).
  */
 import { BREAKS } from "../content/breaks";
-import { CORNER, FLOATS, HINTS, INCOMING, INSIDE, PICTURE as PHOTO, TRICK_WORD, bestWord, metresText, rideFacts, rideLine, rideSpoken, scoreText, type HintHands, type HintKey } from "../content/copy";
+import { boardOf } from "../content/boards";
+import { BOUGHT, CORNER, FLOATS, HINTS, INCOMING, INSIDE, MEDAL_WORD, PICTURE as PHOTO, ROUTE, SNAP, TRICK_WORD, bestWord, clockText, metresText, mirrored, rideFacts, rideLine, rideSpoken, routeLine, scoreText, type HintHands, type HintKey } from "../content/copy";
+import { HOME_AT } from "../content/feed";
 import { PLACES } from "../content/places";
+import { medalsOf } from "../content/routes";
+import type { Land, Route } from "../land/format";
 import type { World } from "../sea/field";
-import type { DyningSave, Frame, HudState, RideEvent } from "../types";
+import type { BoardId, DyningSave, Frame, HudState, Life, Medal, RideEvent, V3 } from "../types";
+import { createAfoot } from "./afoot";
 import { ICON, keyLegend, spell } from "./glyphs";
-import { createMiniMap } from "./minimap";
+import { medal } from "./medal";
+import { createMiniMap, type Mark } from "./minimap";
+import { createEye } from "./place";
+import { createPocket } from "./pocket";
+import type { Town } from "./town";
 
-export type HudHooks = { onMap(): void };
+export type HudHooks = {
+  onMap(): void;
+  /** Where the thing is that `HudState.prompt` is about, in the world (`DyningHandle.promptAt`). */
+  at?(): V3 | null;
+};
 
 export type Hud = {
   sea(world: World): void;
-  know(save: DyningSave): void;
+  land(land: Land | null): void;
+  town(town: Town | null): void;
+  know(save: DyningSave, life?: Life): void;
   frame(s: HudState, f: Frame): void;
   photo(print: HTMLCanvasElement): void;
+  snap(print: HTMLCanvasElement, name: string): void;
   say(word: string): void;
   show(on: boolean): void;
   destroy(): void;
 };
 
 /** How long each stands there, s. */
-const STAY = { trick: 2.7, card: 6.4, best: 8, photo: 8.5, first: 5, again: 2.8, float: 3.6, wait: 12, leave: 0.55, read: 3.2 } as const;
+const STAY = { trick: 2.7, card: 6.4, best: 8, photo: 8.5, first: 5, again: 2.8, float: 3.6, wait: 12, leave: 0.55, read: 3.2, bell: 8.5, note: 3.6 } as const;
 /** The most tricks that hang in the air at once. */
 const ROWS = 4;
 /** The tallest wave the scale has room for, m. */
@@ -50,7 +70,19 @@ const TALLEST = 15;
 /** Waves come this far apart, s: the arc is empty one wave ahead and full when it is here. */
 const PERIOD = 13;
 
-type Low = { kind: "result" | "name" | "float"; html: string; spoken: string; stay: number; print?: HTMLCanvasElement };
+type Low = {
+  kind: "result" | "name" | "float" | "bell" | "note" | "snap";
+  html: string;
+  spoken: string;
+  stay: number;
+  print?: HTMLCanvasElement;
+  /** What stands under the picture, on its own paper. */
+  under?: string;
+  /** Struck, and not markup: put where the card has a place for it. */
+  medal?: Medal;
+};
+/** News comes before names. */
+const NEWS: ReadonlySet<Low["kind"]> = new Set(["result", "bell", "snap"]);
 
 const escape = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 
@@ -67,12 +99,13 @@ const PICTURE = `
 <p class="dy-hint" aria-hidden="true"></p>
 <button type="button" class="dy-mini" aria-label="${CORNER.map}"><i class="dy-mini-grip">${ICON.pause}</i><span class="dy-mini-word" aria-hidden="true">${CORNER.map}${keyLegend("M", false)}</span></button>
 <p class="dy-said" aria-live="polite"></p>
-<p class="dy-sr" role="status"></p>`;
+<p class="dy-sr" role="status"></p>
+<p class="dy-sr" data-of="life" aria-live="polite"></p>`;
 
 /** The name of a wave or a place, as a film writes where we are. */
-function nameCard(id: string, name: string, first: boolean): Low {
+function nameCard(id: string, name: string, first: boolean, land: Land | null): Low {
   const wave = BREAKS.find((b) => b.id === id);
-  const spot = PLACES.find((p) => p.id === id);
+  const spot = PLACES.find((p) => p.id === id) ?? land?.named.find((p) => p.id === id);
   const gloss = wave ? `${wave.gloss[0].toUpperCase()}${wave.gloss.slice(1)}.` : "";
   const line = [gloss, first ? (wave?.line ?? spot?.line ?? "") : ""].filter(Boolean).join(" ");
   return {
@@ -105,6 +138,32 @@ function resultCard(e: Extract<RideEvent, { k: "ride-over" }>): Low {
     html: `${best ? `<p class="dy-best">${best}</p>` : ""}<p class="dy-result"><span>${scoreText(r.score)}</span></p><p class="dy-result-line">${escape(rideLine(r))}</p><ul class="dy-facts">${facts}</ul>`,
     spoken: rideSpoken(r, best),
     stay: best ? STAY.best : STAY.card,
+  };
+}
+
+/** At the bell: the time, what it is worth, and one dry line. */
+function bellCard(e: Extract<RideEvent, { k: "route" }>, r: Route, first: boolean): Low {
+  const m = medalsOf(r);
+  const better: Medal | null = e.medal === "gold" ? null : e.medal === "silver" ? "gold" : e.medal === "bronze" ? "silver" : "bronze";
+  const facts = [e.medal ? `<li><b>${MEDAL_WORD[e.medal]}</b></li>` : "", better ? `<li><b>${clockText(Math.max(0.1, e.seconds - m[better]))} s</b> ${ROUTE.from(better)}</li>` : ""].join("");
+  return {
+    kind: "bell",
+    html: `<div class="dy-bell">${e.medal ? `<div class="dy-medal" data-of="${e.medal}"></div>` : ""}<div>${e.best && !first ? `<p class="dy-best">${ROUTE.newBest}</p>` : ""}<p class="dy-result"><span>${clockText(e.seconds)}</span></p></div></div><p class="dy-result-line">${escape(routeLine(r.name, e.medal, first))}</p><ul class="dy-facts">${facts}</ul>`,
+    spoken: ROUTE.spoken(r.name, e.seconds, e.medal, e.best && !first),
+    stay: STAY.bell,
+    medal: e.medal ?? undefined,
+  };
+}
+
+/** A board has a name, and it is his now: that is a title. */
+function boughtCard(id: string): Low | null {
+  const b = boardOf(id as BoardId);
+  if (b.id !== id) return null;
+  return {
+    kind: "name",
+    html: `<p class="dy-name"><span>${escape(b.name)}</span></p><i class="dy-hair"></i><p class="dy-name-line">${BOUGHT.board}</p>`,
+    spoken: `${b.name}. ${BOUGHT.board}`,
+    stay: STAY.first,
   };
 }
 
@@ -148,8 +207,9 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
   };
 
   // ---------- the corner ----------
+  const calm = (): boolean => root.closest("[data-calm]") !== null;
   const map = get<HTMLButtonElement>(".dy-mini");
-  const mini = createMiniMap(map, () => root.closest("[data-calm]") !== null);
+  const mini = createMiniMap(map, calm);
   const press = (): void => hooks.onMap();
   map.addEventListener("click", press);
   // A mouse that is used wakes the corner; one that lies still goes to sleep with it.
@@ -164,6 +224,27 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
 
   let quiet = 0;
 
+  // ---------- his life, and where in the picture it is ----------
+  const heardBy = get('.dy-sr[data-of="life"]');
+  const tell = (words: string): void => {
+    heardBy.textContent = words;
+  };
+  const eye = createEye(root);
+  const pocket = createPocket(home, { calm, tell });
+  const afoot = createAfoot(home, {
+    calm,
+    tell,
+    hands: () => (root.dataset.hands as HintHands | undefined) ?? "keys",
+    act(words) {
+      if (words === null) delete root.dataset.act;
+      else root.dataset.act = words;
+    },
+  });
+  let land: Land | null = null;
+  let life: Life | null = null;
+  /** What had been rung before the last bell: whether it was the first time. */
+  let runs: Life["routes"] = {};
+
   // ---------- the lower left ----------
   let card: Low | null = null;
   let cardFor = 0;
@@ -172,15 +253,20 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
   let nextFor = 0;
   const offer = (c: Low): void => {
     // A result is the news. A name can wait a little, and an old one is not said at all.
-    if (next?.kind === "result" && c.kind !== "result") return;
+    if (next && NEWS.has(next.kind) && !NEWS.has(c.kind)) return;
     next = c;
     nextFor = 0;
-    if (card && (c.kind === "result" || card.kind !== "result")) leave();
+    if (card && (NEWS.has(c.kind) || !NEWS.has(card.kind))) leave();
   };
   /** The result of the ride that has just ended: the picture that comes now is of that one. */
   let fresh: Low | null = null;
   const lay = (c: Low): void => {
     paper.replaceChildren(...(c.print ? [c.print] : []));
+    if (c.print && c.under) {
+      const p = document.createElement("p");
+      p.textContent = c.under;
+      paper.append(p);
+    }
     home.toggleAttribute("data-print", !!c.print);
   };
   const leave = (): void => {
@@ -199,7 +285,7 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
           low.innerHTML = "";
           paper.replaceChildren();
         }
-      } else if (cardFor > card.stay || (riding && card.kind === "result" && cardFor > 1) || (lesson && card.kind === "name" && cardFor > STAY.read)) leave();
+      } else if (cardFor > card.stay || (riding && NEWS.has(card.kind) && cardFor > 1) || (lesson && card.kind === "name" && cardFor > STAY.read)) leave();
     }
     if (!next) return;
     nextFor += dt;
@@ -209,6 +295,7 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
       next = null;
       cardFor = 0;
       low.innerHTML = card.html;
+      if (card.medal) low.querySelector(".dy-medal")?.append(medal(card.medal));
       low.dataset.kind = card.kind;
       low.dataset.at = "in";
       lay(card);
@@ -259,16 +346,20 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
   let sizeText = "";
   let whenText = "";
   let hintWas = "";
+  let underWas = "";
   let ridden = false;
   let wide: boolean | null = null;
+  let mode = "";
 
-  function happen(events: RideEvent[]): void {
+  function happen(events: RideEvent[], f: Frame): void {
     // The list is a new one whenever something is in it, and is handed over again while nothing moves: each thing once.
     const from = events === list ? read : 0;
     list = events;
     read = events.length;
     for (let i = from; i < events.length; i++) {
       const e = events[i];
+      pocket.happen(e, f, eye);
+      afoot.happen(e, f, eye);
       if (e.k === "trick") hang(e);
       else if (e.k === "barrel-in") {
         insideFor = 0;
@@ -286,17 +377,43 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
         fresh = e.ride.seconds >= 2 || e.ride.score >= 1 ? resultCard(e) : null;
         if (fresh) offer(fresh);
       } else if (e.k === "float") offer(floatCard(e.found, e.total, e.found === 1));
-      else if (e.k === "place") offer(nameCard(e.id, e.name, e.first));
+      else if (e.k === "place") offer(nameCard(e.id, e.name, e.first, land));
+      else if (e.k === "route") {
+        const r = afoot.route(e.id);
+        if (e.did === "start") runs = life?.routes ?? {};
+        else if (e.did === "end" && r) offer(bellCard(e, r, !(runs[e.id]?.runs ?? 0)));
+        else if (e.did === "lost" && e.gate > 0) offer({ kind: "note", html: `<p class="dy-name-line">${ROUTE.lost}</p>`, spoken: ROUTE.lost, stay: STAY.note });
+      } else if (e.k === "bought") {
+        const c = boughtCard(e.what);
+        if (c) offer(c);
+      }
     }
   }
 
   return {
     sea: (world) => mini.sea(world),
-    know: (save) => mini.know(save.places, save.floats),
+    land(l) {
+      if (l === land) return;
+      land = l;
+      afoot.land(l);
+      mini.mark(l ? marksOf(l) : []);
+    },
+    town: (t) => mini.town(t),
+    know(save, l) {
+      mini.know(save.places, save.floats);
+      if (l && l !== life) {
+        life = l;
+        afoot.know(l);
+      }
+    },
     frame(s, f) {
       const dt = f.dt;
-      happen(f.events);
+      eye.from(f.camera);
+      if (s.mode !== mode) home.dataset.mode = mode = s.mode;
+      happen(f.events, f);
       mini.frame(s, f);
+      pocket.frame(s, dt);
+      afoot.frame(s, f, eye, card !== null || next !== null, s.ware ? (hooks.at?.() ?? null) : null);
       const { ride } = s;
       const riding = ride !== null;
 
@@ -330,7 +447,7 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
       trickAge += dt;
       if (trickAge > STAY.trick && trickAge < 90) drop();
 
-      const soon = !riding && s.incoming !== null && s.veil < 0.4 && s.incoming.seconds < PERIOD;
+      const soon = !riding && s.mode !== "foot" && s.incoming !== null && s.veil < 0.4 && s.incoming.seconds < PERIOD;
       cueGone = soon ? 0 : cueGone + dt;
       if (soon && s.incoming) {
         const k = Math.round((1 - Math.min(1, s.incoming.seconds / PERIOD)) * 250);
@@ -365,13 +482,15 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
       lower(dt, riding, lesson !== null);
       // It lies there as long as the result does, and is out of the way the moment there is a wave to look at instead.
       light(print, !!card?.print && leaving <= 0 && !riding);
-      const key = card ? null : lesson;
+      // What a key does here and now comes before what it could be taught to do.
+      const key = card || afoot.asks || afoot.post ? null : lesson;
       const hands = (root.dataset.hands as HintHands | undefined) ?? "keys";
       const want = key ? `${key} ${hands}` : "";
       if (want !== hintWas) {
         // The old one leaves with its words on; a new one takes its place at once.
         if (key) {
-          hint.innerHTML = `<span>${spell(HINTS[key][hands], hands === "pad")}</span>`;
+          const words = HINTS[key][hands];
+          hint.innerHTML = `<span>${spell(root.dataset.lefty ? mirrored(words) : words, hands === "pad")}</span>`;
           hint.dataset.at = "";
           void hint.offsetWidth;
         }
@@ -393,8 +512,11 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
         shades.now.toggleAttribute("data-small", !riding);
       }
       light(shades.now, riding || cueGone < 0.6);
-      light(shades.low, card !== null && leaving <= 0);
-      light(shades.hint, key !== null || covered);
+      // It lies under what is written, and that is not in the same place for all of them. A picture without a word beside it wants none.
+      const under = card ? card.kind : afoot.post ? "post" : underWas;
+      if (under !== underWas) shades.low.dataset.for = underWas = under;
+      light(shades.low, (!!card?.html && leaving <= 0) || afoot.post);
+      light(shades.hint, key !== null || covered || afoot.asks);
     },
     photo(of) {
       if (!fresh) return;
@@ -406,6 +528,9 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
         status.textContent = card.spoken;
       }
       fresh = null;
+    },
+    snap(of, name) {
+      offer({ kind: "snap", html: "", spoken: SNAP.said(name), stay: STAY.photo, print: of, under: name });
     },
     say(word) {
       said.textContent = word;
@@ -423,8 +548,26 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
       root.removeEventListener("pointermove", wake);
       map.removeEventListener("click", press);
       mini.destroy();
+      pocket.destroy();
+      afoot.destroy();
+      eye.destroy();
       delete root.dataset.awake;
       home.remove();
     },
   };
+}
+
+/** The two doors on land one can be carried to: his own, and the one that has the boards behind it. */
+export function doorsOf(land: Land): { id: "home" | "shop"; x: number; z: number }[] {
+  const boards = land.spots.filter((s) => s.k === "board");
+  const n = boards.length;
+  return [
+    ...(n ? [{ id: "shop" as const, x: boards.reduce((a, s) => a + s.p[0], 0) / n, z: boards.reduce((a, s) => a + s.p[2], 0) / n }] : []),
+    { id: "home", x: HOME_AT[0], z: HOME_AT[1] },
+  ];
+}
+
+/** What of the island the small map has a sign for: his home, the shop, and every post with a flag. */
+export function marksOf(land: Land): Mark[] {
+  return [...doorsOf(land).map(({ id, x, z }) => ({ kind: id, x, z })), ...land.routes.map((r) => ({ kind: "flag" as const, x: r.start[0], z: r.start[2], name: r.name }))];
 }

@@ -61,6 +61,8 @@ export type Places = {
   /** The surf of the whole island as heard at (x, z) at sea time t. `east`, `south` is the way the right ear points. */
   surf(t: number, x: number, z: number, east: number, south: number, out: FarSurf): void;
   shore(t: number, x: number, z: number, out: Shore): void;
+  /** How far it is to the sea for somebody ashore, m: 0 out on the water. `out` is the way there (east, south; unit). */
+  inland(x: number, z: number, out: { x: number; z: number }): number;
 };
 
 export const makeFarSurf = (): FarSurf => ({
@@ -92,6 +94,14 @@ const RUN: readonly number[] = Array.from({ length: 200 }, (_, i) => run(i * RUN
 const fallTime = (H: number): number => 1.25 * Math.sqrt((2 * 0.95 * Math.max(H, 0.4)) / 9.81);
 
 export function createPlaces(world: World): Places {
+  const work = readPlaces(world);
+  let step = work.next();
+  while (!step.done) step = work.next();
+  return step.value;
+}
+
+/** The same, a few rows at a time: all at once it is a tenth of a second, and that is six pictures nobody gets to see. */
+export function* readPlaces(world: World): Generator<void, Places> {
   const { size, period: P } = world;
   const half = size / 2;
 
@@ -103,6 +113,7 @@ export function createPlaces(world: World): Places {
   const nB = world.B.n;
   const dx = size / nB;
   for (let j = 2; j < nB - 2; j += 2) {
+    if (j % 16 === 2) yield;
     for (let i = 2; i < nB - 2; i += 2) {
       const b = world.B.data[j * nB + i];
       if (b < 0.7 || b > 1.4) continue;
@@ -155,6 +166,7 @@ export function createPlaces(world: World): Places {
   const ground = (x: number, z: number) => readPlane(world.height, size, x, z);
   const land = (i: number, j: number) => ground((i + 0.5) * RIM - half, (j + 0.5) * RIM - half) > 0.8;
   for (let j = 1; j < cells - 1; j++) {
+    if (j % 8 === 1) yield;
     for (let i = 1; i < cells - 1; i++) {
       if (!land(i, j)) continue;
       if (land(i - 1, j) && land(i + 1, j) && land(i, j - 1) && land(i, j + 1)) continue;
@@ -295,6 +307,28 @@ export function createPlaces(world: World): Places {
       for (let b = 0; b < 8; b++) if (ring & (1 << b)) sides++;
       out.walled = smooth01(5, 8, sides);
       out.wash = wash;
+    },
+
+    inland(x, z, out) {
+      let near = 1e12;
+      let sx = 0;
+      let sz = 0;
+      for (let i = 0; i < sandX.length; i++) {
+        const ex = sandX[i] - x;
+        const ez = sandZ[i] - z;
+        const d2 = ex * ex + ez * ez;
+        if (d2 < near) near = d2;
+        // The nearest water counts for most, but a beach is not one spot.
+        const w = 1 / (d2 + 400);
+        sx += ex * w * w;
+        sz += ez * w * w;
+      }
+      const m = Math.hypot(sx, sz);
+      if (m > 1e-15) {
+        out.x = sx / m;
+        out.z = sz / m;
+      }
+      return ground(x, z) < 0.3 ? 0 : Math.sqrt(near);
     },
   };
 }

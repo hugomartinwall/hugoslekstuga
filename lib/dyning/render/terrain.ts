@@ -11,382 +11,460 @@
  * by it, so palms stand on the beach that is drawn. Near the eye the
  * jungle floor is dark litter for real trees to stand on; far away it is
  * painted as treetops, and there the ground itself bulges up like them.
+ *
+ * Within some sixty metres it is seen by somebody who walks on it: there
+ * the photographed surfaces (render/surfaces.ts) lie on it. They only add
+ * what is small to the colours it has from afar, so there is no line where
+ * they begin. Where people have been (the road, the paths, the foot of a
+ * wall) is worked out here too, as `Ways`, and read by whatever grows.
  */
 import * as THREE from "three";
-import { BUILDINGS, FALL } from "../content/places";
-import { readPlane, type World } from "../sea/field";
+import { GRADING, ROAD, TOWN } from "../content/grading";
+import type { Land } from "../land/format";
+import { SURFACES } from "../land/mesh";
+import { atOnce, dice, fbm, noise, ramp, type Work } from "../land/noise";
+import { grade } from "../land/grading";
+import { surveyWork, type Survey } from "../land/survey";
+import type { World } from "../sea/field";
 import type { Light, QualityTier } from "../types";
 import { dress } from "./light";
-import { SEABED_GLSL, SEABED_UNIFORMS, atOnce, dice, fbm, noise, ramp, seabedWork, shoreWork, type Work } from "./seabed";
+import { handOver } from "./pictures";
+import { SEABED_GLSL, SEABED_UNIFORMS, seabedWork } from "./seabed";
+import { SHADOW, SHADOW_GLSL } from "./shade";
+import { MEAN } from "./surfaces";
 
-// ---------------------------------------------------------------- the survey
+export { surveyOf, surveyWork, type Survey } from "../land/survey";
 
-/** What the ground is, cell by cell, over the whole world: bytes, 0..255. */
-export type Survey = {
-  n: number;
-  cell: number;
-  size: number;
-  /** The drawn land, m. Above eight metres it is not world.height: see rained(). */
-  height: Float32Array;
-  /** Metres to the waterline, positive on land. */
-  shoreAt(x: number, z: number): number;
-  /** The way to the nearest water, unit, and how steep the ground is (rise over run). */
-  seaward(x: number, z: number, out: { x: number; z: number }): void;
-  slopeAt(x: number, z: number): number;
-  /** The drawn surface, m: a little smoother than the height map. */
-  groundAt(x: number, z: number): number;
-  /** The nearest height there is, m: rougher and quicker. */
-  heightAt(x: number, z: number): number;
-  sand: Uint8Array;
-  scrub: Uint8Array;
-  rock: Uint8Array;
-  read(map: Uint8Array, x: number, z: number): number;
-  /** Shade on the ground from what stands on it. planting.ts fills it in before the first frame. */
-  cover: Uint8Array;
-  /** Where the water runs down the mountain to the shower: x, y, z by threes, from the top. */
-  stream: Float32Array;
+// ---------------------------------------------------------------- where people have been
+
+/**
+ * What people have done to the ground, in small cells over the whole world.
+ * Four bytes a cell: how worn it is (255 in the middle of a path), how dark
+ * it is at the foot of a wall or a trunk, whether something is in the way of
+ * whatever would grow (255: a floor or paving lies on it, 160: a wall stands
+ * there), and which piece of the road is nearest (0: none within reach).
+ */
+export type Ways = { n: number; cell: number; size: number; data: Uint8Array<ArrayBuffer> };
+
+/** A trunk he could run into, by fives: x, foot y, z, radius (negative: a palm, which he can climb), height. planting.ts writes it, before the ground is made. */
+export const TRUNKS: { list: Float32Array; /** The list is being gone through again: wait with it. */ busy: boolean } = { list: new Float32Array(0), busy: false };
+
+/** Half the asphalt, and as far out as anybody asks about the road, m. */
+export const ROAD_HALF = 2.9;
+const ROAD_REACH = 9;
+/** How far from its middle a path can still be told, m. */
+const PATH_REACH = 3;
+
+/** The map as it is now, for whoever grows by it (near.ts looks whether it is still the same one). */
+export const PATHS: { ways: Ways | null } = { ways: null };
+
+export const readWays = (w: Ways, x: number, z: number, channel: 0 | 1 | 2 | 3): number => {
+  const i = Math.floor((x + w.size / 2) / w.cell);
+  const j = Math.floor((z + w.size / 2) / w.cell);
+  return i < 0 || j < 0 || i >= w.n || j >= w.n ? 0 : w.data[(j * w.n + i) * 4 + channel];
 };
 
-const surveys = new WeakMap<World, Survey>();
+/** 1 while the eye goes about on land like somebody who walks, 0 out on the water, on the beach and high above it all. In between it changes slowly. */
+export const onFoot = (s: Survey, eye: THREE.Vector3): number => ramp(6, 40, s.shoreAt(eye.x, eye.z)) * ramp(26, 9, eye.y - s.groundAt(eye.x, eye.z));
 
-/** Cubic B-spline weights: passes near the samples, with no kink anywhere. */
-function spline(f: number, w: Float64Array): void {
-  const g = 1 - f;
-  w[0] = (g * g * g) / 6;
-  w[1] = (4 - 6 * f * f + 3 * f * f * f) / 6;
-  w[2] = (4 - 6 * g * g + 3 * g * g * g) / 6;
-  w[3] = (f * f * f) / 6;
+/** Metres from the middle of the road, 99 where there is none. */
+export function roadAt(w: Ways, x: number, z: number): number {
+  const id = readWays(w, x, z, 3);
+  if (!id) return 99;
+  let near = 1e9;
+  for (let k = Math.max(1, id - 1); k <= Math.min(ROAD.length - 1, id + 1); k++) {
+    const [ax, az] = ROAD[k - 1];
+    const lx = ROAD[k][0] - ax;
+    const lz = ROAD[k][1] - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * lx + (z - az) * lz) / (lx * lx + lz * lz)));
+    near = Math.min(near, Math.hypot(x - ax - t * lx, z - az - t * lz));
+  }
+  return near;
 }
 
-/**
- * What rain has done to the mountain. The height map gives its bulk; a few
- * million wet seasons gave it sharp ridges with deep valleys between, and
- * that is what one sees from the sea. Each round every spot drains to its
- * lowest neighbour, a spot that many others drain through is cut down, and
- * no valley side stands steeper than rock can. The top is harder than the
- * rest. Below eight metres nothing changes: the shore is what the waves
- * were worked out on, and what the rules use.
- */
-function* rained(world: World): Work<Float32Array> {
-  const { n, data: h } = world.height;
-  const cell = world.size / n;
-  const out = new Float32Array(h);
-  // The part of the map with a mountain on it, at half the detail.
-  let i0 = n;
-  let i1 = 0;
-  let j0 = n;
-  let j1 = 0;
-  let peak = 0;
-  for (let j = 0; j < n; j++)
-    for (let i = 0; i < n; i++) {
-      const y = h[j * n + i];
-      if (y > h[peak]) peak = j * n + i;
-      if (y < 12) continue;
-      i0 = Math.min(i0, i);
-      i1 = Math.max(i1, i);
-      j0 = Math.min(j0, j);
-      j1 = Math.max(j1, j);
-    }
-  if (h[peak] < 60) return out;
-  yield;
-  const oi = Math.max(0, i0 - 6);
-  const oj = Math.max(0, j0 - 6);
-  const w = ((Math.min(n, i1 + 6) - oi) >> 1) - 1;
-  const d = ((Math.min(n, j1 + 6) - oj) >> 1) - 1;
-  const dx = cell * 2;
-  const was = new Float32Array(w * d);
-  const now = new Float32Array(w * d);
-  const hard = new Float32Array(w * d);
-  const begin = (j: number) => {
-    for (let i = 0; i < w; i++) {
-      const q = (oj + j * 2) * n + oi + i * 2;
-      const o = j * w + i;
-      const y = (h[q] + h[q + 1] + h[q + n] + h[q + n + 1]) / 4;
-      was[o] = y;
-      hard[o] = ramp(150, 330, y);
-      // Where the first drops went was chance.
-      now[o] = y > 2 ? y + 26 * fbm((i * dx) / 150 + 11, (j * dx) / 150 + 5, 4) * ramp(8, 60, y) : y;
-    }
-  };
-  for (let j = 0; j < d; j++) {
-    begin(j);
-    if (j % 48 === 47) yield;
-  }
-
-  const to = new Int32Array(w * d);
-  const far = new Float32Array(w * d);
-  const area = new Float32Array(w * d);
-  const first = new Int32Array(w * d);
-  const next = new Int32Array(w * d);
-  const order = new Int32Array(w * d);
-  const wait = new Int32Array(w * d);
-  const way = [1, -1, w, -w, w + 1, w - 1, 1 - w, -1 - w];
-  const rain = () => {
-    first.fill(-1);
-    let waiting = 0;
-    for (let j = 1; j < d - 1; j++)
-      for (let i = 1; i < w - 1; i++) {
-        const o = j * w + i;
-        const y = now[o];
-        let down = 0;
-        to[o] = o;
-        if (y > 3)
-          for (let e = 0; e < 8; e++) {
-            const long = e < 4 ? dx : dx * Math.SQRT2;
-            const fall = (y - now[o + way[e]]) / long;
-            if (fall > down) {
-              down = fall;
-              to[o] = o + way[e];
-              far[o] = long;
-            }
-          }
-        if (to[o] === o) wait[waiting++] = o;
-        else {
-          next[o] = first[to[o]];
-          first[to[o]] = o;
-        }
-      }
-    // From the sea upwards, so that whatever a spot drains to has been seen to before it.
-    let count = 0;
-    while (waiting) {
-      const o = wait[--waiting];
-      order[count++] = o;
-      for (let e = first[o]; e >= 0; e = next[e]) wait[waiting++] = e;
-    }
-    area.fill(dx * dx);
-    for (let e = count - 1; e >= 0; e--) if (to[order[e]] !== order[e]) area[to[order[e]]] += area[order[e]];
-    for (let e = 0; e < count; e++) {
-      const o = order[e];
-      const b = to[o];
-      if (b === o) continue;
-      const cut = (0.06 * (1 - 0.75 * hard[o]) * Math.sqrt(area[o])) / far[o];
-      now[o] = Math.min((now[o] + cut * now[b]) / (1 + cut), now[b] + (1.25 + 1.2 * hard[o]) * far[o]);
-    }
-  };
-  for (let round = 0; round < 16; round++) {
-    rain();
-    yield;
-  }
-
-  // The stacks out at sea have weather of their own: only what is one with the peak is cut.
-  const main = new Uint8Array(w * d);
-  let waiting = 0;
-  wait[waiting++] = (((peak / n) | 0) - oj >> 1) * w + ((peak % n) - oi >> 1);
-  while (waiting) {
-    const o = wait[--waiting];
-    if (main[o] || was[o] < 1) continue;
-    const i = o % w;
-    main[o] = 1;
-    if (i < 1 || i > w - 2 || o < w || o >= w * (d - 1)) continue;
-    for (let e = 0; e < 4; e++) wait[waiting++] = o + way[e];
-  }
-  yield;
-  const gone = (o: number) => (main[o] ? was[o] - now[o] : 0);
-  const settle = (j: number) => {
-    for (let i = 0; i < w * 2 - 2; i++) {
-      const q = (oj + j) * n + oi + i;
-      const y = h[q];
-      if (y < 8) continue;
-      const u = Math.max(0, i / 2 - 0.25);
-      const v = Math.max(0, j / 2 - 0.25);
-      const o = (v | 0) * w + (u | 0);
-      const fu = u - (u | 0);
-      const fv = v - (v | 0);
-      const cut = (gone(o) * (1 - fu) + gone(o + 1) * fu) * (1 - fv) + (gone(o + w) * (1 - fu) + gone(o + w + 1) * fu) * fv;
-      out[q] = y - cut * ramp(8, 40, y) * (1 - 0.8 * ramp(250, 350, y));
-    }
-  };
-  for (let j = 0; j < d * 2 - 2; j++) {
-    settle(j);
-    if (j % 128 === 127) yield;
-  }
-  return out;
-}
-
-/**
- * A shelf of rock for the shower to fall from. The height map has a low
- * shore there with a valley behind it: land, but nowhere a board or a wave
- * will ever be, so nobody else has to know.
- */
-function shelve(h: Float32Array, n: number, cell: number): void {
-  const half = (n * cell) / 2;
-  const z0 = FALL.z + 21;
-  const at = (v: number) => Math.floor((v + half) / cell);
-  for (let j = at(z0 - 26); j <= at(z0 + 26); j++)
-    for (let i = at(FALL.x - 40); i <= at(FALL.x + 40); i++) {
-      const x = (i + 0.5) * cell - half;
-      const z = (j + 0.5) * cell - half;
-      const o = j * n + i;
-      if (h[o] < 0.6) continue;
-      const d = Math.hypot((x - FALL.x) / 33, (z - z0) / 21) + 0.12 * fbm(x / 12 + 3, z / 12, 2);
-      const level = FALL.lip - 0.9 + (Math.abs(x - FALL.x) < 4 ? 0 : 2.2 * fbm(x / 15, z / 15 + 8, 2) - 0.04 * Math.abs(x - FALL.x));
-      h[o] = Math.max(h[o], level * ramp(1, 0.7, d));
-    }
-}
-
-export const surveyOf = (world: World): Survey => surveys.get(world) ?? atOnce(surveyWork(world));
-
-export function* surveyWork(world: World): Work<Survey> {
-  const had = surveys.get(world);
-  if (had) return had;
-  const n = world.height.n;
-  const size = world.size;
+function* waysWork(s: Survey, land: Land | null, n: number): Work<Ways> {
+  const { size } = s;
   const cell = size / n;
-  const h = yield* rained(world);
-  if (h.length) shelve(h, n, cell);
-  const shore = yield* shoreWork(world);
   const half = size / 2;
-  const plane = { n: shore.n, data: shore.data };
-  const shoreAt = (x: number, z: number) => readPlane(plane, size, x, z);
-  const wx = new Float64Array(4);
-  const wz = new Float64Array(4);
-  const groundAt = (x: number, z: number): number => {
-    const u = Math.min(n - 3, Math.max(1, (x + half) / cell - 0.5));
-    const v = Math.min(n - 3, Math.max(1, (z + half) / cell - 0.5));
-    const i = Math.floor(u);
-    const j = Math.floor(v);
-    spline(u - i, wx);
-    spline(v - j, wz);
-    let s = 0;
-    for (let b = 0; b < 4; b++) {
-      const o = (j - 1 + b) * n + i - 1;
-      s += wz[b] * (wx[0] * h[o] + wx[1] * h[o + 1] + wx[2] * h[o + 2] + wx[3] * h[o + 3]);
-    }
-    return s;
-  };
+  const data = new Uint8Array(n * n * 4);
+  const out: Ways = { n, cell, size, data };
+  const index = (v: number) => Math.min(n - 1, Math.max(0, Math.floor((v + half) / cell)));
+  const mid = (i: number) => (i + 0.5) * cell - half;
 
-  // Down the mountain the way water goes: where it is steepest, with some of the way it had.
-  const run: number[] = [];
+  // ---------------- the road: who is nearest, so that the shader has to ask three pieces of it and not a hundred and sixty
   {
-    let { x, z } = FALL.top as { x: number; z: number };
-    let gx = 0;
-    let gz = 0;
-    for (let k = 0; k < 90; k++) {
-      const y = groundAt(x, z);
-      if (y < 14) break;
-      run.push(x, y, z);
-      const e = 5;
-      const ax = groundAt(x - e, z) - groundAt(x + e, z);
-      const az = groundAt(x, z - e) - groundAt(x, z + e);
-      const l = Math.hypot(ax, az) || 1;
-      if (k > 3 && l / (2 * e) < 0.3) break;
-      gx = 0.55 * gx + ax / l;
-      gz = 0.55 * gz + az / l;
-      const m = Math.hypot(gx, gz) || 1;
-      gx /= m;
-      gz /= m;
-      x += gx * 2.4;
-      z += gz * 2.4;
+    const xs = ROAD.map((p) => p[0]);
+    const zs = ROAD.map((p) => p[1]);
+    const i0 = index(Math.min(...xs) - ROAD_REACH);
+    const j0 = index(Math.min(...zs) - ROAD_REACH);
+    const w = index(Math.max(...xs) + ROAD_REACH) - i0 + 1;
+    const d = new Float32Array(w * (index(Math.max(...zs) + ROAD_REACH) - j0 + 1)).fill(ROAD_REACH * ROAD_REACH);
+    for (let k = 1; k < ROAD.length; k++) {
+      const [ax, az] = ROAD[k - 1];
+      const [bx, bz] = ROAD[k];
+      const lx = bx - ax;
+      const lz = bz - az;
+      const ll = lx * lx + lz * lz;
+      for (let j = index(Math.min(az, bz) - ROAD_REACH); j <= index(Math.max(az, bz) + ROAD_REACH); j++)
+        for (let i = index(Math.min(ax, bx) - ROAD_REACH); i <= index(Math.max(ax, bx) + ROAD_REACH); i++) {
+          const px = mid(i) - ax;
+          const pz = mid(j) - az;
+          const t = Math.max(0, Math.min(1, (px * lx + pz * lz) / ll));
+          const q = (px - t * lx) ** 2 + (pz - t * lz) ** 2;
+          const o = (j - j0) * w + i - i0;
+          if (q >= d[o]) continue;
+          d[o] = q;
+          data[(j * n + i) * 4 + 3] = k;
+        }
     }
   }
-  const stream = new Float32Array(run);
   yield;
 
-  const sand: Uint8Array<ArrayBuffer> = new Uint8Array(n * n);
-  const scrub: Uint8Array<ArrayBuffer> = new Uint8Array(n * n);
-  const rock: Uint8Array<ArrayBuffer> = new Uint8Array(n * n);
-  // Round the light it is short grass down to the rocks. Goats, or the keeper's idea of a view.
-  const tower = BUILDINGS.find((b) => b.node === "lighthouse");
-  const row = (j: number) => {
-    for (let i = 2; i < n - 2; i++) {
-      const o = j * n + i;
-      const y = h[o];
-      if (y < -4) continue;
-      const x = (i + 0.5) * cell - half;
-      const z = (j + 0.5) * cell - half;
-      const sx = (h[o + 1] - h[o - 1]) / (2 * cell);
-      const sz = (h[o + n] - h[o - n]) / (2 * cell);
-      const s = Math.hypot(sx, sz);
-      const off = shoreAt(x, z);
-      const m = fbm(x / 33, z / 33, 3);
-      // Up on the mountain only whole faces too steep for a root are bare: asked over a dozen metres, or the hill gets spots.
-      const l = 2 * cell * 4;
-      const wide = j > 5 && i > 5 && j < n - 6 && i < n - 6 ? Math.hypot(h[o + 4 + n] + h[o + 4 - n] - h[o - 4 + n] - h[o - 4 - n], h[o + 4 * n + 1] + h[o + 4 * n - 1] - h[o - 4 * n + 1] - h[o - 4 * n - 1]) / (2 * l) : s;
-      const washed = ramp(34, 14, off) * ramp(17, 9, y);
-      const bare = Math.max(ramp(1.34, 1.62, wide + 0.34 * fbm(x / 88 + 5, z / 88, 3) + 0.10 * m) * ramp(1.0, 1.3, s + 0.2 * m), washed * ramp(0.5, 0.82, s + 0.12 * m));
-      // A steep coast has no beach: look a few steps inland.
-      let wall = 0;
-      if (y < 7 && off < 26) {
-        for (let a = 0; a < 8; a++) {
-          const q = o + Math.round(Math.cos((a * Math.PI) / 4) * 6) + n * Math.round(Math.sin((a * Math.PI) / 4) * 6);
-          if (q > 0 && q < h.length && h[q] > wall) wall = h[q];
-        }
-        wall = ramp(4.4, 7.6, wall);
+  // ---------------- worn: the town's terraces a little everywhere, a path all along its middle
+  for (const p of TOWN) {
+    if (p.k !== "pad") continue;
+    for (let j = index(p.z - p.d / 2 - 2); j <= index(p.z + p.d / 2 + 2); j++)
+      for (let i = index(p.x - p.w / 2 - 2); i <= index(p.x + p.w / 2 + 2); i++) {
+        const off = Math.max(Math.abs(mid(i) - p.x) - p.w / 2, Math.abs(mid(j) - p.z) - p.d / 2);
+        const o = (j * n + i) * 4;
+        data[o] = Math.max(data[o], 255 * 0.6 * p.clear * ramp(2, -1, off));
       }
-      const b = Math.max(bare, wall * ramp(24, 10, off));
-      // The islets are green to within a few steps of the water.
-      const islet = z > 60 && x > 60;
-      const d = ramp(3.3, 1.9, y + 0.9 * m) * ramp(0.5, 0.28, s) * (1 - wall) * (islet ? ramp(23, 13, off + 7 * m) : ramp(64, 44, off));
-      const grazed = tower ? ramp(1.1, 0.88, Math.hypot((x - tower.x + 4) / 102, (z - tower.z - 27) / 74) + 0.34 * m) : 0;
-      rock[o] = 255 * b;
-      sand[o] = 255 * d * (1 - b);
-      scrub[o] = 255 * ramp(islet ? 0.5 : 1.2, islet ? 1.1 : 2.3, y + 0.5 * m) * Math.max(grazed, ramp(7.5, 4.2, y + 1.6 * m)) * (1 - b);
-    }
-  };
-  for (let j = 2; j < n - 2; j++) {
-    row(j);
-    if (j % 16 === 15) yield;
   }
-
-  // Where the stream runs nothing grows, and the rock is bare to both sides of it. The same at the lip.
-  const bed = (x: number, z: number, wide: number) => {
-    const k = Math.ceil((wide + 5) / cell);
-    const ci = Math.floor((x + half) / cell);
-    const cj = Math.floor((z + half) / cell);
-    for (let j = Math.max(0, cj - k); j <= Math.min(n - 1, cj + k); j++)
-      for (let i = Math.max(0, ci - k); i <= Math.min(n - 1, ci + k); i++) {
-        const o = j * n + i;
-        const px = (i + 0.5) * cell - half;
-        const pz = (j + 0.5) * cell - half;
-        const b = ramp(wide + 4, wide, Math.hypot(px - x, pz - z) + 3 * noise(px / 7, pz / 7));
-        rock[o] = Math.max(rock[o], 255 * b);
-        sand[o] *= 1 - b;
-        scrub[o] *= 1 - b;
+  // And whatever was cleared to the ground: yards, squares, the edge of the road.
+  const bare = bareOf(s);
+  for (let j = 0; j < s.n; j++) {
+    for (let i = 0; i < s.n; i++) {
+      if (!bare[j * s.n + i]) continue;
+      const [x, z] = [(i + 0.5) * s.cell - half, (j + 0.5) * s.cell - half];
+      for (let b = index(z - s.cell / 2 + cell / 2); b <= index(z + s.cell / 2 - cell / 2); b++)
+        for (let a = index(x - s.cell / 2 + cell / 2); a <= index(x + s.cell / 2 - cell / 2); a++) {
+          const o = (b * n + a) * 4;
+          data[o] = Math.max(data[o], 255 * 0.72 * barenessAt(s, mid(a), mid(b)));
+        }
+    }
+    if (j % 256 === 255) yield;
+  }
+  if (land) {
+    let done = 0;
+    // And where they race: a trodden line through the grass says which way it goes.
+    for (const walk of [...land.walks, ...land.routes.map((q) => q.line.map((k) => k.p))])
+      for (let k = 1; k < walk.length; k++) {
+        const [ax, ay, az] = walk[k - 1];
+        const [bx, by, bz] = walk[k];
+        // Only where they walk on the ground: not on a pier, a bridge or a roof.
+        if (Math.min(ay - s.groundAt(ax, az), by - s.groundAt(bx, bz)) > 1.2) continue;
+        const lx = bx - ax;
+        const lz = bz - az;
+        const ll = lx * lx + lz * lz || 1;
+        for (let j = index(Math.min(az, bz) - PATH_REACH); j <= index(Math.max(az, bz) + PATH_REACH); j++)
+          for (let i = index(Math.min(ax, bx) - PATH_REACH); i <= index(Math.max(ax, bx) + PATH_REACH); i++) {
+            const px = mid(i) - ax;
+            const pz = mid(j) - az;
+            const t = Math.max(0, Math.min(1, (px * lx + pz * lz) / ll));
+            const o = (j * n + i) * 4;
+            data[o] = Math.max(data[o], 255 * (1 - Math.hypot(px - t * lx, pz - t * lz) / PATH_REACH));
+          }
+        if (++done % 64 === 0) yield;
       }
-  };
-  for (let k = 0; k < stream.length; k += 3) bed(stream[k], stream[k + 2], 5.5);
-  for (const dx of [-24, -16, -8, 0, 8, 16, 24]) bed(FALL.x + dx, FALL.z + 5, 6);
 
-  const out: Survey = {
-    n,
-    cell,
-    size,
-    height: h,
-    shoreAt,
-    groundAt,
-    heightAt(x, z) {
-      const i = Math.floor((x + half) / cell);
-      const j = Math.floor((z + half) / cell);
-      return i < 0 || j < 0 || i >= n || j >= n ? -60 : h[j * n + i];
-    },
-    slopeAt(x, z) {
-      const e = 3;
-      return Math.hypot(groundAt(x + e, z) - groundAt(x - e, z), groundAt(x, z + e) - groundAt(x, z - e)) / (2 * e);
-    },
-    seaward(x, z, o) {
-      const e = 14;
-      const gx = shoreAt(x - e, z) - shoreAt(x + e, z);
-      const gz = shoreAt(x, z - e) - shoreAt(x, z + e);
-      const l = Math.hypot(gx, gz) || 1;
-      o.x = gx / l;
-      o.z = gz / l;
-    },
-    sand,
-    scrub,
-    rock,
-    read(map, x, z) {
-      const i = Math.min(n - 1, Math.max(0, Math.floor((x + half) / cell)));
-      const j = Math.min(n - 1, Math.max(0, Math.floor((z + half) / cell)));
-      return map[j * n + i] / 255;
-    },
-    cover: new Uint8Array(n * n),
-    stream,
-  };
-  // Two may have been at it at once, by turns: everybody has to end up with the same one.
-  const other = surveys.get(world);
-  if (other) return other;
-  surveys.set(world, out);
+    // ---------------- what stands on the ground, and what lies on it
+    const stands = new Uint8Array(n * n);
+    const { corners: c } = land;
+    const faces = c.length / 9;
+    for (let f = 0; f < faces; f++) {
+      const o = f * 9;
+      const lo = Math.min(c[o + 1], c[o + 4], c[o + 7]);
+      const hi = Math.max(c[o + 1], c[o + 4], c[o + 7]);
+      const mx = (c[o] + c[o + 3] + c[o + 6]) / 3;
+      const mz = (c[o + 2] + c[o + 5] + c[o + 8]) / 3;
+      const g = s.groundAt(mx, mz);
+      if (lo > g + 4.5 || hi < g - 0.6) continue;
+      const ux = c[o + 3] - c[o];
+      const uy = c[o + 4] - c[o + 1];
+      const uz = c[o + 5] - c[o + 2];
+      const vx = c[o + 6] - c[o];
+      const vy = c[o + 7] - c[o + 1];
+      const vz = c[o + 8] - c[o + 2];
+      const ny = uz * vx - ux * vz;
+      const l = Math.hypot(uy * vz - uz * vy, ny, ux * vy - uy * vx) || 1;
+      const up = ny / l;
+      const lies = up > 0.6 && lo < g + 0.75;
+      const wall = Math.abs(up) < 0.5 && lo < g + 0.6 && hi > g + 0.45;
+      // A floor on posts, an awning: under it is less sky.
+      const roof = !lies && !wall && lo > g + 0.75;
+      if (!lies && !wall && !roof) continue;
+      const x0 = Math.min(c[o], c[o + 3], c[o + 6]);
+      const x1 = Math.max(c[o], c[o + 3], c[o + 6]);
+      const z0 = Math.min(c[o + 2], c[o + 5], c[o + 8]);
+      const z1 = Math.max(c[o + 2], c[o + 5], c[o + 8]);
+      const grown = lies ? 0.35 : 0.15;
+      for (let j = index(z0 - grown); j <= index(z1 + grown); j++)
+        for (let i = index(x0 - grown); i <= index(x1 + grown); i++) {
+          // How far outside of the triangle the middle of the cell is, seen from above.
+          const px = mid(i);
+          const pz = mid(j);
+          let off = -1e9;
+          for (let e = 0; e < 3; e++) {
+            const a = o + e * 3;
+            const b = o + ((e + 1) % 3) * 3;
+            const ex = c[b] - c[a];
+            const ez = c[b + 2] - c[a + 2];
+            const el = Math.hypot(ex, ez);
+            if (el < 1e-4) continue;
+            off = Math.max(off, (((px - c[a]) * ez - (pz - c[a + 2]) * ex) / el) * (ny >= 0 ? -1 : 1));
+          }
+          if (off > cell * 0.5 + grown) continue;
+          const q = j * n + i;
+          if (lies) data[q * 4 + 2] = 255;
+          else {
+            stands[q] = Math.max(stands[q], wall ? 255 : 120);
+            // No rain and no sun: nothing comes up under a roof or a floor on posts.
+            if (roof && off < 0) data[q * 4 + 2] = Math.max(data[q * 4 + 2], 90);
+            if (wall && off < cell * 0.4) data[q * 4 + 2] = Math.max(data[q * 4 + 2], 160);
+          }
+        }
+      if (f % 1024 === 1023) yield;
+    }
+    yield;
+    // Shade gathers where a wall meets the ground, and thins out within two steps.
+    for (let j = 1; j < n - 1; j++) {
+      const row = j * n;
+      for (let i = 1; i < n - 1; i++) {
+        const o = row + i;
+        const near = stands[o] * 4 + (stands[o - 1] + stands[o + 1] + stands[o - n] + stands[o + n]) * 2 + stands[o - n - 1] + stands[o - n + 1] + stands[o + n - 1] + stands[o + n + 1];
+        if (near) data[o * 4 + 1] = Math.min(255, near / 7);
+      }
+      if (j % 128 === 127) yield;
+    }
+  }
   return out;
+}
+
+/** A trunk is a small wall: its foot stands in its own shade. Written into the map. */
+function* trunkShade(w: Ways, trunks: Float32Array): Work<void> {
+  const { n, cell, data } = w;
+  const half = w.size / 2;
+  const index = (v: number) => Math.min(n - 1, Math.max(0, Math.floor((v + half) / cell)));
+  const mid = (i: number) => (i + 0.5) * cell - half;
+  for (let k = 0; k + 4 < trunks.length; k += 5) {
+    const x = trunks[k];
+    const z = trunks[k + 2];
+    const r = Math.abs(trunks[k + 3]);
+    const wide = r + 1.3;
+    for (let j = index(z - wide); j <= index(z + wide); j++)
+      for (let i = index(x - wide); i <= index(x + wide); i++) {
+        const o = (j * n + i) * 4 + 1;
+        const dark = 235 * ramp(wide, r * 0.6, Math.hypot(mid(i) - x, mid(j) - z)) * Math.min(1, r / 0.32);
+        data[o] = 255 - ((255 - data[o]) * (255 - dark)) / 255;
+      }
+    if (k % 2560 === 0) yield;
+  }
+}
+
+const mapped = new WeakMap<Land, { work: Work<Ways>; out: Ways | null }>();
+/**
+ * The same map for all who ask for it (the ground paints by it, the trees and the grass keep off by it). Whoever asks does
+ * a piece of the work, and nobody does it twice. Without the shade of the trunks: the ground puts that in, into a copy of its own.
+ */
+export function* waysOf(s: Survey, land: Land, n = 2048): Work<Ways> {
+  let it = mapped.get(land);
+  if (!it) {
+    it = { work: waysWork(s, land, n), out: null };
+    mapped.set(land, it);
+  }
+  while (!it.out) {
+    const step: IteratorResult<void, Ways> = it.work.next();
+    if (step.done) it.out = step.value;
+    else yield;
+  }
+  return it.out;
+}
+
+/** Metres from one point of the road to the next: grading.ts lays them out evenly. And two of them to a row. */
+const ROAD_STEP = 9;
+const ROAD_ROWS = Math.ceil(ROAD.length / 2);
+
+/** The same for the graphics card. uRoad: where each point of the road lies, two to a row. */
+export const WAYS = { uWays: { value: null as THREE.Texture | null }, uRoad: { value: roadPoints() }, uWaysN: { value: 2048 } };
+
+function wayTexture(w: Ways): THREE.DataTexture {
+  const t = mipped(w.data, w.n, THREE.ClampToEdgeWrapping, 2);
+  return t;
+}
+
+/**
+ * As uniforms and not as a picture: the ground has every one of the sixteen pictures a phone lets it look at in use.
+ * And two points to a row: some phones have no more than 224 rows for everything.
+ */
+function roadPoints(): THREE.Vector4[] {
+  return Array.from({ length: ROAD_ROWS }, (_, i) => {
+    const [a, b] = [ROAD[i * 2], ROAD[i * 2 + 1] ?? ROAD[i * 2]];
+    return new THREE.Vector4(a[0], a[1], b[0], b[1]);
+  });
+}
+
+// ---------------------------------------------------------------- where it is open
+
+/** Meadows: x, z and how far they reach each way, m. No tree but the odd palm, and grass up to his knees. */
+export const MEADOWS: readonly (readonly [x: number, z: number, rx: number, rz: number])[] = [
+  // Between the beach and the road, on the way west from his own door, and the old fields on its other side.
+  [-168, -80, 66, 17],
+  [-128, -122, 40, 21],
+  [-318, -132, 34, 24],
+  // In the bends of the road up the mountain.
+  [-356, -282, 22, 30],
+  [-238, -300, 20, 17],
+  [-20, -342, 34, 11],
+];
+
+/** 0..1: how much of a meadow it is here. The edge wanders, as it does where nobody mows. */
+export function meadowAt(x: number, z: number): number {
+  let most = 0;
+  for (const [mx, mz, rx, rz] of MEADOWS) {
+    const u = (x - mx) / rx;
+    const v = (z - mz) / rz;
+    const q = u * u + v * v;
+    if (q > 2) continue;
+    most = Math.max(most, ramp(1.12, 0.82, Math.sqrt(q) + 0.22 * fbm(x / 19 + 7, z / 19 + 3, 2)));
+  }
+  return most;
+}
+
+/** 0..1: how much of the ground is grass, where it is neither sand nor rock: what the survey says, the meadows, and wherever the trees were told to keep off. */
+export function grassAt(s: Survey, x: number, z: number): number {
+  const c = s.read(s.clear, x, z);
+  return Math.max(s.read(s.scrub, x, z), meadowAt(x, z), ramp(0.25, 0.65, c) * (c > 0.72 && c < 0.965 ? 0.5 : 0.95)) * (1 - barenessAt(s, x, z));
+}
+
+const bares = new WeakMap<Survey, Uint8Array>();
+/**
+ * 0..255 for each cell of the survey: a square, a terrace, a yard, where survey.clear is 1 because somebody made it bare.
+ * Not along the road: that is cut into the hill four times as wide as it is, and the rest of it has grown green again.
+ * But the whole of the promenade, which is only as clear as it is so that palms may stand in its paving.
+ */
+function bareOf(s: Survey): Uint8Array {
+  let b = bares.get(s);
+  if (b) return b;
+  b = new Uint8Array(s.n * s.n);
+  grade(new Float32Array(s.n * s.n).fill(9), s.n, s.cell, GRADING.filter((k) => k.k !== "road").map((k) => (k.k === "pad" && k.clear >= 0.7 && TOWN.includes(k) ? { ...k, clear: 1 } : k)), b, new Uint8Array(s.n * s.n));
+  for (let i = 0; i < b.length; i++) if (b[i]) b[i] = 255 * ramp(243, 254, b[i]);
+  bares.set(s, b);
+  return b;
+}
+/** The same at any place, 0..1, without the steps between the cells. */
+export function barenessAt(s: Survey, x: number, z: number): number {
+  const b = bareOf(s);
+  const u = Math.min(s.n - 1.001, Math.max(0, (x + s.size / 2) / s.cell - 0.5));
+  const v = Math.min(s.n - 1.001, Math.max(0, (z + s.size / 2) / s.cell - 0.5));
+  const i = Math.floor(u);
+  const o = Math.floor(v) * s.n + i;
+  const [fu, fv] = [u - i, v - Math.floor(v)];
+  return ((b[o] * (1 - fu) + b[o + 1] * fu) * (1 - fv) + (b[o + s.n] * (1 - fu) + b[o + s.n + 1] * fu) * fv) / 255;
+}
+/** Nothing grows or lies about here, whether paving has been laid on it or not. */
+export const bareAt = (s: Survey, x: number, z: number): boolean => barenessAt(s, x, z) > 0.45;
+
+// ---------------------------------------------------------------- under the trees
+
+/**
+ *   vec2 dyUnder(vec3 P, vec2 dx, vec2 dy, float high, float away)
+ * What the leaves overhead let through at P, `high` m over the ground: x of the sun (in patches, close by), y how much
+ * of it is in the shade on the whole (0 out in the open). dx, dy: how P.xz changes from pixel to pixel; noughts in a
+ * vertex shader. Needs uZone, uBedTile and uLandSize declared before it, and AIR_GLSL.
+ */
+export const UNDER_GLSL = /* glsl */ `
+vec2 dyUnder(vec3 P, vec2 dx, vec2 dy, float high, float away) {
+  vec2 uv = P.xz / uLandSize + 0.5; vec2 way = uSunDir.xz / max(uSunDir.y, 0.22);
+  float under = clamp(textureGrad(uZone, uv, dx / uLandSize, dy / uLandSize).a * 0.55 + textureGrad(uZone, uv + way * 5.0 / uLandSize, dx / uLandSize, dy / uLandSize).a * 0.75, 0.0, 0.94);
+  float sun = 1.0 - under;
+  // A wood lets the sun through in patches, as much of it as there is on the whole. From further off it is one tone.
+  float dappled = (1.0 - smoothstep(70.0, 150.0, away)) * smoothstep(0.04, 0.22, under);
+  if (dappled > 0.0) {
+    vec2 q = P.xz + way * (8.0 - high) + 0.16 * vec2(sin(uTime * 0.61 + P.z * 0.19), cos(uTime * 0.53 + P.x * 0.17));
+    float holes = textureGrad(uBedTile, q * 0.19, dx * 0.19, dy * 0.19).b * 0.5 + textureGrad(uBedTile, q.yx * 0.53 + 0.2, dx.yx * 0.53, dy.yx * 0.53).b * 0.5;
+    float t = 0.405 + 0.235 * under;
+    sun = mix(sun, 0.04 + 0.96 * smoothstep(t - 0.05, t + 0.05, holes), dappled);
+  }
+  return vec2(sun, under);
+}
+`;
+/**
+ *   vec3 dyThroughLeaves(float much)
+ * Under a roof of leaves it is never as dark as under one of planks: they glow, and what comes through them is green.
+ * A share of the sun's own light; much: how much of the sky is leaves.
+ */
+export const THROUGH_GLSL = /* glsl */ `
+vec3 dyThroughLeaves(float much) { return vec3(0.150, 0.185, 0.070) * much; }
+`;
+/** What the real shadows round him need (shade.ts). uLeafy: 1 while the trees throw theirs into that picture (planting.ts): then none are painted there. */
+export const CAST = { ...SHADOW, uLeafy: { value: 0 } };
+/**
+ *   float dyReal(vec3 P)     1 where the trees' own shadows are in the picture, so that dyCast knows of them, 0 where they have to be painted (dyUnder)
+ * And dyCast itself. After AIR_GLSL.
+ */
+export const CAST_GLSL = /* glsl */ `
+${SHADOW_GLSL}
+uniform float uLeafy;
+float dyReal(vec3 P) { return uLeafy < 0.5 || uCastWideHow.x <= 0.0 ? 0.0 : dyCastEdge((uCastWideAt * vec4(P, 1.0)).xy); }
+`;
+/** The survey's zones as a picture, for whoever stands in the forest as the ground does: sand, grass, rock, and in a how much of the sky the trees take. */
+export const ZONE = { uZone: { value: null as THREE.Texture | null } };
+
+// ---------------------------------------------------------------- the photographed surfaces
+
+/** What render/surfaces.ts gives: a picture of every surface in land/mesh.ts, and its relief (slope along u and v in rg, 0.5 is level; how rough; how high). */
+export type GroundSurfaces = { colour: THREE.DataArrayTexture; relief: THREE.DataArrayTexture; repeats: ArrayLike<number> };
+
+const USED = ["sand", "grass", "forest", "rock", "moss", "road", "bark"] as const;
+const layerOf = (name: (typeof USED)[number]): number => Math.max(0, SURFACES.findIndex((s) => s[0] === name));
+
+/** For the ground, the stones and the bark alike: nothing (x of uSurfOn is 0) until they have come. y: two cuts of each, so that nothing repeats; 0 on a phone. */
+export const SURF = {
+  uSurf: { value: null as THREE.Texture | null },
+  uRelief: { value: null as THREE.Texture | null },
+  uSurfOn: { value: new THREE.Vector2(0, 1) },
+  /** The mean colour of each: the picture over this is what it adds to a colour. w: tiles to a metre. */
+  uSurfMean: { value: USED.map(() => new THREE.Vector4(0.2, 0.2, 0.2, 0.33)) },
+};
+
+export const SURF_GLSL = /* glsl */ `
+#ifndef DY_SURF
+#define DY_SURF
+uniform highp sampler2DArray uSurf; uniform highp sampler2DArray uRelief; uniform vec2 uSurfOn; uniform vec4 uSurfMean[${USED.length}];
+${USED.map((k, i) => `#define S_${k.toUpperCase()} ${i}\n#define L_${k.toUpperCase()} ${layerOf(k).toFixed(1)}`).join("\n")}
+// What a surface adds to a colour (1: nothing), its slope along u and v, how rough it is and how high it stands.
+struct Lay { vec3 k; vec2 n; float r; float h; };
+Lay dyLayAt(float layer, vec4 mean, vec2 p, vec2 dx, vec2 dy) {
+  Lay o; vec4 q = textureGrad(uRelief, vec3(p, layer), dx, dy);
+  // Mostly how light or dark it is and only half of its hue: what is green or gold here was decided from further away.
+  vec3 k = textureGrad(uSurf, vec3(p, layer), dx, dy).rgb / mean.rgb;
+  o.k = min(mix(vec3(dot(k, vec3(0.3, 0.55, 0.15))), k, 0.55), 2.2); o.n = q.rg - 0.5; o.r = q.b; o.h = q.a;
+  return o;
+}
+// p: metres. soft: slow noise 0..1. Two cuts of the same picture, lying otherwise, change places by it: no two square metres are alike.
+Lay dyLay(float layer, vec4 mean, vec2 p, vec2 dx, vec2 dy, float soft) {
+  float s = mean.w; p *= s; dx *= s; dy *= s;
+  if (uSurfOn.y < 0.5) return dyLayAt(layer, mean, p, dx, dy);
+  float k = soft * 7.0; float i = floor(k); float f = k - i;
+  Lay a = dyLayAt(layer, mean, p + sin(vec2(3.1, 7.3) * i), dx, dy);
+  Lay b = dyLayAt(layer, mean, p + sin(vec2(3.1, 7.3) * (i + 1.0)), dx, dy);
+  float w = smoothstep(0.25, 0.75, f + (b.h - a.h) * 0.55);
+  a.k = mix(a.k, b.k, w); a.n = mix(a.n, b.n, w); a.r = mix(a.r, b.r, w); a.h = mix(a.h, b.h, w);
+  return a;
+}
+#endif
+`;
+
+function laySurfaces(s: GroundSurfaces | null): void {
+  SURF.uSurf.value = s?.colour ?? null;
+  SURF.uRelief.value = s?.relief ?? null;
+  SURF.uSurfOn.value.x = s ? 1 : 0;
+  if (!s) return;
+  USED.forEach((name, i) => {
+    const l = layerOf(name);
+    const [r, g, b] = MEAN[l];
+    SURF.uSurfMean.value[i].set(r, g, b, 1 / (s.repeats[l] || SURFACES[l][1]));
+  });
 }
 
 // ---------------------------------------------------------------- textures
@@ -402,23 +480,25 @@ function mipped(px: Uint8Array<ArrayBuffer>, n: number, wrap: THREE.Wrapping, an
   return t;
 }
 
-/** The height map in two halves that add up: one half float has a quarter of a metre of steps up on the peak. */
-function* landTexture(s: Survey): Work<THREE.DataTexture> {
+/** The height map in two halves that add up (one half float has a quarter of a metre of steps up on the peak), and in b how keen the net is there (keenMap). */
+function* landTexture(s: Survey, keen: Uint8Array): Work<THREE.DataTexture> {
   const { n, height: data } = s;
   const { toHalfFloat, fromHalfFloat } = THREE.DataUtils;
-  const px = new Uint16Array(n * n * 2);
+  const px = new Uint16Array(n * n * 4);
+  const shares = Uint16Array.from({ length: 256 }, (_, v) => toHalfFloat(v / 255));
   const row = (j: number) => {
     for (let i = j * n; i < j * n + n; i++) {
       const hi = toHalfFloat(data[i]);
-      px[i * 2] = hi;
-      px[i * 2 + 1] = toHalfFloat(data[i] - fromHalfFloat(hi));
+      px[i * 4] = hi;
+      px[i * 4 + 1] = toHalfFloat(data[i] - fromHalfFloat(hi));
+      px[i * 4 + 2] = shares[keen[i]];
     }
   };
   for (let j = 0; j < n; j++) {
     row(j);
     if (j % 128 === 127) yield;
   }
-  const t = new THREE.DataTexture(px, n, n, THREE.RGFormat, THREE.HalfFloatType);
+  const t = new THREE.DataTexture(px, n, n, THREE.RGBAFormat, THREE.HalfFloatType);
   t.minFilter = t.magFilter = THREE.LinearFilter;
   t.generateMipmaps = false;
   t.needsUpdate = true;
@@ -489,13 +569,24 @@ function* groundTexture(s: Survey): Work<THREE.DataTexture> {
   return mipped(px, n, THREE.ClampToEdgeWrapping, 4);
 }
 
-function zoneTexture(s: Survey): THREE.DataTexture {
+function* zoneTexture(s: Survey): Work<THREE.DataTexture> {
+  const bare = bareOf(s);
   const px = new Uint8Array(s.n * s.n * 4);
   for (let i = 0, k = 0; i < s.n * s.n; i++, k += 4) {
     px[k] = s.sand[i];
-    px[k + 1] = s.scrub[i];
+    px[k + 1] = s.clear[i] > 40 ? Math.max(s.scrub[i], 255 * ramp(64, 165, s.clear[i]) * (s.clear[i] > 183 && s.clear[i] < 246 ? 0.5 : 0.95)) * (1 - bare[i] / 255) : s.scrub[i];
     px[k + 2] = s.rock[i];
     px[k + 3] = s.cover[i];
+  }
+  yield;
+  for (const [mx, mz, rx, rz] of MEADOWS) {
+    const at = (v: number) => Math.min(s.n - 1, Math.max(0, Math.round((v + s.size / 2) / s.cell - 0.5)));
+    for (let j = at(mz - rz * 1.4); j <= at(mz + rz * 1.4); j++)
+      for (let i = at(mx - rx * 1.4); i <= at(mx + rx * 1.4); i++) {
+        const k = (j * s.n + i) * 4 + 1;
+        px[k] = Math.max(px[k], 255 * meadowAt((i + 0.5) * s.cell - s.size / 2, (j + 0.5) * s.cell - s.size / 2));
+      }
+    yield;
   }
   return mipped(px, s.n, THREE.ClampToEdgeWrapping, 2);
 }
@@ -636,6 +727,25 @@ function* crownTexture(): Work<THREE.DataTexture> {
   return yield* reliefTexture(n, height, id, 13);
 }
 
+/**
+ * One picture with two sheets. A phone lets a shader look at sixteen pictures, and three.js complains of every one past
+ * that, each frame: the ground needs all of them.
+ */
+function sheets(a: THREE.DataTexture, b: THREE.DataTexture): THREE.DataArrayTexture {
+  const n = a.image.width;
+  const px = new Uint8Array(n * n * 8);
+  px.set(a.image.data as Uint8Array);
+  px.set(b.image.data as Uint8Array, n * n * 4);
+  const t = new THREE.DataArrayTexture(px, n, n, 2);
+  t.wrapS = t.wrapT = a.wrapS;
+  t.minFilter = a.minFilter;
+  t.magFilter = a.magFilter;
+  t.anisotropy = a.anisotropy;
+  t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
+}
+
 // ---------------------------------------------------------------- the shader
 
 /** Where the painted treetops take over from the planted ones, m. Shared: planting.ts fades the other way. */
@@ -680,21 +790,22 @@ vec3 dyWood(float l, float hue) {
 `;
 
 /** The island's own rock, for the ground, the loose stones and the arch alike. */
-export const STONE = { uRock: { value: null as THREE.Texture | null } };
+export const STONE = { uRock: { value: null as THREE.DataArrayTexture | null }, ...SURF };
 /**
  *   Stone dyStone(vec3 P, vec3 N, vec3 dx, vec3 dy, float S, float slow, float close)
  * What rock looks like at world spot P that faces N. dx, dy: how P changes from pixel to pixel. S: 1 / metres to a
  * tile. slow: some slow noise, -0.5..0.5. close: 1 near by, 0 where the fine grain can no longer be seen.
  */
 export const STONE_GLSL = /* glsl */ `
-uniform sampler2D uRock;
+${SURF_GLSL}
+uniform highp sampler2DArray uRock; // 0 the basalt, 1 treetops from above
 struct Stone { vec3 col; vec3 n; float wet; float moss; };
 Stone dyStone(vec3 P, vec3 N, vec3 dx, vec3 dy, float S, float slow, float close) {
   Stone o;
   vec3 w = pow(abs(N), vec3(4.0)); w.y *= 0.8; w /= w.x + w.y + w.z;
-  vec4 a = textureGrad(uRock, P.zy * S, dx.zy * S, dy.zy * S);
-  vec4 b = textureGrad(uRock, P.xy * S + 0.37, dx.xy * S, dy.xy * S);
-  vec4 c = textureGrad(uRock, P.xz * S * 1.7, dx.xz * S * 1.7, dy.xz * S * 1.7);
+  vec4 a = textureGrad(uRock, vec3(P.zy * S, 0.0), dx.zy * S, dy.zy * S);
+  vec4 b = textureGrad(uRock, vec3(P.xy * S + 0.37, 0.0), dx.xy * S, dy.xy * S);
+  vec4 c = textureGrad(uRock, vec3(P.xz * S * 1.7, 0.0), dx.xz * S * 1.7, dy.xz * S * 1.7);
   float h = a.b * w.x + b.b * w.z + (c.b * 0.6 + 0.2) * w.y; float stain = a.a * w.x + b.a * w.z + c.a * w.y;
   vec3 bump = vec3(0.0, a.y - 0.5, a.x - 0.5) * w.x + vec3(b.x - 0.5, b.y - 0.5, 0.0) * w.z + vec3(c.x - 0.5, 0.0, c.y - 0.5) * w.y * 0.6;
   // Flutes one sees from across the bay, ledges one does not.
@@ -712,6 +823,16 @@ Stone dyStone(vec3 P, vec3 N, vec3 dx, vec3 dy, float S, float slow, float close
   float damp = smoothstep(-0.05, -0.65, N.z);
   o.moss = smoothstep(0.40, 0.66, o.n.y * 0.72 + (stain - 0.5) * 0.55 + slow * 0.5 + (h - 0.4) * 0.35 + damp * 0.36 * smoothstep(0.36, 0.68, stain)) * smoothstep(2.5, 9.0, P.y);
   o.col = mix(o.col, mix(vec3(0.070, 0.120, 0.020), vec3(0.200, 0.245, 0.044), smoothstep(0.2, 0.8, h + slow)), o.moss * 0.88);
+  // Within a stone's throw one sees what it is made of.
+  float grit = uSurfOn.x * (1.0 - smoothstep(20.0, 56.0, distance(uCam, P)));
+  if (grit > 0.004) {
+    bool ew = w.x > w.z;
+    Lay a = dyLay(L_ROCK, uSurfMean[S_ROCK], ew ? P.zy : P.xy, ew ? dx.zy : dx.xy, ew ? dy.zy : dy.xy, slow + 0.5);
+    Lay b = dyLay(L_ROCK, uSurfMean[S_ROCK], P.xz + 1.7, dx.xz, dy.xz, slow + 0.5);
+    float u = smoothstep(0.38, 0.62, w.y + (b.h - a.h) * 0.3);
+    o.col *= mix(vec3(1.0), mix(a.k, b.k, u) * (0.55 + 0.9 * mix(a.h, b.h, u)), grit);
+    o.n = normalize(o.n + mix(ew ? vec3(0.0, a.n.y, a.n.x) : vec3(a.n.xy, 0.0), vec3(b.n.x, 0.0, b.n.y), u) * 1.5 * grit);
+  }
   // Black where the sea keeps it wet, a pale line of salt above.
   float sea = P.y - 1.35 - slow * 1.7;
   o.col = mix(o.col, o.col * 1.3 + 0.035, exp(-sea * sea * 1.3) * 0.5);
@@ -737,17 +858,37 @@ float dyLand(vec2 xz) {
 }
 `;
 
+const WAYS_GLSL = /* glsl */ `
+uniform sampler2D uWays; uniform vec4 uRoad[${ROAD_ROWS}]; uniform float uWaysN;
+vec2 dyRoadPoint(int i) { vec4 row = uRoad[i >> 1]; return (i & 1) == 0 ? row.xy : row.zw; }
+// How far it is from the middle of the road (99 where there is none; negative on its other side), and how far along it, m.
+vec2 dyRoad(vec2 p) {
+  int id = int(texelFetch(uWays, ivec2((p / uLandSize + 0.5) * uWaysN), 0).a * 255.0 + 0.5);
+  vec2 o = vec2(99.0, 0.0);
+  if (id == 0) return o;
+  float best = 1e6; int from = max(id - 2, 0); int to = min(id + 1, ${ROAD.length - 1});
+  vec2 a = dyRoadPoint(from);
+  for (int i = from + 1; i <= to; i++) {
+    vec2 b = dyRoadPoint(i);
+    vec2 l = b - a; vec2 v = p - a; float t = clamp(dot(v, l) / dot(l, l), 0.0, 1.0); vec2 d = v - l * t; float q = dot(d, d);
+    if (q < best) { best = q; o = vec2(sqrt(q) * (l.x * d.y > l.y * d.x ? 1.0 : -1.0), (float(i - 1) + t) * ${ROAD_STEP.toFixed(1)}); }
+    a = b;
+  }
+  return o;
+}
+`;
+
 const VERTEX_HEAD = /* glsl */ `
 attribute vec4 aNode;
 uniform vec3 uEye; uniform vec2 uForest; uniform float uQuads;
-uniform sampler2D uZone; uniform sampler2D uCrown;
+uniform sampler2D uZone; uniform highp sampler2DArray uRock; uniform sampler2D uWays; uniform sampler2D uBedTile; uniform vec2 uSurfOn;
 varying vec3 vP;
 ${LAND_GLSL}
 `;
 
 const VERTEX_BODY = /* glsl */ `
   vec2 at = aNode.xy + position.xz * (aNode.z / uQuads);
-  float seen = distance(uEye, vec3(at.x, dyLandPlain(at), at.y));
+  float seen = distance(uEye, vec3(at.x, dyLandPlain(at), at.y)) * textureLod(uLand, at / uLandSize + 0.5, 0.0).b;
   // Odd vertices slide onto the even ones before the coarser square takes over.
   at -= mod(position.xz, 2.0) * (aNode.z / uQuads) * clamp((seen / aNode.w - 0.74) * 4.2, 0.0, 1.0);
   transformed = vec3(at.x, dyLand(at), at.y);
@@ -756,8 +897,11 @@ const VERTEX_BODY = /* glsl */ `
   if (wood > 0.0) {
     vec4 z = textureLod(uZone, at / uLandSize + 0.5, 0.0);
     float trees = smoothstep(0.62, 0.2, max(max(z.r, z.b), z.g)) * smoothstep(2.4, 5.0, transformed.y);
-    transformed.y += wood * trees * (2.5 + 7.0 * textureLod(uCrown, at * ${(1 / 88).toFixed(6)}, 1.0).b);
+    transformed.y += wood * trees * (2.5 + 7.0 * textureLod(uRock, vec3(at * ${(1 / 88).toFixed(6)}, 1.0), 1.0).b);
   }
+  // Close by it is not smooth: a hand's breadth of dents, never more than a centimetre off what his feet are told, and none where something lies on it.
+  float dents = uSurfOn.x * (1.0 - smoothstep(12.0, 34.0, distance(uEye, transformed)));
+  if (dents > 0.0) transformed.y += clamp((textureLod(uBedTile, at * 0.21, 0.0).b - 0.5) * 0.06, -0.012, 0.012) * dents * clamp(1.0 - 1.6 * textureLod(uWays, at / uLandSize + 0.5, 0.0).b, 0.0, 1.0);
   vP = transformed;
   transformed.y -= position.y * aNode.z * 0.09;
 `;
@@ -765,11 +909,15 @@ const VERTEX_BODY = /* glsl */ `
 const FRAGMENT_HEAD = /* glsl */ `
 varying vec3 vP;
 uniform vec3 uEye; uniform vec2 uForest; uniform float uSwash;
-uniform sampler2D uGround; uniform sampler2D uZone; uniform sampler2D uCrown; uniform float uLandSize;
+uniform sampler2D uGround; uniform sampler2D uZone; uniform float uLandSize;
+${WAYS_GLSL}
 ${SHADE_GLSL}
 ${WOOD_GLSL}
 ${STONE_GLSL}
 ${SEABED_GLSL}
+${UNDER_GLSL}
+${THROUGH_GLSL}
+${CAST_GLSL}
 `;
 
 const FRAGMENT_BODY = /* glsl */ `
@@ -788,28 +936,103 @@ const FRAGMENT_BODY = /* glsl */ `
   float rough = n1 * 0.5 + n2 * 0.5;
 
   float rock = smoothstep(0.40, 0.60, Z.b + rough * 0.8);
+  // Where the road was cut into the hill, and wherever nothing can lie: bare stone. Seen from the sea the woods hang over it.
+  float fine = uSurfOn.x * (1.0 - smoothstep(34.0, 70.0, away));
+  rock = max(rock, fine * smoothstep(0.77, 0.62, flatN.y + n2 * 0.35 + n1 * 0.15) * (1.0 - smoothstep(0.38, 0.62, Z.r + rough)));
   float sand = smoothstep(0.38, 0.62, Z.r + rough) * (1.0 - rock);
   float scrub = smoothstep(0.30, 0.70, Z.g + rough * 1.3) * (1.0 - rock) * (1.0 - sand);
   float wood = (1.0 - rock) * (1.0 - sand) * (1.0 - scrub);
 
-  // Sand: gold where it is dry, dark and shining where the last wave reached.
+  // People. The road: asphalt with an edge that crumbles, gravel beside it, and what the wind has blown on to it.
+  vec4 Y = texture(uWays, landUv); vec2 rd = dyRoad(P.xz);
   float grain = texture(uBedTile, P.xz * 0.53).a;
+  float ragged = abs(rd.x) + n2 * 1.1 + (grain - 0.5) * 0.35 * close; float spread = 0.12 + 0.5 * (length(dPx.xz) + length(dPy.xz));
+  float road = 1.0 - smoothstep(${ROAD_HALF.toFixed(2)} - spread, ${ROAD_HALF.toFixed(2)} + spread, ragged);
+  float earth = max((1.0 - smoothstep(3.6, 4.9 + spread, ragged)) * 0.95, smoothstep(0.50, 0.68, Y.r + rough * 0.7) * (1.0 - sand)) * (1.0 - road);
+  rock *= 1.0 - road; { float left = (1.0 - road) * (1.0 - earth * (1.0 - rock * 0.8)); sand *= left; scrub *= left; wood *= left; }
+  earth *= 1.0 - rock * 0.8;
+
+  // Sand: gold where it is dry, dark and shining where the last wave reached.
   vec3 dry = mix(vec3(0.70, 0.50, 0.275), vec3(0.83, 0.655, 0.425), clamp(0.5 + n1 * 1.7 + n2 * 0.5, 0.0, 1.0)) * (0.87 + 0.26 * grain);
   // The tide's mark: a broken line of weed and bits.
   float tide = P.y - 1.02 - n1 * 0.55 - n2 * 0.22;
-  dry = mix(dry, vec3(0.13, 0.085, 0.045), exp(-tide * tide * 85.0) * smoothstep(0.50, 0.66, t2.r * 0.6 + grain * 0.4) * 0.75);
+  dry = mix(dry, vec3(0.13, 0.085, 0.045), exp(-tide * tide * 85.0) * smoothstep(0.50, 0.66, t2.r * 0.6 + grain * 0.4) * mix(0.75, 0.30, uSurfOn.x * (1.0 - smoothstep(18.0, 44.0, away))));
   float wet = 1.0 - smoothstep(0.10, 0.52, P.y - uSwash + n1 * 0.32 + n2 * 0.1);
-  vec3 ground = dry * mix(vec3(1.0), vec3(0.47, 0.405, 0.345), wet);
-  gloss = wet * sand;
+  // Dark enough to be seen: the film lifts what is bright, and at half as bright it was the same beach to the eye.
+  vec3 ground = dry * mix(vec3(1.0), vec3(0.335, 0.285, 0.245), wet);
+  // And where it turned: a thin broken line of foam that is still drying.
+  float turned = (P.y - 0.19 - n1 * 0.12 - n2 * 0.03) / 0.010;
+  ground = mix(ground, vec3(0.74, 0.75, 0.72), exp(-turned * turned) * smoothstep(0.48, 0.66, grain * 0.65 + t2.r * 0.35) * 0.42 * (1.0 - smoothstep(24.0, 60.0, away)));
 
-  vec3 turf = mix(vec3(0.185, 0.235, 0.050), vec3(0.42, 0.365, 0.135), smoothstep(0.42, 0.66, 0.5 + n2 + n1 * 0.9)) * (0.62 + 0.7 * grain);
+  vec3 turf = mix(vec3(0.185, 0.235, 0.050), vec3(0.365, 0.330, 0.115), smoothstep(0.34, 0.84, 0.5 + n2 * 0.75 + n1 * 0.9)) * (0.62 + 0.7 * grain);
   vec3 litter = mix(vec3(0.060, 0.058, 0.024), vec3(0.075, 0.105, 0.026), smoothstep(0.38, 0.62, 0.5 + n2 + n1 * 0.6)) * (0.6 + 0.7 * grain);
-  vec3 col = ground * sand + turf * scrub + litter * wood;
+  // Where no tree stands over it: low green and dry leaves in the sun, not the dark floor of a wood.
+  float roofed = smoothstep(0.06, 0.40, Z.a);
+  litter = mix(mix(vec3(0.165, 0.195, 0.052), vec3(0.240, 0.220, 0.092), smoothstep(0.32, 0.80, 0.5 + n2 * 0.7 + n1)) * (0.66 + 0.6 * grain), litter, roofed);
+  // From afar it is a lawn; close by one sees between the blades.
+  turf = mix(turf, turf * vec3(0.62, 0.82, 0.70), fine);
+  // Up close it is last year's leaves, and moss where they have rotted.
+  litter = mix(litter, mix(vec3(0.128, 0.092, 0.047), vec3(0.082, 0.108, 0.034), smoothstep(0.46, 0.66, 0.5 + n2 * 0.9 + n1 * 0.7)), fine * 0.85 * roofed);
+  // Trodden: pale and hard in the middle of a path, darker where it is soft.
+  vec3 trod = mix(vec3(0.235, 0.160, 0.094), vec3(0.430, 0.325, 0.205), clamp(0.5 + n1 * 1.2 + n2 * 0.9 + (Y.r - 0.7) * 0.5, 0.0, 1.0)) * (0.74 + 0.5 * grain);
+  vec3 tar = vec3(0.150, 0.143, 0.130) * (0.86 + 0.28 * grain) * (1.0 + n2 * 0.7);
+  if (road > 0.004) {
+    // Mended in squares, twice and by different people. A broken line in the middle, or what a few rains have left of it.
+    vec2 patchAt = vec2(rd.y / 13.0, sign(rd.x)); float mended = fract(sin(dot(vec2(floor(patchAt.x), patchAt.y), vec2(12.99, 78.23))) * 4375.85);
+    vec2 inIt = vec2(abs(fract(patchAt.x) - 0.42), abs(abs(rd.x) - 1.35)); float sq = step(0.74, mended) * smoothstep(0.02, 0.0, inIt.x - 0.10 - 0.16 * fract(mended * 17.0)) * smoothstep(0.06, 0.0, inIt.y - 0.75);
+    tar *= mix(1.0, 0.62, sq * close * (1.0 - uSurfOn.x));
+    float dash = smoothstep(0.42 + spread * 0.12, 0.40 - spread * 0.12, abs(fract(rd.y / 8.0) - 0.5) * 2.0 + 0.02) * (1.0 - smoothstep(0.065, 0.085 + spread, abs(rd.x)));
+    tar = mix(tar, vec3(0.60, 0.565, 0.47), dash * smoothstep(0.30, 0.52, t2.r * 0.45 + grain * 0.55) * 0.85 * (1.0 - smoothstep(60.0, 260.0, away)));
+    // Sand and dust drift in from the sides, sand down by the beach.
+    float dust = smoothstep(1.7, 3.3, abs(rd.x) + n1 * 1.6 + n2 * 2.4);
+    tar = mix(tar, mix(dry * 0.80, trod * 1.05, smoothstep(8.0, 22.0, P.y)), dust * 0.82);
+  }
+
+  // Close by: the photographs. Each adds what is small to the colour that is there already.
+  vec2 relief = vec2(0.0); float deep = 1.0;
+  if (fine > 0.004) {
+    vec2 dx = dPx.xz, dy = dPy.xz; float soft = t2.b;
+    Lay none; none.k = vec3(1.0); none.n = vec2(0.0); none.r = 1.0; none.h = 0.5;
+    Lay s1 = none, s2 = none, s3 = none, s4 = none, s5 = none;
+    // The wind makes the ripples, and the last wave has taken them away again.
+    if (sand > 0.01) { s1 = dyLay(L_SAND, uSurfMean[S_SAND], P.xz, dx, dy, soft); float beaten = wet * 0.72; s1.k = mix(s1.k, vec3(1.0), beaten); s1.h = mix(s1.h, 0.5, beaten); }
+    if (scrub > 0.01) s2 = dyLay(L_GRASS, uSurfMean[S_GRASS], P.xz, dx, dy, soft);
+    if (wood > 0.01) s3 = dyLay(L_FOREST, uSurfMean[S_FOREST], P.xz, dx, dy, soft);
+    // Trodden earth: the crust and the grit of the rock it once was, small, with a leaf blown over it where there are trees.
+    if (earth > 0.01) {
+      s4 = dyLay(L_ROCK, uSurfMean[S_ROCK], P.xz * 1.9 + 3.1, dx * 1.9, dy * 1.9, soft); s4.k = mix(vec3(1.0), s4.k, 0.62); s4.n *= 0.8;
+      float leaves = roofed * smoothstep(0.52, 0.64, t2.b + n1 * 0.3) * 0.8;
+      if (leaves > 0.01) { Lay l = dyLay(L_FOREST, uSurfMean[S_FOREST], P.xz * 1.1, dx * 1.1, dy * 1.1, soft); s4.k = mix(s4.k, l.k, leaves); s4.n = mix(s4.n, l.n, leaves); s4.h = mix(s4.h, l.h, leaves); }
+    }
+    if (road > 0.01) s5 = dyLay(L_ROAD, uSurfMean[S_ROAD], P.xz, dx, dy, soft);
+    // Where two of them meet the higher one shows: grass stands up out of the earth, sand lies between the stones.
+    float all = sand + scrub + wood + earth + road;
+    vec4 w = vec4(sand, scrub, wood, earth) * (vec4(s1.h, s2.h, s3.h, s4.h) + 0.18); float w5 = road * (s5.h + 0.18);
+    w *= w * w; w5 *= w5 * w5; float sum = dot(w, vec4(1.0)) + w5;
+    if (sum > 0.0) {
+      w *= all / sum; w5 *= all / sum;
+      sand = mix(sand, w.x, fine); scrub = mix(scrub, w.y, fine); wood = mix(wood, w.z, fine); earth = mix(earth, w.w, fine); road = mix(road, w5, fine);
+    }
+    ground *= mix(vec3(1.0), s1.k, fine); turf *= mix(vec3(1.0), s2.k, fine); litter *= mix(vec3(1.0), s3.k, fine); trod *= mix(vec3(1.0), s4.k, fine); tar *= mix(vec3(1.0), s5.k, fine);
+    // Water fills the small shapes of the sand.
+    relief = (s1.n * sand * mix(1.3, 0.35, wet) + s2.n * scrub * 1.2 + s3.n * wood * 1.5 + s4.n * earth + s5.n * road * 0.8) * fine;
+    deep = mix(1.0, clamp(0.45 + 1.1 * (s1.h * sand + s2.h * scrub + s3.h * wood + s4.h * earth + s5.h * road + 0.5 * rock), 0.4, 1.25), fine * 0.8);
+    // Somebody has walked here before: dents as wide as a foot, where the ground is loose.
+    float loose = (sand * (1.0 - wet) + 0.5 * wood + 0.35 * earth) * (1.0 - smoothstep(14.0, 32.0, away));
+    if (loose > 0.01) {
+      vec2 q = P.xz * 0.33; vec2 qx = dx * 0.33, qy = dy * 0.33; float e = 0.05;
+      float h0 = textureGrad(uBedTile, q, qx, qy).b;
+      relief += vec2(h0 - textureGrad(uBedTile, q + vec2(e * 0.33, 0.0), qx, qy).b, h0 - textureGrad(uBedTile, q + vec2(0.0, e * 0.33), qx, qy).b) * loose * uSurfOn.x * 1.5;
+    }
+  }
+  vec3 col = ground * sand + turf * scrub + litter * wood + trod * earth + tar * road;
+  gloss = wet * sand; col *= deep;
+  N = normalize(N + vec3(relief.x, 0.0, relief.y));
 
   // Leaves, painted: undergrowth under the nearest trees, treetops from a hill away. Real trees stand in front of it: planting.ts.
   float far = smoothstep(uForest.x, uForest.y, away) * smoothstep(1.6, 4.2, P.y);
   // Low scrub runs together into bushes; the grass on the headland stays grass, but it stands in tufts.
-  float tops = max(far, 0.92 * smoothstep(16.0, 62.0, away)) * max(wood, scrub * mix(0.42, 0.8, smoothstep(8.6, 6.0, P.y)) * smoothstep(60.0, 200.0, away));
+  float tops = max(far, 0.92 * smoothstep(16.0, 62.0, away) * roofed) * max(wood, scrub * mix(0.42, 0.8, smoothstep(8.6, 6.0, P.y)) * smoothstep(60.0, 200.0, away));
   if (tops > 0.004) {
     // On a steep hill they would be drawn out: read them from the side they face instead.
     bool ew = abs(N.x) > abs(N.z); float upright = smoothstep(0.78, 0.60, N.y);
@@ -819,8 +1042,8 @@ const FRAGMENT_BODY = /* glsl */ `
       float share = i == 0 ? hill : 1.0 - hill;
       if (share < 0.004) continue;
       float k = i == 0 ? ${(1 / 88).toFixed(6)} : ${(1 / 23).toFixed(6)};
-      vec4 a = textureGrad(uCrown, P.xz * k, dPx.xz * k, dPy.xz * k);
-      vec4 b = textureGrad(uCrown, (ew ? P.zy : P.xy) * k * 1.2, (ew ? dPx.zy : dPx.xy) * k * 1.2, (ew ? dPy.zy : dPy.xy) * k * 1.2);
+      vec4 a = textureGrad(uRock, vec3(P.xz * k, 1.0), dPx.xz * k, dPy.xz * k);
+      vec4 b = textureGrad(uRock, vec3((ew ? P.zy : P.xy) * k * 1.2, 1.0), (ew ? dPx.zy : dPx.xy) * k * 1.2, (ew ? dPy.zy : dPy.xy) * k * 1.2);
       c += share * mix(a, b, upright);
     }
     // Whole hillsides are one kind of green, and in each no two trees are quite alike.
@@ -853,12 +1076,17 @@ const FRAGMENT_BODY = /* glsl */ `
   }
 
   // Shade under what stands here, more of it on the side away from the sun.
-  float cover = Z.a * 0.55 + texture(uZone, landUv + uSunDir.xz / max(uSunDir.y, 0.22) * 5.0 / uLandSize).a * 0.75;
-  float shadeHere = 1.0 - clamp(cover, 0.0, 0.94) * (1.0 - far) * (1.0 - rock * 0.6);
+  vec2 leaves_ = dyUnder(P, dPx.xz, dPy.xz, 0.0, away);
+  float bareTop = (1.0 - far) * (1.0 - rock * 0.6);
+  float under_ = leaves_.y * bareTop;
+  float shadeHere = mix(1.0, mix(leaves_.x, 1.0, dyReal(P)), bareTop);
+  // At the foot of a wall or a trunk.
+  float corner = Y.g * (1.0 - smoothstep(120.0, 300.0, away));
 
   if (P.y < 0.5) {
     vec3 bed = dySeabed(P.xz, P.y);
-    float under = 1.0 - smoothstep(-0.25, 0.32, P.y + rough * 0.3);
+    // Below the water's edge and not above it: up here it painted the wet sand over with dry.
+    float under = 1.0 - smoothstep(-0.30, 0.05, P.y + rough * 0.12);
     col = mix(col, bed, under * (1.0 - rock * smoothstep(-2.5, 0.0, P.y)));
     N = normalize(mix(N, flatN, under));
     gloss *= smoothstep(-0.4, 0.05, P.y);
@@ -870,8 +1098,15 @@ const FRAGMENT_BODY = /* glsl */ `
 /** After three has added up its lights: what stands in the way of them, and what shines. */
 const FRAGMENT_LIGHT = /* glsl */ `
   float sunHere = dyShade(P.xz);
+  // The houses, the trees and he himself throw real shadows (shade.ts).
+  if (sunHere > 0.01 && dot(flatN, uSunDir) > 0.0) sunHere *= dyCast(P, flatN);
   reflectedLight.directDiffuse *= sunHere * shadeHere;
-  reflectedLight.indirectDiffuse *= open * mix(0.45, 1.0, shadeHere);
+  // Under leaves the light from above is greener, and there is less of it.
+  reflectedLight.indirectDiffuse *= open * mix(vec3(1.0), vec3(0.50, 0.60, 0.42), under_) * (1.0 - 0.62 * corner);
+  reflectedLight.directDiffuse *= 1.0 - 0.30 * corner;
+  #if NUM_DIR_LIGHTS > 0
+  reflectedLight.indirectDiffuse += diffuseColor.rgb * directionalLights[0].color * RECIPROCAL_PI * dyThroughLeaves(under_) * (0.35 + 0.65 * dyShade(P.xz)) * (1.0 - 0.62 * corner);
+  #endif
   vec3 toEye = (uEye - P) / max(away, 1e-3);
   #if NUM_DIR_LIGHTS > 0
   if (leaf > 0.0) {
@@ -932,7 +1167,7 @@ function makeShade(s: Survey) {
         left = n;
         at.copy(sun);
       }
-      const rows = rough === 2 ? n : rough === 1 ? 16 : 6;
+      const rows = rough === 2 ? n : rough === 1 ? 16 : 2;
       const flat = Math.hypot(sun.x, sun.z);
       const dx = sun.x / (flat || 1);
       const dz = sun.z / (flat || 1);
@@ -976,15 +1211,49 @@ function makeShade(s: Survey) {
 
 // ---------------------------------------------------------------- the mesh
 
-type Tier = { quads: number; near: number };
-const TIERS: Record<QualityTier, Tier> = {
-  // Quads to a square's side, and how far the finest squares (48 m) reach.
-  high: { quads: 32, near: 150 },
-  medium: { quads: 24, near: 146 },
-  low: { quads: 16, near: 142 },
+type Tier = { quads: number; near: readonly [number, number, number, number] };
+export const TIERS: Record<QualityTier, Tier> = {
+  // Quads to a square's side, and how far squares of 6, 12, 24 and 48 m reach. The small ones are for feet: a net of three
+  // metres' heights is bent, and with quads much wider than a third of a metre he would stand in it or over it at the edge of a terrace.
+  high: { quads: 32, near: [0, 20, 48, 150] },
+  medium: { quads: 24, near: [8, 18, 46, 146] },
+  low: { quads: 16, near: [8, 17, 44, 142] },
 };
-const LEAF = 48;
+const reachOf = (t: Tier, l: number): number => (l < 4 ? t.near[l] : t.near[3] * (1 << (l - 3)));
+const LEAF = 6;
 const MAX_NODES = 420;
+
+/**
+ * Where the net stays fine further out than elsewhere, as the share of its distance a place counts with: along the road
+ * the hill was cut as steep as a wall, three steps wide, and a coarse net makes a saw of that. It changes slowly from
+ * place to place, so that two squares side by side still agree on their common edge.
+ */
+export function keenMap(s: Survey, least: number): Uint8Array {
+  const { n, cell } = s;
+  const px = new Uint8Array(n * n).fill(255);
+  const index = (v: number) => Math.min(n - 1, Math.max(0, Math.floor((v + s.size / 2) / cell)));
+  const out = 44;
+  for (let k = 1; k < ROAD.length; k++) {
+    const [ax, az] = ROAD[k - 1];
+    const [x, z] = ROAD[k];
+    const l = Math.hypot(x - ax, z - az) || 1;
+    // How steep it falls or rises beside it, on either side.
+    let steep = 0;
+    for (const side of [-1, 1])
+      for (let d = 5; d <= 13; d += 4) {
+        const at = (q: number) => s.groundAt(x - ((z - az) / l) * q * side, z + ((x - ax) / l) * q * side);
+        steep = Math.max(steep, Math.abs(at(d + 2) - at(d - 2)) / 4);
+      }
+    const much = (1 - least) * ramp(0.38, 0.62, steep);
+    if (much <= 0) continue;
+    for (let j = index(z - out); j <= index(z + out); j++)
+      for (let i = index(x - out); i <= index(x + out); i++) {
+        const off = Math.hypot((i + 0.5) * cell - s.size / 2 - x, (j + 0.5) * cell - s.size / 2 - z);
+        px[j * n + i] = Math.min(px[j * n + i], 255 * (1 - much * ramp(out, 16, off)));
+      }
+  }
+  return px;
+}
 
 /** A grid of quads with a hem hanging from its rim: where two squares of different detail meet, the hem fills the gap. y is 1 on the hem. */
 function gridOf(quads: number): { position: THREE.BufferAttribute; index: THREE.BufferAttribute } {
@@ -1026,6 +1295,12 @@ export type Terrain = {
   survey: Survey;
   /** What was handed to the renderer this frame. */
   readonly stats: { triangles: number };
+  /** Where people have been: a new one after setLand. */
+  readonly ways: Ways;
+  /** The photographs, when they arrive (render/surfaces.ts). Until then, and with null, the ground is painted. */
+  setSurfaces(s: GroundSurfaces | null): void;
+  /** What stands on the ground and where people walk on it, when that is known. Done a little every frame; `ready` once it lies there. */
+  setLand(land: Land, ready?: (w: Ways) => void): void;
   update(camera: THREE.PerspectiveCamera, light: Light, time: number): void;
   setQuality(q: QualityTier): void;
   dispose(): void;
@@ -1041,52 +1316,71 @@ export function* terrainWork(world: World, quality: QualityTier): Work<Terrain> 
   SHADE.uShade.value = shade.tex;
   SHADE.uShadeSize.value = world.size;
 
-  // Lowest and highest of every square, for culling: from the finest up.
-  const levels: { n: number; lo: Float32Array; hi: Float32Array }[] = [];
+  // Lowest and highest of every square, for culling: from the finest up. And how much nearer than it is it counts.
+  const levels: { n: number; lo: Float32Array; hi: Float32Array; keen: Float32Array }[] = [];
+  const keen = keenMap(survey, quality === "low" ? 0.72 : 0.5);
   {
     const n = world.size / LEAF;
     const k = survey.n / n;
     const lo = new Float32Array(n * n);
     const hi = new Float32Array(n * n);
+    const least = new Float32Array(n * n);
     for (let j = 0; j < n; j++)
       for (let i = 0; i < n; i++) {
         let a = 1e9;
         let b = -1e9;
+        let e = 255;
         for (let y = -1; y <= k; y++)
           for (let x = -1; x <= k; x++) {
             const q = Math.min(survey.n - 1, Math.max(0, j * k + y)) * survey.n + Math.min(survey.n - 1, Math.max(0, i * k + x));
             const v = survey.height[q];
             if (v < a) a = v;
             if (v > b) b = v;
+            if (keen[q] < e) e = keen[q];
           }
+        least[j * n + i] = e / 255;
         lo[j * n + i] = a;
         hi[j * n + i] = b;
+        if (i === 0 && j % 128 === 127) yield;
       }
-    levels.push({ n, lo, hi });
+    levels.push({ n, lo, hi, keen: least });
     for (let m = n; m > 1; m >>= 1) {
       const p = levels[levels.length - 1];
       const q = m >> 1;
       const l2 = new Float32Array(q * q);
       const h2 = new Float32Array(q * q);
+      const k2 = new Float32Array(q * q);
       for (let j = 0; j < q; j++)
         for (let i = 0; i < q; i++) {
           const o = j * 2 * m + i * 2;
           l2[j * q + i] = Math.min(p.lo[o], p.lo[o + 1], p.lo[o + m], p.lo[o + m + 1]);
           h2[j * q + i] = Math.max(p.hi[o], p.hi[o + 1], p.hi[o + m], p.hi[o + m + 1]);
+          k2[j * q + i] = Math.min(p.keen[o], p.keen[o + 1], p.keen[o + m], p.keen[o + m + 1]);
         }
-      levels.push({ n: q, lo: l2, hi: h2 });
+      levels.push({ n: q, lo: l2, hi: h2, keen: k2 });
     }
   }
 
   yield;
-  const land = yield* landTexture(survey);
+  const land = yield* landTexture(survey, keen);
+  handOver(land); // Only the card reads it.
   const ground = yield* groundTexture(survey);
-  const zone = zoneTexture(survey);
+  const zone = yield* zoneTexture(survey);
   yield;
-  const rock = yield* rockTexture();
-  const crown = yield* crownTexture();
+  const cells = quality === "low" ? 1024 : 2048;
+  let ways = yield* waysWork(survey, null, cells);
+  yield* trunkShade(ways, TRUNKS.list);
+  PATHS.ways = ways;
+  let wayMap = wayTexture(ways);
+  WAYS.uWays.value = wayMap;
+  WAYS.uWaysN.value = cells;
+  /** The new map, while it is being drawn. */
+  let digging: { work: Work<Ways>; ready?: (w: Ways) => void } | null = null;
+  yield;
+  const rock = sheets(yield* rockTexture(), yield* crownTexture());
   STONE.uRock.value = rock;
   LAND.uGround.value = ground;
+  ZONE.uZone.value = zone;
   LAND.uLandSize.value = world.size;
   const uniforms = {
     ...FOREST,
@@ -1094,12 +1388,13 @@ export function* terrainWork(world: World, quality: QualityTier): Work<Terrain> 
     ...STONE,
     ...LAND,
     ...SEABED_UNIFORMS,
+    ...WAYS,
+    ...CAST,
     uEye: { value: new THREE.Vector3() },
     uQuads: { value: TIERS[quality].quads },
     uLand: { value: land },
     uLandN: { value: survey.n },
-    uZone: { value: zone },
-    uCrown: { value: crown },
+    ...ZONE,
     uSwash: { value: 0 },
   };
 
@@ -1114,6 +1409,8 @@ export function* terrainWork(world: World, quality: QualityTier): Work<Terrain> 
       .replace("#include <common>", `#include <common>\n${FRAGMENT_HEAD}`)
       .replace("#include <map_fragment>", FRAGMENT_BODY)
       .replace("#include <normal_fragment_begin>", "vec3 normal = normalize((viewMatrix * vec4(N, 0.0)).xyz);\nvec3 nonPerturbedNormal = normal;")
+      // His shadow comes out of shade.ts with the others. Three's own small map would be the seventeenth picture.
+      .replace("#include <lights_fragment_begin>", "#undef USE_SHADOWMAP\n#include <lights_fragment_begin>")
       .replace("#include <aomap_fragment>", FRAGMENT_LIGHT);
   };
   material.customProgramCacheKey = () => "dyning-ground";
@@ -1135,6 +1432,7 @@ export function* terrainWork(world: World, quality: QualityTier): Work<Terrain> 
   const mesh = new THREE.Mesh(makeGeometry(quality), material);
   mesh.name = "ground";
   mesh.frustumCulled = false;
+  SURF.uSurfOn.value.y = quality === "low" ? 0 : 1;
 
   const eye = new THREE.Vector3();
   const frustum = new THREE.Frustum();
@@ -1143,6 +1441,10 @@ export function* terrainWork(world: World, quality: QualityTier): Work<Terrain> 
   const stats = { triangles: 0 };
   let count = 0;
   let floor = -4;
+  let before = performance.now();
+  /** How far the coarser squares reach, as a share: less of them while he walks among trees and houses, which are in front of it all. */
+  let far = 1;
+  const reach = (l: number): number => reachOf(TIERS[tier], l) * (l < 3 ? 1 : far);
 
   /** `reach` is how far squares one size smaller go. */
   const visit = (l: number, i: number, j: number): void => {
@@ -1157,8 +1459,7 @@ export function* terrainWork(world: World, quality: QualityTier): Work<Terrain> 
     // Room for the treetops far hills are drawn with.
     box.max.set(x + side, hi + 10, z + side);
     if (!frustum.intersectsBox(box)) return;
-    const reach = TIERS[tier].near * (1 << (l - 1));
-    if (l > 0 && box.distanceToPoint(eye) < reach) {
+    if (l > 0 && box.distanceToPoint(eye) * L.keen[o] < reach(l - 1)) {
       visit(l - 1, i * 2, j * 2);
       visit(l - 1, i * 2 + 1, j * 2);
       visit(l - 1, i * 2, j * 2 + 1);
@@ -1169,7 +1470,7 @@ export function* terrainWork(world: World, quality: QualityTier): Work<Terrain> 
     nodes[count * 4] = x;
     nodes[count * 4 + 1] = z;
     nodes[count * 4 + 2] = side;
-    nodes[count * 4 + 3] = TIERS[tier].near * (1 << l);
+    nodes[count * 4 + 3] = reach(l);
     count++;
   };
 
@@ -1177,7 +1478,39 @@ export function* terrainWork(world: World, quality: QualityTier): Work<Terrain> 
     mesh,
     survey,
     stats,
+    get ways() {
+      return ways;
+    },
+    setSurfaces: laySurfaces,
+    setLand(land, ready) {
+      digging = {
+        ready,
+        work: (function* (): Work<Ways> {
+          const shared = yield* waysOf(survey, land, cells);
+          while (TRUNKS.busy) yield;
+          const own: Ways = { ...shared, data: shared.data.slice() };
+          yield* trunkShade(own, TRUNKS.list);
+          return own;
+        })(),
+      };
+    },
     update(camera, light, time) {
+      // A slow machine draws few pictures: then each takes a bigger piece of the work.
+      const now = performance.now();
+      const slice = Math.min(50, Math.max(2.5, (now - before) * 0.12));
+      before = now;
+      if (digging) {
+        while (digging && performance.now() - now < slice) {
+          const step: IteratorResult<void, Ways> = digging.work.next();
+          if (!step.done) continue;
+          ways = PATHS.ways = step.value;
+          wayMap.dispose();
+          wayMap = wayTexture(ways);
+          WAYS.uWays.value = wayMap;
+          digging.ready?.(ways);
+          digging = null;
+        }
+      }
       camera.getWorldPosition(eye);
       uniforms.uEye.value.copy(eye);
       m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -1185,6 +1518,7 @@ export function* terrainWork(world: World, quality: QualityTier): Work<Terrain> 
       // From above, the water paints its own bottom; only a diver sees the deep part of this mesh.
       floor = eye.y < 1.2 ? -64 : -4;
       count = 0;
+      far = 1 - 0.34 * onFoot(survey, eye);
       visit(levels.length - 1, 0, 0);
       (mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = count;
       stats.triangles = count * (TIERS[tier].quads * TIERS[tier].quads + TIERS[tier].quads * 4) * 2;
@@ -1202,13 +1536,16 @@ export function* terrainWork(world: World, quality: QualityTier): Work<Terrain> 
       const old = mesh.geometry;
       mesh.geometry = makeGeometry(q);
       uniforms.uQuads.value = TIERS[q].quads;
+      SURF.uSurfOn.value.y = q === "low" ? 0 : 1;
       // The node list is shared with the new one: only the grid goes.
       old.dispose();
     },
     dispose() {
       mesh.geometry.dispose();
       material.dispose();
-      for (const t of [land, ground, zone, rock, crown, shade.tex]) t.dispose();
+      for (const t of [land, ground, zone, rock, shade.tex, wayMap]) t.dispose();
+      if (WAYS.uWays.value === wayMap) WAYS.uWays.value = null;
+      laySurfaces(null);
       if (SHADE.uShade.value === shade.tex) SHADE.uShade.value = null;
       if (STONE.uRock.value === rock) STONE.uRock.value = null;
       if (LAND.uGround.value === ground) LAND.uGround.value = null;

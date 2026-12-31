@@ -2,12 +2,16 @@
  * What the game keeps on the device, and the only file in it that touches
  * storage.
  *
- *   hugoslekstuga:dyning:save     { v: 1, breaks, floats, places, rides, taught }
+ *   hugoslekstuga:dyning:save     { v: 1, breaks, floats, places, rides, taught }: the sea's half
+ *   hugoslekstuga:dyning:life     { v: 1, money, earned, boards, board, owns, wears, routes, done }: the land's
+ *   hugoslekstuga:dyning:errands  { v: 1, day, now, times, ... }: who wants what from him (sim/errands/book.ts)
  *   hugoslekstuga:dyning:muted    "1" or "0"
  *   hugoslekstuga:dyning:music    "1" or "0"
  *   hugoslekstuga:dyning:motion   "auto" (as the system says), "on" (all of it) or "off" (as little as will do)
  *   hugoslekstuga:dyning:quality  "auto", "low", "medium" or "high"
+ *   hugoslekstuga:dyning:hands    { latch, lefty, sense, flip }: how he likes his keys and his thumbs (input/controls.ts)
  *   hugoslekstuga:dyning:photo:*  one for each of the four waves: the picture of the best ride on it, as a data URL
+ *   hugoslekstuga:dyning:ghost:*  one for each route: how he went when he was quickest (sim/life/track.ts)
  *
  * The storage is handed in (`createStore(storage)`), so the suite and the
  * robots can hand in a memory one, one that throws, or none; game.ts hands
@@ -19,24 +23,37 @@
  * A picture is a hundred times the size of everything else, so it is not in
  * the record, and it is the first to go without when there is no room.
  *
- * Everything in the record only ever grows: bests, counts and lists of
- * things found. So two tabs, or a tab and what it wrote yesterday, meet in
- * the better of each, and nobody loses a float by having the game open
+ * Everything in the sea's record only ever grows: bests, counts and lists
+ * of things found. So two tabs, or a tab and what it wrote yesterday, meet
+ * in the better of each, and nobody loses a float by having the game open
  * twice.
+ *
+ * Money does not only grow, so the land's record is met another way: a tab
+ * knows what stood there when it last looked, and writes down what it has
+ * made and spent since, on top of what stands there now. It is a record of
+ * its own so that a page from before there was any land, still open in
+ * another tab, goes on writing its old one and never touches the wallet.
  *
  * Nothing here runs when the module is loaded.
  */
-import type { BreakBest, BreakId, DyningSave, Photos, QualityTier, RideResult } from "./types";
+import { newLife } from "./sim/afoot";
+import type { BoardId, BreakBest, BreakId, DyningSave, Life, Look, Medal, Photos, QualityTier, RideResult } from "./types";
 
 export const KEY = {
   save: "hugoslekstuga:dyning:save",
+  life: "hugoslekstuga:dyning:life",
+  errands: "hugoslekstuga:dyning:errands",
   muted: "hugoslekstuga:dyning:muted",
   music: "hugoslekstuga:dyning:music",
   motion: "hugoslekstuga:dyning:motion",
   quality: "hugoslekstuga:dyning:quality",
+  hands: "hugoslekstuga:dyning:hands",
 } as const;
 
 const photoKey = (id: BreakId): string => `hugoslekstuga:dyning:photo:${id}`;
+const ghostKey = (route: string): string => `hugoslekstuga:dyning:ghost:${route}`;
+/** The most the way of one run may weigh, written down: five minutes of it are a fifth of this. */
+const GHOST_MOST = 120_000;
 /** What a picture looks like when it is written down, and the most it may weigh. */
 const PHOTO = "data:image/jpeg;base64,";
 const PHOTO_MOST = 600_000;
@@ -46,6 +63,8 @@ export type StorageLike = Pick<Storage, "getItem" | "setItem">;
 
 export type MotionPref = "auto" | "on" | "off";
 export type QualityPref = "auto" | QualityTier;
+/** The same as HandsPrefs in input/controls.ts: this file knows nothing of the page. */
+export type HandsPref = { latch: boolean; lefty: boolean; sense: number; flip: boolean };
 
 /** An empty record. A new one each time: it is written into. */
 export const noSave = (): DyningSave => ({ v: 1, breaks: {}, floats: [], places: [], rides: 0, taught: [] });
@@ -63,6 +82,19 @@ export type Store = {
   placeSeen(id: string): DyningSave;
   /** This has been done once: its hint is not needed again. */
   learned(key: string): DyningSave;
+  /** What is his and what he has done on land, never null: somebody new when nothing is stored or it cannot be read. */
+  readLife(): Life;
+  /**
+   * Write it down. What another tab has made, spent or bought since this one last looked is in what comes back: go on
+   * from that. `board` and `wears` are left as they are given.
+   */
+  keepLife(life: Life): Life;
+  /** The way he went when he was quickest on a route, as sim/life/track.ts packs it. */
+  readGhost(route: string): string | null;
+  writeGhost(route: string, track: string): void;
+  /** What people want from him, and how it stands, as sim/errands/book.ts writes it. */
+  readErrands(): string | null;
+  writeErrands(book: string): void;
   readMuted(): boolean;
   writeMuted(muted: boolean): void;
   readMusic(): boolean;
@@ -71,6 +103,8 @@ export type Store = {
   writeMotion(pref: MotionPref): void;
   readQuality(): QualityPref;
   writeQuality(pref: QualityPref): void;
+  readHands(): HandsPref;
+  writeHands(pref: HandsPref): void;
   /** The best ride on each wave, as the photographer saw it. */
   readPhotos(): Photos;
   writePhoto(id: BreakId, url: string): Photos;
@@ -177,14 +211,139 @@ export function better(a: DyningSave, b: DyningSave): DyningSave {
   return out;
 }
 
+// ---------------------------------------------------------------- the land's record
+
+const BOARD_IDS: readonly BoardId[] = ["gamla", "bordet", "sillen", "potatisen", "lagom", "tvillingarna", "blixten", "mormors", "guldfisken"];
+const MEDALS: readonly Medal[] = ["bronze", "silver", "gold"];
+/** Longer than any list of things done can be: each coin run, crate and door of the island is one. */
+const DONE_MOST = 600;
+
+const isBoard = (v: unknown): v is BoardId => BOARD_IDS.includes(v as BoardId);
+const name = (v: unknown): string | null => (typeof v === "string" && v.length > 0 && v.length <= 40 ? v : null);
+const union = <T>(...lists: readonly (readonly T[])[]): T[] => [...new Set(lists.flat())];
+/** Boards in the order of the shop, whatever order they were bought in. */
+const inOrder = (ids: readonly BoardId[]): BoardId[] => BOARD_IDS.filter((id) => ids.includes(id));
+
+function parseLook(v: unknown, was: Look): Look {
+  if (v === null || typeof v !== "object") return was;
+  const r = v as Record<string, unknown>;
+  const maybe = (k: "top" | "feet" | "head" | "eyes"): string | null => (r[k] === null ? null : (name(r[k]) ?? was[k]));
+  return {
+    hair: name(r.hair) ?? was.hair,
+    dye: typeof r.dye === "string" && /^#[0-9a-f]{6}$/i.test(r.dye) ? r.dye : was.dye,
+    top: maybe("top"),
+    legs: name(r.legs) ?? was.legs,
+    feet: maybe("feet"),
+    head: maybe("head"),
+    eyes: maybe("eyes"),
+  };
+}
+
+function parseRoutes(v: unknown): Life["routes"] {
+  const out: Life["routes"] = {};
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return out;
+  for (const [id, q] of Object.entries(v as Record<string, unknown>).slice(0, 60)) {
+    if (!name(id) || q === null || typeof q !== "object") continue;
+    const r = q as Record<string, unknown>;
+    const best = amount(r.best, 36_000);
+    const runs = count(r.runs);
+    if (best > 0 || runs > 0) out[id] = { best, medal: MEDALS.find((m) => m === r.medal) ?? null, runs: Math.max(1, runs) };
+  }
+  return out;
+}
+
+/** A stored life, read field by field like the other record. */
+export function parseLife(raw: string | null): Life {
+  const life = newLife();
+  if (raw === null) return life;
+  let o: unknown;
+  try {
+    o = JSON.parse(raw);
+  } catch {
+    return life;
+  }
+  if (o === null || typeof o !== "object" || (o as { v?: unknown }).v !== 1) return life;
+  const r = o as Record<string, unknown>;
+  life.money = count(r.money);
+  // Nobody has more in his pocket than he ever made.
+  life.earned = Math.max(life.money, count(r.earned));
+  if (Array.isArray(r.boards)) life.boards = inOrder(union(life.boards, r.boards.filter(isBoard)));
+  if (isBoard(r.board) && life.boards.includes(r.board)) life.board = r.board;
+  if (Array.isArray(r.owns)) life.owns = union(life.owns, words(r.owns));
+  life.wears = parseLook(r.wears, life.wears);
+  life.routes = parseRoutes(r.routes);
+  if (Array.isArray(r.done)) life.done = union(r.done.map(name).filter((s) => s !== null)).slice(0, DONE_MOST);
+  return life;
+}
+
+const quicker = (a: number, b: number): number => (a > 0 && b > 0 ? Math.min(a, b) : Math.max(a, b));
+const finer = (a: Medal | null, b: Medal | null): Medal | null => MEDALS[Math.max(MEDALS.indexOf(a as Medal), MEDALS.indexOf(b as Medal))] ?? null;
+
+/**
+ * What stands on the device now, and what has come and gone here since `was`
+ * was read from it. Counted both as made and as spent, so that two tabs that
+ * buy and sell at once end up with one honest sum.
+ */
+export function meetLives(disk: Life, was: Life, now: Life): Life {
+  // Less than there was: it has been emptied meanwhile. What this tab knew still holds.
+  const kept = disk.earned < was.earned ? was : disk;
+  const spent = (l: Life): number => l.earned - l.money;
+  const earned = kept.earned + Math.max(0, now.earned - was.earned);
+  const gone = spent(kept) + Math.max(0, spent(now) - spent(was));
+  const routes: Life["routes"] = {};
+  for (const id of union(Object.keys(disk.routes), Object.keys(was.routes), Object.keys(now.routes))) {
+    const all = [disk.routes[id], was.routes[id], now.routes[id]].filter((q) => q !== undefined);
+    const runs = Math.max(disk.routes[id]?.runs ?? 0, was.routes[id]?.runs ?? 0) + Math.max(0, (now.routes[id]?.runs ?? 0) - (was.routes[id]?.runs ?? 0));
+    routes[id] = { best: all.reduce((b, q) => quicker(b, q.best), 0), medal: all.reduce<Medal | null>((m, q) => finer(m, q.medal), null), runs };
+  }
+  return {
+    money: Math.max(0, earned - gone),
+    earned,
+    boards: inOrder(union(disk.boards, was.boards, now.boards)),
+    board: now.board,
+    owns: union(disk.owns, was.owns, now.owns),
+    wears: { ...now.wears },
+    routes,
+    done: union(disk.done, was.done, now.done).slice(0, DONE_MOST),
+  };
+}
+
+/** How he likes his hands, field by field: what is not there is as it is for everybody. */
+function parseHands(raw: string | null): HandsPref {
+  const out: HandsPref = { latch: false, lefty: false, sense: 1, flip: false };
+  if (raw === null) return out;
+  try {
+    const o: unknown = JSON.parse(raw);
+    if (o === null || typeof o !== "object") return out;
+    const r = o as Record<string, unknown>;
+    for (const k of ["latch", "lefty", "flip"] as const) if (typeof r[k] === "boolean") out[k] = r[k];
+    if (typeof r.sense === "number" && Number.isFinite(r.sense)) out.sense = Math.max(0.4, Math.min(2.5, r.sense));
+  } catch {
+    /* somebody has been in there with a pencil */
+  }
+  return out;
+}
+
+const copyLife = (l: Life): Life => ({
+  ...l,
+  boards: [...l.boards],
+  owns: [...l.owns],
+  wears: { ...l.wears },
+  routes: Object.fromEntries(Object.entries(l.routes).map(([id, q]) => [id, { ...q! }])),
+  done: [...l.done],
+});
+
 const BESTS = ["score", "height", "speed", "barrel", "metres"] as const;
 
 export function createStore(local: StorageLike | null): Store {
   // What has been written, kept here as well: where storage is blocked
   // the game plays from these, and says nothing about it.
   let mem = noSave();
+  /** The land's record as this tab last saw it. */
+  let life: Life | null = null;
   const kept = new Map<string, string>();
   const photos: Photos = {};
+  const ghosts = new Map<string, string>();
 
   const get = (key: string): string | null => {
     try {
@@ -193,12 +352,22 @@ export function createStore(local: StorageLike | null): Store {
       return null;
     }
   };
-  const set = (key: string, value: string): void => {
+  /** Says whether it stands there now. Where storage is blocked, or full, the game plays on from memory. */
+  const set = (key: string, value: string): boolean => {
     try {
       local?.setItem(key, value);
+      return true;
     } catch {
-      /* blocked, or full: the game plays on from memory */
+      return false;
     }
+  };
+  /** What he has and what he has done. Where there is no room for it the pictures go, one after the other, until there is. */
+  const keep = (key: string, value: string): void => {
+    for (const id of BREAK_IDS) {
+      if (set(key, value)) return;
+      if (get(photoKey(id))) set(photoKey(id), "");
+    }
+    set(key, value);
   };
 
   const copy = (s: DyningSave): DyningSave => better(s, s);
@@ -209,7 +378,7 @@ export function createStore(local: StorageLike | null): Store {
   };
   const write = (next: DyningSave): DyningSave => {
     mem = copy(next);
-    set(KEY.save, JSON.stringify(mem));
+    keep(KEY.save, JSON.stringify(mem));
     return copy(mem);
   };
 
@@ -263,6 +432,32 @@ export function createStore(local: StorageLike | null): Store {
       return write({ ...s, taught: [...s.taught, key] });
     },
 
+    readLife() {
+      life ??= parseLife(get(KEY.life));
+      return copyLife(life);
+    },
+    keepLife(now) {
+      const was = life ?? newLife();
+      life = meetLives(parseLife(get(KEY.life)), was, now);
+      keep(KEY.life, JSON.stringify({ v: 1, ...life }));
+      return copyLife(life);
+    },
+    readGhost(route) {
+      const track = ghosts.get(route) ?? get(ghostKey(route));
+      return track && track.length < GHOST_MOST ? track : null;
+    },
+    writeGhost(route, track) {
+      if (track.length >= GHOST_MOST) return;
+      ghosts.set(route, track);
+      set(ghostKey(route), track);
+    },
+
+    readErrands: () => get(KEY.errands) ?? kept.get(KEY.errands) ?? null,
+    writeErrands(book) {
+      kept.set(KEY.errands, book);
+      keep(KEY.errands, book);
+    },
+
     readMuted: () => muted.read() === "1",
     writeMuted: (on) => muted.write(on ? "1" : "0"),
     readMusic: () => music.read() === "1",
@@ -271,6 +466,12 @@ export function createStore(local: StorageLike | null): Store {
     writeMotion: motion.write,
     readQuality: quality.read,
     writeQuality: quality.write,
+    readHands: () => parseHands(get(KEY.hands) ?? kept.get(KEY.hands) ?? null),
+    writeHands(pref) {
+      const text = JSON.stringify(parseHands(JSON.stringify(pref)));
+      kept.set(KEY.hands, text);
+      set(KEY.hands, text);
+    },
 
     readPhotos() {
       for (const id of BREAK_IDS) {

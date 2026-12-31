@@ -12,14 +12,26 @@
  * Help is given in two places and nowhere else: with the stick at rest the
  * board looks for the line that keeps its height on the wave, and the rail
  * turns most of a skid into speed instead of losing it.
+ *
+ * Which board it is changes the numbers and never the sum: `feel` is a row
+ * of factors (content/boards.ts), and on the old one they are all one.
  */
+import { boardOf, type Feel } from "../content/boards";
 import { TUNE } from "../content/tune";
 import type { Sea } from "../sea/sea";
 import { smooth01 } from "../sea/sea";
-import type { Controls, RideEvent, RiderMode, V3 } from "../types";
+import type { BoardId, Controls, RideEvent, RiderMode, V3 } from "../types";
 import { cross, dot, groundAt, len, makeGround, norm, sheetsAt, type Ground, type Sheet } from "./surface";
 
 export type Rider = {
+  /**
+   * Which board he is to have under him. Set it at any time: it is changed for him the next time he is put on the water,
+   * or as soon as no wave has him and he stands on the flat.
+   */
+  board: BoardId;
+  /** The one he has under him now, and how it rides. Kept by this file. */
+  under: BoardId;
+  feel: Feel;
   mode: RiderMode;
   modeTime: number;
   /** Where the water under the board rests. */
@@ -67,14 +79,17 @@ export type Rider = {
   aground: number;
   /** Time spent leaving the water: the surface lets go for real only after a moment. */
   loose: number;
+  /** The lip has been on his back and he is still up, s: so long yet what roars round him is white water and no tube. */
+  doused: number;
   fallSize: number;
 };
 
-export function makeRider(): Rider {
+export function makeRider(board: BoardId = "gamla"): Rider {
   return {
+    board, under: board, feel: boardOf(board).feel,
     mode: "ride", modeTime: 0, a: 0, b: 0, p: [0, 0, 0], v: [0, 0, 0], f: [0, 0, -1], n: [0, 1, 0], speed: 0,
     rail: 0, turn: 0, weight: 0, crouch: 0, load: 0, pop: 0, jet: 0, balance: 1, barrel: 0, barrelTime: 0, roof: 99, wall: 0,
-    onFace: 0, shock: 0, spray: 0, spraySide: 1, spin: 0, grab: 0, line: 1, carried: 0, foam: 0, aground: 0, loose: 0, fallSize: 0,
+    onFace: 0, shock: 0, spray: 0, spraySide: 1, spin: 0, grab: 0, line: 1, carried: 0, foam: 0, aground: 0, loose: 0, doused: 0, fallSize: 0,
   };
 }
 
@@ -108,7 +123,7 @@ function yaw(f: V3, n: V3, ang: number): void {
 
 /** Put the rider on the water at (a, b), facing (fx, fz), at a speed over it. */
 export function putRider(r: Rider, sea: Sea, a: number, b: number, t: number, fx: number, fz: number, speed: number): void {
-  Object.assign(r, makeRider());
+  Object.assign(r, makeRider(r.board));
   groundAt(sea, a, b, t, g0);
   r.a = a;
   r.b = b;
@@ -137,18 +152,30 @@ export function fallLength(r: Rider): number {
   return TUNE.fallMin + TUNE.fallPerMetre * Math.min(14, r.fallSize);
 }
 
+/** Nobody changes boards on a wave, in the air or under water. */
+function mayChange(r: Rider): boolean {
+  return r.mode === "off" || (r.mode === "ride" && r.carried < 0.1 && r.barrel < 0.1);
+}
+
 /** One step of 1/hz s. `t` is the sea's time at the start of it. */
 export function stepRider(r: Rider, c: Controls, sea: Sea, t: number, dt: number, events: RideEvent[]): void {
+  // He eases towards what the hands say, a little every step: what is no number would stay in him for good.
+  if (!Number.isFinite(c.steer + c.lean)) c = { steer: 0, lean: 0, crouch: c.crouch };
+  if (r.under !== r.board && mayChange(r)) {
+    r.under = r.board;
+    r.feel = boardOf(r.board).feel;
+  }
   r.modeTime += dt;
   r.pop = Math.max(0, r.pop - dt * 3.2);
   r.weight = ease(r.weight, c.lean, 7, dt);
-  r.rail = ease(r.rail, c.steer, TUNE.railRate, dt);
+  r.rail = ease(r.rail, c.steer, TUNE.railRate * r.feel.rail, dt);
   if (r.mode === "ride") rideStep(r, c, sea, t, dt, events);
   else if (r.mode === "air") airStep(r, c, sea, t, dt, events);
   else fallStep(r, sea, t, dt);
 }
 
 function rideStep(r: Rider, c: Controls, sea: Sea, t: number, dt: number, events: RideEvent[]): void {
+  const { feel } = r;
   const g = groundAt(sea, r.a, r.b, t, g0);
   const w = g.w;
   layFlat(r.f, g.n);
@@ -170,7 +197,11 @@ function rideStep(r: Rider, c: Controls, sea: Sea, t: number, dt: number, events
 
   // ---------- turning ----------
   const quick = Math.min(1, speed / 2.5);
-  let rate = TUNE.turnSlow + (TUNE.turnFast - TUNE.turnSlow) * Math.min(1, speed / TUNE.turnFastAt);
+  const slowly = TUNE.turnSlow * feel.slow;
+  let rate = slowly + (TUNE.turnFast * feel.fast - slowly) * Math.min(1, speed / TUNE.turnFastAt);
+  // Faster than it was made for, a board that is laid over lets go of the water: it comes round late, and sideways.
+  const skates = feel.holds < Infinity ? smooth01(feel.holds, feel.holds + TUNE.skateOver, speed) * Math.min(1, Math.abs(r.rail) * 1.6) : 0;
+  rate *= 1 - TUNE.skateTurn * skates;
   if (r.weight < 0) rate *= 1 - r.weight * (TUNE.turnTail - 1);
   if (r.weight > 0) rate *= 1 - r.weight * 0.22;
   rate *= 1 + 0.22 * r.crouch;
@@ -216,36 +247,42 @@ function rideStep(r: Rider, c: Controls, sea: Sea, t: number, dt: number, events
   let uf = dot(u, r.f);
   let ur = dot(u, right);
   const slip = Math.abs(ur);
-  const keep = Math.exp(-TUNE.grip * (r.weight < -0.4 ? 0.62 : 1) * dt);
+  const keep = Math.exp(-(TUNE.grip * feel.grip) * (r.weight < -0.4 ? 0.62 * feel.tail : 1) * (1 - TUNE.skateGrip * skates) * dt);
   const before = Math.hypot(uf, ur);
   ur *= keep;
   const straight = Math.sqrt(Math.max(0, before * before - ur * ur));
   const sign = uf < 0 ? -1 : 1;
-  uf = uf + (sign * straight - uf) * TUNE.gripKeep;
+  uf = uf + (sign * straight - uf) * Math.min(1, TUNE.gripKeep * feel.keep) * (1 - TUNE.skateKeep * skates);
 
   const trim = Math.max(0, r.weight);
-  let cd: number = TUNE.drag + (TUNE.dragTrim - TUNE.drag) * trim;
+  const little = 1 - smooth01(2.6, 3.3, w.H);
+  // On its tail every board is as slow as the old one, and so it is in the tube and under the lip of a wave that is worth it, until
+  // he leans on the front foot: that is where one waits, and nobody pays to wait worse. A fast one shows it on the way out.
+  const pocket = smooth01(-0.05, 0.3, w.B) * smooth01(1.3, 0.9, w.B) * r.onFace;
+  const inside = Math.max(r.barrel, pocket) * (1 - little) * (1 - smooth01(0.3, 0.8, r.weight));
+  const waiting = Math.max(Math.min(1, 1.8 * Math.max(0, -r.weight)), inside);
+  const flat = TUNE.drag * (feel.drag + (1 - feel.drag) * waiting);
+  let cd: number = flat + (TUNE.dragTrim * (feel.trim + (1 - feel.trim) * inside) - flat) * trim;
   if (r.weight < 0) cd += TUNE.stallDrag * -r.weight;
   // White water is half air: it holds nothing and tears at the board.
-  cd += 0.02 * r.foam;
-  let push = -cd * uf * Math.abs(uf) - TUNE.dragSlow * uf - TUNE.waitBrake * waits;
+  cd += 0.02 * feel.foam * r.foam;
+  let push = -cd * uf * Math.abs(uf) - TUNE.dragSlow * (feel.glide + (1 - feel.glide) * waiting) * uf - TUNE.waitBrake * waits;
   // A board is as long as a small wave is wide: it bridges the steepest of it and is pulled by what is left.
-  const bridge = 1 / (1 + (TUNE.boardLength / Math.max(w.W, 0.5)) ** 2);
+  const bridge = 1 / (1 + ((TUNE.boardLength * feel.small) / Math.max(w.W, 0.5)) ** 2);
   push += TUNE.pull * r.f[1] * (1 - bridge) * r.carried;
   if (r.weight < 0) push -= TUNE.stallBrake * -r.weight * Math.sign(uf) * Math.min(1, Math.abs(uf) / 3);
 
   // The jet: all of it on the flat, little on a face. The wave is the engine there.
-  let wantSpeed = c.lean > 0.05 ? TUNE.jetSpeed * (0.55 + 0.45 * c.lean) : c.lean < -0.05 ? 0 : TUNE.idleSpeed;
+  let wantSpeed = c.lean > 0.05 ? TUNE.jetSpeed * feel.jet * (0.55 + 0.45 * c.lean) : c.lean < -0.05 ? 0 : TUNE.idleSpeed;
   // There it only helps up to the pace of the wave itself: it gets you out of trouble, not away from a slow one.
   // A small one is soon run away from, so there that holds for as long as it is right behind you, and not only while it carries.
-  const little = 1 - smooth01(2.6, 3.3, w.H);
   const most = (TUNE.jetOnWave + (TUNE.jetOnSmall - TUNE.jetOnWave) * little) * w.c;
   const behind = smooth01(3.2, 2, w.sigma) * smooth01(-0.2, 0.2, w.sigma) * smooth01(-0.75, -0.5, w.B) * smooth01(-0.2, 0.2, r.f[0] * w.nx + r.f[2] * w.nz);
   wantSpeed = Math.min(wantSpeed, wantSpeed + (most - wantSpeed) * Math.max(r.carried, little * behind));
   const need = Math.max(0, Math.min(1, (wantSpeed - uf) / 3));
   const jet = need * (1 - 0.8 * r.carried) * (1 - r.aground);
   r.jet = ease(r.jet, jet, 6, dt);
-  push += r.jet * TUNE.jetPush;
+  push += r.jet * (TUNE.jetPush * feel.jet);
 
   r.v[0] = g.vel[0] + r.f[0] * uf + right[0] * ur;
   r.v[1] = g.vel[1] + r.f[1] * uf + right[1] * ur;
@@ -259,10 +296,10 @@ function rideStep(r: Rider, c: Controls, sea: Sea, t: number, dt: number, events
     if (r.load > 0.04 && r.crouch > 0.15) {
       const k = r.load;
       const lip = 1 - smooth01(0.5, 1.15, w.sigma) * r.onFace;
-      const jump = (TUNE.popMin + (TUNE.popMax - TUNE.popMin) * k) * (0.18 + 0.82 * lip);
+      const jump = (TUNE.popMin + (TUNE.popMax - TUNE.popMin) * k) * (0.18 + 0.82 * lip) * feel.pop;
       const room = Math.max(0, 1 - uf / TUNE.pumpTop);
       // The spring pays best where the water is turning you upwards.
-      const pump = (TUNE.pumpMin + (TUNE.pumpMax - TUNE.pumpMin) * k) * room * (0.55 + 0.45 * Math.min(1, Math.abs(r.shock)));
+      const pump = (TUNE.pumpMin + (TUNE.pumpMax - TUNE.pumpMin) * k) * room * (0.55 + 0.45 * Math.min(1, Math.abs(r.shock))) * feel.pump;
       r.v[0] += g.n[0] * jump + r.f[0] * pump;
       r.v[1] += g.n[1] * jump + r.f[1] * pump;
       r.v[2] += g.n[2] * jump + r.f[2] * pump;
@@ -351,16 +388,13 @@ function rideStep(r: Rider, c: Controls, sea: Sea, t: number, dt: number, events
     // On the roof itself, or folded into it.
     if (h.n[1] < -0.15) r.roof = 0;
   }
-  const covered = r.roof < 40 && hw.sigma > 0.1 ? 1 : 0;
-  r.barrel = ease(r.barrel, covered, 7, dt);
+  const under = r.roof < 40 && hw.sigma > 0.1;
+  r.doused = Math.max(0, r.doused - dt);
+  const covered = under && r.doused === 0;
+  r.barrel = ease(r.barrel, covered ? feel.deep : 0, 7, dt);
   if (covered) {
     if (r.barrelTime === 0) events.push({ k: "barrel-in" });
     r.barrelTime += dt;
-    if (r.roof < TUNE.headroom && hw.H > 1.6) {
-      events.push({ k: "lip-hit", size: hw.H });
-      goDown(r, hw.H, events);
-      return;
-    }
   } else if (r.barrelTime > 0) {
     // A gap in the curtain is not the way out.
     if (r.barrel < 0.35) {
@@ -368,12 +402,31 @@ function rideStep(r: Rider, c: Controls, sea: Sea, t: number, dt: number, events
       r.barrelTime = 0;
     }
   }
+  if (under && r.roof < TUNE.headroom && hw.H > 1.6) {
+    // On most boards that was it.
+    if (hw.H > feel.lip || h.n[1] < -0.15) {
+      events.push({ k: "lip-hit", size: hw.H });
+      goDown(r, hw.H, events);
+      return;
+    }
+    // A forgiving one takes a small lip on its back. The tube is over, and it was nothing to tell of: he ducks, is washed out
+    // in front of the wave, and has to find his feet again.
+    if (r.barrelTime > 0) events.push({ k: "barrel-out", seconds: Math.min(0.5, r.barrelTime) });
+    if (r.doused < TUNE.lipFor * 0.5) events.push({ k: "splash", size: Math.min(1, 0.3 + 0.15 * hw.H) });
+    r.doused = TUNE.lipFor;
+    r.barrelTime = 0;
+    r.shock = Math.max(r.shock, 2);
+    r.crouch = Math.max(r.crouch, 1 - r.roof / TUNE.headroom);
+    r.balance -= (TUNE.lipShakes * dt) / feel.steady;
+    r.v[0] += hw.nx * TUNE.lipShoves * dt;
+    r.v[2] += hw.nz * TUNE.lipShoves * dt;
+  }
 
   // ---------- white water ----------
   const churn = Math.max(hw.foam * smooth01(0.6, 1.1, hw.B) * smooth01(-1.2, -0.3, hw.sigma) * smooth01(3.4, 2.4, hw.sigma), 0);
   r.foam = ease(r.foam, churn, 9, dt);
   const beating = r.foam * smooth01(1.4, 6.5, hw.H) * 0.95;
-  r.balance = Math.min(1, r.balance + (0.45 - beating * 1.9) * dt);
+  r.balance = Math.min(1, r.balance + (0.45 * feel.steady - (beating * 1.9) / feel.steady - TUNE.skateFalls * skates) * dt);
   if (r.balance < 0) {
     goDown(r, hw.H, events);
     return;
@@ -413,7 +466,7 @@ function airStep(r: Rider, c: Controls, sea: Sea, t: number, dt: number, events:
   r.load = 0;
 
   // The board levels out along its flight; the hands spin it.
-  const ang = r.rail * TUNE.spinRate * dt;
+  const ang = r.rail * (TUNE.spinRate * r.feel.spin) * dt;
   r.spin += ang;
   yaw(r.f, r.n, ang);
   r.turn = ease(r.turn, r.rail, 10, dt);
@@ -437,9 +490,16 @@ function airStep(r: Rider, c: Controls, sea: Sea, t: number, dt: number, events:
     // Sheets come in turns: water's top, then a lip's underside, then its top. Only tops can be landed on.
     if (i % 2 === 0 && s.y >= r.p[1] && s.y - was < 1.4) hit = s;
   }
-  if (!hit && r.p[1] < sheets[0].y) hit = sheets[0];
   r.a = r.p[0];
   r.b = r.p[2];
+  if (!hit && r.p[1] < sheets[0].y) {
+    // Metres under the only water there is: he flew into the wall from inside the tube, and it has him. It does not put him on its roof.
+    if (sheets[0].y - was > 1.4) {
+      goDown(r, sea.state(r.a, r.b, t + dt, g0.w).H, events);
+      return;
+    }
+    hit = sheets[0];
+  }
   if (!hit) {
     if (r.modeTime > 0.25 && sheets.length > 2 && r.p[1] > sheets[0].y && r.p[1] < sheets[1].y) r.barrel = ease(r.barrel, 1, 12, dt);
     return;
@@ -471,7 +531,7 @@ function airStep(r: Rider, c: Controls, sea: Sea, t: number, dt: number, events:
   const airtime = r.modeTime;
   const hard = smooth01(5.5, 14, into);
   const clean = Math.max(0, Math.min(1, smooth01(0.1, 0.8, along) * (1 - 0.6 * hard)));
-  r.balance -= (1 - clean) * 0.75;
+  r.balance -= ((1 - clean) * 0.75) / r.feel.steady;
   r.mode = "ride";
   r.modeTime = 0;
   r.loose = 0;

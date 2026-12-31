@@ -24,6 +24,7 @@ import * as THREE from "three";
 import type { Light, QualityTier, V3 } from "../types";
 import { air, hour, PAINT_GLSL, settled, waterline } from "./light";
 import { floatTarget } from "./pass";
+import { handOver } from "./pictures";
 
 type Budget = {
   /** The cloud map, the far cloud's, and the finished sky. */
@@ -530,6 +531,8 @@ in vec3 vDir; out vec4 o;
 uniform vec3 uSunAt, uSunDisc, uMoonAt, uMoonDisc;
 uniform float uNight, uTime;
 uniform mat3 uTurn;
+uniform float uUnder;
+uniform vec3 uGlass, uDeep, uSunDir;
 
 // Stars: at most one to a cell of a cube round the eye, and as many to a hand's breadth in its corners as anywhere. As in
 // the real sky there are a dozen faint ones to every bright one, and all are round: measured from star to eye, not on the cube.
@@ -555,6 +558,13 @@ void main() {
   vec3 d = normalize(vDir);
   vec3 c = paintSky(d);
   float px = max(length(fwidth(d)) * 0.7, 2e-4);
+  // Under water the sky is the water's affair. But out where its surface ends one looked past it, over the bottom, at the
+  // bright horizon: a white streak in the middle of the sea. There is the deep there, as at the end of every other look.
+  if (uUnder > 0.99 || (uUnder > 0.01 && dot(d, uGlass) < 0.0)) {
+    float up = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
+    o = vec4(uDeep * mix(0.30, 2.1, up * up) * (1.0 + 0.6 * pow(max(dot(d, uSunDir), 0.0), 3.0)), 1.0);
+    return;
+  }
   vec4 k = crisp(cloudsAt(d), d, px);
   float open = 1.0 - k.w;
   float ice = cirrusAt(d);
@@ -804,6 +814,7 @@ function planClouds(): { plan: THREE.DataTexture; hull: THREE.Data3DTexture } {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.minFilter = t.magFilter = THREE.LinearFilter;
     t.needsUpdate = true;
+    handOver(t);
   }
   return { plan, hull };
 }
@@ -915,6 +926,7 @@ export function createSky(renderer: THREE.WebGLRenderer, quality: QualityTier): 
   };
   const domeU = {
     ...paint, ...show, uSunAt: v(), uSunDisc: v(), uMoonAt: v(), uMoonDisc: v(), uNight: { value: 0 }, uTime: { value: 0 }, uTurn: { value: new THREE.Matrix3() },
+    uUnder: air.uUnder, uGlass: air.uGlass, uDeep: air.uDeep, uSunDir: air.uSunDir,
   };
   const dome = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: DOME_VERT, fragmentShader: DOME_FRAG, uniforms: domeU, depthWrite: false });
   const mesh = new THREE.Mesh(tri, dome);

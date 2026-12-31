@@ -1,0 +1,52 @@
+WHAT SURFERDUDE IS MADE OF
+
+The island, the water, the houses, the boards, the clothes, the signs and
+everything that lies about were made for this game, in Blender and in code.
+What was begun by somebody else is named here. The sounds have a list of their
+own: sound/credits.txt.
+
+
+MOVES
+The surfer's moves on land and everybody else's began as recordings of real
+people, laid on other bones, cleaned and joined for this game.
+"The data used in this project was obtained from mocap.cs.cmu.edu. The database
+was created with funding from NSF EIA-0196217."
+CMU Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu
+In: moves.v1.bin (scripts/dyning/moves.py)
+
+
+BODIES
+The surfer and the islanders grew out of MakeHuman's base mesh, its shapes, its
+photographed skins and its eyebrows. Their proportions, faces, hair and clothes
+were made for this game.
+http://www.makehumancommunity.org
+Released under CC0 1.0 Universal in September 2020 by Data Collection AB, Joel
+Palmius and Jonas Hauquier.
+https://creativecommons.org/publicdomain/zero/1.0/
+In: man.v1.glb, people.v1.glb, wear.v1.glb, errands.v1.glb
+(scripts/dyning/blender/human.py, man.py, people.py)
+
+
+WALLS, FLOORS AND ROOFS
+The signs, posters, plants, nets, tiles, bricks, stones and planks were drawn for
+this game. For the grain of stone, wood, plaster, rust, bark and leaves lying on
+the ground, parts of the photographs below went into them, changed: evened out,
+turned, cut up, laid on top of each other and given other colours.
+All of them are in the public domain (Creative Commons CC0 1.0,
+https://creativecommons.org/publicdomain/zero/1.0/): nobody has to be named.
+They are named because it is good work.
+
+  White Plaster 02     Rob Tuytel, Poly Haven    https://polyhaven.com/a/white_plaster_02
+  Rock 05              Poly Haven                https://polyhaven.com/a/rock_05
+  Mossy Rock           Poly Haven                https://polyhaven.com/a/mossy_rock
+  Brown Planks 04      Poly Haven                https://polyhaven.com/a/brown_planks_04
+  Forrest Ground 03    Poly Haven                https://polyhaven.com/a/forrest_ground_03
+  Bark Brown 02        Poly Haven                https://polyhaven.com/a/bark_brown_02
+  Wood 027             ambientCG                 https://ambientcg.com/view?id=Wood027
+  Metal 035            ambientCG                 https://ambientcg.com/view?id=Metal035
+
+The letters on the signs are our own. The small print and the street plates
+are set in Inter (Rasmus Andersson, SIL Open Font License 1.1,
+https://rsms.me/inter/); only pictures of its letters are in the files.
+In: surfaces-1024.v2.bin, surfaces-512.v2.bin, cut-2048.v1.avif, cut-1024.v1.avif
+(scripts/dyning/blender/surfaces.py, cutouts.py)

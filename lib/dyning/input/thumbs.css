@@ -1,0 +1,335 @@
+/*
+ * What is under the thumbs: the stick, the ring that crouches on the water,
+ * and the four keys on land. Drawn by input/touch.ts, laid out here.
+ *
+ * Thin foam, a soft dark halo so that it is seen on white water and white
+ * walls alike, and all but gone while nobody is on it. The colours are the
+ * page's own (app/(house)/games/surferdude/dyning.css, under .dy); the ones behind the
+ * commas are for a bench without that page.
+ */
+
+.dy-thumbs {
+  /* The corner the thumb lives in: clear of the notch, the round corners and the bar at the bottom. */
+  --dy-tx: max(18px, calc(env(safe-area-inset-right) + 12px));
+  --dy-ty: max(22px, calc(env(safe-area-inset-bottom) + 12px));
+  --dy-big: 86px;
+  --dy-small: 64px;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+  display: none;
+}
+[data-hands="touch"] > .dy-thumbs {
+  display: block;
+  transition: opacity 0.3s ease;
+}
+/* Nothing to hold while the water waits. */
+[data-hands="touch"][inert] > .dy-thumbs {
+  opacity: 0;
+}
+
+/* ------------------------------------------------------------ the stick */
+
+.dy-stick {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.dy-stick[data-at="on"] {
+  opacity: 1;
+}
+.dy-stick-rim,
+.dy-stick-nub {
+  position: absolute;
+  border-radius: 50%;
+}
+.dy-stick-rim {
+  inset: -58px;
+  width: 116px;
+  height: 116px;
+  border: 1.5px solid rgb(255 248 236 / 0.5);
+  background: rgb(6 38 46 / 0.14);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.dy-stick-nub {
+  width: 46px;
+  height: 46px;
+  margin: -23px;
+  background: rgb(255 248 236 / 0.72);
+}
+/* Past the rim: he runs, and it is the rim that says so. */
+.dy-stick[data-run] .dy-stick-rim {
+  border-color: var(--dy-sun, #ffc65c);
+  box-shadow:
+    0 0 0 1px var(--dy-sun, #ffc65c),
+    0 0 18px 2px rgb(255 198 92 / 0.35);
+}
+
+/* ------------------------------------------------------------ the ring, on the water */
+
+.dy-ring {
+  position: absolute;
+  right: max(26px, calc(env(safe-area-inset-right) + 18px));
+  bottom: max(30px, calc(env(safe-area-inset-bottom) + 22px));
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  /* As the two in the corner have: on dark water nobody sees it, on white water it is what is seen. */
+  background: radial-gradient(closest-side, rgb(3 34 50 / 0.3), rgb(3 34 50 / 0.44) 84%, rgb(3 34 50 / 0));
+  opacity: 0.52;
+  transition:
+    transform 0.42s var(--dy-spring, ease-out),
+    opacity 0.25s ease;
+}
+.dy-thumbs[data-mode="foot"] > .dy-ring {
+  display: none;
+}
+.dy-ring[data-at="on"] {
+  opacity: 1;
+  transition-duration: 0.16s, 0.1s;
+}
+.dy-ring svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+}
+.dy-ring-rim {
+  stroke: rgb(255 248 236 / 0.7);
+  stroke-width: 1.6;
+}
+.dy-ring-core {
+  fill: rgb(255 248 236 / 0.13);
+  transition:
+    transform 0.3s var(--dy-spring, ease-out),
+    fill 0.2s ease;
+}
+.dy-ring[data-at="on"] .dy-ring-core {
+  fill: rgb(255 248 236 / 0.26);
+  transform: scale(0.84);
+}
+.dy-ring-arc {
+  stroke: var(--dy-foam, #fff8ec);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+.dy-ring[data-full="1"] .dy-ring-arc {
+  stroke: var(--dy-sun, #ffc65c);
+}
+.dy-ring-wave {
+  position: absolute;
+  inset: 5px;
+  border: 2px solid var(--dy-foam, #fff8ec);
+  border-radius: 50%;
+  opacity: 0;
+}
+
+/* ------------------------------------------------------------ the keys, on land */
+
+.dy-tap {
+  position: absolute;
+  right: var(--dy-right-of, var(--dy-tx));
+  bottom: var(--dy-over, var(--dy-ty));
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--dy-small);
+  height: var(--dy-small);
+  border-radius: 999px;
+  color: var(--dy-foam, #fff8ec);
+  /* Dark enough behind the thin lines that a white wall in the sun does not eat them. */
+  background: rgb(3 34 50 / 0.34);
+  box-shadow:
+    inset 0 0 0 1.6px rgb(255 248 236 / 0.74),
+    0 0 20px 3px rgb(3 34 50 / 0.3);
+  opacity: 0.84;
+  transition:
+    transform 0.3s var(--dy-spring, ease-out),
+    background-color 0.16s ease,
+    opacity 0.2s ease;
+}
+.dy-thumbs[data-mode="foot"] > .dy-tap {
+  display: flex;
+}
+.dy-tap[data-at="on"] {
+  opacity: 1;
+  background: rgb(150 176 178 / 0.62);
+  transform: scale(0.92);
+  transition-duration: 0.08s;
+}
+.dy-tap-mark {
+  width: 38px;
+  height: 38px;
+  flex: none;
+  filter: drop-shadow(0 0 2.5px rgb(3 34 50 / 0.5));
+}
+.dy-tap[data-key="jump"] {
+  width: var(--dy-big);
+  height: var(--dy-big);
+}
+.dy-tap[data-key="jump"] .dy-tap-mark {
+  width: 52px;
+  height: 52px;
+}
+.dy-tap[data-key="act"] .dy-tap-mark {
+  width: 32px;
+  height: 32px;
+}
+/* Round the big one, as a thumb goes round. */
+.dy-tap[data-key="down"] {
+  --dy-right-of: calc(var(--dy-tx) + var(--dy-big) + 12px);
+  --dy-over: calc(var(--dy-ty) - 2px);
+}
+.dy-tap[data-key="board"] {
+  --dy-right-of: calc(var(--dy-tx) + var(--dy-big) - 4px);
+  --dy-over: calc(var(--dy-ty) + 74px);
+}
+/* The thing here: there when there is one, with its word on, above the others and as wide as it has to be. */
+.dy-thumbs > .dy-tap[data-key="act"] {
+  --dy-over: calc(var(--dy-ty) + 152px);
+  display: flex;
+  gap: 8px;
+  width: auto;
+  min-width: var(--dy-small);
+  max-width: calc(100vw - 2 * var(--dy-tx) - 40px);
+  height: 58px;
+  padding: 0 20px 0 14px;
+  opacity: 0;
+  transform: translateX(14px);
+  visibility: hidden;
+  background: rgb(3 34 50 / 0.46);
+  transition:
+    transform 0.32s var(--dy-spring, ease-out),
+    background-color 0.16s ease,
+    opacity 0.14s ease,
+    visibility 0s 0.2s;
+}
+.dy-thumbs > .dy-tap[data-key="act"][data-here="1"] {
+  opacity: 0.94;
+  transform: none;
+  visibility: visible;
+  transition-delay: 0s;
+}
+.dy-thumbs > .dy-tap[data-key="act"][data-here="1"][data-at="on"] {
+  opacity: 1;
+  background: rgb(150 176 178 / 0.66);
+  transform: scale(0.95);
+}
+/* On the water it stands over the ring. */
+.dy-thumbs[data-mode="surf"] > .dy-tap[data-key="act"] {
+  --dy-over: calc(max(30px, env(safe-area-inset-bottom) + 22px) + 126px);
+}
+.dy-tap-word {
+  /* The room its shade needs, or it would be cut off square. */
+  margin: -12px;
+  padding: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  text-shadow: 0 0 8px rgb(3 34 50 / 0.7);
+}
+
+/* ------------------------------------------------------------ the other way round */
+
+[data-lefty] .dy-thumbs {
+  --dy-tx: max(18px, calc(env(safe-area-inset-left) + 12px));
+}
+[data-lefty] .dy-tap {
+  right: auto;
+  left: var(--dy-right-of, var(--dy-tx));
+}
+[data-lefty] .dy-ring {
+  right: auto;
+  left: max(26px, calc(env(safe-area-inset-left) + 18px));
+}
+
+/* ------------------------------------------------------------ small and low glass */
+
+/* A phone that stands up: a long word goes in two lines, for the left half is the other thumb's. */
+@media (max-width: 480px) {
+  .dy-thumbs > .dy-tap[data-key="act"] {
+    max-width: calc(57vw - var(--dy-tx));
+  }
+  .dy-tap-word {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    text-wrap: balance;
+    font-size: 16px;
+    line-height: 1.12;
+  }
+}
+@media (max-width: 350px) {
+  .dy-thumbs > .dy-tap[data-key="act"] {
+    gap: 6px;
+    padding: 0 14px 0 10px;
+  }
+  .dy-thumbs > .dy-tap[data-key="act"] .dy-tap-mark {
+    width: 26px;
+    height: 26px;
+  }
+  .dy-tap-word {
+    font-size: 14px;
+  }
+}
+@media (max-width: 350px), (max-height: 345px) {
+  .dy-thumbs {
+    --dy-big: 76px;
+  }
+  .dy-tap[data-key="jump"] .dy-tap-mark {
+    width: 46px;
+    height: 46px;
+  }
+}
+@media (max-height: 345px) {
+  .dy-tap[data-key="board"] {
+    --dy-over: calc(var(--dy-ty) + 68px);
+  }
+  .dy-thumbs > .dy-tap[data-key="act"] {
+    --dy-over: calc(var(--dy-ty) + 138px);
+    height: 52px;
+  }
+}
+/* A tablet lies in two hands: the thumbs come in from the sides, not from the corners. */
+@media (min-width: 900px) and (min-height: 700px) {
+  .dy-thumbs {
+    --dy-tx: 34px;
+    --dy-ty: 96px;
+    --dy-big: 96px;
+    --dy-small: 70px;
+  }
+}
+
+/* The system's own colours: a key is an outline there, and a pressed one is filled. */
+@media (forced-colors: active) {
+  .dy-tap,
+  .dy-stick-rim {
+    border: 2px solid CanvasText;
+  }
+  .dy-tap[data-at="on"],
+  .dy-stick-nub {
+    background: Highlight;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dy-tap,
+  .dy-thumbs > .dy-tap[data-key="act"] {
+    transition: opacity 0.14s ease;
+    transform: none;
+  }
+}
+[data-calm] .dy-tap,
+[data-calm] .dy-thumbs > .dy-tap[data-key="act"] {
+  transition: opacity 0.14s ease;
+  transform: none;
+}

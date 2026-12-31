@@ -1,19 +1,47 @@
 /**
  * Where the picture is taken from.
  *
- * On a wave the camera is a second surfer: it has a place on the same
- * moving water, a few metres down the line behind the board and at about
- * its height on the face, and it stands so and so far out from that water.
- * Eased in those terms it can follow into a barrel and out again without
- * once being told where the roof is. In the air, and going under, it
- * follows through the world instead; what is eased then is how far it is
- * from the rider, so speed never leaves it behind.
+ * Two cameras, one for each life. On a wave the camera is a second surfer:
+ * it has a place on the same moving water, a few metres down the line
+ * behind the board and at about its height on the face, and it stands so
+ * and so far out from that water. Eased in those terms it can follow into
+ * a barrel and out again without once being told where the roof is. In the
+ * air, and going under, it follows through the world instead; what is
+ * eased then is how far it is from the rider, so speed never leaves it
+ * behind. On land it is somebody a few steps behind him (render/follow.ts).
+ *
+ * `createRig` holds both and shows the one that goes with the mode. When
+ * the mode changes the picture is carried over in about a second: what the
+ * old one saw of him, less what the new one sees, is a difference that dies
+ * away. It is told as angles round him, so half a turn is a walk round him
+ * and never a walk through him.
  */
 import type { Sea } from "../sea/sea";
 import { smooth01 } from "../sea/sea";
 import type { Rider } from "../sim/rider";
 import { groundAt, makeGround, norm, sheetsAt, type Ground, type Sheet } from "../sim/surface";
-import type { V3 } from "../types";
+import type { Frame, Mode, V3 } from "../types";
+import { createFollow, ease, FOLLOW, Glide, waterAt, wrap, type FollowInput, type Sight } from "./follow";
+
+export type RigInput = {
+  rider: Rider;
+  /** Where the board is. */
+  p: V3;
+  sea: Sea;
+  time: number;
+  dt: number;
+  aspect: number;
+  calm: boolean;
+  rumble: number;
+  /** On his board when nothing is said. */
+  mode?: Mode;
+  /** On his feet: where he is and what he does. */
+  man?: Frame["man"];
+  /** The land, for what may stand in the way. Without it there is only the ground to stay out of. */
+  solid?: Sight | null;
+  /** How far the view was turned since the last frame, radians: right, and up (Steps.lookX, lookY). */
+  look?: { x: number; y: number };
+};
 
 export type Rig = {
   readonly pos: V3;
@@ -25,33 +53,20 @@ export type Rig = {
   under: number;
   /** Where the water under the camera rests: the sea is meshed round it. */
   readonly eye: [number, number];
-  update(o: { rider: Rider; p: V3; sea: Sea; time: number; dt: number; aspect: number; calm: boolean; rumble: number }): void;
-  /** The rider has been carried somewhere: no glide, start afresh. */
+  /** Which way is "forward" for the stick: 0 looks south, and it grows towards the east. */
+  yaw: number;
+  /** 0 he is all there, 1 the camera stands where he does and he is not to be drawn. */
+  fade: number;
+  update(o: RigInput): void;
+  /** He has been carried somewhere: no glide, start afresh; on land, behind him. */
   cut(): void;
-  /** Come down to him from high up, over so many seconds. */
+  /** Come down to him from high up, over so many seconds. Only at sea. */
   arrive(seconds: number): void;
 };
 
-const ease = (from: number, to: number, rate: number, dt: number): number => from + (to - from) * (1 - Math.exp(-rate * dt));
+/** The middle of the island, where the first look goes: x east, z south, m. */
+const ISLAND = [-90, -330] as const;
 const mix = (a: number, b: number, k: number): number => a + (b - a) * k;
-
-/** A number that is sent somewhere and gets there without a start or a stop one could feel: `k` per second. Exact for any step. */
-class Glide {
-  v = 0;
-  constructor(public x: number) {}
-  to(goal: number, k: number, dt: number): void {
-    const e = Math.exp(-k * dt);
-    const d = this.x - goal;
-    const c = this.v + k * d;
-    this.x = goal + (d + c * dt) * e;
-    this.v = (this.v - c * k * dt) * e;
-  }
-  /** There at once, and still. */
-  set(x: number): void {
-    this.x = x;
-    this.v = 0;
-  }
-}
 
 /** A wide picture lies down, a phone stands up: keep enough of the wave in both. */
 export function fovFor(base: number, aspect: number): number {
@@ -59,10 +74,8 @@ export function fovFor(base: number, aspect: number): number {
   return (Math.atan(Math.tan((base * Math.PI) / 360) * lean) * 360) / Math.PI;
 }
 
-/** What the first look goes to: the mountain over the town, x and z in m. */
-const ISLAND = [-90, -330] as const;
-
-export function createRig(): Rig {
+/** The camera at sea. Its yaw and fade are filled in by whoever holds it. */
+function createSeaRig(): Rig {
   const pos: V3 = [0, 3, 8];
   const forward: V3 = [0, 0, -1];
   const up: V3 = [0, 1, 0];
@@ -80,6 +93,7 @@ export function createRig(): Rig {
   let hz = -1;
   /** The side of the wave the ride goes to: eased, so a cutback does not turn the picture round. */
   let line = 0;
+  let side: 1 | -1 = 1;
   let face = 0;
   let cover = 0;
   let sigma = 1;
@@ -121,6 +135,16 @@ export function createRig(): Rig {
     at[1] = mix(b, at[1], k);
   }
 
+  /** He is always in the picture: look down as far as it takes to have him no lower in it than so much of the way to its edge. */
+  function keep(way: V3, p: V3, edge: number): void {
+    const flat = Math.hypot(way[0], way[2]);
+    const low = Math.atan2(p[1] - pos[1], Math.hypot(p[0] - pos[0], p[2] - pos[2])) + Math.atan(edge * Math.tan((rig.fov * Math.PI) / 360));
+    if (flat < 0.05 || Math.atan2(way[1], flat) <= low) return;
+    way[0] *= Math.cos(low) / flat;
+    way[2] *= Math.cos(low) / flat;
+    way[1] = Math.sin(low);
+  }
+
   const rig: Rig = {
     pos,
     forward,
@@ -128,10 +152,11 @@ export function createRig(): Rig {
     fov: 60,
     under: 0,
     eye,
+    yaw: 0,
+    fade: 0,
     cut() {
       fresh = true;
-      // Wherever he is now, the flight that was on its way was to somewhere else.
-      arriving = 0;
+      arrived = arriving;
     },
     arrive(seconds) {
       fresh = true;
@@ -147,6 +172,7 @@ export function createRig(): Rig {
       const H = w.H;
       const K = w.K;
       const sigR = w.sigma;
+      const steep = w.B;
       const riding = r.mode === "ride" ? r.onFace : r.mode === "air" ? face * 0.98 : 0;
       face = ease(face, riding, riding > face ? 2.6 : 1.5, dt);
       cover = ease(cover, r.mode === "ride" ? r.barrel : 0, 3.2, dt);
@@ -157,8 +183,20 @@ export function createRig(): Rig {
       const fz = r.f[2] / fl;
       const along = fx * ex + fz * ez;
       line = ease(line, r.onFace > 0.3 ? along : line * 0.6, r.onFace > 0.3 ? 1.5 : 0.6, dt);
-      const side = line >= 0 ? 1 : -1;
-      const set = face * smooth01(0.12, 0.5, Math.abs(line));
+      // With a wall coming up behind somebody who looks at the beach there is no place behind him any more, only water: from there
+      // it would look out over his head, or down on it. So he is seen from the side then, as on any ride, and towards the open one.
+      const rise = sea.at(r.a - ez * 5, r.b + ex * 5, t, g.w).y - p[1];
+      const wall = smooth01(0.6, 0.9, fx * ez - fz * ex) * smooth01(-0.75, -0.5, steep) * smooth01(0.25, 1.3, rise);
+      const set = Math.max(face * smooth01(0.12, 0.5, Math.abs(line)), wall);
+      if (Math.abs(line) > 0.12) side = line > 0 ? 1 : -1;
+      else if (set < 0.02) {
+        // The board's own rule (sim/rider.ts), asked where the wave will have him: that is the way it is going to take him.
+        const d = 7 + H;
+        const a = r.a + ez * 12;
+        const b = r.b - ex * 12;
+        const less = sea.state(a + ex * d, b + ez * d, t, g.w).B - sea.state(a - ex * d, b - ez * d, t, g.w).B;
+        side = (Math.abs(less) > 0.05 ? less < 0 : r.line >= 0) ? 1 : -1;
+      }
       let tx = mix(fx, ex * side, set);
       let tz = mix(fz, ez * side, set);
       const tl = Math.hypot(tx, tz);
@@ -265,16 +303,15 @@ export function createRig(): Rig {
       const swim = r.mode === "fall" && !calm;
       if (!swim) {
         if (wet) {
-          // In the lip, or under the face: back into the air on the nearer side of it.
+          // In the lip, or under the face: it belongs to the air on the nearer side of it.
           const s = below < 0 ? 0 : sheets[below + 1].y - pos[1] < pos[1] - sheets[below].y ? below + 1 : below;
-          pos[1] = s % 2 === 0 ? sheets[s].y + 0.5 : sheets[s].y - 0.4;
           below = s % 2 === 0 ? s : s - 1;
-        } else {
-          const roof = below + 1 < sheets.length ? sheets[below + 1].y : 1e3;
-          const floor = sheets[below].y;
-          const half = (roof - floor) / 2;
-          pos[1] = Math.min(roof - Math.min(0.45, half), Math.max(floor + Math.min(0.55, half), pos[1]));
         }
+        // And from there it is one rule: a tube that shuts has the middle of what is left, however it came in.
+        const roof = below + 1 < sheets.length ? sheets[below + 1].y : 1e3;
+        const floor = sheets[below].y;
+        const half = (roof - floor) / 2;
+        pos[1] = Math.min(roof - Math.min(0.45, half), Math.max(floor + Math.min(0.55, half), pos[1]));
         const land = -sea.depth(pos[0], pos[2]);
         if (land > -0.5) pos[1] = Math.max(pos[1], land + 1.3);
         // Held there, and at rest: it does not lean on what holds it and leap when that goes.
@@ -293,6 +330,7 @@ export function createRig(): Rig {
       dir[1] = look[1] - pos[1];
       dir[2] = look[2] - pos[2];
       norm(dir);
+      keep(dir, p, 0.86);
       for (let i = 0; i < 3; i++) {
         if (snap) aim[i].set(dir[i]);
         else aim[i].to(dir[i], mix(14, 18, cover), dt);
@@ -324,6 +362,8 @@ export function createRig(): Rig {
         norm(dir);
         for (let i = 0; i < 3; i++) forward[i] = mix(forward[i], dir[i], far);
         norm(forward);
+        // It is highest over him just before it is there: he stays where he is going to stand in the picture.
+        keep(forward, p, mix(0.86, 0.7, Math.min(1, far / 0.1)));
         if (far > 0.02) {
           eye[0] = pos[0];
           eye[1] = pos[2];
@@ -356,5 +396,212 @@ export function createRig(): Rig {
       fresh = false;
     },
   };
+  return rig;
+}
+
+/** So long it takes the one camera to become the other, s. */
+const OVER = 1.2;
+/** So far over the water it already gives way to it, m. */
+const SOFT = 0.4;
+
+/**
+ * A camera as somebody at `m` sees it, seven numbers: which way it stands
+ * from him, how far off along the ground, how high; which way it looks,
+ * round and up; its lean; and how wide.
+ */
+const SEEN = 7;
+const ROUND = new Set([0, 3]);
+
+export function createRig(): Rig {
+  const sea = createSeaRig();
+  const foot = createFollow();
+  const pos: V3 = [0, 3, 8];
+  const forward: V3 = [0, 0, -1];
+  const up: V3 = [0, 1, 0];
+  const eye: [number, number] = [0, 0];
+  const sheets: Sheet[] = [];
+  /** Now, a frame ago, and what the two cameras had between them when the one took over: how much, and how fast it changed. */
+  const now = new Float64Array(SEEN);
+  const last = new Float64Array(SEEN);
+  const gap = new Float64Array(SEEN);
+  const pace = new Float64Array(SEEN);
+  /** Where it was in the last frame, and in the one before. */
+  const one: V3 = [0, 0, 0];
+  const two: V3 = [0, 0, 0];
+  /** Frames since the last cut. */
+  let known = 0;
+  let over = 0;
+  /** How far it has been lifted out of the water on its way between the two, m, and how fast. */
+  let hop = 0;
+  let heave = 0;
+  let was: Mode | null = null;
+  let roll = 0;
+  const still = { x: 0, y: 0 };
+
+  const see = (m: V3, yaw: number, pitch: number, lean: number, fov: number): void => {
+    const x = pos[0] - m[0];
+    const z = pos[2] - m[2];
+    now[0] = Math.atan2(x, z);
+    now[1] = Math.hypot(x, z);
+    now[2] = pos[1] - m[1];
+    now[3] = yaw;
+    now[4] = pitch;
+    now[5] = lean;
+    now[6] = fov;
+  };
+  const apart = (i: number, a: number, b: number): number => (ROUND.has(i) ? wrap(a - b) : a - b);
+
+  const rig: Rig = {
+    pos,
+    forward,
+    up,
+    fov: 60,
+    under: 0,
+    eye,
+    yaw: 0,
+    fade: 0,
+    cut() {
+      sea.cut();
+      foot.start();
+      over = known = 0;
+      was = null;
+    },
+    arrive(seconds) {
+      sea.arrive(seconds);
+    },
+    update(o) {
+      const mode: Mode = o.mode === "foot" && o.man ? "foot" : "surf";
+      const m: V3 = mode === "foot" && o.man ? o.man.pos : o.p;
+      const turned = was !== null && was !== mode;
+      if (turned) {
+        if (mode === "foot") foot.start({ yaw: last[3], pitch: Math.max(-0.5, Math.min(0.2, last[4])) });
+        else sea.cut();
+      }
+      was = mode;
+
+      if (mode === "foot" && o.man) {
+        const f: FollowInput = { man: o.man, solid: o.solid ?? null, look: o.look ?? still, sea: o.sea, time: o.time, dt: o.dt, aspect: o.aspect, calm: o.calm, rumble: o.rumble };
+        foot.update(f);
+        rig.yaw = foot.yaw;
+        rig.fade = foot.fade;
+        rig.under = foot.under;
+        roll = foot.roll;
+        rig.fov = foot.fov;
+        for (let i = 0; i < 3; i++) {
+          pos[i] = foot.pos[i];
+          forward[i] = foot.forward[i];
+        }
+        eye[0] = foot.eye[0];
+        eye[1] = foot.eye[1];
+        see(m, foot.gaze, foot.pitch, roll, rig.fov);
+        if (turned) begin(m, o.dt);
+        if (over > 0) {
+          carry(m, o.dt);
+          foot.guard(pos, f);
+          dry(o, foot.under > 0.5);
+        }
+        lean();
+      } else {
+        sea.update(o);
+        for (let i = 0; i < 3; i++) {
+          pos[i] = sea.pos[i];
+          forward[i] = sea.forward[i];
+          up[i] = sea.up[i];
+        }
+        eye[0] = sea.eye[0];
+        eye[1] = sea.eye[1];
+        rig.fov = sea.fov;
+        rig.under = sea.under;
+        rig.fade = 0;
+        // Its up is leaned by the roll and nothing else: read it back.
+        const l = Math.hypot(forward[0], forward[2]) || 1;
+        roll = Math.atan2((-up[0] * forward[2] + up[2] * forward[0]) / l, up[1]);
+        see(m, Math.atan2(forward[0], forward[2]), Math.asin(Math.max(-1, Math.min(1, forward[1]))), roll, rig.fov);
+        if (turned) begin(m, o.dt);
+        if (over > 0) {
+          carry(m, o.dt);
+          dry(o, o.rider.mode === "fall" && !o.calm);
+          lean();
+        }
+        rig.yaw = Math.atan2(forward[0], forward[2]);
+      }
+      // How it stands to him in this frame, for the next one.
+      see(m, Math.atan2(forward[0], forward[2]), Math.asin(Math.max(-1, Math.min(1, forward[1]))), roll, rig.fov);
+      for (let i = 0; i < SEEN; i++) {
+        if (over <= 0) pace[i] = known > 0 && o.dt > 0 ? apart(i, now[i], last[i]) / o.dt : 0;
+        last[i] = now[i];
+      }
+      for (let i = 0; i < 3; i++) {
+        two[i] = known > 0 ? one[i] : pos[i];
+        one[i] = pos[i];
+      }
+      known++;
+    },
+  };
+
+  /** The other one has gone on for a frame as it went before; so much is between the two now. */
+  function begin(m: V3, dt: number): void {
+    const x = 2 * one[0] - two[0] - m[0];
+    const z = 2 * one[2] - two[2] - m[2];
+    last[0] = Math.atan2(x, z) - pace[0] * dt;
+    last[1] = Math.hypot(x, z) - pace[1] * dt;
+    last[2] = 2 * one[1] - two[1] - m[1] - pace[2] * dt;
+    for (let i = 0; i < SEEN; i++) gap[i] = apart(i, last[i], now[i]);
+    // Someone who leapt into the water with the camera flying after him does not take that speed along.
+    const most = [2, 6, 4, 2, 2, 1, 40];
+    for (let i = 0; i < SEEN; i++) pace[i] = Math.max(-most[i], Math.min(most[i], pace[i]));
+    over = OVER;
+    hop = heave = 0;
+  }
+
+  /** What the new one sees, and what is left of the old: it goes as it went, and comes to rest, with no jerk at either end. */
+  function carry(m: V3, dt: number): void {
+    over = Math.max(0, over - dt);
+    const k = 1 - over / OVER;
+    const left = 1 - k * k * k * (10 - k * (15 - 6 * k));
+    const on = OVER * k * (1 - k * k * (6 - k * (8 - 3 * k)));
+    for (let i = 0; i < SEEN; i++) now[i] += gap[i] * left + pace[i] * on;
+    const far = Math.max(0.3, now[1]);
+    pos[0] = m[0] + Math.sin(now[0]) * far;
+    pos[1] = m[1] + now[2];
+    pos[2] = m[2] + Math.cos(now[0]) * far;
+    const c = Math.cos(now[4]);
+    forward[0] = Math.sin(now[3]) * c;
+    forward[1] = Math.sin(now[4]);
+    forward[2] = Math.cos(now[3]) * c;
+    roll = now[5];
+    rig.fov = now[6];
+  }
+
+  /** On its way from the one to the other it goes over the water, not through it. */
+  function dry(o: RigInput, swims: boolean): void {
+    if (o.sea.depth(pos[0], pos[2]) < -7) return;
+    sheetsAt(o.sea, pos[0], pos[2], o.time, sheets);
+    const top = waterAt(sheets, pos[1] + hop);
+    eye[0] = top.a;
+    eye[1] = top.b;
+    if (swims) return;
+    // It begins to rise a little before the water is there: then nothing knocks. By the end it stands as the new one does.
+    const need = top.y + FOLLOW.water - pos[1];
+    const soft = need <= -SOFT ? 0 : need >= SOFT ? need : (need + SOFT) ** 2 / (4 * SOFT);
+    const goal = mix(Math.max(0, need), soft, smooth01(0, 0.5, over));
+    // And what falls over it lifts it as fast as that falls, not from one frame to the next.
+    heave = Math.min(14, Math.max(0, heave) + 90 * o.dt);
+    const to = Math.min(goal, hop + heave * o.dt);
+    if (o.dt > 0) heave = (to - hop) / o.dt;
+    hop = to;
+    pos[1] += hop;
+    rig.under = 0;
+  }
+
+  /** Up is up, leaned by the roll about the line of sight. */
+  function lean(): void {
+    const l = Math.hypot(forward[0], forward[2]) || 1;
+    const s = Math.sin(roll);
+    up[0] = (-forward[2] / l) * s;
+    up[1] = Math.cos(roll);
+    up[2] = (forward[0] / l) * s;
+  }
+
   return rig;
 }

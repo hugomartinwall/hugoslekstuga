@@ -1,49 +1,78 @@
 /**
  * The one page behind the game: a printed sea chart with the sea still
  * moving in it, and beside it what can be set (pause.tsx). The four waves
- * are named on their own water, and pressing one is being there.
+ * are named on their own water, and pressing one is being there. So are two
+ * doors on land: his own, and the board shop's.
  *
  * It opens out of the small map in the corner and goes back into it. On a
  * big page the chart is the whole of it; on a phone it is the upper part,
  * and the rest is a drawer below that is pulled up over it, or beside it
  * when the phone lies on its side.
  *
+ * His phone lies on it (phone.tsx): it is picked up with a press, and put
+ * down again before anything else closes.
+ *
  * The picture is map.ts, where things go is chart-plan.ts, and this is the
- * ink on top and the four real buttons. It is all there without the
+ * ink on top and the six real buttons. It is all there without the
  * picture as well: a machine that cannot draw it gets the names, the
  * numbers and the way there on plain blue.
  */
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { BOARDS } from "../content/boards";
 import { BREAKS } from "../content/breaks";
 import { FLOATS as GLASS, MAP, PAUSE, PICTURE, chartLabel, scoreText, type HintHands } from "../content/copy";
 import { FLOATS } from "../content/floats";
 import { PLACES } from "../content/places";
+import type { HandsPrefs } from "../input/controls";
+import type { Land } from "../land/format";
 import { unpackWorld, type World } from "../sea/field";
-import type { BreakId, DyningHandle, DyningView } from "../types";
-import { planChart, shapeOf, toPage, type Box } from "./chart-plan";
-import { ICON } from "./glyphs";
+import type { BoardId, BreakId, DyningHandle, DyningView } from "../types";
+import { placeOf, planChart, shapeOf, toPage, type Box, type DoorId } from "./chart-plan";
+import { comingTo, type Coming } from "./forecast";
+import { ICON, boardDrawing } from "./glyphs";
+import { doorsOf } from "./hud";
+import { useLinger } from "./linger";
 import { createIsland, type Island } from "./map";
-import { Pause, type PauseActs } from "./pause";
+import { onward, Pause, type PauseActs } from "./pause";
+import { Phone, PhoneLying, type Errand, type PhoneActs, type PhoneRadio } from "./phone";
+import type { Town } from "./town";
 import { trap } from "./trap";
 
 export type { Island } from "./map";
 
-export type ChartProps = PauseActs & {
+export type ChartProps = PauseActs &
+  PhoneActs & {
   view: DyningView;
   hands: HintHands;
+  /** How somebody wants the keys and the thumbs. */
+  prefs: HandsPrefs;
   /** The hour when it was opened, 0..1. */
   day: number;
   /** Sea time then, s: the swell goes on from there. */
   time: number;
   calm: boolean;
   near: BreakId;
+  /** How much the island talks about him, 0..5. */
+  stoke: number;
+  /** The island with all that stands on it, once it is there: his home, the shop, the flags. And all of it from above. */
+  land: Land | null;
+  town: Town | null;
+  /** What somebody has asked him for, while he is on it. */
+  errand: Errand | null;
+  /** The station his phone is tuned to, if it is on. */
+  tuned: PhoneRadio["on"];
+  onTune: PhoneRadio["tune"];
   leaving: boolean;
   /** Made the first time the map is opened, and then kept by the page. */
   island: Island | null;
   onIsland(i: Island): void;
   game(): DyningHandle | null;
-  onGo(id: BreakId): void;
+  onGo(id: Goal): void;
 };
+
+/** Where one can be carried. */
+export type Goal = BreakId | DoorId;
+const isDoor = (g: Goal | null): g is DoorId => g === "home" || g === "shop";
 
 /** The game has the sea unpacked already; without it, it is read again, from the browser's own cache as a rule. */
 async function worldOf(game: (DyningHandle & { readonly world?: World }) | null): Promise<World> {
@@ -53,11 +82,15 @@ async function worldOf(game: (DyningHandle & { readonly world?: World }) | null)
   return unpackWorld(await res.arrayBuffer());
 }
 
+/** From the middle of a name to the middle of his arrow, so that both can be seen, px. */
+const ROOM = 22;
 /** Four prints, hung by hand: each a little off in its own way, degrees. */
-const TILT: Readonly<Record<BreakId, number>> = { plask: 1.3, langdans: -1.1, strupen: -1.9, mormor: 1.7 };
+const TILT: Readonly<Record<Goal, number>> = { plask: 1.3, langdans: -1.1, strupen: -1.9, mormor: 1.7, home: -1.4, shop: 1.2 };
 
 /** A picture of slow water needs no more than this, ms between drawings. */
 const EVERY = 24;
+/** How long the phone takes to be put down, ms (dyning.css: --dy-put). */
+const PUT = 300;
 
 /** Held here and not made on the way: React writes markup anew for every new object, and a drawing that is renewed under a press takes the click with it. */
 const CLOSE = { __html: ICON.close };
@@ -70,24 +103,30 @@ export function Chart(p: ChartProps) {
   const list = useRef<HTMLUListElement>(null);
   const wave = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState<{ w: number; h: number; list: number; wall: number; keep: Box[] } | null>(null);
-  // The pointer and the keyboard each have a wave in mind; the pointer is the one that was moved.
-  const [over, setOver] = useState<BreakId | null>(null);
-  const [focus, setFocus] = useState<BreakId | null>(null);
+  // The pointer and the keyboard each have a place in mind; the pointer is the one that was moved.
+  const [over, setOver] = useState<Goal | null>(null);
+  const [focus, setFocus] = useState<Goal | null>(null);
   const on = over ?? focus;
-  // The wall keeps the wave that was asked about last, or there would be no way from it to its picture's link.
-  const [last, setLast] = useState<BreakId | null>(null);
+  // The wall keeps the one that was asked about last, or there would be no way from a wave to its picture's link.
+  const [last, setLast] = useState<Goal | null>(null);
   /** Going without the picture: it cannot be had, or it is a while. */
   const [plain, setPlain] = useState(false);
   /** Somebody is moving the sun: the page is out of the way for as long. */
   const [looking, setLooking] = useState(false);
+  /** The phone is in his hand, and what it knew about the sea when he picked it up. */
+  const [held, setHeld] = useState(false);
+  const [coming, setComing] = useState<Coming[] | null>(null);
+  const phone = useLinger(held, PUT);
+  /** It has been: then the focus goes back to where it lay, and not to the first line. */
+  const [laid, setLaid] = useState(false);
 
   // ---------- the panel ----------
   const close = useEffectEvent(p.onBack);
   useEffect(() => {
     const el = panel.current;
-    if (!el || leaving) return;
-    return trap(el, { onClose: () => close(), keys: { m: () => close(), p: () => close() }, first: () => el.querySelector<HTMLElement>(".dy-go") });
-  }, [leaving]);
+    if (!el || leaving || held) return;
+    return trap(el, { onClose: () => close(), keys: { m: () => close(), p: () => close() }, first: () => el.querySelector<HTMLElement>(laid ? "[aria-haspopup=dialog]" : ".dy-go") });
+  }, [leaving, held, laid]);
   const walk = (e: React.KeyboardEvent): void => {
     const by = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
     if (!by) return;
@@ -137,18 +176,20 @@ export function Chart(p: ChartProps) {
         // What the column, the drawer or the list beside takes of the page.
         list: !side ? 0 : shape === "wide" ? side.offsetLeft + side.offsetWidth : shape === "low" ? w - side.offsetLeft : h - side.offsetTop,
         wall: wave.current ? w - wave.current.offsetLeft : 0,
-        keep: [...(shape === "wide" ? [...column, ...box(wave.current, 14)] : shape === "low" ? column : box(side, 6)), { x: w - 96, y: 0, w: 96, h: 92 }, { x: w - 250, y: h - 86, w: 250, h: 86 }],
+        keep: [...(shape === "wide" ? [...column, ...box(wave.current, 14)] : shape === "low" ? column : box(side, 6)), { x: w - 96, y: 0, w: 96, h: 92 }, { x: w - 250, y: h - 86, w: 250, h: 86 }, ...(shape === "wide" ? box(el.querySelector<HTMLElement>(".dy-phone-lying"), 10) : [])],
       });
     };
     measure();
     const watch = new ResizeObserver(measure);
     watch.observe(el);
     return () => watch.disconnect();
-  }, [wide]);
+  }, [shape]);
 
   const world = island?.world ?? null;
   const seen = view.save.places;
-  const plan = useMemo(() => (page && (world || plain) ? planChart({ ...page, world, seen }) : null), [page, world, plain, seen]);
+  const { land } = p;
+  const doors = useMemo(() => (land ? doorsOf(land) : []), [land]);
+  const plan = useMemo(() => (page && (world || plain) ? planChart({ ...page, world, seen, doors }) : null), [page, world, plain, seen, doors]);
 
   const { time } = p;
   useEffect(() => {
@@ -190,6 +231,25 @@ export function Chart(p: ChartProps) {
     };
   }, [island, plan, calm, time]);
 
+  // The houses are printed on top of the relief. They do not move, so once is enough.
+  const built = useRef<HTMLCanvasElement>(null);
+  const { town } = p;
+  useEffect(() => {
+    const c = built.current;
+    if (!c || !plan) return;
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    c.width = Math.round(plan.w * dpr);
+    c.height = Math.round(plan.h * dpr);
+    const g = c.getContext("2d");
+    if (!g || !town) return;
+    const { x, z, scale } = plan.view;
+    const k = scale * dpr;
+    g.setTransform(k, 0, 0, k, (plan.w * dpr) / 2 - x * k, (plan.h * dpr) / 2 - z * k);
+    g.imageSmoothingQuality = "high";
+    if (k > 0.6) town.draw(g, x, z, 4000);
+    else town.far(g);
+  }, [plan, town]);
+
   const best = (b: BreakId): string => {
     const r = view.save.breaks[b];
     return r && r.rides > 0 ? MAP.best(r.score) : MAP.unridden;
@@ -198,15 +258,50 @@ export function Chart(p: ChartProps) {
   const { here } = view;
   const spot = BREAKS.find((b) => b.id === near)!;
   const far = Math.hypot(here.x - spot.x, here.z - spot.z) > spot.r * 1.2;
+  /** On land no wave says where he is. */
+  const ashore = view.mode === "foot" && land ? placeOf(land.named, here.x, here.z) : null;
   const names = PLACES.filter((s) => seen.includes(s.id)).map((s) => s.name);
-  const wall = BREAKS.find((b) => b.id === (on ?? last ?? near))!;
-  const told = on ? wall.line : MAP.lead;
+  const meant = on ?? last ?? near;
+  const door = isDoor(meant) ? meant : null;
+  const wall = BREAKS.find((b) => b.id === meant) ?? spot;
+  const told = door ? MAP.doors[door].line : on ? wall.line : MAP.lead;
   const hung = view.photos[wall.id];
   const ridden = view.save.breaks[wall.id];
+  /** What is behind the door: his own at home, and in the shop all that are not. */
+  const left = BOARDS.filter((b) => !view.life.boards.includes(b.id));
+  const boards: BoardId[] = (door === "home" ? BOARDS.filter((b) => view.life.boards.includes(b.id)) : left.length ? left : BOARDS).map((b) => b.id);
+  /** What the pointer and the keyboard do on each of them. */
+  const mind = (g: Goal) => ({
+    onPointerEnter: () => {
+      setOver(g);
+      setLast(g);
+    },
+    onPointerLeave: () => setOver(null),
+    onFocus: () => {
+      setFocus(g);
+      setLast(g);
+    },
+    onBlur: () => setFocus(null),
+  });
+  const pickUp = (): void => {
+    const sea = island?.world ?? p.game()?.world ?? null;
+    setComing(sea ? comingTo(sea, p.time, p.game()?.forecast()) : null);
+    setHeld(true);
+    setLaid(true);
+  };
+  const lying = <PhoneLying view={view} day={p.day} errand={p.errand} wide={wide} onOpen={pickUp} />;
+  const radio: PhoneRadio = { on: p.tuned, tune: p.onTune, onAir: () => p.game()?.onAir() ?? null };
   const at = (x: number, z: number): [number, number] => (plan ? toPage(plan.view, plan.w, plan.h, x, z) : [0, 0]);
   const [hx, hy] = at(here.x, here.z);
+  const wanted = p.errand?.at ? at(p.errand.at[0], p.errand.at[2]) : null;
+  /** On a small chart he is as large as a name, and may stand on it: then the name moves out of his way, up or down, whichever is nearer. */
+  const aside = (x: number, y: number): string | undefined => {
+    const off = hy - y;
+    if (wide || Math.abs(hx - x) > 36 || Math.abs(off) > ROOM) return undefined;
+    return `translate(0 ${(off > 0 ? off - ROOM : off + ROOM).toFixed(1)})`;
+  };
 
-  /** The four, on their own water or, where the chart is too small to be pressed, as a list. */
+  /** The four on their own water and the two doors or, where the chart is too small to be pressed, all six as a list. */
   const waves = (
     <ul ref={list} className="dy-map-list" aria-label={MAP.lead} onKeyDown={walk}>
       {BREAKS.map((b) => {
@@ -223,16 +318,7 @@ export function Chart(p: ChartProps) {
               style={box && { left: box.x, top: box.y, width: box.w, height: box.h }}
               aria-label={MAP.carry(b.name, b.gloss, b.line, best(b.id))}
               onClick={() => p.onGo(b.id)}
-              onPointerEnter={() => {
-                setOver(b.id);
-                setLast(b.id);
-              }}
-              onPointerLeave={() => setOver(null)}
-              onFocus={() => {
-                setFocus(b.id);
-                setLast(b.id);
-              }}
-              onBlur={() => setFocus(null)}
+              {...mind(b.id)}
             >
               {!wide && (
                 <>
@@ -260,6 +346,21 @@ export function Chart(p: ChartProps) {
           </li>
         );
       })}
+      {doors.map(({ id: d }) => {
+        const box = wide ? plan?.doors.find((q) => q.id === d)?.box : undefined;
+        return (
+          <li key={d}>
+            <button type="button" data-door={d} className={wide ? "dy-map-spot" : "dy-map-row"} style={box && { left: box.x, top: box.y, width: box.w, height: box.h }} aria-label={`${MAP.doors[d].carry} ${MAP.doors[d].line}`} onClick={() => p.onGo(d)} {...mind(d)}>
+              {!wide && (
+                <>
+                  <b>{MAP.doors[d].name}</b>
+                  <span>{MAP.doors[d].line}</span>
+                </>
+              )}
+            </button>
+          </li>
+        );
+      })}
     </ul>
   );
 
@@ -280,7 +381,9 @@ export function Chart(p: ChartProps) {
 
   return (
     <div className="dy-map" data-leaving={leaving || undefined} data-shape={shape} data-drawn={plan ? "1" : undefined} data-looking={looking || undefined} inert={leaving}>
-      <div ref={host} className="dy-map-picture" />
+      <div ref={host} className="dy-map-picture">
+        <canvas ref={built} className="dy-map-built" aria-hidden="true" />
+      </div>
       {plan && (
         <svg className="dy-map-ink" width={plan.w} height={plan.h} viewBox={`0 0 ${plan.w} ${plan.h}`} aria-hidden="true">
           <defs>
@@ -327,6 +430,25 @@ export function Chart(p: ChartProps) {
               </g>
             ))}
           </g>
+          {/* Every post with a flag, his own door, and the one with the boards behind it: what there is to go ashore for. */}
+          <g className="dy-map-town">
+            {wide &&
+              land?.routes.map((r) => {
+                const [x, y] = at(r.start[0], r.start[2]);
+                return <path key={r.id} data-flag={view.life.routes[r.id]?.medal ?? "none"} d={`M${x} ${y}V${y - 10}L${x + 7} ${y - 7.6}L${x} ${y - 5.2}`} />;
+              })}
+            {plan.doors.map((d) => (
+              <g key={d.id} className="dy-map-door" data-on={on === d.id || undefined} data-pale={d.pale || undefined}>
+                {wide && <path className="dy-map-leader" d={d.line} />}
+                <path className="dy-map-mark" transform={`translate(${d.at[0].toFixed(1)} ${d.at[1].toFixed(1)}) scale(${wide ? 1.15 : 0.95})`} d={DOOR[d.id]} />
+                {wide && (
+                  <text x={d.x} y={d.y} textAnchor="middle">
+                    {d.text}
+                  </text>
+                )}
+              </g>
+            ))}
+          </g>
           {view.save.floats.map((i) => {
             const f = FLOATS[i];
             if (!f) return null;
@@ -337,7 +459,7 @@ export function Chart(p: ChartProps) {
             <g key={b.id} className="dy-map-break" data-on={on === b.id || undefined} data-pale={b.pale || undefined}>
               {/* Whoever waits right there is mark enough. */}
               {Math.hypot(b.peak[0] - hx, b.peak[1] - hy) > 15 && <circle className="dy-map-peak" cx={b.peak[0]} cy={b.peak[1]} r={wide ? 6 : 4.5} />}
-              <text className="dy-map-name" fontSize={b.size}>
+              <text className="dy-map-name" fontSize={b.size} transform={aside(b.at[0], b.at[1] - b.size / 3)}>
                 <textPath href={`#${id}${b.id}`} startOffset="50%" textAnchor="middle">
                   {b.spot.name}
                 </textPath>
@@ -352,6 +474,12 @@ export function Chart(p: ChartProps) {
               )}
             </g>
           ))}
+          {wanted && (
+            <g className="dy-map-wanted" transform={`translate(${wanted[0].toFixed(1)} ${wanted[1].toFixed(1)})`}>
+              <circle r="7.5" />
+              <circle r="4.8" style={{ fill: p.errand?.dye }} />
+            </g>
+          )}
           <g className="dy-map-you" transform={`translate(${hx.toFixed(1)} ${hy.toFixed(1)})`}>
             <circle className="dy-map-pulse" r="11" />
             <path d="M0-15C4.6-9 6 1.2 3.8 10.6L0 8.2-3.8 10.6C-6 1.2-4.6-9 0-15Z" transform={`rotate(${((here.heading * 180) / Math.PI).toFixed(1)}) scale(${wide ? 1.12 : 0.94})`} />
@@ -370,11 +498,12 @@ export function Chart(p: ChartProps) {
         </svg>
       )}
 
-      <div ref={panel} role="dialog" aria-modal="true" aria-label={PAUSE.label} aria-describedby={`${id}said`} tabIndex={-1} className="dy-map-panel">
+      <div ref={panel} role="dialog" aria-modal="true" aria-label={PAUSE.label} aria-describedby={`${id}said`} tabIndex={-1} className="dy-map-panel" inert={held}>
         <p id={`${id}said`} className="dy-sr">
-          {chartLabel(spot.name, far, here.heading, found, FLOATS.length, names)}
+          {chartLabel(ashore?.place.name ?? spot.name, ashore?.far ?? far, here.heading, found, FLOATS.length, names, !!ashore)}
         </p>
-        <Pause view={view} hands={p.hands} day={p.day} onLook={setLooking} onBack={p.onBack} onQuality={p.onQuality} onMotion={p.onMotion} onSound={p.onSound} onMusic={p.onMusic} onDay={p.onDay} foot={!wide && glass}>
+        <Pause view={view} hands={p.hands} prefs={p.prefs} day={p.day} onLook={setLooking} onBack={p.onBack} onQuality={p.onQuality} onMotion={p.onMotion} onSound={p.onSound} onMusic={p.onMusic} onDay={p.onDay} onPrefer={p.onPrefer} foot={!wide && glass}>
+          {!wide && lying}
           {!wide && waves}
         </Pause>
         {wide && waves}
@@ -382,14 +511,20 @@ export function Chart(p: ChartProps) {
         {wide && (
           <div ref={wave} className="dy-map-wall">
             <figure>
-              <div key={wall.id} className="dy-paper" data-empty={hung ? undefined : "1"} style={{ rotate: `${TILT[wall.id]}deg` }}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                {hung ? <img src={hung} alt={PICTURE.alt(wall.name, ridden?.score ?? 0)} width={720} height={480} /> : <p>{PICTURE.none}</p>}
+              <div key={meant} className="dy-paper" data-empty={door || hung ? undefined : "1"} style={{ rotate: `${TILT[meant]}deg` }}>
+                {door ? (
+                  <Stand boards={boards} />
+                ) : hung ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img src={hung} alt={PICTURE.alt(wall.name, ridden?.score ?? 0)} width={720} height={480} />
+                ) : (
+                  <p>{PICTURE.none}</p>
+                )}
               </div>
               <figcaption>
-                <b>{wall.name}</b>
-                {ridden && ridden.rides > 0 && <span>{scoreText(ridden.score)}</span>}
-                {hung && (
+                <b>{door ? MAP.doors[door].name : wall.name}</b>
+                {!door && ridden && ridden.rides > 0 && <span>{scoreText(ridden.score)}</span>}
+                {!door && hung && (
                   <a className="dy-map-save" href={hung} download={PICTURE.file(wall.id, ridden?.score ?? 0)}>
                     {PICTURE.save}
                   </a>
@@ -402,10 +537,26 @@ export function Chart(p: ChartProps) {
             {glass}
           </div>
         )}
-        <button type="button" className="dy-round dy-map-close" aria-label={MAP.close} onClick={p.onBack} dangerouslySetInnerHTML={CLOSE} />
+        {wide && lying}
+        <button type="button" className="dy-round dy-map-close" aria-label={onward(view)} onClick={p.onBack} dangerouslySetInnerHTML={CLOSE} />
       </div>
+      {phone.here && (
+        <Phone view={view} day={p.day} stoke={p.stoke} coming={coming} land={p.land} radio={radio} errand={p.errand} leaving={phone.leaving} onClose={() => setHeld(false)} onBack={p.onBack} onWear={p.onWear} onRide={p.onRide} />
+      )}
     </div>
   );
+}
+
+/** A small house, and two boards against a wall: round 0 0, some ten px across. The small map (minimap.ts) has the same two. */
+const DOOR: Readonly<Record<DoorId, string>> = {
+  home: "M0-5 5.200-.4H3.500V4.400H-3.500V-.4H-5.200z",
+  shop: "M-2.300-5.200C-.6-3-.1-.9-.4 1.300-.6 3-1.200 4.300-1.900 5.100-3 4.500-3.900 3.200-4.100 1.300-4.300-1.100-3.700-3.400-2.300-5.200zM2.700-4.800C4.100-3 4.600-1 4.400 1.200 4.200 3 3.500 4.300 2.400 5 1.500 4.300 1 3 .9 1.300.8-.9 1.300-3 2.700-4.800z",
+};
+
+/** Boards against a white wall, as they are painted. */
+function Stand({ boards }: { boards: readonly BoardId[] }) {
+  const html = useMemo(() => ({ __html: boards.map((b) => boardDrawing(b)).join("") }), [boards]);
+  return <div className="dy-stand" aria-hidden="true" dangerouslySetInnerHTML={html} />;
 }
 
 /** The edge of the sheet: paper, a line, and the ladder that measures it, a hundred metres to the rung. */

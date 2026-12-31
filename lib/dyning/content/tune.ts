@@ -1,6 +1,8 @@
 /**
  * How it feels. Every number a hand would want to turn is here; the rules
  * that use them are in sim/rider.ts. Metres, seconds, radians.
+ *
+ * These are the old board's. What the others do to them is in boards.ts.
  */
 export const TUNE = {
   /** Sim steps a second. The sea is a pure function of time, so this only sets how finely the board follows it. */
@@ -26,6 +28,15 @@ export const TUNE = {
   turnTail: 1.4,
   /** How fast the rail goes over, per s. */
   railRate: 9,
+  /**
+   * A board that is turned faster than it holds (content/boards.ts, `holds`) skates. It is all of that when it goes this much
+   * faster still, m/s, and then it loses so much of its turn, of its grip and of what the skid gives back, and of his balance, per s.
+   */
+  skateOver: 7,
+  skateTurn: 0.4,
+  skateGrip: 0.7,
+  skateKeep: 0.35,
+  skateFalls: 0.62,
 
   /** With no hands on the stick the board looks for the line that keeps its place on the wave. */
   trimRate: 1.9,
@@ -65,6 +76,13 @@ export const TUNE = {
 
   /** Under a roof lower than this the rider is hit, m. */
   headroom: 0.62,
+  /**
+   * And on a board that forgives it (content/boards.ts, `lip`): what that takes of his balance, per s; how it shoves him towards the
+   * beach, m/s2; and how long after it he is in white water and in no tube, s.
+   */
+  lipShakes: 1.4,
+  lipShoves: 14,
+  lipFor: 1.6,
 
   /** Seconds under water: the least, and per metre of wave. */
   fallMin: 1.7,
