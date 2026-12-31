@@ -49,8 +49,10 @@ const PICTURES = [
   { file: "public/house/poster/about-tall.webp", page: "/about", window: TALL, state: awake, size: [860, 1864] },
   { file: "public/house/poster/hall-wide.webp", page: "/memory-hall", window: WIDE, state: awake, size: [1600, 1000] },
   { file: "public/house/poster/hall-tall.webp", page: "/memory-hall", window: TALL, state: awake, size: [860, 1864] },
-  { file: "app/(house)/opengraph-image.jpg", page: "/", window: [1200, 630], state: awake, size: [1200, 630] },
-  { file: "app/(house)/apple-icon.png", page: "/", window: [512, 512], state: awake, size: [180, 180], look: "surf" },
+  { file: "public/house/poster/attic-wide.webp", page: "/nowhere", window: WIDE, state: awake, size: [1600, 1000] },
+  { file: "public/house/poster/attic-tall.webp", page: "/nowhere", window: TALL, state: awake, size: [860, 1864] },
+  { file: "app/opengraph-image.jpg", page: "/", window: [1200, 630], state: awake, size: [1200, 630] },
+  { file: "app/apple-icon.png", page: "/", window: [512, 512], state: awake, size: [180, 180], look: "surf" },
 ];
 
 const browser = await playwright().chromium.launch({

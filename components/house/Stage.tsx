@@ -30,6 +30,8 @@ import { isGameSlug } from "@/lib/clusters";
  */
 
 const START: Record<string, StopName> = { "/": "house", "/about": "about", "/memory-hall": "hall" };
+/** Stops that have a still picture of their own. */
+const POSTERS: Partial<Record<StopName, string>> = { house: "house", about: "about", hall: "hall", attic: "attic" };
 const NONE: Pads = { l: 0, r: 0, t: 0, b: 0 };
 const GAMES = tools.filter((t) => isGameSlug(t.slug)).map((t) => t.slug);
 
@@ -54,11 +56,12 @@ function padsOf(section: HTMLElement): Pads {
   return { ...NONE, l: Number(box.dataset.room ?? 0) };
 }
 
-export default function Stage() {
+/** `lost`: this is the 404, whatever the address says; the attic is there. */
+export default function Stage({ lost = false }: { lost?: boolean }) {
   const path = usePathname();
   const router = useRouter();
   const [cover, setCover] = useState<"" | "white" | "dark">("");
-  const shown = path in START;
+  const start = lost ? "attic" : START[path];
 
   // the light we flew into stays until the next page is there
   useEffect(() => {
@@ -74,9 +77,9 @@ export default function Stage() {
 
   return (
     <>
-      {shown ? (
+      {start ? (
         <House
-          path={path}
+          start={start}
           leave={(thing, href) => {
             setCover(thing.kind === "room" ? "white" : "dark");
             router.push(href);
@@ -88,17 +91,17 @@ export default function Stage() {
   );
 }
 
-function House({ path, leave }: { path: string; leave: (thing: Thing, href: string) => void }) {
+function House({ start, leave }: { start: StopName; leave: (thing: Thing, href: string) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const tag = useRef<HTMLDivElement>(null);
   const handle = useRef<HouseHandle | null>(null);
   const [phase, setPhase] = useState<"loading" | "here" | "still">("loading");
   const [done, setDone] = useState(0);
   const go = useRef(leave);
-  const at = useRef(path);
+  const at = useRef(start);
   useEffect(() => {
     go.current = leave;
-    at.current = path;
+    at.current = start;
   });
 
   // ---------------------------------------------------------- the house itself
@@ -175,7 +178,7 @@ function House({ path, leave }: { path: string; leave: (thing: Thing, href: stri
           models: MODELS,
           light,
           reduced,
-          start: START[at.current] ?? "house",
+          start: at.current,
           games: GAMES,
           onProgress: (d) => setDone((was) => Math.max(was, d)),
           onReady: () => setPhase("here"),
@@ -273,13 +276,16 @@ function House({ path, leave }: { path: string; leave: (thing: Thing, href: stri
   useEffect(() => {
     const id = requestAnimationFrame(() => sync(handle.current, true));
     return () => cancelAnimationFrame(id);
-  }, [path]);
+  }, [start]);
+
+  // asleep while it loads; if it cannot be drawn at all, the picture has the lights on
+  const poster = `/house/poster/${phase === "still" && start === "house" ? "open" : POSTERS[start] ?? "open"}`;
 
   return (
     <div className="stage" data-phase={phase} aria-hidden="true">
       <picture>
-        <source media="(max-aspect-ratio: 1/1)" srcSet={`/house/poster/${START[path] ?? "house"}-tall.webp`} />
-        <img className="poster" src={`/house/poster/${START[path] ?? "house"}-wide.webp`} alt="" fetchPriority="high" />
+        <source media="(max-aspect-ratio: 1/1)" srcSet={`${poster}-tall.webp`} />
+        <img className="poster" src={`${poster}-wide.webp`} alt="" fetchPriority="high" />
       </picture>
       <canvas ref={canvas} />
       <div className="lighting" style={{ "--done": done } as React.CSSProperties}>
