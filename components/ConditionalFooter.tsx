@@ -24,6 +24,8 @@ import { tools } from "@/lib/tools";
  */
 const FULL_SCREEN_ROUTES = new Set([
   pathFor("sjokort"),
+  // Not in the registry: it belongs to the new house, not to this arcade.
+  "/games/dyning",
   ...tools.filter((t) => isGameSlug(t.slug)).map((t) => pathFor(t.slug)),
 ]);
 

@@ -989,6 +989,18 @@ a token the thump turns shows its new way. `wiring` holds its place on
 the site: the registry entry, the icon and the cabinet's painter. The
 dev handle is `window.__knuff`, development only.
 
+## Dyning — the big wave one
+
+`/games/dyning` (Swedish for *swell*): one open tropical island, four
+waves, no levels. It is not one of the arcade's games: no entry in
+`lib/tools.ts`, no icon, no cabinet, no drawn share card, and a look of
+its own (every class begins with `dy-`; nothing is imported from
+`components/`). Its engine is in `lib/dyning/`, what it loads is in
+`public/dyning/`, and the scripts that made that are in
+`scripts/dyning/`. **Its guide is `lib/dyning/README.md`: read it before
+touching the water.** The shape of a wave is written twice, once for the
+board and once for the graphics card, and the two have to agree.
+
 ## Things NOT to do
 
 1. **Don't rename slugs.** URL stability beats copy precision. Title and
