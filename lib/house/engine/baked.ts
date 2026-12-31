@@ -198,7 +198,9 @@ void main(){
   #endif
 
   col += uEmit * mix(1., uLampGain, uWake);
+  #ifndef HUNG
   col = fogged(col, vWorld, cameraPosition);
+  #endif
   outColor = vec4(col, 1.);
 }
 `;
@@ -258,6 +260,8 @@ export type BakedOptions = {
   sea?: boolean;
   /** Drawn many times over from one model, leaning a little in the wind: the trees. */
   planted?: boolean;
+  /** The name over the house: the mist the world ends in does not reach it. */
+  hung?: boolean;
 };
 
 export function bakedMaterial(o: BakedOptions): THREE.RawShaderMaterial {
@@ -272,6 +276,7 @@ export function bakedMaterial(o: BakedOptions): THREE.RawShaderMaterial {
   if (o.sea) defines.SEA = 1;
   // three gives a raw shader no USE_INSTANCING of its own accord
   if (o.planted) defines.PLANTED = 1;
+  if (o.hung) defines.HUNG = 1;
   if (spec.c === "snow_c") defines.SNOW = 1;
   const emit = new THREE.Color(0, 0, 0);
   if (spec.emit) emit.setRGB(spec.emit[0], spec.emit[1], spec.emit[2]).multiplyScalar(spec.gain ?? 1);

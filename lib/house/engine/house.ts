@@ -231,7 +231,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       const id = `${key}/${baked}`;
       let mat = made.get(id);
       if (!mat) {
-        mat = bakedMaterial({ spec, name: key, surfaces: loader.surfaces, maps: baked ? m.maps : null, room, shared, sea: name === "surf", planted: name === "spruce" });
+        mat = bakedMaterial({ spec, name: key, surfaces: loader.surfaces, maps: baked ? m.maps : null, room, shared, sea: name === "surf", planted: name === "spruce", hung: name === "letters" });
         made.set(id, mat);
       }
       mesh.material = mat;
@@ -333,19 +333,21 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     const aspect = width / height;
     if (want.a === "house") homePads = want.pa;
     const p = frame(STOPS.house, aspect, homePads);
-    const H = 2 * Math.exp(p.far) * Math.tan((p.fov * RAD) / 2);
+    const tall = aspect < 1;
+    // beside the house it hangs in front of the trees, so a little nearer than the middle of the picture
+    const z = tall ? 1.2 : 2.7;
+    const H = 2 * (Math.exp(p.far) - (z - p.z)) * Math.tan((p.fov * RAD) / 2);
     const W = H * aspect;
     const left = p.x - (p.sx * W) / 2 - W / 2;
-    const topY = p.y - (p.sy * H) / 2 + H / 2;
-    const tall = aspect < 1;
-    const head = topY - H * (tall ? 0.075 : 0.085); // under the row of links
+    const topY = p.y + Math.tan(p.el * RAD) * (z - p.z) - (p.sy * H) / 2 + H / 2;
+    const head = topY - H * (tall ? 0.075 : 0.08); // under the row of links
     // in a tall window it hangs over the house, and stops short of the ridge
-    const s = tall ? Math.min((W * 0.8) / w, Math.max(head - RIDGE, 2) / h) : Math.min((W * 0.355) / w, (H * 0.36) / h);
-    const x = tall ? left + W / 2 : left + W * 0.045 + (w * s) / 2;
+    const s = tall ? Math.min((W * 0.8) / w, Math.max(head - RIDGE, 2) / h) : Math.min((W * 0.322) / w, (H * 0.335) / h);
+    const x = tall ? left + W / 2 : left + W * 0.06 + (w * s) / 2;
     const y = head - (h * s) / 2;
     m.root.scale.setScalar(s);
     nameAt = y - a.at[1] * s;
-    m.root.position.set(x - a.at[0] * s, nameAt + hoist.x * NAME_UP, tall ? 1.2 : 0);
+    m.root.position.set(x - a.at[0] * s, nameAt + hoist.x * NAME_UP, z);
     m.root.updateMatrixWorld(true);
     bounds.set("letters", new THREE.Box3(new THREE.Vector3(x - w * s, y - h * s, -3), new THREE.Vector3(x + w * s, y + 14, 5)));
   }
