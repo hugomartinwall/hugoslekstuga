@@ -7,7 +7,7 @@ import { readPlane, unpackWorld } from "../../lib/dyning/sea/field";
 import { findTool } from "../../lib/tools";
 
 /**
- * Dyning's place on the site: a page of its own that borrows nothing from
+ * Surferdude's place on the site: a page of its own that borrows nothing from
  * the old catalogue, and says about itself only what its sea can show.
  */
 
@@ -32,7 +32,8 @@ describe("the page", () => {
     const { metadata } = await pageOf();
     expect(metadata.title).toEqual({ absolute: `${TITLE} — Hugos Lekstuga` });
     expect(metadata.alternates).toEqual({ canonical: "https://hugoslekstuga.com/games/dyning" });
-    expect(String(metadata.description).match(/swedish/gi)).toHaveLength(1);
+    // Its first name, for an afternoon. It lives on in the folders and in the keys of the saved games, where nobody sees it.
+    expect(JSON.stringify(metadata).replaceAll("/games/dyning", "")).not.toMatch(/dyning/i);
     expect(TAGLINE.length).toBeGreaterThan(10);
   });
 
