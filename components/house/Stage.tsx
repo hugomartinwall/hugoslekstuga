@@ -74,6 +74,14 @@ export default function Stage({ lost = false }: { lost?: boolean }) {
       cancelAnimationFrame(b);
     };
   }, [path]);
+  // the browser may have put this page away as it was left, dark: on Back it is shown again
+  useEffect(() => {
+    const show = (e: PageTransitionEvent) => {
+      if (e.persisted) setCover("");
+    };
+    window.addEventListener("pageshow", show);
+    return () => window.removeEventListener("pageshow", show);
+  }, []);
 
   return (
     <>

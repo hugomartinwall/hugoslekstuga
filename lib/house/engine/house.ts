@@ -78,7 +78,7 @@ const LAMPS: Record<string, { rest: number; full: number; tint?: [number, number
   attic: { rest: 0.66, full: 1.1, aux: [1.0, 0.7, 0.4], auxGain: 0.9 },
   cellar: { rest: 1.45, full: 1.95, aux: [1.0, 0.72, 0.42], auxGain: 2.1 },
   shell: { rest: 0.85, full: 1.0, aux: [0.16, 0.82, 0.74], auxGain: 1 },
-  letters: { rest: 4.8, full: 5.2, aux: [1, 1, 1], auxGain: 0 },
+  letters: { rest: 7, full: 8, aux: [1, 1, 1], auxGain: 0 },
   leaves: { rest: 0.85, full: 1.0, aux: [0.16, 0.82, 0.74], auxGain: 1 },
   land: { rest: 0.85, full: 1.0, aux: [0.2, 0.8, 0.74], auxGain: 1 },
 };

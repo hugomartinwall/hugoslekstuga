@@ -198,8 +198,9 @@ html:not([data-live]) .lighting {
   transition: none;
 }
 
+/* the foam that Dyning's page begins with */
 .cover[data-on="white"] {
-  background: #f4fffd;
+  background: #fff8ec;
 }
 
 /* ---------------------------------------------------------------- words */

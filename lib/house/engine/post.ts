@@ -118,7 +118,7 @@ void main(){
   c = mix(c, texture(uBloom, vUv).rgb, uBloomMix);
   vec2 q = vUv * 2. - 1.; q.x *= mix(1., uRes.x / uRes.y, .35);
   c *= mix(1., .52, smoothstep(.55, 1.85, length(q)));
-  c = mix(c, uWhiteColor * 1.6, uWhite) * (1. - uDark);
+  c = mix(c, uWhiteColor, uWhite * uWhite * uWhite) * (1. - uDark);
   c = agx(c * uExposure);
   c = mix(12.92 * c, 1.055 * pow(max(c, 1e-5), vec3(1. / 2.4)) - .055, step(.0031308, c));
   float g = hash(gl_FragCoord.xy + fract(uTime * 7.) * 311.) + hash(gl_FragCoord.yx + fract(uTime * 5.) * 173.) - 1.;
@@ -200,8 +200,9 @@ export function createPost(renderer: THREE.WebGLRenderer, opts: { lens: boolean;
   const blur = mat(LENS, { uColor: { value: null }, uTexel: v2(), uRadius: { value: 12 } });
   const filmMat = mat(FILM, {
     uColor: { value: null }, uBloom: { value: null }, uLens: { value: null }, uDepth: { value: null }, uRes: v2(), uTime: { value: 0 },
-    uExposure: { value: 1 }, uBloomMix: { value: 0.09 }, uUseLens: { value: opts.lens ? 1 : 0 }, uWhite: { value: 0 }, uDark: { value: 0 },
-    uWhiteColor: { value: new THREE.Color(0.93, 1, 0.99) },
+    uExposure: { value: 1.07 }, uBloomMix: { value: 0.06 }, uUseLens: { value: opts.lens ? 1 : 0 }, uWhite: { value: 0 }, uDark: { value: 0 },
+    // so much light that the film turns it into the white of foam: #fff8ec, the first thing one sees in Dyning
+    uWhiteColor: { value: new THREE.Color(10, 7, 4) },
   });
   const edges = mat(EDGES, { uColor: { value: film.texture }, uTexel: v2() });
 
