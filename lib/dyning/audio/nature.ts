@@ -124,8 +124,8 @@ export function coqui(at: number): Step[] {
 }
 
 export type Nature = {
-  /** Let whoever is due now begin. */
-  step(now: number, h: Hearing, v: Voices): void;
+  /** Let whoever is due now begin. `sky`: how much of it there is over him, 0..1; a gull is not heard in a shop as it is on the quay. */
+  step(now: number, h: Hearing, v: Voices, sky?: number): void;
   reset(): void;
 };
 
@@ -169,11 +169,13 @@ export function createNature(rand: () => number): Nature {
   const BIRDS: readonly ShotName[] = ["bird-1", "bird-2", "bird-3"];
   const DROPS: readonly ShotName[] = ["splash-1", "splash-2"];
   const BUBBLES: readonly ShotName[] = ["bubbles-1", "bubbles-2", "bubbles-3"];
-  /** One of these, but not the one there was last time. */
-  let last: ShotName | null = null;
+  /** One of these, but not the one there was last time. Each kind remembers its own: with a drop of water between them a gull said the same thing twice. */
+  const last = new Map<readonly ShotName[], ShotName>();
   const one = (of: readonly ShotName[]): ShotName => {
     const n = Math.floor(rand() * of.length) % of.length;
-    return (last = of[n] === last ? of[(n + 1) % of.length] : of[n]);
+    const shot = of[n] === last.get(of) ? of[(n + 1) % of.length] : of[n];
+    last.set(of, shot);
+    return shot;
   };
   const seat = (pan: number): number => Math.max(-0.95, Math.min(0.95, pan));
 
@@ -183,7 +185,7 @@ export function createNature(rand: () => number): Nature {
       for (const b of birds) b.next = b.left = 0;
       for (const f of frogs) f.next = 0;
     },
-    step(now, h, v) {
+    step(now, h, v, sky = 1) {
       const real = v.has("calls");
       const valley = v.has("day");
       // ── Small water ──
@@ -231,8 +233,8 @@ export function createNature(rand: () => number): Nature {
         if (h.night < 0.5) {
           const away = rand();
           const pan = seat(rand() * 1.7 - 0.85);
-          const real = v.cut(one(GULLS), { vol: 1.1 - 0.75 * away, hz: 7000 - 4800 * away, rate: 0.95 + 0.1 * rand(), pan, bus: "nature" });
-          if (!real) v.call({ steps: tern(rand), vol: 0.03 * (0.4 + 0.6 * rand()), pan, type: "sawtooth" });
+          const real = v.cut(one(GULLS), { vol: (0.95 - 0.6 * away) * sky, hz: 7000 - 4800 * away, rate: 0.95 + 0.1 * rand(), pan, bus: "nature" });
+          if (!real) v.call({ steps: tern(rand), vol: 0.03 * (0.4 + 0.6 * rand()) * sky, pan, type: "sawtooth" });
         }
       }
       for (const f of frogs) {

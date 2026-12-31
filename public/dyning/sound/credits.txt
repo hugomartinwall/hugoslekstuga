@@ -1,4 +1,4 @@
-THE RECORDED SOUNDS OF DYNING
+THE RECORDED SOUNDS OF SURFERDUDE
 
 The sea, the birds, the insects, the wind and the running water in this folder
 are real. They were recorded by the people named here, and all of them were
@@ -57,3 +57,144 @@ Licence: CC0 1.0
 https://creativecommons.org/publicdomain/zero/1.0/
 Changed: cut, filtered, slowed and levelled with FFmpeg.
 Used in: calls.
+
+
+ON LAND
+
+His feet and hands, the coins, the bell, the town, the harbour, and the single
+notes the radio stations are played with. Real recordings again, cut, filtered,
+tuned, layered and levelled with FFmpeg and a script of our own. What the radio
+plays was written for this game, and what is said there, in no language, was
+made for it too.
+
+
+FOOTSTEPS, HANDS, COINS, DOORS, DISHES, DOGS, CLAPPING, CLOTH AND WOOD
+from the game-sound-effects collection, by Kenney (www.kenney.nl), by authors on
+OpenGameArt, and by authors on Freesound through FSD50K
+https://www.npmjs.com/package/game-sound-effects
+Licence: CC0 1.0
+https://creativecommons.org/publicdomain/zero/1.0/
+Changed: cut, filtered, tuned, layered and levelled.
+Used in: feet, near, far, surf.
+
+
+TWO SMALL ENGINES
+by Yin_Yang_Jake007: https://freesound.org/s/406110/
+by DiscoveryME: https://freesound.org/s/367175/
+through FSD50K and the game-sound-effects collection
+Licence: CC0 1.0
+https://creativecommons.org/publicdomain/zero/1.0/
+Changed: cut into single firings and laid anew, as an old moped fires; filtered
+and levelled. The rattle and the bump on its springs are from the collection
+above.
+Used in: moped.
+
+
+FOOTSTEPS IN WATER
+by AGFX
+https://www.freesound.org/people/AGFX/packs/1253/
+as default_water_footstep in Minetest Game
+Licence: Creative Commons Attribution 3.0 Unported (CC BY 3.0)
+https://creativecommons.org/licenses/by/3.0/
+Changed: cut, filtered, slowed, layered and levelled.
+Used in: feet (steps in water) and near (swimming strokes).
+
+
+FOOTSTEPS ON SAND, SNOW, METAL AND GRAVEL
+sand by worthahep88: https://freesound.org/people/worthahep88/sounds/319224/
+snow by Ryding: http://freesound.org/people/Ryding/sounds/94337/
+metal by mypantsfelldown: https://freesound.org/people/mypantsfelldown/sounds/398937/
+gravel by lolamadeus: https://freesound.org/people/lolamadeus/sounds/179341/
+as they are in Minetest Game
+Licence: CC0 1.0
+https://creativecommons.org/publicdomain/zero/1.0/
+Changed: cut, filtered, layered and levelled.
+Used in: feet, near.
+
+
+CONCRETE, FLOORBOARDS, GRASS, A HEAVY FALL, A WOODEN DOOR
+concrete by cris: https://freesound.org/people/cris/sounds/167685/
+floorboards by conleec: https://freesound.org/people/conleec/sounds/148466/
+boots in grass by Fission9: https://freesound.org/people/Fission9/sounds/521587/
+a thud in dirt by leonelmail: https://freesound.org/people/leonelmail/sounds/504626/
+a door by amholma: https://freesound.org/people/amholma/sounds/344360/
+as they are in com.mavrodiev.asset-library
+Licence: CC0 1.0
+https://creativecommons.org/publicdomain/zero/1.0/
+Changed: cut, filtered, layered and levelled.
+Used in: feet, near, far.
+
+
+A TILL AND A BRONZE BELL
+the till by Zott820: http://freesound.org/people/Zott820/sounds/209578/
+the bell by hullum: https://freesound.org/people/hullum/sounds/415559/
+as they are in Sonic Pi
+Licence: CC0 1.0
+https://creativecommons.org/publicdomain/zero/1.0/
+Changed: cut, tuned and levelled.
+Used in: near.
+
+
+COFFEE SHOP
+by stephan
+https://soundbible.com/1664-Restaurant-Ambiance.html
+Licence: public domain
+Changed: cut, filtered, layered and levelled.
+Used in: town.
+
+
+BOAT
+by Falcet
+https://freesound.org/people/Falcet/sounds/439365/
+Licence: CC0 1.0
+https://creativecommons.org/publicdomain/zero/1.0/
+Edited for the app Blanket by Porrumentzio. Changed again for this game: cut,
+filtered, layered and levelled.
+Used in: harbour.
+
+
+THE INSTRUMENTS OF THE RADIO: GUITARS, BASSES, MARIMBA, ELECTRIC PIANO, DRUMS
+from the Fluid (R3) Mono GM SoundFont, as Debian and Ubuntu distribute it in the
+package fluidr3mono-gm-soundfont
+Changed: single notes taken out, tuned, played through a spring of our own,
+filtered and levelled.
+Used in: surf, kvall, natt.
+Licence: MIT, in full:
+
+Mono version Copyright © 2014-2017 Michael Cowgill
+Temple Blocks instrument Copyright © 2002 Ethan Winer
+Drumline Percussion Copyright © 2016 Michael Schorsch
+
+(Original Stereo version) Fluid (R3) GM SoundFont (MIT):
+
+Copyright © 2000-2002, 2008 Frank Wen
+Inclusion into Debian derivatives © 2008 Toby Smithe
+
+Fluid was constructed in part from samples found in the public
+domain that I [Frank Wen] edited/cleaned/remixed/programmed and
+largely from recordings of my own and in conjunction with the
+people below who helped along the way: Suren M. Seron,
+Scott Hanan, Steve Aupperle, Chris Gillman, Alex Taubr,
+Chris Prola, Andrew Klenk, Winfried Hubbe, Dylan, Tim, Gort,
+Uros Katic, Ethan Winer (http://www.ethanwiner.com)
+
+Permission is hereby granted, free of charge, to any person
+obtaining a copy of this software and associated documentation
+files (the "Software"), to deal in the Software without
+restriction, including without limitation the rights to use,
+copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.

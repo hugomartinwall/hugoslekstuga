@@ -1,24 +1,36 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { createAround } from "../../lib/dyning/audio/around";
+import { createAshore, makeNearby, type Walls } from "../../lib/dyning/audio/ashore";
 import { createAudio, type AudioOptions, type Cue } from "../../lib/dyning/audio/audio";
 import { createPhrase, phraseStep, TRICK_SIZE, type RideSound } from "../../lib/dyning/audio/cues";
+import { CLICK, STRIPS } from "../../lib/dyning/audio/cuts";
 import { CEILING, ceilingCurve, createGraph, LEVELS } from "../../lib/dyning/audio/graph";
+import type { Speaker } from "../../lib/dyning/audio/ground";
 import { createEar, lipBrightness, lipLoudness, makeHearing, nightOf, section, type Hearing } from "../../lib/dyning/audio/hear";
-import { createLibrary, ORDER, ROOM, ROOM_LOW, SHAPE, sizeOf, type RecordName } from "../../lib/dyning/audio/library";
+import { ASHORE, createLibrary, fileOf, lateness, mostFor, ORDER, ROOM, ROOM_LOW, SHAPE, sizeOf, type RecordName } from "../../lib/dyning/audio/library";
+import { coinStep, type Luck } from "../../lib/dyning/audio/luck";
 import { createComposer, STEP_S, type Mood, type Note } from "../../lib/dyning/audio/music";
+import { createPeople, speech, voiceOf } from "../../lib/dyning/audio/people";
 import { createPlaces, makeFarSurf, makeShore, SOUND } from "../../lib/dyning/audio/places";
+import { createErrant } from "../../lib/dyning/audio/errant";
+import { createRadio } from "../../lib/dyning/audio/radio";
 import { CALLS, LOOPS } from "../../lib/dyning/audio/recordings";
 import { ALLOWED, CHORDS, FIVE, five, HOME } from "../../lib/dyning/audio/scale";
 import * as textures from "../../lib/dyning/audio/textures";
-import { MAX_VOICES } from "../../lib/dyning/audio/voices";
+import { notesOf, programOf, STATIONS } from "../../lib/dyning/audio/tunes";
+import { createSounds } from "../../lib/dyning/audio/sounds";
+import { createVoices, MAX_VOICES, type Bus, type TapeName, type Voices } from "../../lib/dyning/audio/voices";
 import { BREAKS } from "../../lib/dyning/content/breaks";
 import { SOLIDS } from "../../lib/dyning/content/places";
 import { createStore } from "../../lib/dyning/save";
 import { unpackWorld, type World } from "../../lib/dyning/sea/field";
 import { createSea } from "../../lib/dyning/sea/sea";
 import { createGameState } from "../../lib/dyning/sim/game-state";
-import type { Frame, RideEvent, RideResult, TrickName } from "../../lib/dyning/types";
+import type { Frame, LifeEvent, LooseBoard, RideEvent, RideResult, TrickName, WalkEvent, WalkPose, V3 } from "../../lib/dyning/types";
+import { FABRICS, noLand, type Spot, type SpotKind } from "../../lib/dyning/land/format";
+import { aboard, makeWalkPose } from "../../lib/dyning/sim/afoot";
 
 /**
  * The sound, against a stand-in AudioContext that is as strict as a real
@@ -106,12 +118,15 @@ class FakeSource extends FakeNode {
   readonly playbackRate = new FakeParam(this.ctx, 1);
   onended: (() => void) | null = null;
   from = -1;
+  /** Where in its buffer it begins. */
+  offset = 0;
   until = Infinity;
   setPeriodicWave() {}
   start(t = 0, offset = 0) {
     if (this.from >= 0) throw new Error("started twice");
     if (t < 0 || offset < 0 || !Number.isFinite(t) || !Number.isFinite(offset)) throw new RangeError("start: a bad time");
     this.from = Math.max(t, this.ctx.currentTime);
+    this.offset = offset;
     this.ctx.sources.push(this);
   }
   stop(t = 0) {
@@ -298,6 +313,7 @@ function frame(o: Change = {}): Frame {
     },
     wave: { riding: false, H: 0.3, B: -1, K: 0, sigma: 3, nx: 0, nz: -1, c: 6, lipDistance: 600, lipSize: 0, barrel: 0, ...o.wave },
     camera: { pos: [0, 3, 6], forward: [0, 0, -1], up: [0, 1, 0], fov: 60, under: 0, ...o.camera },
+    ...aboard({ pos: o.rider?.pos ?? [0, 0, 0], vel: o.rider?.vel ?? [0, 0, 0], forward: [0, 0, -1], up: [0, 1, 0] }),
     events: o.events ?? [],
   };
 }
@@ -366,6 +382,12 @@ const EVERY_EVENT: RideEvent[] = [
 ];
 
 const loops = (c: FakeContext) => c.sources.filter((s) => s.until === Infinity).length;
+/** How many sound at once at the fullest moment from now on. The loops that always run are not counted, and what is laid ahead not before it begins. */
+function together(c: FakeContext): number {
+  const all = c.sources.filter((s) => s.until > c.currentTime && s.until < Infinity);
+  const at = (t: number) => all.filter((s) => s.from <= t && s.until > t).length;
+  return Math.max(at(c.currentTime), ...all.filter((s) => s.from > c.currentTime).map((s) => at(s.from)));
+}
 
 // ─────────────────────────────────────────────────────────────────────
 
@@ -468,7 +490,9 @@ describe("what happens once", () => {
       EVERY_CUE.forEach((q) => r.audio.play(q));
     }
     r.tick();
-    expect(c.sources.length - standing).toBeLessThanOrEqual(MAX_VOICES);
+    expect(together(c)).toBeLessThanOrEqual(MAX_VOICES);
+    // Those that wait for their turn are counted too, only not against the ones that sound.
+    expect(c.sources.length - standing).toBeLessThanOrEqual(2 * MAX_VOICES);
     expect(r.wrong).toEqual([]);
     // They end, and there is room again.
     c.pass(30);
@@ -870,6 +894,28 @@ describe("the island, from the real map", () => {
     return { middle: at(0.5), swing: 20 * Math.log10(at(0.95) / at(0.05)), pan: pan / loud.length, booms };
   }
 
+  it("is read a few rows at a time while he stands at the door, and is the same map", () => {
+    const ear = createEar(() => world);
+    let n = 0;
+    while (!ear.places && n < 1000) {
+      ear.prepare(0);
+      n++;
+    }
+    expect(n).toBeGreaterThan(20);
+    const whole = createPlaces(world);
+    expect(ear.places?.lips).toBe(whole.lips);
+    expect(ear.places?.rims).toBe(whole.rims);
+    // Nobody waited for it: then the first frame reads what is left.
+    const late = createEar(() => world);
+    late.prepare(0);
+    late.hear(frame(), makeHearing());
+    expect(late.places?.lips).toBe(whole.lips);
+    // And with no map there is nothing to read.
+    const none = createEar(() => null);
+    none.prepare(5);
+    expect(none.places).toBeNull();
+  });
+
   it("finds the lips of all four breaks by itself", () => {
     const places = createPlaces(world);
     const lips = Array.from({ length: places.lips }, (_, i) => places.lip(i));
@@ -972,7 +1018,7 @@ describe("the island, from the real map", () => {
       if (i % 3 === 0) r.tick();
       roar.push(ear.hear(now, h).roar);
       for (const [k, v] of Object.entries(h)) expect(Number.isFinite(Number(v)), k).toBe(true);
-      playing = Math.max(playing, c.sources.filter((s) => s.until > c.currentTime && s.until < Infinity).length);
+      playing = Math.max(playing, together(c));
     }
     expect(r.wrong).toEqual([]);
     expect(c.sources.length).toBeGreaterThan(standing + 20);
@@ -1315,8 +1361,7 @@ describe("the recordings", () => {
       load: (url, signal) => new Promise((ok, no) => asked.push({ url, signal, send: () => ok(new ArrayBuffer(8)), lose: no })),
       unpack: (ctx, name) => {
         // As long as the real one, and thin: nobody listens.
-        const seconds = name === "calls" ? CALLS.seconds : LOOPS[name].seconds;
-        return Promise.resolve(ctx.createBuffer(SHAPE[name].ears, Math.ceil(seconds * 8000), 8000));
+        return Promise.resolve(ctx.createBuffer(SHAPE[name].ears, Math.ceil(fileOf(name).seconds * 8000), 8000));
       },
     };
     return { asked, opts };
@@ -1372,8 +1417,14 @@ describe("the recordings", () => {
     const all = ORDER.reduce((n, k) => n + sizeOf(k), 0);
     expect(all).toBeLessThan(ROOM);
     expect(ROOM).toBeLessThan(55e6);
-    const always: RecordName[] = ["shore", "roar", "hiss", "calls", "wind"];
-    expect(always.reduce((n, k) => n + sizeOf(k), 0)).toBeLessThan(ROOM_LOW);
+    const onPhone = (...names: RecordName[]) => names.reduce((n, k) => n + sizeOf(k, Math.min(SHAPE[k].rate, mostFor(k, true))), 0);
+    const always: RecordName[] = ["shore", "roar", "calls", "wind"];
+    expect(onPhone(...always, "hiss", "night")).toBeLessThan(ROOM_LOW);
+    // In town: his feet, the people, a dog, and two radios, for he walks from the one to the other. Or a moped instead of the people.
+    expect(onPhone(...always, "feet", "near", "voices", "town", "far", "surf", "kvall")).toBeLessThan(ROOM_LOW);
+    expect(onPhone(...always, "feet", "near", "voices", "moped", "surf", "kvall")).toBeLessThan(ROOM_LOW);
+    // In the forest at night.
+    expect(onPhone(...always, "feet", "near", "voices", "far", "night")).toBeLessThan(ROOM_LOW);
   });
 
   it("wait for the first picture, for somebody to listen, and then for each other", async () => {
@@ -1405,8 +1456,8 @@ describe("the recordings", () => {
       asked[i]?.send();
       await flush();
     }
-    // At noon on the open sea nobody needs crickets, a brook or a wood full of birds.
-    expect(order).toEqual(["shore", "roar", "hiss", "calls", "wind"]);
+    // At noon on the open sea nobody needs crickets, a brook or a wood full of birds. The clink of what he earns comes last.
+    expect(order).toEqual(["shore", "roar", "hiss", "calls", "wind", "near"]);
     expect(r.wrong).toEqual([]);
   });
 
@@ -1432,6 +1483,59 @@ describe("the recordings", () => {
     expect(big).toBeGreaterThan(ROOM);
   });
 
+  it("are asked for again after the line has broken, and not when there is no such file", async () => {
+    const clock = vi.spyOn(performance, "now");
+    let ms = 1000;
+    clock.mockImplementation(() => ms);
+    try {
+      const asked: string[] = [];
+      let line: "broken" | "gone" | "whole" = "broken";
+      const wrong: unknown[] = [];
+      const here: RecordName[] = [];
+      const lib = createLibrary({
+        load: (url) => (asked.push(nameIn(url)), line === "whole" ? Promise.resolve(new ArrayBuffer(8)) : Promise.reject(line === "broken" ? new TypeError("Failed to fetch") : new Error("404"))),
+        rate: (n) => SHAPE[n].rate,
+        unpack: () => Promise.resolve({} as AudioBuffer),
+        arrive: (n) => here.push(n),
+        report: (e) => wrong.push(e),
+        room: ROOM,
+      });
+      const feet = (n: RecordName) => n === "feet";
+      const go = async () => {
+        lib.next(feet);
+        await flush();
+      };
+      await go();
+      expect(asked).toEqual(["feet"]);
+      // Left alone for a moment, then asked again; and it takes a little longer each time.
+      await go();
+      expect(asked).toHaveLength(1);
+      ms += 2100;
+      await go();
+      expect(asked).toHaveLength(2);
+      ms += 2100;
+      await go();
+      expect(asked).toHaveLength(2);
+      line = "whole";
+      ms += 2100;
+      await go();
+      expect(asked).toHaveLength(3);
+      expect(here).toEqual(["feet"]);
+      expect(wrong).toEqual([]);
+      expect(lib.used).toBe(sizeOf("feet"));
+      line = "gone";
+      lib.next((n) => n === "near");
+      await flush();
+      ms += 60_000;
+      lib.next((n) => n === "near");
+      await flush();
+      expect(asked).toEqual(["feet", "feet", "feet", "near"]);
+      expect(wrong).toHaveLength(1);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("bring birds by day and crickets by night where there is land to hear them from, and the brook by the waterfall", async () => {
     smallRooms();
     const world = await unpackWorld(Uint8Array.from(readFileSync(join(PUBLIC, "dyning/world.v1.bin"))).buffer);
@@ -1441,12 +1545,15 @@ describe("the recordings", () => {
       expect(wrong).toEqual([]);
       return asked.map((a) => nameIn(a.url));
     };
-    expect(await at([150, 3, 10], 0.5)).toEqual([...always, "day"]);
-    expect(await at([150, 3, 10], 0)).toEqual([...always, "night"]);
-    expect(await at([340, 3, -730], 0.5)).toEqual([...always, "day", "brook"]);
-    expect(await at([1100, 3, 1100], 0.5)).toEqual(always);
-    // A phone with enough to do keeps the sea.
-    expect(await at([150, 3, 10], 0.5, "low")).toEqual(always);
+    // Close in, what he will hear when he steps ashore comes after it: his feet. The clink of what he earns comes everywhere.
+    const steps = ["feet", "near"];
+    expect(await at([150, 3, 10], 0.5)).toEqual([...always, "day", ...steps]);
+    expect(await at([150, 3, 10], 0)).toEqual([...always, "night", ...steps]);
+    expect(await at([340, 3, -730], 0.5)).toEqual([...always, "day", "brook", ...steps]);
+    expect(await at([1100, 3, 1100], 0.5)).toEqual([...always, "near"]);
+    // A phone with enough to do keeps the sea, and the crickets, for they are the smaller of the two.
+    expect(await at([150, 3, 10], 0.5, "low")).toEqual([...always, "near"]);
+    expect(await at([150, 3, 10], 0, "low")).toEqual([...always, "night", "near"]);
   });
 
   it("come up as what stood in for them goes down, and there is as much water all the way", () => {
@@ -1501,6 +1608,9 @@ describe("the recordings", () => {
     await go(4);
     const ceiling = c.nodes.find((n) => n.kind === "shaper")!;
     audio.setMusic(false);
+    // What stands on land comes with the first thing that is heard of it: have it there before anything is counted.
+    audio.radio("surf");
+    audio.radio(null);
     c.pass(12);
     for (const e of EVERY_EVENT) {
       const before = c.sources.length;
@@ -1513,10 +1623,9 @@ describe("the recordings", () => {
       c.pass(12);
     }
     // All of it in one frame, over and over, still keeps to the cap.
-    const standing = c.sources.filter((s) => s.until === Infinity).length;
     for (let i = 0; i < 30; i++) audio.update(frame({ time: at(), events: EVERY_EVENT }));
-    expect(c.sources.filter((s) => s.until > c.currentTime).length - standing).toBeLessThanOrEqual(MAX_VOICES);
-    expect(c.nodes.filter((n) => n.to.size > 0).length).toBeLessThan(100 + 4 * MAX_VOICES);
+    expect(together(c)).toBeLessThanOrEqual(MAX_VOICES);
+    expect(c.nodes.filter((n) => n.to.size > 0).length).toBeLessThan(100 + 8 * MAX_VOICES);
     expect(wrong).toEqual([]);
   });
 
@@ -1534,8 +1643,8 @@ describe("the recordings", () => {
       await flush();
     }
     expect(new Set(asked.map((a) => a.url)).size).toBe(asked.length);
-    expect(asked).toHaveLength(5);
-    expect(r.wrong).toHaveLength(5);
+    expect(asked).toHaveLength(6);
+    expect(r.wrong).toHaveLength(6);
     expect(loops(c)).toBe(standing);
     // The sea is still the one that was worked out, and still follows the wave.
     const before = c.sources.length;
@@ -1559,6 +1668,965 @@ describe("the recordings", () => {
     await flush();
     expect(c.nodes).toHaveLength(nodes);
     expect(r.wrong).toEqual([]);
+  });
+});
+
+// ── On land ──────────────────────────────────────────────────────────
+
+const FABRICS_AND_WATER = [...FABRICS, "water"] as const;
+type Afoot = Omit<Change, "pose"> & { pos?: [number, number, number]; vel?: [number, number, number]; yaw?: number; pose?: Partial<WalkPose>; board?: Partial<LooseBoard> };
+/** A frame of him on his feet. */
+function walk(o: Afoot = {}): Frame {
+  const pos = o.pos ?? [38, 3, -60];
+  const { pose, board, vel = [0, 0, 0], yaw = 0, ...rest } = o;
+  const f = frame({ ...rest, rider: { pos, vel }, camera: { pos: [pos[0], pos[1] + 2, pos[2] + 4], ...o.camera } });
+  f.rider.pose.mode = "off";
+  return { ...f, mode: "foot", man: { pos, vel, yaw, pose: { ...makeWalkPose(), ...pose } }, board: { ...f.board, at: "arm", ...board } };
+}
+
+const EVERY_STEP: WalkEvent[] = [
+  ...FABRICS_AND_WATER.flatMap((on): WalkEvent[] => [
+    { k: "step", on, foot: -1, hard: 0.2 },
+    { k: "step", on, foot: 1, hard: 1 },
+    { k: "leap", on, wall: false },
+    { k: "touch-down", on, hard: 2, rolled: false },
+    { k: "touch-down", on, hard: 16, rolled: true },
+  ]),
+  ...FABRICS.flatMap((on): WalkEvent[] => [
+    { k: "hand", on, hard: 4 },
+    { k: "slide", on },
+  ]),
+  { k: "leap", on: "plaster", wall: true },
+  { k: "bounce", hard: 9 },
+  ...(["zip", "rope", "bar", "swing", "pole", "ladder"] as const).map((line): WalkEvent => ({ k: "line-on", line })),
+  { k: "line-off", speed: 1 },
+  { k: "line-off", speed: 14 },
+  { k: "tumble", hard: 12 },
+  { k: "plunge", height: 1, score: 0, flips: 0 },
+  { k: "plunge", height: 14, score: 9.4, flips: 2 },
+  { k: "plunge", height: 14, score: 2, flips: 1 },
+  { k: "stroke", under: false },
+  { k: "stroke", under: true },
+  { k: "flow", count: 5 },
+];
+const EVERY_LUCK: LifeEvent[] = [
+  { k: "board", did: "put" },
+  { k: "board", did: "pick" },
+  { k: "board", did: "whistle" },
+  { k: "board", did: "on" },
+  { k: "board", did: "off" },
+  { k: "coin", pos: [38, 4, -60], worth: 1, run: 1 },
+  { k: "coin", pos: [38, 4, -60], worth: 5, run: 7 },
+  { k: "money", sum: 250, for: "ride", have: 400 },
+  ...[0, 1, 2, 3, 4, 5].map((level): LifeEvent => ({ k: "stoke", level, up: true })),
+  { k: "stoke", level: 2, up: false },
+  { k: "route", id: "taken", did: "start", seconds: 0, medal: null, best: false, gate: 0 },
+  { k: "route", id: "taken", did: "gate", seconds: 9, medal: null, best: false, gate: 3 },
+  { k: "route", id: "taken", did: "lost", seconds: 9, medal: null, best: false, gate: 3 },
+  ...(["bronze", "silver", "gold", null] as const).map((medal): LifeEvent => ({ k: "route", id: "taken", did: "end", seconds: 40, medal, best: true, gate: 9 })),
+  { k: "bought", what: "sneakers", price: 650 },
+  { k: "wore", what: "sneakers" },
+  { k: "say", who: "Lena", text: "Lycka till. Och akta tvätten!", seconds: 3 },
+  ...(["bell", "photo", "sign", "hammock", "door", "radio"] as const).map((what): LifeEvent => ({ k: "use", what, id: what, pos: [39, 3, -62], note: null })),
+];
+/** These make no sound of their own, and that is as it should be. */
+const SILENT: LifeEvent[] = [
+  { k: "mode", mode: "foot" },
+  { k: "board", did: "come" },
+  { k: "say", who: "", text: "Ring gärna. Klockan gillar det.", seconds: 3 },
+  { k: "party", on: false },
+];
+
+describe("ashore", () => {
+  const PUBLIC = join(__dirname, "..", "..", "public");
+  const flush = async () => {
+    for (let i = 0; i < 12; i++) await Promise.resolve();
+  };
+  beforeAll(() => vi.stubGlobal("OfflineAudioContext", class { constructor(_ears: number, _length: number, readonly sampleRate: number) {} }));
+  afterAll(() => vi.unstubAllGlobals());
+
+  /** On his feet, somebody listening, and every file comes as soon as it is asked for (or never, if `files` says so). */
+  async function ashore(o: Parameters<typeof rig>[0] = {}, files = true) {
+    const asked: string[] = [];
+    const r = rig({
+      full: true,
+      load: (url) => (asked.push(url.replace(/^.*\/|\.v1\.mp3$/g, "")), files ? Promise.resolve(new ArrayBuffer(8)) : Promise.reject(new Error("404"))),
+      unpack: (ctx, name) => Promise.resolve(ctx.createBuffer(SHAPE[name].ears, Math.ceil(fileOf(name).seconds * 8000), 8000)),
+      ...o,
+    });
+    const c = r.begin();
+    // The rooms ashore are made when he comes: they are standing from then on.
+    c.sealed = false;
+    let t = 100;
+    const now = () => (t += 0.05);
+    const go = async (s: number, change: Afoot = {}) => {
+      for (let i = 0; i < s * 20; i++) {
+        c.pass(0.05);
+        r.audio.update(walk({ dt: 0.05, ...change, time: now() }));
+        r.tick();
+        await flush();
+      }
+    };
+    await go(2);
+    c.sealed = true;
+    return { ...r, c, go, asked, now };
+  }
+
+  it.each([true, false])("every step, every coin and every bell is heard, with the recordings (%s) and without, and ends", async (files) => {
+    const { c, audio, wrong, now, go } = await ashore({}, files);
+    audio.setMusic(false);
+    await go(1);
+    wrong.length = 0;
+    const ceiling = c.nodes.find((n) => n.kind === "shaper" && [...n.to].includes(c.destination))!;
+    for (const e of [...EVERY_STEP, ...EVERY_LUCK]) {
+      c.pass(6);
+      const before = c.sources.length;
+      audio.update(walk({ time: now(), events: [e] }));
+      const made = c.sources.slice(before);
+      // Without its recordings a step is not heard, but what comes of it is, and nothing breaks.
+      if (files || (e.k !== "step" && EVERY_LUCK.includes(e as LifeEvent) && !["wore", "say", "board"].includes(e.k) && !(e.k === "use" && e.what !== "bell"))) {
+        if (e.k !== "say") expect(made.length, JSON.stringify(e)).toBeGreaterThan(0);
+      }
+      for (const s of made) {
+        expect(c.reaches(s, ceiling), JSON.stringify(e)).toBe(true);
+        expect(s.until, `${e.k} ends`).toBeLessThan(c.currentTime + 12);
+      }
+    }
+    for (const e of SILENT) {
+      c.pass(6);
+      const before = c.sources.length;
+      audio.update(walk({ time: now(), events: [e] }));
+      expect(c.sources.length, JSON.stringify(e)).toBe(before);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("no two steps are the same, on any ground, however long he walks", async () => {
+    const { c, audio, wrong, now } = await ashore();
+    for (const on of FABRICS_AND_WATER) {
+      const steps: string[] = [];
+      for (let i = 0; i < 60; i++) {
+        c.pass(0.4);
+        const before = c.sources.length;
+        audio.update(walk({ time: now(), dt: 0.4, events: [{ k: "step", on, foot: i % 2 ? 1 : -1, hard: 0.45 }] }));
+        const heel = c.sources[before];
+        steps.push(`${heel.offset.toFixed(3)} ${heel.playbackRate.value}`);
+      }
+      expect(new Set(steps).size, on).toBe(steps.length);
+      // Eight of each, and never one that was used among the last three.
+      const cuts = steps.map((s) => s.split(" ")[0]);
+      expect(new Set(cuts).size, on).toBeGreaterThanOrEqual(8);
+      cuts.forEach((q, i) => expect(cuts.slice(Math.max(0, i - 3), i), on).not.toContain(q));
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("coins in a run climb, in the key of the music", async () => {
+    const { c, audio, now } = await ashore({}, false);
+    let last = 0;
+    for (let run = 1; run <= 9; run++) {
+      c.pass(0.3);
+      const before = c.sources.length;
+      audio.update(walk({ time: now(), events: [{ k: "coin", pos: [38, 4, -60], worth: 1, run }] }));
+      const rate = c.sources[before].playbackRate.value;
+      expect(rate, String(run)).toBeGreaterThan(last);
+      last = rate;
+    }
+    // A chain of fifty goes on as a tune: never off the end, never the same note twice running, and not three notes for ever.
+    const chain = Array.from({ length: 60 }, (_, i) => coinStep(i + 1));
+    chain.forEach((s, i) => {
+      expect(s).toBeGreaterThanOrEqual(0);
+      expect(s).toBeLessThanOrEqual(9);
+      if (i > 0) expect(s, String(i)).not.toBe(chain[i - 1]);
+    });
+    expect(new Set(chain.slice(10, 42)).size).toBeGreaterThan(6);
+  });
+
+  it("keeps to the same cap of voices with a band, a town and a hundred steps at once", async () => {
+    const { c, audio, wrong, now, go } = await ashore();
+    await go(8);
+    let most = 0;
+    for (let i = 0; i < 40; i++) {
+      audio.update(walk({ time: now(), events: [...EVERY_STEP, ...EVERY_LUCK] }));
+      most = Math.max(most, together(c));
+      await go(0.1);
+    }
+    expect(most).toBeLessThanOrEqual(MAX_VOICES);
+    expect(wrong).toEqual([]);
+  });
+
+  it("brings his feet first, and then what is near him", async () => {
+    const { asked, go, wrong } = await ashore();
+    await go(3);
+    // Then the shore, a neighbour's voice and a cock up the hill: that is a morning. The far surf can wait for them.
+    expect(asked.slice(0, 8)).toEqual(["feet", "near", "shore", "voices", "far", "roar", "calls", "wind"]);
+    const land = asked.filter((n) => (ASHORE as readonly string[]).includes(n));
+    // Before the bar: people, plates and the station that is on. Not the harbour, not the two other stations. And last, for the first kick, the moped.
+    expect(new Set(land)).toEqual(new Set(["feet", "near", "voices", "town", "far", "surf", "moped"]));
+    expect(asked.at(-1)).toBe("moped");
+    expect(wrong).toEqual([]);
+  });
+
+  it("stays within its room by letting go of what is far away, and never fetches anything twice", async () => {
+    const held = new Map<RecordName, number>();
+    const rates = (name: RecordName) => Math.min(SHAPE[name].rate, mostFor(name, true));
+    const urls: string[] = [];
+    let most = 0;
+    const lib = createLibrary({
+      load: (url) => (urls.push(url), Promise.resolve(new ArrayBuffer(8))),
+      rate: rates,
+      unpack: (name) => Promise.resolve({ name } as unknown as AudioBuffer),
+      arrive: (name) => {
+        held.set(name, sizeOf(name, rates(name)));
+        most = Math.max(most, [...held.values()].reduce((a, b) => a + b, 0));
+      },
+      leave: (name) => void held.delete(name),
+      report: (e) => {
+        throw e;
+      },
+      room: ROOM_LOW,
+    });
+    const sea: RecordName[] = ["shore", "roar", "calls", "wind"];
+    const day = async (want: RecordName[]) => {
+      for (let i = 0; i < 40; i++) {
+        lib.next((n) => sea.includes(n) || want.includes(n));
+        await flush();
+      }
+      for (const n of [...sea, ...want]) expect(held.has(n), n).toBe(true);
+      expect(lib.used).toBeLessThanOrEqual(ROOM_LOW);
+    };
+    await day(["hiss"]);
+    await day(["feet", "near", "voices", "surf", "town", "far"]);
+    await day(["feet", "near", "voices", "surf", "kvall", "town", "far"]);
+    await day(["feet", "near", "voices", "surf", "moped"]);
+    await day(["hiss"]);
+    await day(["feet", "near", "voices", "natt"]);
+    expect(most).toBeLessThanOrEqual(ROOM_LOW);
+    expect(new Set(urls).size).toBe(urls.length);
+  });
+
+  it("lets the houses keep the sea from him, and the mountain give him wind", async () => {
+    const world = await unpackWorld(Uint8Array.from(readFileSync(join(PUBLIC, "dyning/world.v1.bin"))).buffer);
+    const from = (pos: [number, number, number], walls: Walls | null = null) => {
+      const ear = createEar(() => world);
+      const land = createAshore(() => ear.places, () => walls, () => null);
+      const raw = makeHearing();
+      const h = makeHearing();
+      const n = makeNearby();
+      for (let i = 0; i < 400; i++) {
+        const f = walk({ pos, time: 100 + i / 60 });
+        ear.hear(f, raw);
+        Object.assign(h, raw);
+        land.hear(f, h, n);
+      }
+      return { h, n };
+    };
+    const box: Walls = {
+      ray(from2, dir, far, out) {
+        // Plaster two metres off, all round, with the sky open.
+        if (Math.abs(dir[1]) > 0.5 || far < 2) return false;
+        out.d = 2;
+        out.fabric = "plaster";
+        return true;
+      },
+    };
+    const open: Walls = { ray: () => false };
+    const beach = from([38, 3, -60], open);
+    const lane = from([38, 3, -60], box);
+    expect(lane.n.lane).toBeGreaterThan(0.6);
+    expect(beach.n.lane).toBeLessThan(0.05);
+    expect(lane.h.far).toBeLessThan(0.65 * beach.h.far);
+    expect(lane.h.bedHz).toBeLessThan(0.5 * beach.h.bedHz);
+    expect(lane.h.far).toBeGreaterThan(0);
+    const top = from([-160, 250, -620], open);
+    expect(top.h.wind).toBeGreaterThan(3 * beach.h.wind);
+    expect(top.n.mast).toBeGreaterThan(0.6);
+    // And the board is not under him.
+    expect(beach.h.rush).toBe(0);
+    expect(beach.h.jet).toBe(0);
+  });
+
+  it("a pause ashore keeps the ride lying down and the town going", async () => {
+    const { c, audio, wrong, tick } = await ashore();
+    audio.update(walk({ time: 500 }));
+    for (let i = 0; i < 200; i++) {
+      c.pass(0.05);
+      tick();
+    }
+    expect(wrong).toEqual([]);
+    expect(c.sources.filter((s) => s.until > c.currentTime).length).toBeLessThan(MAX_VOICES + 40);
+  });
+
+  /** Everything that is played by name, and nothing of how. */
+  function listener() {
+    const laid: { name: string; at: number; hz: number; vol: number }[] = [];
+    const v = {
+      piece: (_s: string, name: string, o: { at?: number; hz?: number; vol?: number } = {}) => (laid.push({ name, at: o.at ?? 0, hz: o.hz ?? 20000, vol: o.vol ?? 1 }), true),
+      cut: () => true,
+      call: () => {},
+      tape: () => {},
+      tone: () => {},
+      strike: () => {},
+      hush: () => {},
+    } as unknown as Voices;
+    return { v, laid };
+  }
+
+  it("his own porch in the morning: a cock, a cup, washing and a dog within ten seconds, once, and they wait for their file", () => {
+    const morning = (hour: number, x: number, comes: number) => {
+      const { laid, v } = listener();
+      const n = makeNearby();
+      n.foot = true;
+      n.land = 1;
+      n.hour = hour;
+      n.town = 0.5;
+      n.ear[0] = n.man[0] = x;
+      n.ear[1] = n.man[1] = 4;
+      n.ear[2] = n.man[2] = -42;
+      let now = 0;
+      const heard: { name: string; at: number; vol: number }[] = [];
+      const lay = v.piece.bind(v);
+      v.piece = ((s: string, name: string, o: { vol?: number }) => {
+        if (now < comes) return false;
+        heard.push({ name, at: now, vol: o.vol ?? 1 });
+        return lay(s as never, name as never, o as never);
+      }) as typeof v.piece;
+      const people = createPeople(v, textures.seeded(6));
+      const around = createAround(v, {} as unknown as Luck, people, textures.seeded(7), () => false, () => null);
+      around.know(noLand());
+      for (; now < 30; now += 0.05) {
+        people.step(now);
+        around.step(now, n);
+      }
+      expect(laid.length).toBe(heard.length);
+      return heard;
+    };
+    const first = (of: { name: string; at: number }[], name: string) => of.find((h) => h.name === name)?.at ?? Infinity;
+    const home = morning(8.64, -70, 0);
+    for (const name of ["rooster-1", "dish-2", "flap-1", "dog-1", "bike-1"]) expect(first(home, name), name).toBeLessThan(10);
+    expect(first(home, "rooster-1")).toBeLessThan(1.2);
+    for (const h of home) expect(h.vol, h.name).toBeLessThan(0.6);
+    // The two cocks of that morning, and no third for a while.
+    expect(home.filter((h) => h.name === "rooster-1" && h.at < 20)).toHaveLength(2);
+    // The strip comes after six seconds: nothing is lost, and nothing falls over the other.
+    const late = morning(8.64, -70, 6);
+    expect(first(late, "rooster-1")).toBeGreaterThan(5.9);
+    expect(first(late, "rooster-1")).toBeLessThan(6.5);
+    expect(first(late, "dish-2") - first(late, "rooster-1")).toBeGreaterThan(1.5);
+    // Not in the evening, and not down the street.
+    expect(first(morning(19, -70, 0), "dish-2")).toBeGreaterThan(3.3);
+    expect(first(morning(8.64, 40, 0), "rooster-1")).toBeGreaterThan(1.2);
+  });
+
+  it("nobody laughs and nobody plays ball beside him where nobody is", () => {
+    const spot = (id: string, k: SpotKind, x: number, note?: string): Spot => ({ id, k, p: [x, 3, -60], yaw: 0, ...(note ? { note } : {}) });
+    const land = { ...noLand(), spots: [spot("a", "eat", 0), spot("b", "eat", 1), spot("c", "eat", 2), spot("d", "talk", 1), spot("e", "talk", 2), spot("v1", "play", 0, "volleyboll"), spot("v2", "play", 3, "volleyboll")] };
+    const heard = (many: number | null, x: number) => {
+      const { v, laid } = listener();
+      const n = makeNearby();
+      n.foot = true;
+      n.land = 1;
+      n.hour = 15;
+      n.town = 0.6;
+      n.ear[0] = n.man[0] = x;
+      n.ear[1] = n.man[1] = 3;
+      n.ear[2] = n.man[2] = -60;
+      const people = createPeople(v, textures.seeded(6));
+      const around = createAround(v, {} as unknown as Luck, people, textures.seeded(7), () => false, () => many);
+      around.know(land);
+      for (let t = 10; t < 130; t += 0.05) {
+        people.step(t);
+        around.step(t, n);
+      }
+      return new Set(laid.map((l) => l.name.replace(/-\d$/, "").replace(/^(low|high)-.*/, "a voice")));
+    };
+    const company = heard(6, 4);
+    for (const what of ["laugh", "a voice", "hand-stone", "spoon"]) expect([...company], what).toContain(what);
+    const alone = heard(null, 4);
+    for (const what of ["laugh", "a voice", "hand-stone"]) expect([...alone], what).not.toContain(what);
+    // From down the street there may well be somebody.
+    expect([...heard(null, 36)]).toContain("hand-stone");
+    expect([...heard(0, 36)]).not.toContain("hand-stone");
+  });
+
+  it("everybody sounds like who they are, and a sentence takes the time it takes", () => {
+    expect(voiceOf("Pelle, 9").base).toBeGreaterThan(1.25);
+    expect(voiceOf("Farmor Gun")).toEqual({ light: true, base: 0.84, pace: 0.86 });
+    expect(voiceOf("Kapten Blom").light).toBe(false);
+    expect(voiceOf("Barbro")).toEqual(voiceOf("Barbro, Brädgården"));
+    expect(voiceOf("somebody")).toEqual(voiceOf("somebody"));
+    for (const who of ["Pelle, 9", "Kapten Blom", "a stranger"]) {
+      const said = speech(who, "Det blir nog fint väder. Eller vad tror du?", 3, textures.seeded(2));
+      expect(said.length).toBeGreaterThan(8);
+      expect(said[said.length - 1].at).toBeLessThan(3);
+      for (const s of said) expect(s.rate).toBeGreaterThan(0.6);
+    }
+  });
+
+  it("what is said to him breaks off what is said over the fence, and not the other way round", () => {
+    const { v, laid } = listener();
+    const people = createPeople(v, textures.seeded(3));
+    const from = (hz: number) => () => ({ pan: 0, vol: 1, hz });
+    const go = (a: number, b: number) => {
+      for (let t = a; t < b; t += 0.05) people.step(t);
+    };
+    go(0, 0.1);
+    people.say("a", "Det blir nog fint väder, det blir det ju alltid.", 4, from(1000), { aside: true });
+    people.say("b", "Jaså, tror du det, ja det kan man ju tro.", 4, from(1001), { aside: true, after: 0.5 });
+    go(0.1, 1.5);
+    expect(new Set(laid.map((l) => l.hz))).toEqual(new Set([1000, 1001]));
+    people.say("Barbro", "Den där är inte till salu. Allt annat är det.", 3, from(3000));
+    laid.length = 0;
+    go(1.8, 6);
+    expect(new Set(laid.map((l) => l.hz))).toEqual(new Set([3000]));
+    people.say("Barbro", "Jo, förresten, den är också till salu.", 3, from(3000));
+    people.say("a", "Nej men hej, är du här?", 2, from(1000), { aside: true });
+    laid.length = 0;
+    go(6, 10);
+    expect(new Set(laid.map((l) => l.hz))).toEqual(new Set([1000, 3000]));
+  });
+
+  it("the moped is kicked, pulls, rolls and stops, and leaves nothing standing behind it", async () => {
+    const { c, audio, wrong, now, go } = await ashore();
+    // It has come with the rest, so it is there for the first kick.
+    await go(6);
+    const p: [number, number, number] = [39, 3, -60];
+    const ride = async (s: number, how: (k: number) => { revs: number; gas: number; speed: number } | null) => {
+      for (let i = 0; i < s * 20; i++) {
+        const m = how(i / (s * 20));
+        c.pass(0.05);
+        audio.moped(m && { p, on: "stone", ...m });
+        audio.update(walk({ dt: 0.05, time: now() }));
+        await flush();
+      }
+    };
+    const before = c.sources.length;
+    await ride(0.1, () => ({ revs: 0, gas: 0, speed: 0 }));
+    const mine = c.sources.slice(before).filter((s) => s.loop);
+    // Four ways of firing and what is loose: and one kick.
+    expect(mine).toHaveLength(5);
+    expect(c.sources.slice(before).some((s) => !s.loop && Math.abs(s.offset - STRIPS.moped.cuts.kick[0]) < 1e-6)).toBe(true);
+    const turns = [25, 52, 104, 78];
+    const rates = () => mine.slice(0, 4).map((s, i) => s.playbackRate.value * turns[i]);
+    await ride(2, () => ({ revs: 0, gas: 0, speed: 0 }));
+    const idle = rates()[0];
+    expect(idle).toBeGreaterThan(20);
+    expect(idle).toBeLessThan(28);
+    await ride(4, (k) => ({ revs: k, gas: 1, speed: 12 * k }));
+    // All of them agree on how fast it turns, or are not heard: it never sounds like two mopeds.
+    expect(rates()[2]).toBeGreaterThan(105);
+    expect(rates()[2]).toBeLessThan(125);
+    await ride(2, () => ({ revs: 0.5, gas: 0, speed: 6 }));
+    expect(rates()[3]).toBeGreaterThan(60);
+    expect(rates()[3]).toBeLessThan(80);
+    audio.bump(p, 0.8);
+    audio.moped(null);
+    c.pass(2);
+    await go(1);
+    expect(mine.every((s) => s.until < c.currentTime)).toBe(true);
+    // What it does besides is in its own events. That it started or flew is heard already.
+    for (const did of ["touch", "bump", "hop", "scrape", "skid", "crash", "cough", "start", "stop", "jump", "gone"] as const) {
+      c.pass(3);
+      const from = c.sources.length;
+      audio.update(walk({ time: now(), events: [{ k: "moped", did, pos: p, v: [0, 0, 0], on: "stone", hard: 6, length: 0, height: 0, seconds: 0 }] }));
+      const some = ["touch", "bump", "hop", "scrape", "skid", "crash", "cough"].includes(did);
+      expect(c.sources.length > from, did).toBe(some);
+    }
+    audio.moped({ p, revs: Number.NaN, gas: Number.NaN, speed: Number.NaN });
+    await ride(0.2, () => ({ revs: 1, gas: 1, speed: 12 }));
+    audio.moped(null);
+    expect(wrong).toEqual([]);
+  });
+
+  it("the new files are all there, small, and what the table says", () => {
+    let bytes = 0;
+    for (const name of ASHORE) {
+      const { url, seconds } = fileOf(name);
+      const file = join(PUBLIC, url);
+      expect(existsSync(file), url).toBe(true);
+      const b = readFileSync(file);
+      bytes += b.length;
+      let i = b.toString("latin1", 0, 3) === "ID3" ? 10 + ((b[6] << 21) | (b[7] << 14) | (b[8] << 7) | b[9]) : 0;
+      while (b[i] !== 0xff || (b[i + 1] & 0xe0) !== 0xe0) i++;
+      const half = ((b[i + 1] >> 3) & 3) === 2 ? 2 : ((b[i + 1] >> 3) & 3) === 0 ? 4 : 1;
+      expect([44100, 48000, 32000][(b[i + 2] >> 2) & 3] / half, name).toBe(SHAPE[name].rate);
+      expect(b[i + 3] >> 6, `${name} is for one ear`).toBe(3);
+      expect(seconds).toBeGreaterThan(5);
+    }
+    expect(bytes).toBeLessThan(2.5e6);
+    for (const [name, strip] of Object.entries(STRIPS)) {
+      const cuts = Object.entries(strip.cuts).sort((a, b) => a[1][0] - b[1][0]);
+      cuts.forEach(([cut, [at, long]], i) => {
+        expect(at, `${name} ${cut}`).toBeGreaterThan(CLICK);
+        expect(long, `${name} ${cut}`).toBeGreaterThan(0.02);
+        expect(at + long, `${name} ${cut}`).toBeLessThanOrEqual(i + 1 < cuts.length ? cuts[i + 1][1][0] : strip.seconds);
+      });
+    }
+    const credits = readFileSync(join(PUBLIC, "dyning/sound/credits.txt"), "utf8");
+    expect(credits).toContain("AGFX");
+    expect(credits).toContain("Creative Commons Attribution 3.0");
+    expect(credits).toContain("The above copyright notice and this permission notice shall be\nincluded in all copies");
+  });
+
+  it("finds the click at the head of a strip, wherever the browser put it", () => {
+    const strip = (at: number) => {
+      const x = new Float32Array(16000);
+      x[Math.round(at * 16000)] = 0.8;
+      return { sampleRate: 16000, getChannelData: () => x } as unknown as AudioBuffer;
+    };
+    expect(lateness(strip(CLICK))).toBeCloseTo(0, 3);
+    expect(lateness(strip(CLICK + 0.047))).toBeCloseTo(0.047, 3);
+    expect(lateness(strip(CLICK - 0.026))).toBeCloseTo(-0.026, 3);
+    expect(lateness(strip(0.9))).toBe(0);
+  });
+});
+
+describe("the errands", () => {
+  it("are heard and no more than that: the record when it has got there, one mew, some of the oranges, two bare feet to a stride", () => {
+    const played: { strip: string; name: string; at: number }[] = [];
+    let now = 10;
+    const v = { piece: (strip: string, name: string) => (played.push({ strip, name, at: now }), true) } as unknown as Voices;
+    const asked: string[] = [];
+    const ear = createErrant(v, { request: (name) => void asked.push(name) }, () => ({ away: 3, pan: 0, vol: 0.7, hz: 9000 }), textures.seeded(3));
+    const list = Array.from({ length: 14 }, (_, i) => ({ p: [i, 0, 0] as V3, v: [0, 0, 0] as V3, state: "rolls" }));
+    const cat = { p: [1, 0, 0] as V3, huff: false };
+    const racer = { p: [2, 0, 0] as V3, runs: true, pose: { stride: 0 } };
+    // Two had got there before he was looked at: those are no news.
+    const e = { aired: 2, cat, fruit: { list }, racer };
+    for (let i = 0; i < 240; i++) {
+      now += 1 / 60;
+      // Each falls for a third of a second and comes down on a step, each in its own time.
+      list.forEach((o, k) => (o.v[1] = 0.7 - (((i + k * 3) % 20) * 9.81) / 60));
+      cat.huff = i > 60 && i < 200;
+      racer.pose.stride += 2.6 / 60;
+      if (i === 100) e.aired = 3;
+      ear.step(e, now);
+    }
+    expect(asked).toEqual(["Fyren blinkar"]);
+    expect(played.filter((n) => n.name === "cat-1").length).toBe(1);
+    const of = (strip: string) => played.filter((n) => n.strip === strip);
+    expect(of("near").length).toBeGreaterThan(12);
+    expect(of("near").length).toBeLessThanOrEqual(40);
+    expect(Math.abs(of("feet").length - 2 * 2.6 * 4)).toBeLessThan(2);
+    for (const strip of ["near", "feet"]) of(strip).forEach((n, i, all) => i > 0 && expect(n.name, strip).not.toBe(all[i - 1].name));
+  });
+});
+
+describe("the radio", () => {
+  const KEY = new Set([1, 2, 4, 6, 7, 9, 11]);
+
+  it.each(STATIONS.map((s) => s.id))("%s plays more than eight minutes before it comes round, two tunes or more, each with a form", (id) => {
+    const p = programOf(id);
+    expect(p.seconds).toBeGreaterThan(480);
+    expect(p.names.length).toBeGreaterThanOrEqual(2);
+    p.names.forEach((_, k) => {
+      const parts = p.slots.filter((s) => s.tune === k && s.bar).map((s) => s.bar!.part);
+      for (const part of ["I", "A", "B", "S", "E"]) expect(parts, `${id} ${k}`).toContain(part);
+      expect(parts[0]).toBe("I");
+      expect(parts[parts.length - 1]).toBe("E");
+    });
+    // Somebody speaks between them, for some seconds.
+    const said = p.slots.filter((s) => s.said);
+    expect(said.length).toBe(p.names.length);
+    for (const s of said) expect(s.seconds).toBeGreaterThan(5);
+    let t = 0;
+    for (const s of p.slots) {
+      expect(s.start).toBeCloseTo(t, 6);
+      expect(p.at(t + 0.001)).toBe(p.slots.indexOf(s));
+      t += s.seconds;
+    }
+  });
+
+  it.each(STATIONS.map((s) => s.id))("%s never leaves the key of the island, and no string is stretched far from where it was recorded", (id) => {
+    const p = programOf(id);
+    for (let round = 0; round < 2; round++)
+      p.slots.forEach((s, i) => {
+        const notes = notesOf(id, i, round);
+        // Only the last chord of a tune is left alone to ring.
+        if (!(s.bar?.part === "E" && s.bar.n === s.bar.of - 1)) expect(notes.length, `${i}`).toBeGreaterThan(0);
+        for (const n of notes) {
+          expect(n.at).toBeGreaterThanOrEqual(0);
+          expect(n.at).toBeLessThan(s.seconds + 1.6);
+          expect(n.vol).toBeGreaterThan(0);
+          expect(n.vol).toBeLessThan(1.3);
+          if ("midi" in n) expect(KEY.has(((n.midi % 12) + 12) % 12), `${p.names[s.tune]} ${s.bar?.part} ${n.inst} ${n.midi}`).toBe(true);
+        }
+      });
+  });
+
+  it("is not the same evening twice: the solos and the hands are new the second time round, the tunes are not", () => {
+    const p = programOf("kvall");
+    const lead = (i: number, round: number) => JSON.stringify(notesOf("kvall", i, round).filter((n) => "midi" in n && n.inst === "marimba").map((n) => ("midi" in n ? n.midi : 0)));
+    const theme = p.slots.findIndex((s) => s.bar?.part === "A" && s.bar.n === 0);
+    const solo = p.slots.findIndex((s) => s.bar?.part === "S" && s.bar.n === 0);
+    expect(lead(theme, 0)).toBe(lead(theme, 1));
+    expect(JSON.stringify(notesOf("kvall", solo, 0))).not.toBe(JSON.stringify(notesOf("kvall", solo, 1)));
+    expect(JSON.stringify(notesOf("kvall", solo, 1))).toBe(JSON.stringify(notesOf("kvall", solo, 1)));
+  });
+
+  /** A radio with nobody behind it: what is laid, and when. */
+  function set() {
+    const laid: { name: string; at: number; bus?: string }[] = [];
+    /** How often everything on the air was stopped. */
+    const hushed = { n: 0 };
+    let now = 10;
+    const v = {
+      piece: (_s: string, name: string, o: { at?: number; bus?: string } = {}) => (laid.push({ name, at: now + (o.at ?? 0), bus: o.bus }), true),
+      tape: () => {},
+      tone: () => {},
+      hush: () => hushed.n++,
+      get now() {
+        return now;
+      },
+    } as unknown as Voices;
+    const radio = createRadio(v, textures.seeded(4), () => false);
+    const n = makeNearby();
+    const out: Speaker = { vol: 0, pan: 0, low: 0, high: 0, air: 0 };
+    n.foot = true;
+    const stand = (x: number, y: number, z: number, hour = 12) => {
+      n.ear[0] = n.man[0] = x;
+      n.ear[1] = n.man[1] = y;
+      n.ear[2] = n.man[2] = z;
+      n.hour = hour;
+    };
+    const go = (s: number) => {
+      for (let i = 0; i < s * 20; i++) {
+        now += 0.05;
+        radio.step(now, n, out);
+      }
+    };
+    return { radio, laid, hushed, out, stand, go, now: () => now };
+  }
+
+  it("puts a record on when somebody has brought one: the needle first, then the tune from its first bar, whoever has been at the dial", () => {
+    const r = set();
+    r.radio.know({ ...noLand(), spots: [{ id: "radio", k: "radio", p: [0, 3, -600], yaw: 0 }] });
+    r.stand(4, 3, -600);
+    r.go(6);
+    expect(r.radio.station).toBe("surf");
+    expect(r.radio.tune("radio", null)).toBe("kvall");
+    r.go(2);
+    const p = programOf("surf");
+    const first = notesOf(
+      "surf",
+      p.slots.findIndex((s) => p.names[s.tune] === "Fyren blinkar"),
+      0,
+    );
+    // Once from the other station, and once while it is on already.
+    for (let time = 0; time < 2; time++) {
+      const from = r.laid.length;
+      const at = r.now();
+      const hushed = r.hushed.n;
+      r.radio.request("Fyren blinkar");
+      r.go(6);
+      expect(r.radio.station).toBe("surf");
+      expect(r.radio.tuneName).toBe("Fyren blinkar");
+      expect(r.hushed.n).toBe(hushed + 1);
+      const played = r.laid.slice(from, from + first.length);
+      expect(played[0].at - at).toBeGreaterThan(1.1);
+      expect(played[0].at - at).toBeLessThan(1.4 + first[0].at);
+      first.forEach((n, i) => expect(played[i].at - played[0].at).toBeCloseTo(n.at - first[0].at, 3));
+    }
+    // What nobody has is not looked for.
+    const hushed = r.hushed.n;
+    r.radio.request("Den som ingen har");
+    r.go(1);
+    expect(r.hushed.n).toBe(hushed);
+    expect(r.radio.tuneName).toBe("Fyren blinkar");
+  });
+
+  it("stands where the island says it does: who has one, who plays himself, and where the party is", () => {
+    const r = set();
+    const spot = (id: string, k: SpotKind, x: number, z: number, note?: string): Spot => ({ id, k, p: [x, 3, z], yaw: 0, ...(note ? { note } : {}) });
+    const floor = Array.from({ length: 8 }, (_, i) => spot(`dans-${i}`, "dance", 86 + i, -66));
+    r.radio.know({
+      ...noLand(),
+      spots: [spot("baren-radion", "radio", 122, -69), spot("bradgarden-radion", "radio", 15, -80), spot("skalen-radio", "radio", -20, -189), ...floor, spot("dans-skivor", "work", 78, -67, "skivor"), spot("tree-dance", "dance", -209, -162), spot("torget-musik", "play", 0, -400, "gitarr")],
+    });
+    // The shop keeps to its own, whatever the hour; the bar goes with it.
+    r.stand(15, 4, -78, 21);
+    r.go(2);
+    expect(r.radio.station).toBe("surf");
+    r.stand(122, 4, -67, 21);
+    r.go(2);
+    expect(r.radio.station).toBe("kvall");
+    // A guitar on somebody's knee: only strings, and nobody turns his dial.
+    r.stand(0, 4, -398, 21);
+    r.go(2);
+    r.laid.length = 0;
+    r.go(60);
+    expect(r.laid.length).toBeGreaterThan(20);
+    expect(r.laid.every((l) => l.name.startsWith("steel-"))).toBe(true);
+    r.stand(0, 4, -398, 7);
+    r.go(2);
+    expect(r.radio.station).toBeNull();
+    // The party is where most of them dance, and comes from the stage.
+    r.radio.party(true);
+    r.stand(78, 4.4, -66, 22);
+    r.go(2);
+    expect(r.radio.station).toBe("surf");
+    const there = r.out.vol;
+    expect(there).toBeGreaterThan(1.8);
+    r.stand(98, 4, -66, 22);
+    r.go(2);
+    expect(r.out.vol).toBeGreaterThan(0.5);
+    expect(r.out.vol).toBeLessThan(there);
+    r.stand(-209, 4, -162, 22);
+    r.go(2);
+    expect(r.out.vol).toBeLessThan(0.1);
+  });
+
+  it("is heard by the bar and not up the mountain, one station at a time, and gives way to a louder one", () => {
+    const r = set();
+    r.stand(-160, 250, -620);
+    r.go(3);
+    expect(r.radio.station).toBeNull();
+    expect(r.laid).toHaveLength(0);
+    r.stand(120, 4, -65);
+    r.go(3);
+    expect(r.radio.station).toBe("surf");
+    expect(r.out.vol).toBeGreaterThan(0.3);
+    expect(r.radio.heard).toBe(1);
+    const beside = r.out.vol;
+    r.stand(104, 4, -64);
+    r.go(1);
+    expect(r.out.vol).toBeLessThan(0.6 * beside);
+    // The hour turns the bar's dial, until somebody else does.
+    r.stand(120, 4, -65, 20);
+    r.go(2);
+    expect(r.radio.station).toBe("kvall");
+    expect(r.radio.tune("bar", null)).toBe("natt");
+    r.go(2);
+    expect(r.radio.station).toBe("natt");
+    // His own phone, on the mountain; and the party drowns it.
+    r.stand(-160, 250, -620);
+    r.radio.phone("kvall");
+    r.go(2);
+    expect(r.radio.station).toBe("kvall");
+    r.radio.party(true, [-160, 250, -615]);
+    r.go(2);
+    expect(r.radio.station).toBe("surf");
+    r.radio.party(false);
+    r.radio.phone(null);
+    r.go(2);
+    expect(r.radio.station).toBeNull();
+  });
+
+  it("leaves the ear to the game's own music until it really is heard", () => {
+    const r = set();
+    // On his porch, sixteen metres from the hammock: one knows it is there, no more.
+    r.stand(-69, 5, -56);
+    r.go(2);
+    expect(r.radio.heard).toBeLessThan(0.3);
+    r.stand(-74, 3, -43);
+    r.go(2);
+    expect(r.radio.heard).toBe(1);
+  });
+
+  it("goes on without a break when the next set has the same station on", () => {
+    const r = set();
+    const spot = (id: string, x: number): Spot => ({ id, k: "radio", p: [x, 3, -600], yaw: 0 });
+    r.radio.know({ ...noLand(), spots: [spot("bradgarden-a", 0), spot("bradgarden-b", 24)] });
+    r.stand(0, 4, -600);
+    r.go(3);
+    expect(r.radio.station).toBe("surf");
+    r.hushed.n = 0;
+    const from = r.laid.length;
+    const pan = r.out.pan;
+    for (let x = 0; x <= 24; x += 0.5) {
+      r.stand(x, 4, -600);
+      r.go(0.25);
+      expect(r.out.vol).toBeGreaterThan(0.1);
+    }
+    expect(r.hushed.n).toBe(0);
+    expect(r.laid.length - from).toBeGreaterThan(40);
+    expect(r.radio.station).toBe("surf");
+    expect(Math.abs(r.out.pan - pan)).toBeLessThan(0.5);
+  });
+
+  it("goes on with nobody there: he comes back to a later bar of the same tune", () => {
+    const stays = set();
+    const goes = set();
+    for (const r of [stays, goes]) {
+      r.stand(36, 4, -64);
+      r.go(6);
+    }
+    const before = goes.laid.length;
+    goes.stand(-160, 250, -620);
+    stays.go(30);
+    goes.go(30);
+    // Nothing is laid while nobody hears it.
+    expect(goes.laid.length - before).toBeLessThan(40);
+    goes.stand(36, 4, -64);
+    stays.go(20);
+    goes.go(20);
+    const late = (r: ReturnType<typeof set>) => r.laid.filter((n) => n.at > 49 && n.at < 65).map((n) => `${n.name} ${n.at.toFixed(3)}`);
+    expect(late(goes).length).toBeGreaterThan(40);
+    expect(late(goes)).toEqual(late(stays));
+  });
+
+  it("lays every note a moment ahead and none in the past, for ten minutes", () => {
+    const r = set();
+    r.stand(36, 4, -64);
+    let last = 0;
+    for (let i = 0; i < 600; i++) {
+      const from = r.laid.length;
+      const now = r.now();
+      r.go(1);
+      for (const n of r.laid.slice(from)) {
+        expect(n.at).toBeGreaterThanOrEqual(now);
+        expect(n.at).toBeLessThan(now + 1 + 3);
+        expect(n.bus).toBe("radio");
+      }
+      last = r.laid.length;
+    }
+    expect(last).toBeGreaterThan(4000);
+  });
+});
+
+describe("when there is more to play than there are voices", () => {
+  const BUSES: readonly Bus[] = ["music", "fx", "wet", "nature", "outside", "deep", "ui", "land", "radio"];
+  /** Voices alone, with one thing to strike that rings for two seconds. */
+  function choir() {
+    const c = new FakeContext("running");
+    const each = <T>(of: () => T) => Object.fromEntries(BUSES.map((b) => [b, of()])) as Record<Bus, T>;
+    const bar = c.createBuffer(1, 2 * c.sampleRate, c.sampleRate);
+    const v = createVoices(c as unknown as BaseAudioContext, each(() => c.createGain() as unknown as AudioNode), each(() => 1), new Map((["marimba", "kalimba", "tongue", "pad", "brush"] as const).map((k) => [k, bar as unknown as AudioBuffer])) as ReadonlyMap<TapeName, AudioBuffer>, () => 0.5);
+    const sounding = () => c.sources.filter((s) => s.from <= c.currentTime && s.until > c.currentTime).length;
+    return { c, v, sounding };
+  }
+
+  it("the oldest string is stopped for the next note, and no drum is left out", () => {
+    const { c, v, sounding } = choir();
+    for (let i = 0; i < 80; i++) {
+      // Laid a moment ahead, as the stations do it.
+      v.strike("marimba", 62, 0.5, { bus: "radio", at: 0.12 });
+      c.pass(0.05);
+      expect(sounding()).toBeLessThanOrEqual(18);
+    }
+    expect(c.sources).toHaveLength(80);
+    // Nobody is cut short before he has been heard, and whoever is stopped is turned down first.
+    for (const s of c.sources) expect(s.until - s.from).toBeGreaterThan(0.2);
+    const early = c.sources.filter((s) => s.until - s.from < 1.5);
+    expect(early.length).toBeGreaterThan(40);
+    const downs = c.nodes.flatMap((n) => ("gain" in n ? (n as unknown as { gain: FakeParam }).gain.calls.filter(([how, to]) => how === "target" && to === 0) : []));
+    expect(downs).toHaveLength(early.length);
+  });
+
+  it("a wave takes its voices from the music, and there are never more than there may be", () => {
+    const { c, v, sounding } = choir();
+    for (let i = 0; i < 16; i++) v.strike("marimba", 62, 0.5, { bus: "music" });
+    c.pass(0.2);
+    // Sixteen notes ring. Now everything happens at once.
+    for (let i = 0; i < 40; i++) v.strike("marimba", 50, 0.5, { bus: "fx" });
+    c.pass(0.001);
+    expect(sounding()).toBeLessThanOrEqual(MAX_VOICES);
+    expect(c.sources.length - 16).toBeGreaterThanOrEqual(20);
+    c.pass(0.1);
+    // Some of the notes have gone, and what happens then is heard.
+    expect(c.sources.slice(0, 16).filter((s) => s.until <= c.currentTime).length).toBeGreaterThanOrEqual(6);
+    const before = c.sources.length;
+    v.strike("marimba", 50, 0.5, { bus: "fx" });
+    expect(c.sources.length).toBe(before + 1);
+  });
+
+  it("the tune of a ride is heard whole: the chords that die away give up their places", () => {
+    const { c, v, sounding } = choir();
+    const composer = createComposer(textures.seeded(3));
+    const ride: Mood = { riding: true, flow: 1, tube: 0, hush: 0, night: 0 };
+    const out: Note[] = [];
+    let asked = 0;
+    for (let i = 0; i < 600; i++) {
+      for (const n of composer.step(ride, out)) {
+        const at = 0.2 + n.at;
+        asked += n.v === "hold" ? n.notes.length : 1;
+        if (n.v === "hold") {
+          v.release(n.let, at);
+          v.hold(n.notes, { vol: n.vol, rise: n.rise, at });
+        } else if (n.v === "brush") v.tape("brush", { vol: n.vel, dur: n.dur, rate: n.rate, at, bus: "music" });
+        else v.strike(n.v, n.midi, n.vel, { at, bus: "music", short: n.short });
+      }
+      c.pass(STEP_S);
+      expect(sounding()).toBeLessThanOrEqual(20);
+    }
+    expect(asked).toBeGreaterThan(800);
+    expect(c.sources).toHaveLength(asked);
+  });
+
+  it("what is laid ahead takes nobody's place before it begins: a tune is heard to its end", () => {
+    const { c, v } = choir();
+    // All but six voices sound, for two seconds. Somebody wins something: his tune comes after them.
+    const many = MAX_VOICES - 6;
+    for (let i = 0; i < many; i++) v.strike("marimba", 62, 0.5, { bus: "fx" });
+    for (let i = 0; i < 20; i++) v.strike("marimba", 62, 0.5, { bus: "land", at: 2.1 + 0.1 * i });
+    expect(c.sources).toHaveLength(many + 20);
+    expect(together(c)).toBe(many);
+    // Ten more at once would be four too many now, and they are.
+    for (let i = 0; i < 10; i++) v.strike("marimba", 62, 0.5, { bus: "fx" });
+    expect(c.sources).toHaveLength(MAX_VOICES + 20);
+    // And beside the tune there is room later, though now there is none.
+    for (let i = 0; i < 30; i++) v.strike("marimba", 62, 0.1, { bus: "fx", at: 3.05 });
+    expect(together(c)).toBe(MAX_VOICES);
+    expect(c.sources.length).toBeLessThanOrEqual(2 * MAX_VOICES);
+  });
+
+  it("a new place has a tune of its own, and two close together are one arrival", () => {
+    let now = 100;
+    const struck: { what: string; midi: number; vel: number }[] = [];
+    const v = { get now() { return now; }, strike: (what: string, midi: number, vel: number) => struck.push({ what, midi, vel }) } as unknown as Voices;
+    const s = createSounds(v, textures.seeded(1));
+    const come = () => {
+      struck.length = 0;
+      s.play({ k: "place", first: true });
+      return struck.map((n) => n.midi);
+    };
+    const one = come();
+    now += 60;
+    const two = come();
+    expect(two).not.toEqual(one);
+    now += 4;
+    const three = come();
+    expect(three.length).toBeLessThan(two.length / 2);
+    expect(struck.every((n) => n.vel < 0.3)).toBe(true);
+    // Whatever way it goes, it stays on the five notes.
+    for (let i = 0; i < 6; i++) {
+      now += 60;
+      for (const n of come()) expect(FIVE).toContain((n - HOME + 60) % 12);
+    }
+  });
+
+  it("no lip lands twice running at the same pace", () => {
+    const cuts: { what: string; rate: number }[] = [];
+    const v = { now: 100, strike: () => {}, tape: () => {}, tone: () => {}, cut: (what: string, o: { rate: number }) => cuts.push({ what, rate: o.rate }) > 0 } as unknown as Voices;
+    const s = createSounds(v, textures.seeded(1));
+    for (let i = 0; i < 60; i++) s.play({ k: "boom", size: 0.3, away: 20, pan: 0, crack: 0.4 });
+    expect(new Set(cuts.map((q) => q.what)).size).toBe(2);
+    cuts.forEach((q, i) => {
+      if (i > 0 && q.what === cuts[i - 1].what) expect(Math.abs(Math.log2(q.rate / cuts[i - 1].rate)), String(i)).toBeGreaterThan(0.03);
+    });
+  });
+
+  it("the light comes on once when the lip opens and shuts on him", () => {
+    let now = 100;
+    let struck = 0;
+    let air = 0;
+    const v = { get now() { return now; }, strike: () => struck++, tape: () => air++, cut: () => true, tone: () => {} } as unknown as Voices;
+    const s = createSounds(v, textures.seeded(1));
+    const out = (seconds: number, later: number) => {
+      now += later;
+      struck = air = 0;
+      createPhrase()
+        .sing([{ k: "barrel-out", seconds }], [])
+        .forEach((q) => s.play(q));
+      expect(air).toBeGreaterThan(0);
+      return struck;
+    };
+    const tune = out(2.8, 0);
+    expect(tune).toBeGreaterThan(6);
+    // A quarter of a second behind the lip, half a second later: air. A real one so soon is another matter, and so is a glance a minute later.
+    expect(out(0.26, 0.5)).toBe(0);
+    expect(out(2.9, 2.9)).toBeGreaterThan(6);
+    expect(out(0.26, 60)).toBeGreaterThan(3);
   });
 });
 

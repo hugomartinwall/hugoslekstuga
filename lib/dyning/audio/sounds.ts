@@ -16,6 +16,18 @@ import type { Bus, Voices } from "./voices";
 /** D above the kalimba's middle: where the ride's phrase begins. */
 const HIGH = 74;
 
+/** How the tune for a new place goes on, the next one each time: four ways up the same five notes, and one of them comes down again. */
+const ARRIVALS: readonly (readonly number[])[] = [
+  [74, 76, 81, 86],
+  [76, 81, 78, 83],
+  [74, 81, 78, 86],
+  [83, 81, 78, 74],
+];
+/** Two places closer together than this, s, are one arrival: only the end of it is played for the second. */
+const AGAIN_S = 14;
+/** The lip opens and shuts on him: a glance behind it so soon after a barrel, s, is air and no second tune. */
+const GLANCE_S = 3;
+
 export type Sounds = { play(s: Sound): void };
 
 export function createSounds(v: Voices, rand: () => number): Sounds {
@@ -23,6 +35,13 @@ export function createSounds(v: Voices, rand: () => number): Sounds {
   let counted = -1;
   /** Notes sit a little to either side in turn, so a run of them has room. */
   let side = 1;
+  /** How many new places there have been, and when the last one was, s. */
+  let arrivals = 0;
+  let arrived = -AGAIN_S;
+  /** When he last came out of a barrel, s. */
+  let opened = -GLANCE_S;
+  /** A lip lands quicker and slower in turn. */
+  let quick = 0;
   const swing = (wide: number): number => (side = -side) * wide;
 
   /** A run of struck notes: `gap` s apart, each a little softer or louder than the last. */
@@ -42,8 +61,14 @@ export function createSounds(v: Voices, rand: () => number): Sounds {
   function boom(size: number, away: number, pan: number, crack: number): void {
     // What distance does to a blow: the edge goes first, then the punch, and the floor of it is left.
     const near = Math.exp(-away / 60);
-    // The bigger, the longer it takes to come down.
-    const real = size > 0.12 && v.cut("splash-6", { vol: Math.min(1.1, 1.5 * size * (0.35 + 0.65 * near)), rate: 1.2 - 0.38 * size, hz: 700 + 9000 * near * near, pan: pan * 0.8, bus: "outside" });
+    // The bigger, the longer it takes to come down. It is one recording, and on a wave it comes down every other second: so
+    // never twice running at the same pace, and a small one is as often as not a smaller splash, slowed.
+    quick = 1 - quick;
+    const pace = 0.86 + 0.15 * quick + 0.12 * rand();
+    const small = size < 0.4 && rand() < 0.5;
+    const how = { hz: 700 + 9000 * near * near, pan: pan * 0.8, bus: "outside" as const };
+    const vol = Math.min(1.1, 1.5 * size * (0.35 + 0.65 * near));
+    const real = size > 0.12 && (small ? v.cut("splash-5", { ...how, vol: 1.6 * vol, rate: 0.8 * pace }) : v.cut("splash-6", { ...how, vol, rate: (1.2 - 0.38 * size) * pace }));
     const body = real ? 0.55 : 1;
     // The slap of the lip on flat water, over before you have heard it.
     if (crack * size > 0.06) {
@@ -94,9 +119,13 @@ export function createSounds(v: Voices, rand: () => number): Sounds {
         return;
       case "barrel-out": {
         // A door thrown open: the air first, then the light.
-        v.cut("whoosh-2", { vol: 0.8 + 0.4 * s.size, rate: 1.1 });
-        v.tape("hiss", { vol: 0.55 + 0.35 * s.size, dur: 0.7, rise: 0.11, hz: [480, 6200], q: 0.6 });
-        v.tape("churn", { vol: 1 + 0.6 * s.size, dur: 0.9, rise: 0.05, hz: [300, 1900], q: 0.5 });
+        const glance = s.size < 0.45 && v.now - opened < GLANCE_S;
+        const door = glance ? 0.5 : 1;
+        opened = v.now;
+        v.cut("whoosh-2", { vol: door * (0.8 + 0.4 * s.size), rate: glance ? 1.35 : 1.1 });
+        v.tape("hiss", { vol: door * (0.55 + 0.35 * s.size), dur: 0.7, rise: 0.11, hz: [480, 6200], q: 0.6 });
+        v.tape("churn", { vol: door * (1 + 0.6 * s.size), dur: 0.9, rise: 0.05, hz: [300, 1900], q: 0.5 });
+        if (glance) return;
         const steps = [5, 7, 9, 10, 12, 14].slice(0, 3 + Math.round(3 * s.size));
         run(
           "glass",
@@ -237,8 +266,17 @@ export function createSounds(v: Voices, rand: () => number): Sounds {
           run("kalimba", [69, 74], 0.16, 0.2, 0.15);
           return;
         }
-        run("tongue", [50, 57, 62], 0.4, 0.44, 0.15);
-        run("kalimba", [74, 76, 81, 86], 0.3, 0.36, 0.17, 0.42);
+        // The first time he runs along the quay there is a new name every four seconds: a tune for each would be all he heard.
+        {
+          const soon = v.now - arrived < AGAIN_S;
+          const way = ARRIVALS[arrivals++ % ARRIVALS.length];
+          arrived = v.now;
+          if (soon) run("kalimba", way.slice(1), 0.2, 0.24, 0.15);
+          else {
+            run("tongue", [50, 57, 62], 0.32, 0.36, 0.15);
+            run("kalimba", way, 0.27, 0.32, 0.17, 0.42);
+          }
+        }
         return;
       case "whale": {
         const near = s.near ?? 0.6;

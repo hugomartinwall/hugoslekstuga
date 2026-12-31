@@ -26,19 +26,22 @@
  *
  * Nothing here is set, it is eased: a level that jumps is a click, and one
  * that steps sixty times a second is a buzz.
+ *
+ * What belongs to the land (rooms, a town, a loudspeaker) is not here: that
+ * is ground.ts, made beside this the first time there is land to hear.
  */
 import type { Hearing } from "./hear";
-import type { RecordName } from "./library";
+import type { RecordName, SeaName } from "./library";
 import { LOOPS } from "./recordings";
 import type { Tape } from "./textures";
 import { coarse, type Bus, type TapeName } from "./voices";
 
 /** The faders. A bench may pull all but one down to hear it alone. */
-export type Fader = "sea" | "ride" | "wind" | "island" | "under" | "music" | "fx" | "ui";
+export type Fader = "sea" | "ride" | "wind" | "island" | "under" | "music" | "fx" | "ui" | "radio";
 export type Levels = Record<Fader, number>;
 
 /** The mix. Turn these, not the numbers in the wiring. */
-export const LEVELS: Levels = { sea: 1, ride: 1, wind: 1, island: 1, under: 1, music: 0.36, fx: 0.62, ui: 0.42 };
+export const LEVELS: Levels = { sea: 1, ride: 1, wind: 1, island: 1, under: 1, music: 0.36, fx: 0.62, ui: 0.42, radio: 0.5 };
 
 /** The loudest sample that can leave: a little under -3 dB of full scale, whatever happens at once. */
 export const CEILING = 0.7;
@@ -46,7 +49,7 @@ export const CEILING = 0.7;
 const FREE = 0.5;
 
 /** One parameter that is eased towards where it should be, and left alone while it is there. */
-class Knob {
+export class Knob {
   private last = Number.NaN;
   constructor(
     private readonly p: AudioParam,
@@ -64,12 +67,17 @@ class Knob {
 }
 
 export type Graph = {
-  /** Where the one-shots go. */
+  /** Where the one-shots go. What comes in at "radio" is heard once ground.ts has given it a loudspeaker. */
   readonly buses: Record<Bus, AudioNode>;
+  /** Over the water: everything a head under it hears dully. And the open world, which a wave shuts out. */
+  readonly above: AudioNode;
+  readonly world: AudioNode;
   /** A loop or an echo is made: put it to work. */
   begin(name: TapeName, buffer: AudioBuffer): void;
   /** A recording has come: over the next seconds it takes the place of what was worked out. */
   record(name: RecordName, buffer: AudioBuffer): void;
+  /** Its room is wanted for something else: what was worked out comes up again under it, and then it is gone. */
+  forget(name: RecordName): void;
   /** Turn everything towards this. */
   set(h: Hearing, now: number): void;
   volume(v: number, now: number, tau: number): void;
@@ -78,8 +86,9 @@ export type Graph = {
   end(): void;
 };
 
-/** How long a recording takes to come in, s. */
+/** How long a recording takes to come in, and to go again, s. */
 const COMES_IN = 2.6;
+const GOES_OUT = 1.2;
 
 /** The ceiling's curve: straight through up to FREE, then rounding off, and never past CEILING. */
 export function ceilingCurve(n = 4097): Float32Array<ArrayBuffer> {
@@ -171,6 +180,8 @@ export function createGraph(ctx: BaseAudioContext, levels: Levels, rand: () => n
 
   // ── The one-shots and the music ────────────────────────────────────
   const wet = gain(1, above, bay);
+  const land = gain(1, above);
+  const radio = gain(0.6);
   const musicOut = gain(0, above, bay);
   const shade = filter("lowpass", 5200, 0.5, musicOut);
 
@@ -258,9 +269,36 @@ export function createGraph(ctx: BaseAudioContext, levels: Levels, rand: () => n
   }
 
   /** How far each recording has come in, 0..1. */
-  const come: Record<RecordName, number> = { shore: 0, roar: 0, hiss: 0, day: 0, night: 0, wind: 0, brook: 0, calls: 0 };
-  /** The ones on their way in: what each turns up, and what it turns down. */
-  const coming: { name: RecordName; at: number; turn: ((rise: number, now: number) => void)[] }[] = [];
+  const come: Record<SeaName, number> = { shore: 0, roar: 0, hiss: 0, day: 0, night: 0, wind: 0, brook: 0, calls: 0 };
+  type Turn = (rise: number, now: number) => void;
+  /** The ones on their way in or out: what each turns up, and what it turns down. */
+  const coming: { name: SeaName; at: number; way: 1 | -1; turn: Turn[] }[] = [];
+  /** What was made for each when it came, and goes with it. */
+  const reels = new Map<SeaName, { nodes: AudioNode[]; plays: AudioScheduledSourceNode[]; turn: Turn[] }>();
+  const isSea = (name: RecordName): name is SeaName => name in come;
+  function drop(name: SeaName): void {
+    const r = reels.get(name);
+    reels.delete(name);
+    const i = coming.findIndex((c) => c.name === name);
+    if (i >= 0) coming.splice(i, 1);
+    come[name] = 0;
+    if (!r) return;
+    for (const s of r.plays) {
+      s.stop();
+      sources.splice(sources.indexOf(s), 1);
+    }
+    for (const n of r.nodes) {
+      n.disconnect();
+      all.splice(all.indexOf(n), 1);
+    }
+    if (name === "shore") bed = null;
+    if (name === "roar") realRushRate = null;
+    if (name === "hiss") close = null;
+    if (name === "wind") realWindRate = null;
+    if (name === "day") day = null;
+    if (name === "night") crickets = null;
+    if (name === "brook") brook = null;
+  }
   /** `real` comes up under `made` until only `keep` of that is left. `match` makes the one as loud as the other, and all the way there is as much water as there was. */
   function takeOver(real: GainNode, match: number, made: GainNode, keep: number): (rise: number, now: number) => void {
     const up = new Knob(real.gain, 0.09);
@@ -342,7 +380,9 @@ export function createGraph(ctx: BaseAudioContext, levels: Levels, rand: () => n
   };
 
   return {
-    buses: { music: shade, fx: above, wet, nature: world, outside: world, deep: out, ui: out },
+    buses: { music: shade, fx: above, wet, nature: world, outside: world, deep: out, ui: out, land, radio },
+    above,
+    world,
 
     begin(name, buffer) {
       switch (name) {
@@ -381,7 +421,12 @@ export function createGraph(ctx: BaseAudioContext, levels: Levels, rand: () => n
     },
 
     record(name, buffer) {
-      const turn: ((rise: number, now: number) => void)[] = [];
+      if (!isSea(name)) return;
+      // It has been here before, and is not quite gone.
+      drop(name);
+      const nodes = all.length;
+      const plays = sources.length;
+      const turn: Turn[] = [];
       switch (name) {
         case "shore": {
           const g = gain(0, world);
@@ -439,7 +484,16 @@ export function createGraph(ctx: BaseAudioContext, levels: Levels, rand: () => n
         case "calls":
           break;
       }
-      coming.push({ name, at: 0, turn });
+      reels.set(name, { nodes: all.slice(nodes), plays: sources.slice(plays), turn });
+      coming.push({ name, at: 0, way: 1, turn });
+    },
+
+    forget(name) {
+      if (!isSea(name)) return;
+      const r = reels.get(name);
+      const c = coming.find((q) => q.name === name);
+      if (c) c.way = -1;
+      else if (r) coming.push({ name, at: 1, way: -1, turn: r.turn });
     },
 
     set(h, now) {
@@ -450,7 +504,12 @@ export function createGraph(ctx: BaseAudioContext, levels: Levels, rand: () => n
       was = now;
       for (let i = coming.length - 1; i >= 0; i--) {
         const c = coming[i];
-        c.at = Math.min(1, c.at + since / COMES_IN);
+        c.at = Math.min(1, c.at + (c.way * since) / (c.way > 0 ? COMES_IN : GOES_OUT));
+        if (c.at <= 0) {
+          for (const t of c.turn) t(0, now);
+          drop(c.name);
+          continue;
+        }
         come[c.name] = Math.sin((c.at * Math.PI) / 2);
         for (const t of c.turn) t(come[c.name], now);
         if (c.at === 1) coming.splice(i, 1);
@@ -551,6 +610,8 @@ export function createGraph(ctx: BaseAudioContext, levels: Levels, rand: () => n
       for (const n of all) n.disconnect();
       sources.length = 0;
       all.length = 0;
+      reels.clear();
+      coming.length = 0;
     },
   };
 }

@@ -12,7 +12,7 @@
 import type { Frame } from "../types";
 import { smooth01 } from "../sea/sea";
 import { PLACES } from "../content/places";
-import { createPlaces, makeFarSurf, makeShore, type Places } from "./places";
+import { makeFarSurf, makeShore, readPlaces, type Places } from "./places";
 import type { World } from "../sea/field";
 
 export type Hearing = {
@@ -68,6 +68,8 @@ export type Hearing = {
   hush: number;
   /** How much the land answers. */
   echo: number;
+  /** How far off the nearest land is, m: 0 on it, 2000 where nobody knows. */
+  landAway: number;
   // ── The island ──
   leaves: number;
   insects: number;
@@ -128,6 +130,7 @@ export function makeHearing(): Hearing {
     under: 0,
     hush: 0,
     echo: 0,
+    landAway: 2000,
     leaves: 0,
     insects: 0,
     falls: 0,
@@ -207,11 +210,31 @@ export type Ear = {
   hear(f: Frame, out: Hearing): Hearing;
   /** The game has stopped sending frames (a pause): the ride lies down, the sea goes on without it. */
   rest(dt: number, out: Hearing): Hearing;
+  /** What the map of the sea says about surf and shores: null until there is one. */
+  readonly places: Places | null;
+  /** Read a little more of that map, for at most `ms`. Whatever is left of it when the first frame comes is read then. */
+  prepare(ms: number): void;
 };
 
 /** `world` may come late or never: without it there is no far surf and no shore, and the rest is as it was. */
 export function createEar(world: () => World | null): Ear {
   let places: Places | null = null;
+  let reading: Generator<void, Places> | null = null;
+  function prepare(ms: number): void {
+    if (places) return;
+    const w = reading ? null : world();
+    if (w) reading = readPlaces(w);
+    if (!reading) return;
+    const from = performance.now();
+    do {
+      const step = reading.next();
+      if (step.done) {
+        places = step.value;
+        reading = null;
+        return;
+      }
+    } while (performance.now() - from < ms);
+  }
   const surf = makeFarSurf();
   const shore = makeShore();
 
@@ -253,11 +276,13 @@ export function createEar(world: () => World | null): Ear {
   let owed = 1;
 
   return {
+    get places() {
+      return places;
+    },
+    prepare,
+
     hear(f, out) {
-      if (!places) {
-        const w = world();
-        if (w) places = createPlaces(w);
-      }
+      prepare(Infinity);
       const dt = num(f.dt, 0, 0.1, 0.016);
       const t = num(f.time, 0, 1e9);
       idle = 0;
@@ -462,7 +487,8 @@ export function createEar(world: () => World | null): Ear {
 
       // ── The island ──
       const night = nightOf(f.day);
-      const close = 1 - smooth01(40, 520, places ? shore.away : 2000);
+      out.landAway = places ? shore.away : 2000;
+      const close = 1 - smooth01(40, 520, out.landAway);
       out.night = night;
       out.landPan = (shore.toX * east + shore.toZ * south) * 0.75;
       out.leaves = (1 - smooth01(25, 230, places ? shore.away : 2000)) * (0.12 + 0.88 * Math.pow(gust, 1.6));
