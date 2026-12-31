@@ -4,7 +4,7 @@ import SoundKey from "./SoundKey";
 /** The top of every page of the house. `at` is the page it stands on. */
 export default function Bar({ at }: { at: "home" | "about" | "hall" | "lost" }) {
   return (
-    <header className="bar">
+    <header className="bar" data-ground={at === "about" || at === "hall" || undefined}>
       {at === "home" ? null : (
         <Link className="home" href="/">
           Hugos Lekstuga
