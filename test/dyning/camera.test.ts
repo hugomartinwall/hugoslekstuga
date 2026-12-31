@@ -80,9 +80,9 @@ describe("the camera", () => {
     for (let k = 0; k < 7; k++) {
       const state = createGameState(sea, SOLIDS, createStore(null), { time: STATE.opening + k * 1.9, at: place });
       const rig = createRig();
-      rig.arrive(3.4);
+      rig.arrive(4.2);
       let deep = 0;
-      for (let i = 0; i < 3.6 * 60; i++) {
+      for (let i = 0; i < 4.4 * 60; i++) {
         state.step({ steer: 0, lean: 0, crouch: false }, 1 / 60);
         if (state.rider.mode === "fall") break;
         rig.update({ rider: state.rider, p: state.look().pos, sea, time: state.time, dt: 1 / 60, aspect: 16 / 9, calm: false, rumble: 0 });
@@ -103,7 +103,7 @@ describe("the camera", () => {
       rig.update({ rider: state.rider, p, sea, time: state.time, dt: 1 / 60, aspect: 16 / 9, calm: false, rumble: 0 });
       return Math.hypot(rig.pos[0] - p[0], rig.pos[1] - p[1], rig.pos[2] - p[2]);
     };
-    rig.arrive(3.4);
+    rig.arrive(4.2);
     expect(see()).toBeGreaterThan(50);
     rig.cut();
     expect(see()).toBeLessThan(20);

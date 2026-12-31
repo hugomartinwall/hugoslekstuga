@@ -428,7 +428,7 @@ export async function createDyning(root: HTMLElement, canvas: HTMLCanvasElement,
     });
 
     // ---------------------------------------------------------------- ready
-    if (!calm()) rig.arrive(3.4);
+    if (!calm()) rig.arrive(4.2);
     look(0);
     await s.warm(frame);
     if (left()) throw new Error("dyning: gone");

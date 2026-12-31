@@ -59,6 +59,9 @@ export function fovFor(base: number, aspect: number): number {
   return (Math.atan(Math.tan((base * Math.PI) / 360) * lean) * 360) / Math.PI;
 }
 
+/** What the first look goes to: the mountain over the town, x and z in m. */
+const ISLAND = [-90, -330] as const;
+
 export function createRig(): Rig {
   const pos: V3 = [0, 3, 8];
   const forward: V3 = [0, 0, -1];
@@ -305,11 +308,18 @@ export function createRig(): Rig {
         const far = 1 - s;
         // Over the wave, however high it is: the last of the way down goes past its crest, and not through it.
         const hy = 26 * far * far + 4 * far + 0.9 * H * (far / 0.2) * Math.exp(1 - far / 0.2);
-        pos[0] = mix(pos[0], p[0] - hx * 62 - hz * 26, far);
-        pos[2] = mix(pos[2], p[2] - hz * 62 + hx * 26, far);
+        // The first thing one sees is the island with him in front of it. From there it swings round to the way he looks.
+        const ahead = Math.atan2(hz, hx);
+        let turn = Math.atan2(ISLAND[1] - p[2], ISLAND[0] - p[0]) - ahead;
+        turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+        const to = ahead + turn * (1 - x * x * (3 - 2 * x));
+        const vx = Math.cos(to);
+        const vz = Math.sin(to);
+        pos[0] = mix(pos[0], p[0] - vx * 62 - vz * 14, far);
+        pos[2] = mix(pos[2], p[2] - vz * 62 + vx * 14, far);
         pos[1] += hy;
         dir[0] = p[0] + hx * 30 * s - pos[0];
-        dir[1] = p[1] + 1 + 5 * far - pos[1];
+        dir[1] = p[1] + 1 + 5 * far + 15 * far * far - pos[1];
         dir[2] = p[2] + hz * 30 * s - pos[2];
         norm(dir);
         for (let i = 0; i < 3; i++) forward[i] = mix(forward[i], dir[i], far);
