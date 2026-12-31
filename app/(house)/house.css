@@ -453,8 +453,9 @@ html[data-live] .scene:not([data-here]) .caption {
   margin-top: 1rem;
 }
 
+/* two short lines, so that in a small window they stop before the cellar */
 .scene-first .caption {
-  max-width: 24rem;
+  max-width: 22rem;
 }
 
 /* the lift: a small drawing of the house, to go to a storey */
