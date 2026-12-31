@@ -282,10 +282,11 @@ THIN = [(0.0, 1.04), (0.52, 0.96), (0.88, 0.62), (1.0, 0.14), (0.95, -0.05)]
 LINE = [(0.0, 1.0), (0.66, 0.86), (1.0, 0.24), (0.95, -0.05)]
 
 
-def snow(x0, x1, z0, z1, y, h, step=0.075, over=0.012, seed=None, left=True, right=True, bite=(), prof=DEEP):
+def snow(x0, x1, z0, z1, y, h, step=0.075, over=0.012, seed=None, left=True, right=True, bite=(), prof=DEEP, lie=lambda x: 0.0, heap=0.0):
     """Snow lying on a ledge: thick at the wall, rolled over the front edge,
     rounded at the ends. bite: (x, width) where a piece has slid off. prof:
-    how it rolls over, fewer points for a narrow ledge."""
+    how it rolls over, fewer points for a narrow ledge. lie: how much higher
+    the ledge is at x, for a gable. heap: how much thicker it lies at x = 0."""
     seed = R.random() * 50 if seed is None else seed
     r = min(max(h * 1.25, 0.03), (x1 - x0) * 0.48)
     turn = (0, 0.06, 0.24, 0.56, 1.0) if prof is DEEP else (0, 0.10, 0.42, 1.0)
@@ -297,12 +298,12 @@ def snow(x0, x1, z0, z1, y, h, step=0.075, over=0.012, seed=None, left=True, rig
     for x in xs:
         d = min((x - x0) if left else 9, (x1 - x) if right else 9)
         end = math.sqrt(max(0.0, 1 - (1 - min(1, d / r)) ** 2))
-        k = (0.86 + 0.24 * noise1(x * 2.2, seed)) * (0.12 + 0.88 * end)
+        k = (0.86 + 0.24 * noise1(x * 2.2, seed)) * (0.12 + 0.88 * end) * (1 + heap * math.exp(-((x / 0.17) ** 2)))
         for bx, bw in bite:
             k *= 1 - 0.93 * math.exp(-(((x - bx) / bw) ** 4))
         reach = (z1 + over * (0.6 + 0.7 * noise1(x * 3.1, seed + 9)) - z0) * (0.90 + 0.10 * end)
         for a, b in prof:
-            v.append((x, y + h * b * k, z0 + reach * a))
+            v.append((x, y + lie(x) + h * b * k, z0 + reach * a))
     c = len(prof)
     f = [(i * c + j, i * c + j + 1, (i + 1) * c + j + 1, (i + 1) * c + j) for i in range(nu) for j in range(c - 1)]
     M.mesh(v, f, "snow", smooth=True)
@@ -603,6 +604,14 @@ def hinge_edge(leaf):
         M.mesh(q if turn < 0 else q[::-1], [(0, 1, 2, 3)], mat, tint=t)
 
 
+def seam(leaf):
+    """A dark lip on the left leaf, behind the gap to its mate. The gap is
+    thinner than a pixel, and the lit room behind it would glitter through."""
+    x1, y0, y1 = LEAF[leaf][1:4]
+    with own_dice():
+        flat([(x1 - 0.004, y0), (x1 + 0.004, y0), (x1 + 0.004, y1), (x1 - 0.004, y1)], -0.004, "black_gloss")
+
+
 def white_edge(leaf):
     """Skirting, corner board, top moulding and hinges, the same on both."""
     x0, x1, y0, y1, hx, turn = LEAF[leaf]
@@ -618,6 +627,7 @@ with outside("workshop_l"):
     hole = (DOOR_X - 0.49, DOOR_X + 0.49, 0.30, DOOR_Y + DOOR_H + 0.02)
     boardwall(x0 + 0.09, x1 - 0.002, y0, y1, [hole], "falu_red", tone_red, marks=(0.42, 0.80))
     white_edge("workshop_l")
+    seam("workshop_l")
     skirt = [(0, y0), (0.024, y0), (0.024, 0.335), (0.043, 0.345), (0.043, 0.358), (0.0, 0.385)]
     run_x(skirt, x0 + 0.145, DOOR_X - 0.60, WHITE, tint="#e9e4da")
     run_x(skirt, DOOR_X + 0.60, x1 - 0.002, WHITE, tint="#e9e4da")
@@ -892,8 +902,11 @@ with outside("workshop_r"):
             with M.at((0, g1 + 0.004, 0), (0, 0, -sx * ang)):
                 a, b = (0, L) if sx > 0 else (-L, 0)
                 run_x([(0, -0.012), (0.042, -0.012), (0.066, 0.006), (0.066, 0.020), (0, 0.030)], a, b, WHITE)
-                snow(a, b, 0.0, 0.064, 0.020, 0.068, step=0.09, seed=31 + sx, left=sx < 0, right=sx > 0, bite=[(0.62, 0.085)] if sx > 0 else [])
-        snow(-0.20, 0.21, 0.0, 0.066, g1 - 0.006, 0.104, seed=12, step=0.05)       # where the two drifts meet
+        # one drift over both slopes, thickest on the ridge: two that meet
+        # show a scar there, in the middle of the whole front
+        e = L * math.cos(math.radians(ang))
+        with own_dice(then=6):
+            snow(-e, e, 0.0, 0.066, g1 + 0.023, 0.068, step=0.09, seed=32, bite=[(0.61, 0.085)], heap=0.40, lie=lambda x: -(g1 - g0) / gw * math.hypot(x, 0.03))
         run_x([(0, -H - 0.052), (0.070, -H - 0.052), (0.078, -H - 0.040), (0.078, -H - 0.020), (0, -H + 0.004)], -W - 0.14, W + 0.14, WHITE)
 
         # ---- the flower box: spruce, rowan berries, snow, and someone looking out
@@ -1166,6 +1179,7 @@ with outside("surf_l"):
     lapwall(x0 + 0.10, x1 - 0.002, BAND1, FRIEZE + 0.12, holes, "ochre", tone_ochre)
     wave_band(x0, x1 - 0.002, lambda x, y: (0.97, 0.97, 0.97))
     hinge_edge("surf_l")
+    seam("surf_l")
     flat([(x0, FRIEZE - 0.012), (x0 + 0.104, FRIEZE - 0.012), (x0 + 0.104, FRIEZE + 0.106), (x0, FRIEZE + 0.106)], 0.003, "ochre", tint=0.9)      # behind the outermost scallop
     snow(x0 + 0.225, x1 - 0.145, 0.0, 0.050, BAND1 + 0.026, 0.042, step=0.13, over=0.005, seed=91, bite=[(-1.02, 0.12)], prof=LINE)
     pilaster(x0, x0 + 0.20)

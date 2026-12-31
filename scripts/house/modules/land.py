@@ -376,7 +376,7 @@ def dune(i):
     def y(x):
         x = np.asarray(x, float)
         p = (x / 4.3 + i * 0.37 + 0.10 * noise(x * 0.3, i * 2.0, 73)) % 1.0
-        k = (i + 0.5) / 5.6 + 0.30 * (p - 0.5) * smooth(1.0, 0.94, p)
+        k = (i + 0.5) / 5.6 + 0.30 * np.where(p < 0.78, p / 0.78 - 0.5, 0.5 - smooth(0.78, 1.0, p))
         return top(x) * (1 - k) + low(x) * k + 0.008 * noise(x * 1.5, i, 74)
     return y
 
@@ -420,8 +420,8 @@ def varves(n=10):
         def edge(x, k=k, i=i):
             return top(x) * (1 - k) + low(x) * k + (0.010 * noise(x * 1.7, i * 3.3, 71) + 0.006 * noise(x * 4.1, i * 1.7, 72)) * (i < 2 * n - 1)
         winter = i % 2
-        cols = ("#8f9a9d", "#7e8b91", "#98a19f") if winter else ("#c4c7bc", "#d0cfbf", "#b7beb8")
-        yield f"clay{i}", edge, "plaster", shade(*cols, var=0.05, seed=10 + i), r.uniform(0.0, 0.012) if winter else r.uniform(-0.024, -0.012)
+        cols = ("#958d80", "#887f73", "#a0988a") if winter else ("#c8bfab", "#d2c8b2", "#bbb29f")
+        yield f"clay{i}", edge, "plaster", shade(*cols, var=0.05, seed=10 + i), r.uniform(0.0, 0.003) if winter else r.uniform(-0.013, -0.009)
 
 
 BEDS += [
@@ -1154,7 +1154,7 @@ def mascot():
             flat[1].append((n, n + 1, n + 2, n + 3))
         M.mesh(*flat, "land_rock", tint="#c9b48e")
         # bone turned to stone: umber, here greyer, there rusty where iron got in
-        tone = {"b": ("#a68663", 0.040), "h": ("#cdb087", 0.052), "s": ("#7c614b", 0.030), "w": ("#fff2d4", 0.020)}
+        tone = {"b": ("#bb9871", 0.040), "h": ("#dcc098", 0.052), "s": ("#8c6e55", 0.030), "w": ("#fff6dc", 0.020)}
         pupils = {(3, 5), (4, 5), (3, 9), (4, 9)}
         bone = lambda r, c: at(r, c) in "bhs" or (r, c) in pupils
         vs, fs, ts = [], [], []
@@ -1166,7 +1166,7 @@ def mascot():
                     continue
                 col, h = tone[k]
                 if (r, c) in pupils:
-                    col, h = "#46352a", 0.030
+                    col, h = "#3c2d24", 0.030
                 h *= rg.uniform(0.86, 1.12)
                 e = 0.010 if k != "w" else 0.004
                 j = [rg.uniform(-0.003, 0.003) for _ in range(8)]
@@ -1483,15 +1483,31 @@ def mole():
 
 
 def molehill():
-    """What the neighbours see of him."""
+    """What the neighbours see of him: this morning's earth on top of the snow."""
     x, z = HILL
-    y = Y(x, z)
-    for i in range(34):
-        a, q = R.random() * 6.283, R.random() ** 0.7
-        h = 0.17 * (1 - q**1.6)
-        r = R.uniform(0.028, 0.060) * (1.1 - 0.5 * q)
-        with M.at((x + math.cos(a) * q * 0.30, y + h - 0.02, z + math.sin(a) * q * 0.22), (R.uniform(-60, 60), R.uniform(0, 360), 0)):
-            M.lathe([(0, -0.7 * r), (0.8 * r, -0.35 * r), (r * R.uniform(0.85, 1.1), 0.1 * r), (0.6 * r, 0.6 * r), (0, 0.72 * r)], (0, 0, 0), "land_soil", seg=6, tint=R.choice(("#7b6350", "#6a5444", "#8c725c")))
+    dark = ("#7b6350", "#6a5444", "#8c725c")
+
+    def spot(a, q):  # q 0..1 on the heap, more is beside it
+        px, pz = x + math.cos(a) * q * 0.27, z + math.sin(a) * q * 0.21
+        up = max(0.0, 1 - q**1.7)
+        return px, Y(px, pz) + 0.165 * up + 0.030 * mnoise((px * 11, pz * 11, 2)) * min(1, up * 3), pz
+
+    seg, vs, ts = 18, [], []
+    for q in (1.16, 0.98, 0.80, 0.60, 0.38, 0.17):
+        for j in range(seg):
+            px, py, pz = spot(6.2832 * (j + 0.5 * (q < 0.9)) / seg, q * (1 + 0.10 * math.sin(j * 2.1)))
+            vs.append((px, py - (0.03 if q > 1.1 else 0), pz))
+            ts.append(tuple(np.array(srgb(dark[0])) * (0.95 + 0.35 * mnoise((px * 14, pz * 14, 6)))))
+    vs.append(spot(0, 0))
+    ts.append(srgb(dark[1]))
+    M.mesh(vs, [(k * seg + j, (k + 1) * seg + j, (k + 1) * seg + (j + 1) % seg, k * seg + (j + 1) % seg) for k in range(5) for j in range(seg)] + [(5 * seg + j, len(vs) - 1, 5 * seg + (j + 1) % seg) for j in range(seg)],
+           "land_soil", tint=ts, smooth=True, soft=True, grid=(seg, True), look=(0, 1, 0))
+    for i in range(36):
+        a, q = R.random() * 6.283, R.random() ** 0.7 * 1.02 if i < 26 else R.uniform(1.12, 1.9)
+        r = R.uniform(0.026, 0.056) * (1.1 - 0.5 * min(q, 1.3))
+        px, py, pz = spot(a, q)
+        with M.at((px, py + 0.12 * r, pz), (R.uniform(-60, 60), R.uniform(0, 360), 0)):
+            M.lathe([(0, -0.7 * r), (0.8 * r, -0.35 * r), (r * R.uniform(0.85, 1.1), 0.1 * r), (0.6 * r, 0.6 * r), (0, 0.72 * r)], (0, 0, 0), "land_soil", seg=6, tint=R.choice(dark))
 
 
 HILL = (8.42, 1.72)
@@ -1561,7 +1577,7 @@ def ice_lenses():
                 vs.append((px, py + math.sin(a) * k * h / 2, cz(px, py) - 0.010 + math.cos(a) * (0.010 + 0.026 * k)))
                 air = max(0.0, 1 - abs(j / m - 0.5) * 3.4) * (0.55 + 0.45 * mnoise((px * 9, y, 3))) * k
                 ts.append(tuple(p + (q - p) * air for p, q in zip((0.16, 0.25, 0.31), (0.50, 0.60, 0.66))))
-        M.mesh(vs, [(i * (m + 1) + j, (i + 1) * (m + 1) + j, (i + 1) * (m + 1) + j + 1, i * (m + 1) + j + 1) for i in range(n) for j in range(m)], "white_gloss", tint=ts, smooth=True, soft=True, grid=(m + 1, False))
+        M.mesh(vs, [(i * (m + 1) + j, (i + 1) * (m + 1) + j, (i + 1) * (m + 1) + j + 1, i * (m + 1) + j + 1) for i in range(n) for j in range(m)], "plaster", tint=ts, smooth=True, soft=True, grid=(m + 1, False))
 
 
 # ================================================================ on the snow
@@ -1598,13 +1614,15 @@ def ridge(a, b, w, h, n=None, end=0.06, gaps=0.0):
     up = side.cross(d).normalized()
     n = n or max(3, round(L / 0.16))
     o = R.random() * 90
-    vs, fs, on = [], [], []
+    vs, fs = [], []
+    on = [gaps == 0 or mnoise((i / n * L * 1.7, o, 9)) > gaps - 1 for i in range(n + 1)]
     for i in range(n + 1):
         t = i / n
         q = min(t, 1 - t) * L
         e = math.sqrt(max(0.0, 1 - (1 - q / end) ** 2)) if q < end else 1
+        if not all(on[max(i - 1, 0) : i + 2]):
+            e *= 0.3
         k = h * (0.75 + 0.5 * mnoise((t * L * 2.6, o, 0))) * e
-        on.append(gaps == 0 or mnoise((t * L * 1.7, o, 9)) > gaps - 1)
         ww = w * (0.35 + 0.65 * e) * (1 + 0.2 * mnoise((t * L * 3, o, 4)))
         p = a + (b - a) * t
         vs += [p + side * u * ww + up * v * k for u, v in ((-0.44, -0.42), (-0.42, 0.62), (0.34, 0.74), (0.44, -0.42))]
@@ -1852,7 +1870,7 @@ def snowball(x, y, z, r, squash=0.94, seg=20, rings=12, seed=1.0):
     for i in range(rings + 1):
         f = math.pi * i / rings
         for j in range(seg):
-            a = 6.283 * j / seg
+            a = math.pi + math.tau * j / seg  # the slit is behind it
             d = Vector((math.sin(f) * math.sin(a), -math.cos(f), math.sin(f) * math.cos(a)))
             k = 1 + 0.045 * mnoise(d * 1.6 + Vector((seed, 0, 0))) + 0.022 * mnoise(d * 4.2 + Vector((0, seed, 0)))
             vs.append((x + d.x * r * k, y + d.y * r * k * squash, z + d.z * r * k))
@@ -1861,14 +1879,14 @@ def snowball(x, y, z, r, squash=0.94, seg=20, rings=12, seed=1.0):
             k = (j + 1) % seg
             q = (i * seg + j, i * seg + k, (i + 1) * seg + k, (i + 1) * seg + j)
             fs.append(q[:1] + q[2:] if i == 0 else q[:3] if i == rings - 1 else q)
-    M.mesh(vs, fs, "snow", smooth=True, soft=True)
+    M.mesh(vs, fs, "snow", smooth=True, soft=True, grid=(seg, True))
 
 
 def board_shape(L, W, thick, tint, mat="white_gloss", nu=8, nv=16, rocker=0.05):
     """A surfboard standing on its tail, deck toward us; tint(s, t) with s
     across -1..1 and t from tail to nose 0..1."""
-    vs, ts, fs = [], [], []
     for side in (1, -1):
+        vs, ts, fs = [], [], []
         for j in range(nv + 1):
             t = j / nv
             w = W / 2 * (max(0.0, math.sin(math.pi * (0.10 + 0.90 * t) ** 0.92)) ** 0.62 if 0 < j < nv else 0.10 if j == 0 else 0.0)
@@ -1881,12 +1899,11 @@ def board_shape(L, W, thick, tint, mat="white_gloss", nu=8, nv=16, rocker=0.05):
                 z = rocker * (2.0 * t - 0.8) ** 2 * (1 if t > 0.4 else 0.35)
                 vs.append((s * w, L * t, z + side * h))
                 ts.append(tint_of(tint(s, t) if side > 0 else "#fff3dc"))
-        b = 0 if side > 0 else (nu + 1) * (nv + 1)
         for j in range(nv):
             for i in range(nu):
-                q = (b + j * (nu + 1) + i, b + j * (nu + 1) + i + 1, b + (j + 1) * (nu + 1) + i + 1, b + (j + 1) * (nu + 1) + i)
+                q = (j * (nu + 1) + i, j * (nu + 1) + i + 1, (j + 1) * (nu + 1) + i + 1, (j + 1) * (nu + 1) + i)
                 fs.append(q if side > 0 else q[::-1])
-    M.mesh(vs, fs, mat, tint=ts, smooth=True)
+        M.mesh(vs, fs, mat, tint=ts, smooth=True, grid=(nu + 1, False))
 
 
 def snowman():
@@ -1900,7 +1917,8 @@ def snowman():
     for i in range(9):  # lumps where he stands
         a = R.random() * 6.283
         r = R.uniform(0.04, 0.085)
-        pillow((x + math.cos(a) * 0.40, y + 0.01, z + math.sin(a) * 0.36), r, r * 0.9, r * 0.9, seg=7, power=2)
+        px, pz = x + math.cos(a) * 0.55, z + math.sin(a) * 0.50
+        pillow((px, Y(px, pz) - 0.012, pz), r, r * 0.9, r * 0.8, seg=7, power=2)
     with M.at((hx, hy, hz), (4, -10, -5)):
         coal = "#ffffff"
         for s in (-1, 1):
@@ -1918,7 +1936,7 @@ def snowman():
     green, cream = "#2f7a68", "#fff0d2"
     with M.at((x + 0.030, y + 1.012, z), (5, 0, -5)):
         n = 26
-        P = [(math.sin(math.tau * i / n) * 0.182, 0.012 * math.sin(math.tau * i / n * 2), math.cos(math.tau * i / n) * 0.178) for i in range(n + 1)]
+        P = [(-math.sin(math.tau * i / n) * 0.182, 0.012 * math.sin(math.tau * i / n * 2), -math.cos(math.tau * i / n) * 0.178) for i in range(n + 1)]
         vs, fs, ts = [], [], []
         for i, p in enumerate(P):
             for j in range(7):
@@ -1930,7 +1948,7 @@ def snowman():
             for j in range(7):
                 k = (j + 1) % 7
                 fs.append((i * 7 + j, i * 7 + k, (i + 1) * 7 + k, (i + 1) * 7 + j))
-        M.mesh(vs, fs, "cloth", tint=ts, smooth=True)
+        M.mesh(vs, fs, "cloth", tint=ts, smooth=True, grid=(7, True))
     def belly(px, py):  # how far forward the snow is there
         out = 0.0
         for bx, by, bz, r, q in ((x, y + 0.30, z, 0.375, 0.90), (x + 0.015, y + 0.795, z - 0.005, 0.268, 0.95)):
@@ -2057,7 +2075,7 @@ def bird_table():
                 roof = 0.368 - abs(zz) * 0.675
                 t = 0.112 * e * math.sqrt(max(0, 1 - abs(v) ** 5)) * (1 + 0.25 * mnoise((u * 2, v * 2, 3)))
                 g.append((u * (W / 2 + 0.066), roof - 0.005 + t + 0.018 * (abs(zz) < 0.03) * e, zz))
-        M.mesh(g, [(i * (m + 1) + j, i * (m + 1) + j + 1, (i + 1) * (m + 1) + j + 1, (i + 1) * (m + 1) + j) for i in range(n) for j in range(m)], "snow", smooth=True, soft=True)
+        M.mesh(g, [(i * (m + 1) + j, i * (m + 1) + j + 1, (i + 1) * (m + 1) + j + 1, (i + 1) * (m + 1) + j) for i in range(n) for j in range(m)], "snow", smooth=True, soft=True, grid=(m + 1, False))
         for i in range(26):  # seed
             M.box((0.007, 0.004, 0.005), (R.uniform(-0.18, 0.2), 0.019, R.uniform(-0.12, 0.14)), "plaster", rot=(0, R.uniform(0, 90), 0), tint=R.choice(("#c79a5a", "#4a3a2c", "#e3c080")), bevel=0, skip="b")
         for q in (-0.12, 0.10):  # tallow balls in a net
@@ -2300,7 +2318,10 @@ def overflow(g):
     fs = [(k * (n + 1) + i, (k + 1) * (n + 1) + i, (k + 1) * (n + 1) + i + 1, k * (n + 1) + i + 1) for k in range(len(prof) - 1) for i in range(n)]
     M.mesh(rows, fs, "ice", smooth=True, soft=True)
     for x, d, L, w in drips:
-        top = float(snow_y(np.array([x]), np.array([FRONT]))[0]) - 0.105 - d * 0.55
+        u = abs(x - cx) / 0.50
+        if u > 0.93:
+            continue  # nothing there to hang from
+        top = float(snow_y(np.array([x]), np.array([FRONT]))[0]) + max(-0.105 - d * 0.55, 0.035 - 0.145 * (1 - 0.49 * u**3) - d)
         q = [(0.0, 1.05), (0.12, 1.0), (0.30, 0.78), (0.42, 0.84), (0.62, 0.55), (0.80, 0.36), (1.0, 0.05)]
         dx, dz = g.gauss(0, 0.004), g.uniform(-0.006, 0.004)
         M.tube([(x + dx * t, top - L * t, 2.336 + dz - 0.012 * t) for t, _ in q], [w * k for _, k in q], "ice", seg=6, caps=False)
@@ -2472,6 +2493,9 @@ def lights():
     M.light("lamp", (3.63, 2.07, 1.93), watts=26, color="#ffb765", radius=0.05)
     # the open rooms, on the edge below them
     M.light("lamp", (0, 3.0, 3.2), watts=60, color="#ffb870", kind="AREA", size=(5.4, 1.2), look=(0, 0, 2.0))
+    # and as in any museum, the best find has a lamp of its own
+    x, y, *_ = FINDS["mascot"]
+    M.light("lamp", (x + 0.75, y + 0.95, 3.3), watts=70, color="#ffc98a", radius=0.06, kind="SPOT", look=(x, y - 0.02, 2.3), angle=56)
     # the sea behind the green door
     M.light("aux", (4.6, 3.2, 0.8), watts=25, color="#7fe9e4", radius=0.15)
 
@@ -2514,7 +2538,7 @@ def shells():
         straight_shell(*q)
 
 
-HEAPS += [(HILL[0], HILL[1], 0.34, 0.10), (SNOWMAN[0], SNOWMAN[1], 0.50, 0.05)]
+HEAPS += [(HILL[0], HILL[1], 0.40, 0.045), (SNOWMAN[0], SNOWMAN[1], 0.50, 0.05)]
 WELLS += [(LANTERN[0], LANTERN[1], 0.20, 0.05), (8.15, -0.62, 0.36, 0.14), (-8.36, -0.72, 0.17, 0.04), (7.05, 0.10, 0.55, 0.10), (-5.36, 0.98, 0.17, 0.04)]
 
 # --only snow,ice,fences: just those pieces (or zones), for a quick look
@@ -2526,6 +2550,7 @@ PLAN = (
     ("thin", (roots, fences, birches, swing_tree, weeds)),
 )
 only = set(sys.argv[sys.argv.index("--only") + 1].split(",")) if "--only" in sys.argv else None
+M.indoors = {"mole", "dormouse", "digger", "geode"}
 M.outdoors = {f.__name__ for _, makers in PLAN for f in makers} - {"earth", "mole", "dormouse", "digger", "geode"}
 M.fine = dict(mole=1.7, dormouse=1.8, digger=1.5, snowman=1.5, letterbox=1.5, hare=1.5, lantern=1.4, bird_table=1.4, sledge=1.3, snow_lantern=1.3, mitten=1.6, marble=1.8, toy_car=1.6, rusty_key=1.6,
               wooden_horse=1.6, bottle=1.6, clay_pipe=1.6, comb=1.5, geode=1.4, mascot=1.3, ammonites=1.2, stones=0.7, rubble=0.8, roots=0.5, fences=0.65, birches=0.6, swing_tree=0.8, weeds=0.5, rope_ladder=0.7)

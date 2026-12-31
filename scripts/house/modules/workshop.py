@@ -188,7 +188,8 @@ def bake_as_one():
     """The kit bakes part after part into one picture, and the margin it paints
     round each part runs over narrow pieces of the parts before it: the maker's
     hat had a black stripe that belonged to the rocking chair. So one copy of
-    everything is baked instead, and the margin only goes where nothing is."""
+    everything is baked instead, and the margin only goes where nothing is.
+    (Two copies, if some part is ever marked `moves`.)"""
     kit_bake = M.bake
 
     def bake(**how):
@@ -197,24 +198,30 @@ def bake_as_one():
         def joined():
             if not lay_out():
                 return False
-            bpy.ops.object.select_all(action="DESELECT")
-            for o in (o for o in parts if o["baked"]):
-                twin = o.copy()
-                twin.data = o.data.copy()
-                bpy.context.scene.collection.objects.link(twin)
-                bpy.context.view_layer.objects.active = twin
-                twin.select_set(True)
-                o.hide_render = True
-            bpy.ops.object.join()
-            M.objects = [bpy.context.view_layer.objects.active]
+            whole = []
+            for goes in (False, True):
+                some = [o for o in parts if o["baked"] and bool(o.get("moves")) == goes]
+                if not some:
+                    continue
+                bpy.ops.object.select_all(action="DESELECT")
+                for o in some:
+                    twin = o.copy()
+                    twin.data = o.data.copy()
+                    bpy.context.scene.collection.objects.link(twin)
+                    bpy.context.view_layer.objects.active = twin
+                    twin.select_set(True)
+                    o.hide_render = True
+                bpy.ops.object.join()
+                whole.append(bpy.context.view_layer.objects.active)
+            M.objects = whole
             return True
 
         M._light_uvs = joined
         try:
             kit_bake(**how)
         finally:
-            if M.objects is not parts:
-                bpy.data.objects.remove(M.objects[0])
+            for o in M.objects if M.objects is not parts else ():
+                bpy.data.objects.remove(o)
             M.objects, M._light_uvs = parts, lay_out
             for o in parts:
                 o.hide_render = False
@@ -1132,7 +1139,7 @@ def on_the_bench():
             L = 0.020 if k % 3 == 0 else 0.011
             M.quad((0.0016, L), (0.047 + k * 0.0083, 0.176 - L / 2, z + 0.0035), "black_gloss")
         M.quad((0.100, 0.0014), (0.097, 0.150, z + 0.0035), "black_gloss")
-        M.quad((0.0022, 0.054), (0.113, 0.158, z + 0.0045), "red_gloss")
+        M.quad((0.0022, 0.054), (0.113, 0.158, z + 0.0045), "white_gloss", tint="#c9301c")
         for x, r in ((0.062, 0.018), (0.132, 0.018)):
             M.lathe([(r, 0), (r, 0.010), (r * 0.85, 0.016), (0, 0.017)], (x, 0.072, z), "walnut", rot=(90, 0, 0), seg=14, tint=0.75)
             M.quad((0.002, 0.012), (x + 0.003, 0.080, z + 0.0178), "white_gloss", rot=(0, 0, -20))
@@ -1321,6 +1328,9 @@ def maker():
             M.tube([hand + q * 0.128, hand + q * 0.158], 0.0058, "tin", seg=8)
             L = (tip - hand).length
             M.tube([hand + q * 0.156, hand + q * 0.172, tip - q * 0.004, tip + q * 0.002], [0.0056, 0.0078, 0.0050, 0.0012], "white_gloss", seg=8, tint="#dca03a")
+            # both tried against everything round him: a stroke to and fro keeps
+            # the brush on the wall, and a hand held up this way misses the hat
+            M.anchor("maker_arm", sh, turn=[0.12, 0.142, 0], wave=[0.62, 0.73, 0.28])
 
 
 def sleeve(pts):
@@ -1466,7 +1476,9 @@ def model():
         z = zf + 0.0062
         tiny_window(-2.05 * k, 0.345, 0.050, 0.070, z)
         tiny_window(-2.05 * k, 0.250, 0.050, 0.052, z, lit=True)
-        M.quad((0.036, 0.056), (-0.066, 0.345, z + 0.0008), "black_gloss")  # the next window goes here
+        M.quad((0.036, 0.056), (-0.066, 0.345, z + 0.0008), "black_gloss")  # sawn out: the next window goes here
+        M.quad((0.036, 0.0042), (-0.066, 0.3191, z + 0.0009), "pale_pine", tint=1.15)  # and that is how thick the wall is
+        M.quad((0.0030, 0.0518), (-0.0825, 0.3471, z + 0.0009), "pale_pine", tint=0.42)
         for a, b in (((-0.092, 0.376), (-0.040, 0.376)), ((-0.092, 0.314), (-0.040, 0.314))):
             M.quad((0.052, 0.0012), ((a[0] + b[0]) / 2, a[1], z + 0.0010), "black_gloss", tint=0.9)
         # the wave: five boards sawn out one behind the other, like a theatre
@@ -1668,7 +1680,7 @@ def tool_wall():
             traced([(-0.036, 0.105), (0.036, 0.105), (0.036, -0.030), (0.014, -0.036), (0.014, -0.125), (-0.014, -0.125), (-0.014, -0.036), (-0.036, -0.030)], (0, 0, 0.001), grow=0.006)
             M.tube([(-0.028, -0.026, 0.016), (-0.034, 0.090, 0.016), (-0.026, 0.100, 0.016), (0.026, 0.100, 0.016), (0.034, 0.090, 0.016), (0.028, -0.026, 0.016)], 0.0040, "iron", seg=6)
             M.quad((0.058, 0.0035), (0, -0.026, 0.016), "tin")
-            handle(0.095, 0.0135, (0, -0.030, 0.016), "red_gloss")
+            handle(0.095, 0.0135, (0, -0.030, 0.016), "white_gloss", tint="#c9301c")
         # chisels, narrow to wide, in the rack he made first of all
         with M.at((-0.215, -0.165, 0)):
             M.box((0.36, 0.022, 0.050), (0, 0, 0.026), "pine", bevel=0.004, tint="#b98a5c", skip="k")
@@ -1785,7 +1797,7 @@ def toy_shelf():
                 cut([(0.022, 0.028), (0.052, 0.0), (0.056, 0.030), (0.030, 0.076)], 0.007, (0, 0, 0), "white_gloss", bevel=0.002, tint="#c9301c")
         with M.at((0, 0.098, 0.029)):
             M.lathe([(0.0115, 0), (0.0125, 0.004), (0.009, 0.005)], (0, 0, 0), "brass", rot=(90, 0, 0), seg=12)
-            dot(0.0092, (0, 0, 0.0028), "blue_gloss", rot=(90, 0, 0), seg=10)
+            dot(0.0092, (0, 0, 0.0028), "white_gloss", rot=(90, 0, 0), seg=10, tint="#2c5c9e")
     # rings on a stick, top one missing; a spinning top asleep on its side
     with M.at((0.045, y0, z - 0.004)):
         M.cyl(0.040, 0.012, (0, 0.006, 0), "pine", seg=16, bevel=0.003)
@@ -2562,7 +2574,7 @@ def moose():
     rest is still raw wood with the pattern pencilled on it."""
     paint_, bare = "#cf3a20", "#fbe3bd"
     with M.at((MOOSE[0], 0.004, MOOSE[2]), (-90, MTURN + 14, 0)):
-        for nm, x, y, a in (("news2", -0.18, -0.03, 8), ("news", 0.20, 0.05, -17)):
+        for nm, x, y, a in (("news2", -0.18, -0.03, 8), ("news", 0.20, 0.11, -17)):
             u0, v0, u1, v1 = atlas(nm)
             with M.at((x, y, 0.0 if x < 0 else 0.0012), (0, 0, a)):
                 M.sheet(lambda s, t: ((s - 0.5) * 0.44, (t - 0.5) * 0.56, 0.0006 + 0.012 * abs(2 * s - 1) ** 8 * abs(2 * t - 1) ** 2), 7, 6, "workshop_papers", uv=lambda s, t: (u0 + (u1 - u0) * s, v0 + (v1 - v0) * t))
@@ -2636,12 +2648,13 @@ def moose():
                 M.tube([(0, 0.014, 0), (-0.034, -0.038, 0.012), (0.034, -0.038, 0.012), (0, 0.014, 0)], 0.0013, "cloth", seg=3, tint="#f0e6d0", caps=False)
                 paper("wet", 0.115, (0, -0.074, 0.012), (4, 0, -3), curl=0.006, pin=None)
         M.anchor("moose", (0, MROCK, 0), axis=[round(math.sin(math.radians(MTURN)), 4), 0, round(math.cos(math.radians(MTURN)), 4)], degrees=5)
-    # today's red, and the brush he put down when he had a better idea
-    tin(0.050, 0.092, (1.080, 0.006, 1.390), "t0", paint_, lid=False, turn=-16)
-    with M.at((1.080, 0.105, 1.390), (0, 28, 0)):
+    # today's red, and the brush he put down when he had a better idea; clear
+    # of the rockers and of the train
+    tin(0.050, 0.092, (1.360, 0.006, 1.430), "t0", paint_, lid=False, turn=6)
+    with M.at((1.360, 0.105, 1.430), (0, 28, 0)):
         brush_tool((-0.105, 0.006, 0), (0, 0, -88), 0.175, "#e0b04a", w=0.013, dip=paint_)
     for _ in range(6):
-        blob((1.13 + rnd(-0.13, 0.16), 0.0072, 1.27 + rnd(-0.10, 0.14)), rnd(0.005, 0.014), "white_gloss", tint=paint_, lift=0.001, n=9)
+        blob((1.33 + rnd(-0.13, 0.13), 0.0072, 1.33 + rnd(-0.13, 0.08)), rnd(0.005, 0.014), "white_gloss", tint=paint_, lift=0.001, n=9)
 
 
 DRIP = (0.735, 1.32)
@@ -2711,7 +2724,7 @@ def clock():
         M.anchor("clock", (0, 0, 0.09))
 
 
-MOUSE = -0.525  # just below the mark where the cat was measured
+MOUSE = -0.825  # on the far side of the ruler: the boot bench would hide him
 
 
 def mouse_door():
@@ -2720,7 +2733,7 @@ def mouse_door():
         o, i = arch(0.112, 0.118, 6, 0.004), arch(0.080, 0.100, 6, 0.004)
         plate(o, i, 0.012, (0, 0.002, 0), "white_gloss", tint=CREAM)
         cut(i, 0.002, (0, 0.002, 0.001), "glow", bevel=0, back=False)
-        with M.at((-0.040, 0.002, 0.012), (0, -62, 0)):  # the door stands ajar
+        with M.at((-0.042, 0.002, 0.012), (0, -104, 0)):  # the door stands wide open
             cut([(x + 0.040, y) for x, y in arch(0.078, 0.098, 6, 0.004)], 0.005, (0, 0, 0), "white_gloss", bevel=0.0012, tint="#c4372a")
             M.ball(0.0034, (0.066, 0.048, 0.005), "brass", seg=6, rings=4)
         M.box((0.074, 0.004, 0.034), (0.006, 0.003, 0.036), "cloth", tint="#8a6a45", bevel=0.001, skip="b")
@@ -2895,7 +2908,8 @@ def marble_run():
                 M.cyl(0.0075, 0.078, (px, py, 0.036), "pine", rot=(90, 0, 0), seg=7, tint="#b98a5c", caps=False)
                 M.ball(0.0115, (px, py, 0.078), "white_gloss", seg=7, rings=5, tint=col)
             # a block at the low end stops it, and it drops through the gap
-            M.box((0.014, 0.085, 0.046), (x1 + sg * 0.042, y1 + 0.004, zc), "white_gloss", tint=col, bevel=0.003)
+            tall = 0.085 if k < 2 else 0.055  # there is a bowl under the last one
+            M.box((0.014, tall, 0.046), (x1 + sg * 0.042, y1 + 0.0465 - tall / 2, zc), "white_gloss", tint=col, bevel=0.003)
             roll(x_in, x0, y0, x1, y1, zc, 1.9 * math.sqrt(abs(x1 - x_in)))
             x_in = x1 + sg * 0.0175
             go((x_in, y1 + sit - 0.006, zc), 0.03)
@@ -2904,11 +2918,21 @@ def marble_run():
         bx, by, bz = 0.385, 1.752, 0.092
         M.lathe([(0.017, -0.040), (0.022, -0.042), (0.050, -0.030), (0.080, -0.004), (0.086, 0.016), (0.083, 0.021), (0.076, 0.016), (0.060, -0.006), (0.036, -0.022), (0.017, -0.030), (0.017, -0.040)], (bx, by, bz), "pine", seg=18, tint=["#c98a4e"] * 5 + ["#efc68e"] * 6)
         M.box((0.016, 0.014, 0.030), (bx, by - 0.012, 0.012), "pine", tint="#b98a5c", bevel=0.002)
+        inner = [(0.076, 0.016), (0.060, -0.006), (0.036, -0.022), (0.017, -0.030)]
+
+        def rides(d):
+            """How high the marble's middle is when it rolls d from the bowl's."""
+            out = []
+            for (x0, y0), (x1, y1) in zip(inner, inner[1:]):
+                k = (y1 - y0) / (x1 - x0)
+                out.append(y0 + k * (d - x0) + (r + 0.0008) * math.sqrt(1 + k * k))
+            return max(out)
+
         m = 40
         for i in range(m + 1):
             f = i / m
-            rr, a = 0.060 * (1 - f) ** 0.7 + 0.003, 3.72 + 3.6 * 2 * math.pi * f**1.15
-            go((bx + rr * math.cos(a), by + 0.019 - 0.031 * f, bz + rr * math.sin(a)), 0.05 if i else 0.07)
+            rr, a = 0.058 * (1 - f) ** 0.7 + 0.003, 3.72 + 3.6 * 2 * math.pi * f**1.15
+            go((bx + rr * math.cos(a), by + rides(rr), bz + rr * math.sin(a)), 0.05 if i else 0.07)
         # the last slope, the bell, and an old tin to rest in
         ax0, ay0, ax1, ay1 = 0.350, 1.668, 0.640, 1.640
         slope(ax0, ay0, ax1, ay1, bz, "#3d6b8d")
@@ -2975,7 +2999,8 @@ def planes():
             f = [(0, 1, 3), (0, 4, 2), (0, 5, 1), (0, 2, 5)]
             M.mesh(v, [q[::sign] for q in f], "plaster", tint=c)
 
-    at, yaw = (1.900, 0.0185, 1.690), -128
+    # its nose points along the circle it will fly, and past the moose
+    at, yaw = (1.720, 0.0185, 1.930), -111.7
     a = math.radians(yaw)
     with M.part("plane", origin=(at[0], at[1] + 0.02, at[2])):
         with M.at(at, (0, yaw, 9)):

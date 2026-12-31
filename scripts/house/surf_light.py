@@ -11,16 +11,19 @@ Here a shape is unrolled the way it was made. A tube, a vase, a curtain and a
 cushion are nets of quads, and a net is a rectangle. What is flat is laid flat.
 What is thinner than a texel rides on the edge of its neighbour. What nobody
 can see gets a third of the room, and small things get more than walls do. The
-rectangles are packed on whole texels, so nothing bleeds into its neighbour,
-and the gaps between them are filled, so that the small copies of the map that
-are used far away do not mix black into every seam.
+rectangles are packed on whole texels, each with an edging of its own light, so
+nothing bleeds into its neighbour, and what is left over is filled too, so that
+the small copies of the map that are used far away do not mix black into every
+seam.
 
     better_light(M, finer={"founder_head": 2})      # before M.finish()
 
 Nothing in here knows about this room: any module of the kit can use it.
 """
 
+import ctypes
 import math
+import time
 from collections import deque
 
 import bpy
@@ -31,7 +34,7 @@ from mathutils.bvhtree import BVHTree
 import kit
 
 EDGE = math.cos(math.radians(50))  # at a sharper edge than this the light may jump
-GAP = 2  # texels between two rectangles
+EDGING = 0.95  # texels of its own that a rectangle keeps round what lies in it
 THIN = 1.1  # texels: narrower than this is an edge, not a side
 SIDES = ((0, -1), (1, 0), (0, 1), (-1, 0))  # below, right, above, left
 
@@ -41,13 +44,8 @@ EYES = [Vector((14 * math.sin(math.radians(a)), y, 14 * math.cos(math.radians(a)
 
 def better_light(M, finer=None):
     """finer: part -> how many times more texels per metre than the rest."""
-    plain = kit.denoise
-
-    def denoise(rgb):
-        return plain(_fill(rgb, _covered(M, rgb.shape[0])))
-
-    kit.denoise = denoise
     M._light_uvs = lambda: _lay_out(M, finer or {})
+    M.bake = lambda draft=False, groups=None: _bake(M, draft, groups)
 
 
 # ---------------------------------------------------------------- one mesh
@@ -57,7 +55,7 @@ class Net:
     """A mesh as faces that know their neighbours. A quad that was cut in two
     along its diagonal counts as a quad."""
 
-    def __init__(self, ob):
+    def __init__(self, ob, glass):
         me = ob.data
         self.ob, self.at = ob, ob.location
         n, get = len(me.polygons), me.polygons.foreach_get
@@ -85,6 +83,7 @@ class Net:
         a, b = np.array(parts, dtype=np.int64).reshape(-1, 2).T
         two = a != b
         self.area, self.round = area[a] + area[b] * two, smooth[a]
+        self.clear = [me.materials[me.polygons[int(f)].material_index].name in glass for f in a]
         turn = normal[a] * area[a][:, None] + normal[b] * (area[b] * two)[:, None]
         self.normal = turn / np.maximum(np.linalg.norm(turn, axis=1), 1e-12)[:, None]
         self.edge = {}
@@ -93,22 +92,42 @@ class Net:
                 self.edge[a, b] = f
 
     def _halves(self, raw, smooth):
-        """Two round triangles that share the longest side of both."""
+        """Which two round triangles are one quad: they were written one after
+        the other, a whole row of such pairs, or they share the longest side
+        of both."""
+        pairs, row = {}, []
+        for f in range(len(raw) + 1):
+            if f < len(raw) and len(raw[f]) == 3 and smooth[f]:
+                row.append(f)
+                continue
+            two = list(zip(row[::2], row[1::2]))
+            if len(row) % 2 == 0 and all(self._quad(raw[a], raw[b]) for a, b in two):
+                pairs.update(two)
+                pairs.update((b, a) for a, b in two)
+            row = []
         edge, longest = {}, {}
         for f, v in enumerate(raw):
-            if len(v) != 3 or not smooth[f]:
+            if len(v) != 3 or not smooth[f] or f in pairs:
                 continue
             side = sorted(((self.length(v[i], v[(i + 1) % 3]), v[i], v[(i + 1) % 3]) for i in range(3)), reverse=True)
             for _, a, b in side:
                 edge[a, b] = f
             if side[0][0] > side[1][0] * 1.004:  # not the slices of a pie
                 longest[f] = side[0][1:]
-        pairs = {}
         for f, (a, b) in longest.items():
             g = edge.get((b, a))
             if g is not None and longest.get(g) == (b, a):
                 pairs[f] = g
         return pairs
+
+    def _quad(self, v, w):
+        """They share a side, and are not two slices of the same pie."""
+        both = [k for k in v if k in w]
+        if len(both) != 2:
+            return False
+        side = self.length(*both)
+        tips = [next(k for k in t if k not in both) for t in (v, w)]
+        return not any(all(abs(self.length(k, tip) - side) < 0.01 * side for tip in tips) for k in both)
 
     def beside(self, f):
         """(the face on the other side, the edge between them)"""
@@ -177,11 +196,18 @@ def _flat(net, faces):
 def _walk(net, seed, todo, thin):
     """Unroll a net of quads from one of them. face -> (column, row) and its
     corners from the lower left. A triangle is a quad with one side of no
-    length: that is what the poles of a ball are made of."""
+    length: that is what the poles of a ball are made of. First as far as it is
+    smooth, and then the folds that were left as holes in the middle of it."""
     place = {seed: ((0, 0), net.faces[seed])}
     taken = {(0, 0)}
     line = deque([seed])
-    while line:
+    hole = None
+    while line or hole is None:
+        if not line:
+            (c0, r0), (c1, r1) = (tuple(k(q) for q in zip(*taken)) for k in (min, max))
+            hole = {(c, r) for c in range(c0, c1 + 1) for r in range(r0, r1 + 1)} - taken
+            line.extend(place if hole else ())
+            continue
         f = line.popleft()
         (col, row), q = place[f]
         for s, (dc, dr) in enumerate(SIDES):
@@ -190,7 +216,7 @@ def _walk(net, seed, todo, thin):
             spot = (col + dc, row + dr)
             if g is None or g in place or g not in todo or spot in taken:
                 continue
-            if net.bends(f, g) < EDGE and min(net.width(f, a, b), net.width(g, a, b)) > thin:
+            if net.bends(f, g) < EDGE and min(net.width(f, a, b), net.width(g, a, b)) > thin and spot not in (hole or ()):
                 continue
             v = net.faces[g]
             k = v.index(b)
@@ -327,30 +353,25 @@ def _charts(net, thin):
 
 
 def _seen(charts):
-    """Can a visitor see it? A few spots on each piece look for a way out."""
+    """Can a visitor see it? Spots all over each piece look for a way out."""
     verts, faces = [], []
     for net in {id(c.net): c.net for c in charts}.values():
         base = len(verts)
         verts += [Vector(v) + net.at for v in net.co]
-        faces += [[base + k for k in f] for f in net.faces]
+        faces += [[base + k for k in f] for f, clear in zip(net.faces, net.clear) if not clear]
     tree = BVHTree.FromPolygons(verts, faces)
     eyes = [kit.to_blender(e) for e in EYES]
-    out = []
+
+    dice = np.random.default_rng(3)
+
+    def out(net, f):
+        n, v = Vector(net.normal[f]), net.co[list(net.faces[f])]
+        p = Vector(dice.dirichlet(np.ones(len(v))) @ v) + net.at + n * 0.003
+        return any((e - p).dot(n) > 0 and tree.ray_cast(p, (e - p).normalized())[0] is None for e in eyes)
+
     for c in charts:
-        net, seen = c.net, False
-        big = sorted(c.faces, key=lambda f: -net.area[f])
-        for f in big[:: max(1, len(big) // 9)][:10]:
-            n = Vector(net.normal[f])
-            p = Vector(net.co[list(net.faces[f])].mean(axis=0)) + net.at + n * 0.002
-            for e in eyes:
-                d = e - p
-                if d.dot(n) > 0 and tree.ray_cast(p, d.normalized())[0] is None:
-                    seen = True
-                    break
-            if seen:
-                break
-        out.append(seen)
-    return out
+        share = c.net.area[c.faces] + 1e-12
+        c.seen = any(out(c.net, f) for f in dice.choice(c.faces, 10 + min(90, int(c.area / 0.01)), p=share / share.sum()))
 
 
 def _pack(sizes, res):
@@ -379,12 +400,12 @@ def _pack(sizes, res):
 
 
 def _texels(charts, s):
-    """Whole pairs of texels for each, standing up. (sizes with the gap, turned)"""
+    """Whole pairs of texels for each, standing up: (sizes in pairs, turned)."""
     sizes, turned = [], []
     for c in charts:
-        w, h = (max(1, round(k * s * c.finer / 2)) for k in c.size)
+        w, h = (max(2, round(k * s * c.finer / 2 + EDGING)) for k in c.size)
         turned.append(w > h)
-        sizes.append((min(w, h) + GAP // 2, max(w, h) + GAP // 2))
+        sizes.append((min(w, h), max(w, h)))
     return sizes, turned
 
 
@@ -392,7 +413,7 @@ def _lay_out(M, finer):
     obs = [o for o in M.objects if o["baked"]]
     if not obs:
         return False
-    nets = [Net(o) for o in obs]
+    nets = [Net(o, {n for n, spec in M.specs.items() if spec.get("kind")}) for o in obs]
     s = 100.0
     for _ in range(2):
         charts = []
@@ -402,9 +423,9 @@ def _lay_out(M, finer):
                 small = min(c.size)
                 c.finer = k * (1.5 if small < 0.05 else 1.25 if small < 0.15 else 1.0 if small < 0.7 else 0.85)
                 charts.append(c)
-        for c, seen in zip(charts, _seen(charts)):
-            c.seen = seen
-            c.finer *= 1 if seen else 0.35
+        _seen(charts)
+        for c in charts:
+            c.finer *= 1 if c.seen else 0.35
         low, high = 20.0, 400.0
         while high / low > 1.01:
             mid = math.sqrt(low * high)
@@ -415,13 +436,15 @@ def _lay_out(M, finer):
     sizes, turned = _texels(charts, s)
     at = _pack(sizes, M.res)
     M.light_charts = charts
+    M.light_owner = np.full((M.res, M.res), -1, np.int32)
+    for i, ((w, h), (x, y)) in enumerate(zip(sizes, at)):
+        M.light_owner[y : y + h * 2, x : x + w * 2] = i
     layers = {id(n): np.zeros((len(n.ob.data.loops), 2), np.float32) for n in nets}
     for c, (w, h), t, p in zip(charts, sizes, turned, at):
         q = c.xy / np.maximum(c.size, 1e-9)
         q = q[:, ::-1] if t else q
-        box = np.array([w, h]) * 2 - GAP
-        # from the middle of the first texel to the middle of the last
-        layers[id(c.net)][c.loops] = (p + 0.45 + q * (box - 0.9)) / M.res
+        box = np.array([w, h]) * 2 - 2 * EDGING
+        layers[id(c.net)][c.loops] = (p + EDGING + q * box) / M.res
     for net in nets:
         lm = net.ob.data.uv_layers.new(name="Light")
         lm.data.foreach_set("uv", layers[id(net)].ravel())
@@ -434,31 +457,108 @@ def _lay_out(M, finer):
 # ---------------------------------------------------------------- the map
 
 
-def _covered(M, res):
-    """Which texels have a surface in them."""
-    from PIL import Image, ImageDraw
-
-    im = Image.new("1", (res, res))
-    d = ImageDraw.Draw(im)
-    for o in M.objects:
-        if not o["baked"]:
+def _bake(M, draft, groups):
+    """M.bake with two differences. It asks for no margin: Blender bakes one
+    part after the other into the same map, and the margin of each is painted
+    over the light of its neighbours, a bright bar down a dark board. And it
+    keeps count of the texels that were hit, so the gaps can be filled after."""
+    t = time.time()
+    if not M._light_uvs():
+        return
+    print(f"[{M.name}] light uvs in {time.time() - t:.0f}s")
+    have = {L["group"] for L in M.lights} | {"sky", "key"}
+    M.maps = {}
+    for group, res, spp in (("lamp", M.res, 40), ("aux", M.res // 2, 48), ("sky", M.res // 2, 48), ("key", M.res // 2, 32)):
+        if group not in have or (groups and group not in groups):
             continue
-        me = o.data
-        uv = np.empty(len(me.loops) * 2, np.float32)
-        me.uv_layers["Light"].data.foreach_get("uv", uv)
-        uv = uv.reshape(-1, 2) * res
-        uv[:, 1] = res - uv[:, 1]
-        for p in me.polygons:
-            a = p.loop_start
-            d.polygon([tuple(q) for q in (uv[a : a + p.loop_total] - 0.5).tolist()], fill=1)
-    return np.array(im)
+        if draft:
+            res, spp = res // 2, max(8, spp // 4)
+        t = time.time()
+        rgb, hit = _shoot(M, group, res, spp)
+        M._save_map(group, _clean(M, rgb, hit))
+        print(f"[{M.name}] {group} {res} @{spp} in {time.time() - t:.0f}s, peak {M.maps[group]:.2f}")
 
 
-def _fill(rgb, have):
+def _shoot(M, group, res, spp):
+    """One map as it comes, noise and all, and which of its texels were hit."""
+    M._cycles(spp)
+    M._show((group,))
+    img = bpy.data.images.new("bake_" + group, res, res, alpha=True, float_buffer=True)
+    img.colorspace_settings.name = "Non-Color"
+    nodes = []
+    for m in M.mat_objs.values():
+        n = m.node_tree.nodes.new("ShaderNodeTexImage")
+        n.image = img
+        m.node_tree.nodes.active = n
+        nodes.append((m, n))
+    b = bpy.context.scene.render.bake
+    b.use_pass_direct = b.use_pass_indirect = True
+    b.use_pass_color = False
+    b.margin = 0
+    obs = [o for o in M.objects if o["baked"]]
+    goes = [o for o in obs if o.get("moves")]
+    px = np.zeros((res, res, 4), np.float32)
+    # as in the kit: what stays is lit as if what `moves` were not there
+    for some, away in (([o for o in obs if o not in goes], goes), (goes, [])):
+        if not some:
+            continue
+        for o in goes:
+            o.hide_render = o in away
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in some:
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = some[0]
+        bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}, uv_layer="Light")
+        got = np.empty(res * res * 4, np.float32)
+        img.pixels.foreach_get(got)
+        got = got.reshape(res, res, 4)[::-1]
+        px = np.where(got[..., 3:] > 0.5, got, px)
+    for m, n in nodes:
+        m.node_tree.nodes.remove(n)
+    bpy.data.images.remove(img)
+    return np.nan_to_num(np.clip(px[..., :3], 0, 1e3)), px[..., 3] > 0.5
+
+
+def _clean(M, rgb, hit):
+    """Take the noise out of a map. The denoiser would draw the light of one
+    piece into the next, so it is told that each is painted its own colour."""
+    k = M.res // rgb.shape[0]
+    owner = M.light_owner[::k, ::k][::-1]
+    paint = np.random.default_rng(5).uniform(0.35, 1.0, (len(M.light_charts) + 1, 3)).astype(np.float32)[owner]
+    return _fill(_denoise(_fill(rgb, hit) * paint, paint) / paint, hit)
+
+
+def _denoise(rgb, paint):
+    """The same denoiser as kit.denoise, with an eye for the paint."""
+    kit.denoise(np.zeros((16, 16, 3), np.float32))  # this one knows where the library is
+    o = kit._oidn
+    if o is None:
+        return rgb
+    P, N = ctypes.c_void_p, ctypes.c_size_t
+    h, w, _ = rgb.shape
+    pictures = {b"color": np.ascontiguousarray(rgb, np.float32), b"albedo": np.ascontiguousarray(paint, np.float32), b"output": np.zeros((h, w, 3), np.float32)}
+    device = P(o.oidnNewDevice(1))
+    o.oidnCommitDevice(device)
+    f = P(o.oidnNewFilter(device, b"RT"))
+    for name, a in pictures.items():
+        o.oidnSetSharedFilterImage(f, name, a.ctypes.data_as(P), 3, N(w), N(h), N(0), N(0), N(0))
+    o.oidnSetFilterBool(f, b"hdr", True)
+    o.oidnCommitFilter(f)
+    o.oidnExecuteFilter(f)
+    said = ctypes.c_char_p()
+    wrong = o.oidnGetDeviceError(device, ctypes.byref(said))
+    o.oidnReleaseFilter(f)
+    o.oidnReleaseDevice(device)
+    if wrong:
+        print("denoise:", said.value)
+        return rgb
+    return np.clip(pictures[b"output"], 0, None)
+
+
+def _fill(rgb, own):
     """Give a texel that nobody owns the colour of its neighbours."""
-    have = have | (rgb.max(axis=2) > 0)
     levels = []
-    c, w = np.where(have[..., None], rgb, 0).astype(np.float32), have.astype(np.float32)
+    c, w = np.where(own[..., None], rgb, 0).astype(np.float32), own.astype(np.float32)
     while c.shape[0] > 1:
         levels.append((c, w))
         n = c.shape[0] // 2

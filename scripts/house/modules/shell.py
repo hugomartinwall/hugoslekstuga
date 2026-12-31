@@ -43,7 +43,8 @@ M.tube = tube
 if "--preview" in sys.argv:  # Cycles shows the kit's ice as empty air: give the preview something to judge
     M.specs["ice"] = dict(c="gloss", color="#c4e4f0")
 
-M.material("shell_plate", c="shell_signs", n="metal", color="#e2b04e", metal=True, rough=0.75)
+# (polished brass would mirror the night: lit like paint, the names can be read)
+M.material("shell_plate", c="shell_signs", n="metal", color="#e2b04e", rough=0.7)
 M.material("shell_sign", c="shell_signs", n="gloss", color="#ffffff", rough=0.8)
 M.material("shell_log", c="shell_log", n="wood", color="#ffffff", rough=1.2)
 
@@ -118,11 +119,9 @@ def cuts(a, b, c, d, holes):
     """The rectangle a..b by c..d without the holes, in pieces that stay as
     tall as they can."""
     holes = [h for h in holes if h[0] < b and h[1] > a and h[2] < d and h[3] > c]
-    xs = sorted({a, b, *[x for h in holes for x in h[:2] if a < x < b]})
+    xs = [a, *sorted(x for h in holes for x in h[:2] if a + 0.004 < x < b - 0.004), b]  # no slivers, and no gap where one would be
     out = []
     for x0, x1 in zip(xs, xs[1:]):
-        if x1 - x0 < 0.004:
-            continue
         runs, m = [(c, d)], (x0 + x1) / 2
         for h in holes:
             if h[0] < m < h[1]:
@@ -272,6 +271,30 @@ def ribbon(P, w, t, across, mat, tint=1.0, grain="y"):
 # ---------------------------------------------------------------- snow
 
 
+WHOLE = {}  # part: {vertex: where it lies on the light map, in metres}
+
+
+def snow(V, F, flat, tint=1.0):
+    """A piece of snow. Where a light map is cut, something this soft shows the
+    cut. So each piece says how it lies flat, and is laid out whole (whole_snow)."""
+    first = len(M._part.verts)
+    WHOLE.setdefault(M._part.name, {}).update({first + i: q for i, q in enumerate(flat)})
+    M.mesh(V, F, "snow", smooth=True, tint=tint)
+
+
+def unroll(V, seg):
+    """A dome of rings lies flat from its top, as the world does from the pole."""
+    flat, top = [(0.0, 0.0)] * len(V), Vector(V[-1])
+    for i in range(seg):
+        p, s = top, 0.0
+        for j in range(len(V) // seg - 1, -1, -1):
+            q = Vector(V[j * seg + i])
+            s, p, d = s + (q - p).length, q, q - top
+            k = s / max(1e-6, math.hypot(d.x, d.z))
+            flat[j * seg + i] = (d.x * k, d.z * k)
+    return flat
+
+
 def grid_mesh(rows, mat, up=(0, 1, 0), tint=1.0, **kw):
     """A soft surface through rows of points, turned so that it faces `up`."""
     w = len(rows[0])
@@ -282,7 +305,15 @@ def grid_mesh(rows, mat, up=(0, 1, 0), tint=1.0, **kw):
         s += (verts[f[1]] - verts[f[0]]).cross(verts[f[3]] - verts[f[0]]).dot(u)
     if s < 0:
         faces = [f[::-1] for f in faces]
-    M.mesh(verts, faces, mat, tint=tint, smooth=True, **kw)
+    if mat != "snow":
+        return M.mesh(verts, faces, mat, tint=tint, smooth=True, **kw)
+    flat, run = [], 0.0  # a strip: as long as it runs, as wide as it bends
+    for j in range(len(rows)):
+        r = verts[j * w : (j + 1) * w]
+        run += sum((p - q).length for p, q in zip(r, verts[(j - 1) * w : j * w])) / w if j else 0
+        s = [sum((q - p).length for p, q in zip(r[:i], r[1 : i + 1])) for i in range(w)]
+        flat += [(run, x - s[-1] / 2) for x in s]
+    snow(verts, faces, flat, tint)
 
 
 def snow_line(a, b, out, w, h, lip=0.014, wall=True, droop=0.010, bump=1.0):
@@ -348,14 +379,14 @@ def snow_cap(at, rx, rz, h, power=2.6, rot=(0, 0, 0), seg=16, droop=0.012, rough
             else:
                 faces.append((j * seg + i, (j + 1) * seg + i, (j + 1) * seg + k, j * seg + k))
     with M.at(at, rot):
-        M.mesh(verts, faces, "snow", smooth=True, tint=tint)
+        snow(verts, faces, unroll(verts, seg), tint)
 
 
 def clod(at, size, rot=(0, 0, 0), hard=3.2, rough=0.22, n=3):
-    """A lump of snow the size of a fist: a block gone soft."""
+    """A lump of snow the size of a fist: a block gone soft, open below."""
     seed, V, F, known = rng.random() * 50, [], [], {}
     for ax in range(3):
-        for sg in (-1, 1):
+        for sg in (-1, 1) if ax != 1 else (1,):
             for i in range(n):
                 for j in range(n):
                     f = []
@@ -369,8 +400,12 @@ def clod(at, size, rot=(0, 0, 0), hard=3.2, rough=0.22, n=3):
                             V.append(tuple(c * k * w for c, w in zip(q, size)))
                         f.append(known[key])
                     F.append(f if sg > 0 else f[::-1])
+    flat = []
+    for x, y, z in V:
+        k = math.acos(y / math.hypot(x, y, z)) * sum(size) / 3 / max(1e-6, math.hypot(x, z))
+        flat.append((x * k, z * k))
     with M.at(at, rot):
-        M.mesh(V, F, "snow", smooth=True)
+        snow(V, F, flat)
 
 
 def slab(at, size, rot=(0, 0, 0), seg=18, power=3.4):
@@ -390,7 +425,7 @@ def slab(at, size, rot=(0, 0, 0), seg=18, power=3.4):
     F = [(j * seg + i, (j + 1) * seg + i, (j + 1) * seg + (i + 1) % seg, j * seg + (i + 1) % seg) for j in range(len(rings) - 1) for i in range(seg)]
     F += [((len(rings) - 1) * seg + i, len(V) - 1, (len(rings) - 1) * seg + (i + 1) % seg) for i in range(seg)]
     with M.at(at, rot):
-        M.mesh(V, F, "snow", smooth=True)
+        snow(V, F, unroll(V, seg))
 
 
 def inside_poly(poly, x, y):
@@ -428,7 +463,7 @@ def snow_on(outline, thick, radius=0.15, grid=0.10, base=0.0, holes=(), wob=0.02
     place = place or (lambda p, q, h: (p, h, q))
     lip = [(-0.20, -0.02), (0.06, 0.06), (0.13, 0.36), (-0.04, 0.70), (-0.42, 0.92), (-1.0, 1.0)]
     seed = rng.random() * 50
-    V, faces, cons, inner, loops = [], [], [], [], []
+    V, faces, cons, rim_flat, loops = [], [], [], {}, []
     for li, loop in enumerate([outline, *holes]):
         L = resample(loop, min(grid * 0.85, radius * 0.72), wob, seed)
         area = sum(p.x * q.y - q.x * p.y for p, q in zip(L, L[1:] + L[:1]))
@@ -451,6 +486,13 @@ def snow_on(outline, thick, radius=0.15, grid=0.10, base=0.0, holes=(), wob=0.02
                 j = (i + 1) % n
                 faces.append((first + r * n + i, first + r * n + j, first + (r + 1) * n + j, first + (r + 1) * n + i))
         last = first + (len(lip) - 1) * n
+        for i in range(n):  # the rim lies folded out round the top, closer where a bay has no room for it
+            s, t = 0.0, L[(i + 1) % n] - L[i - 1]
+            bend = max(0.01, -(N[(i + 1) % n] - N[i - 1]).dot(t) / t.length_squared)
+            for r in range(len(lip) - 2, -1, -1):
+                s += math.dist(V[first + r * n + i], V[first + (r + 1) * n + i])
+                k = (1 - math.exp(-s * bend)) / bend
+                rim_flat[first + r * n + i] = (V[last + i][0] + N[i].x * k, V[last + i][1] + N[i].y * k)
         cons.append([last + i for i in range(n)])
         loops.append([(V[last + i][0], V[last + i][1]) for i in range(n)])
     big = loops[0]
@@ -500,7 +542,7 @@ def snow_on(outline, thick, radius=0.15, grid=0.10, base=0.0, holes=(), wob=0.02
     if B:
         s = sum((P[f[1]] - P[f[0]]).cross(P[f[3]] - P[f[0]]).dot(u) for f in B)
         B = [f if s > 0 else f[::-1] for f in B]
-    M.mesh(P, tri + A + B, "snow", smooth=True)
+    snow(P, tri + A + B, [rim_flat.get(i, v[:2]) for i, v in enumerate(V)])
 
 
 def drift(path, height, reach, step=0.2, sink=0.10):
@@ -512,7 +554,7 @@ def drift(path, height, reach, step=0.2, sink=0.10):
     H = height if callable(height) else (lambda s: height)
     D = reach if callable(reach) else (lambda s: reach)
     seed = rng.random() * 50
-    rows, walked = [], 0.0
+    rows, walked, corners = [], 0.0, [0]
     for i in range(len(path) - 1):
         (p, a0), (q, a1) = path[i], path[i + 1]
         p, q = Vector(p), Vector(q)
@@ -531,7 +573,10 @@ def drift(path, height, reach, step=0.2, sink=0.10):
                 row.append(c + o * (r * g) + Vector((0, y - sink * g ** 1.5 - 0.06 * (1 - e), 0)))
             rows.append(row)
         walked += L + abs(a1 - a0) * 0.004
-    grid_mesh(rows, "snow")
+        if a1 != a0:
+            corners.append(len(rows))
+    for a, b in zip(corners, corners[1:] + [len(rows) - 1]):  # a piece for each wall: one of fifteen metres packs badly
+        grid_mesh(rows[a : b + 1], "snow")
 
 
 # ---------------------------------------------------------------- ice
@@ -682,15 +727,15 @@ def upright(x0, x1, y0, y1, mat, holes=(), pitch=0.166, shade=None, battens=True
             m = (a + b) / 2
             mould([(a - m, 0), (b - m, 0)], (m, c, d), (m, e, d), (0, 0, 1), mat, tint=k, shade=shade, step=step)
     if not battens:
+        face([(x0, y0, -0.012), (x1, y0, -0.012), (x1, y1, -0.012), (x0, y1, -0.012)], mat, (0, 0, 1), tint=0.12)  # dark in the joints
         return
     for i in range(n + 1):
         x = x0 + i * w + rng.uniform(-0.005, 0.005)
         k = 0.95 + rng.uniform(-vary, vary)
-        for a, b, c, e in cuts(x - 0.021, x + 0.021, y0 - rng.uniform(0, 0.010), y1, holes):
-            if b - a < 0.03:
-                continue
-            m, h = (a + b) / 2, (b - a) / 2
-            mould([(-h, -0.004), (-h + 0.004, 0.021), (h - 0.004, 0.021), (h, -0.004)], (m, c, 0), (m, e, 0), (0, 0, 1), mat, tint=k, shade=shade, step=step, caps="a")
+        h = 0.021
+        cut = [(x - h, x + h, *q[2:]) for q in holes if q[0] < x + h and q[1] > x - h]  # a lath stops at a window, it is not split by it
+        for _, _, c, e in cuts(x - h, x + h, y0 - rng.uniform(0, 0.010), y1, cut):
+            mould([(-h, -0.004), (-h + 0.004, 0.021), (h - 0.004, 0.021), (h, -0.004)], (x, c, 0), (x, e, 0), (0, 0, 1), mat, tint=k, shade=shade, step=step, caps="a")
 
 
 def lapped(x0, x1, y0, y1, courses, mat, holes=(), shade=None, step=0.6, lap=0.018):
@@ -1053,6 +1098,8 @@ def porthole(o):
         for k in range(6):
             a = math.radians(60 * k + 30)
             M.lathe([(0.017, 0), (0.017, 0.008), (0.010, 0.014), (0, 0.015)], (r * 1.16 * math.cos(a), 0.033, r * 1.16 * math.sin(a)), "brass", seg=5, tint=0.65)
+    for sx, sy in ((1, 1), (1, -1), (-1, 1), (-1, -1)):  # the corners of the square opening
+        face([(x + sx * r * 1.02, y + sy * r * 1.02, 0.002), (x + sx * r * 1.02, y + sy * r * 0.42, 0.002), (x + sx * r * 0.42, y + sy * r * 1.02, 0.002)], "ochre", (0, 0, 1), tint=0.5)
     k = 20
     V = [(x, y, -0.07)]
     T = ["#6fe0d6"]
@@ -1183,6 +1230,7 @@ def high_door():
         face([(-w, h, 0.004), (w, h, 0.004), (w, h, -0.08), (-w, h, -0.08)], W, (0, -1, 0))
         face([(-w, 0, 0.02), (w, 0, 0.02), (w, 0, -0.09), (-w, 0, -0.09)], "stone", (0, 1, 0), tint="#4d5558")
         face([(-w, 0, -0.085), (w, 0, -0.085), (w, 0.08, -0.085), (-w, 0.08, -0.085)], "gloss_sea", (0, 0, 1), tint="#46cfc6")
+        face([(-w, 0.07, -0.078), (w, 0.07, -0.078), (w, h, -0.078), (-w, h, -0.078)], G, (0, 0, 1), tint=0.10)  # it fits badly, but one cannot see in
         M.light("lamp", (0, 0.016, -0.03), watts=2.2, color="#6fe8dc", kind="AREA", size=(0.8, 0.02), look=(0, -0.01, 1))
         # stiles and rails stand proud of the panels
         wet = lambda p: 0.55 + 0.45 * ease(3.0, 3.5, p.y + 0.1 * n1(p.x * 8))
@@ -1294,7 +1342,7 @@ def surfboard():
     """One got away from them. Its nose came out here."""
     with wall("right", OR), M.at((BURST["x"], BURST["y"], 0)):
         # the hole: splintered at the rim, and the lit sea at the bottom of it
-        n, jag = 16, [rng.uniform(0.84, 1.12) for _ in range(16)]
+        n, jag = 16, [rng.uniform(0.96, 1.16) for _ in range(16)]
         ring = lambda rx, ry, z, k: [(rx * math.cos(2 * math.pi * i / n) * (jag[i] if k else 1), ry * math.sin(2 * math.pi * i / n) * (jag[i] if k else 1), z) for i in range(n)]
         V = ring(0.37, 0.215, 0.003, 1) + ring(0.245, 0.137, 0.0035, 0) + ring(0.235, 0.130, -0.09, 0) + [(0.03, 0.01, -0.09)]
         F = [(k * n + i, k * n + (i + 1) % n, k * n + n + (i + 1) % n, k * n + n + i) for k in (0, 1) for i in range(n)] + [(2 * n + i, 2 * n + (i + 1) % n, 3 * n) for i in range(n)]
@@ -1411,6 +1459,7 @@ def back_door():
         for sx in (-1, 1):
             face([(sx * w, 0, 0.004), (sx * w, h, 0.004), (sx * w, h, -0.08), (sx * w, 0, -0.08)], W, (-sx, 0, 0))
         face([(-w, h, 0.004), (w, h, 0.004), (w, h, -0.08), (-w, h, -0.08)], W, (0, -1, 0))
+        face([(-w, 0, -0.056), (w, 0, -0.056), (w, h, -0.056), (-w, h, -0.056)], "green_gloss", (0, 0, 1), tint=0.10)
         n, t = 6, "#8fb4a6"
         for i in range(n):  # planks, with a ledge and brace planted on them
             a = -w + 0.006 + (2 * w - 0.012) * i / n
@@ -2574,7 +2623,7 @@ def slide():
                                     (-0.24, 0.10, 0.40, 0.10, 0.065, 0.09, (16, 10, 24)), (0.02, 0.16, 0.58, 0.11, 0.070, 0.10, (0, 70, 18)), (0.24, 0.36, -0.06, 0.14, 0.070, 0.12, (0, 12, -30))):
             slab((x, y, z), (a, b, c), r)  # the sheet broke into pieces, as thick as it lay
         for x, y, z, k in ((-0.41, 0.03, 0.10, 0.050), (-0.33, 0.04, -0.52, 0.058), (-0.44, 0.02, -0.12, 0.030), (-0.37, 0.03, 0.55, 0.036), (-0.12, 0.05, 0.72, 0.042), (-0.50, 0.02, 0.30, 0.022)):
-            clod((x, y, z), (k * 1.1, k * 0.9, k), (rng.uniform(0, 40), rng.uniform(0, 90), 0))  # and rolled
+            clod((x, y, z), (k * 1.1, k * 0.9, k), (rng.uniform(0, 18), rng.uniform(0, 90), 0))  # and rolled
         # the stake has been knocked askew, and stands in it to the chin
         with M.at((-0.06, 0.18, -0.10), (0, -62, 0)), M.at((0, 0, 0), (0, 0, 13)), M.at((0, 0, 0), (-9, 0, 0)):
             bar(-0.018, 0.018, -0.12, 0.50, -0.018, 0.0, "raw_timber", bevel=0.003, skip="")
@@ -2649,10 +2698,10 @@ def porch():
         for x, o in ((s0, -1), (s1, 1)):
             face([(x, 0.232, 2.80), (x, 0.226, 3.035), (x, 0.190, 3.075), (x, 0.16, 3.072), (x, 0.16, 2.80)], "stone", (o, 0, 0), tint="#b4b7ba")
         # snow, pushed to both ends
-        snow_on([(x0 + 0.01, z0 + 0.01), (x0 + 0.27, z0 + 0.01), (x0 + 0.33, z0 + 0.26), (x0 + 0.22, z1 + 0.02), (x0 + 0.01, z1 + 0.02)], lambda p, q: 0.15 + 0.06 * n1(p * 4, q * 4), radius=0.125, grid=0.085, base=top, wob=0.02)
-        snow_on([(x1 - 0.17, z0 + 0.01), (x1 - 0.01, z0 + 0.01), (x1 - 0.01, z1 + 0.02), (x1 - 0.20, z1 + 0.02), (x1 - 0.24, z0 + 0.30)], lambda p, q: 0.12 + 0.05 * n1(p * 4, q * 4, 3), radius=0.10, grid=0.08, base=top, wob=0.02)
-        snow_cap((s0 + 0.12, 0.226, 2.94), 0.15, 0.115, 0.095, power=3)
-        snow_cap((s1 - 0.10, 0.226, 2.93), 0.12, 0.105, 0.075, power=3)
+        snow_on([(x0 + 0.01, z0 + 0.01), (x0 + 0.27, z0 + 0.01), (x0 + 0.33, z0 + 0.26), (x0 + 0.22, z1 + 0.02), (x0 + 0.01, z1 + 0.02)], lambda p, q: 0.15 + 0.06 * n1(p * 4, q * 4), radius=0.115, grid=0.06, base=top, wob=0.02)
+        snow_on([(x1 - 0.17, z0 + 0.01), (x1 - 0.01, z0 + 0.01), (x1 - 0.01, z1 + 0.02), (x1 - 0.20, z1 + 0.02), (x1 - 0.24, z0 + 0.30)], lambda p, q: 0.12 + 0.05 * n1(p * 4, q * 4, 3), radius=0.090, grid=0.055, base=top, wob=0.02)
+        snow_cap((s0 + 0.12, 0.226, 2.94), 0.15, 0.115, 0.095, seg=26)
+        snow_cap((s1 - 0.10, 0.226, 2.93), 0.12, 0.105, 0.075, seg=24)
         for x, z, k in ((-1.14, 2.42, 0.020), (-1.10, 2.62, 0.015), (-0.42, 2.44, 0.016), (-0.47, 2.70, 0.020), (-0.95, 2.75, 0.011), (-1.02, 2.93, 0.014)):
             clod((x, (top if z < 2.82 else 0.228) + k * 0.6, z), (k, k * 0.75, k * 0.9), (0, x * 300, 0), n=2)
         # a woven mat with a border
@@ -2788,6 +2837,50 @@ def one_pot():
     M.used = {into.get(m, m) for m in M.used}
 
 
+def soft_snow(_build=M.build):
+    """The kit keeps every edge sharper than 38 degrees. Snow has none."""
+    _build()
+    for o in M.objects:
+        me, snow = o.data, M.mat_objs["snow"]
+        if snow not in list(me.materials):
+            continue
+        mat, corners = np.empty((2, len(me.polygons)), np.int32)
+        me.polygons.foreach_get("material_index", mat)
+        me.polygons.foreach_get("loop_total", corners)
+        edge = np.empty(len(me.loops), np.int32)
+        me.loops.foreach_get("edge_index", edge)
+        sharp, other = np.zeros((2, len(me.edges)), bool)
+        me.edges.foreach_get("use_edge_sharp", sharp)
+        other[edge[np.repeat(mat != list(me.materials).index(snow), corners)]] = True
+        me.edges.foreach_set("use_edge_sharp", sharp & other)
+
+
+def whole_snow():
+    """The kit cuts a lump of snow into five pieces of light map. Here each is
+    laid out in one, with as many dots to the metre as everything else."""
+    for o in [o for o in M.objects if o["baked"] and o.name in WHOLE]:
+        me, known = o.data, WHOLE[o.name]
+        light, n = me.uv_layers["Light"].uv, len(me.loops)
+        uv, vert = np.empty(2 * n, np.float32), np.empty(n, np.int32)
+        light.foreach_get("vector", uv)
+        me.loops.foreach_get("vertex_index", vert)
+        uv = uv.reshape(-1, 2)
+        at = np.full((len(me.vertices), 2), np.nan)
+        at[list(known)] = list(known.values())
+        ours = ~np.isnan(at[vert, 0])
+        start, corners = np.empty((2, len(me.polygons)), np.int32)
+        area = np.empty(len(me.polygons), np.float32)
+        me.polygons.foreach_get("loop_start", start)
+        me.polygons.foreach_get("loop_total", corners)
+        me.polygons.foreach_get("area", area)
+        after = np.arange(1, n + 1)
+        after[start + corners - 1] = start
+        on_map = np.abs(np.add.reduceat(uv[:, 0] * uv[after, 1] - uv[after, 0] * uv[:, 1], start)) / 2
+        rest = ~ours[start]
+        uv[ours] = at[vert[ours]] * math.sqrt(on_map[rest].sum() / area[rest].sum())
+        light.foreach_set("vector", uv.ravel())
+
+
 def no_slivers(least=3.3):
     """A rung, a wire, the lip of a board: on the light map they are narrower
     than one dot. Then no dot is theirs and they wear their neighbour's light,
@@ -2840,44 +2933,23 @@ def no_slivers(least=3.3):
     bpy.ops.object.mode_set(mode="OBJECT")
 
 
-PARTS = []  # the real ones, while a joined copy of them is baked
-
-
 def lay_out(_kits=M._light_uvs):
-    """Blender bakes one part after the other into the same map, and paints the
-    margin round the pieces of each over whatever lies beside them: logs glowed
-    because their neighbour on the map was a bulb. One object has one margin, so
-    for the bake the parts are joined in a copy and step aside themselves."""
     if not _kits():
         return False
+    whole_snow()
     no_slivers()
-    PARTS[:] = M.objects
-    bpy.ops.object.select_all(action="DESELECT")
-    for o in [o for o in PARTS if o["baked"]]:
-        one = o.copy()
-        one.data = o.data.copy()
-        bpy.context.scene.collection.objects.link(one)
-        one.select_set(True)
-        o.hide_render = True
-    bpy.context.view_layer.objects.active = one
-    bpy.ops.object.join()
-    M.objects = [one]
     return True
 
 
 def travel_light(_export=M.export):
-    """The parts come back, and the sheet under the tiles, which has done its
-    work when the light is baked, stays behind."""
-    back = [o for o in PARTS if o.name != "hidden"]
-    for o in M.objects + [o for o in PARTS if o.name == "hidden"]:
-        bpy.data.objects.remove(o)
-    for o in back:
-        o.hide_render = False
+    """The sheet under the tiles has done its work when the light is baked."""
     M.parts.pop("hidden", None)
-    M.objects = back
+    for o in [o for o in M.objects if o.name == "hidden"]:
+        M.objects.remove(o)
+        bpy.data.objects.remove(o)
     _export()
 
 
-M._light_uvs, M.export = lay_out, travel_light
+M.build, M._light_uvs, M.export = soft_snow, lay_out, travel_light
 one_pot()
 M.finish()

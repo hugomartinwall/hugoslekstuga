@@ -329,8 +329,9 @@ def _calm(a, lab, ok, rounds):
     """A small blur that stays within one piece and fills what it can reach."""
     w = ok.astype(np.float32)
     v = a.astype(np.float32) * w[..., None]
-    for _ in range(rounds):
-        sw, sv = w * 4, v * 4
+
+    def gather(own):
+        sw, sv = w * own, v * own
         for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
             k = 2.0 if 0 in (dy, dx) else 1.0
             here = (slice(max(-dy, 0), lab.shape[0] - max(dy, 0)), slice(max(-dx, 0), lab.shape[1] - max(dx, 0)))
@@ -338,8 +339,15 @@ def _calm(a, lab, ok, rounds):
             m = k * ((lab[here] == lab[there]) & (lab[here] > 0)) * w[there]
             sw[here] += m
             sv[here] += v[there] * (m > 0)[..., None] * k
+        return sw, sv / np.maximum(sw, 1e-9)[..., None]
+
+    # one ray in a thousand finds the lamp, and leaves a spark: not a second time
+    sw, round_it = gather(0)
+    spark = (sw > 3) & (v.max(2) > 2.5 * round_it.max(2) + 0.02)
+    v = np.where(spark[..., None], round_it, v)
+    for _ in range(rounds):
+        sw, v = gather(4)
         w = (sw > 0).astype(np.float32)
-        v = sv / np.maximum(sw, 1e-9)[..., None]
     return v, w > 0
 
 
@@ -402,6 +410,8 @@ class Land(Module):
 
     def lathe(self, profile, at, mat, seg=28, arc=360, **k):
         self._grid = (seg, True) if arc >= 360 else (seg + 1, False)
+        if arc >= 360 and tuple(k.get("rot", (0, 0, 0))) == (0, 0, 0):
+            k["rot"] = (0, 180, 0)  # the kit's seam is in front; ours is round the back
         super().lathe(profile, at, mat, seg=seg, arc=arc, **k)
 
     def build(self):
@@ -553,6 +563,8 @@ class Land(Module):
         assert tall <= H, "the small things do not fit"
         self.rects = np.concatenate([spot + (x0, y0), size], 1)
         self.open_air = np.array([w in self.outdoors for w in who])
+        self.in_caves = np.array([w in self.indoors for w in who])
+        self.rounds = [(i, bool(turn[i])) for i in np.nonzero(ring)[0]]
         print(f"  light: {len(pieces)} pieces, {lo * self.res / CELLS:.0f} texels a metre, {size.prod(1).sum() / (W * H) * 100:.0f}% of the room used")
         # write it down; a piece keeps a quarter of a cell from its neighbours
         self.corners = []
@@ -579,6 +591,7 @@ class Land(Module):
     # ------------------------------------------------ cleaning the maps
 
     outdoors = ()  # makers whose things stand under the open sky
+    indoors = ()  # and those who live in a hole with a lamp
 
     def bake(self, *a, **k):
         self._oidn, kit.denoise = kit.denoise, self.settle
@@ -610,6 +623,22 @@ class Land(Module):
             self._texels[n] = lab[::-1], np.asarray(im)[::-1] > 0
         return self._texels[n]
 
+    def join(self, a):
+        """What was slit open to lie flat meets itself again at the slit: its
+        two edges are brought to the same light, or one sees the cut."""
+        n = a.shape[0]
+        k = n / CELLS
+        for i, turned in self.rounds:
+            x, y, w, h = self.rects[i]
+            b = a[n - int((y + h) * k) : n - int(y * k), int(x * k) : int((x + w) * k)]
+            b = b if turned else b.transpose(1, 0, 2)  # round it first, along it second
+            d = b.shape[0] // 5
+            if d:
+                f = (0.5 * (1 - np.arange(d) / d))[:, None, None]
+                one, other = b[:d].copy(), b[::-1][:d].copy()
+                b[:d] = one * (1 - f) + other * f
+                b[::-1][:d] = other * (1 - f) + one * f
+
     def settle(self, a):
         """In place of the kit's denoiser. The two sheets go through it as
         ever, but with their holes filled first. The small things are averaged
@@ -617,20 +646,32 @@ class Land(Module):
         n = a.shape[0]
         lab, ok = self.texels(n)
         ok = ok.copy()
+        black = a.max(2) < 1e-5
         if self.group in ("sky", "key"):  # a black spot under the open sky is a spot that is buried
-            ok &= ~(np.concatenate([[False], self.open_air])[lab] & (a.max(2) < 1e-5))
+            ok &= ~(np.concatenate([[False], self.open_air])[lab] & black)
+        if self.group == "lamp":  # and so it is in a room with a lamp on, unless the whole thing is dark
+            ok &= ~(np.concatenate([[False], self.in_caves])[lab] & black)
+            some = np.zeros(len(self.rects) + 1, bool)
+            some[np.unique(lab[ok])] = True
+            ok |= (lab > 0) & ~some[lab]
         r = n - math.ceil((self.ZONES["small"][1] + self.ZONES["small"][3]) * n / CELLS)
         big = np.concatenate([[False], self.rects[:, 2:].min(1) >= 6])[lab[r:]]
         soft, ok1 = _calm(a[r:], lab[r:], ok[r:], 2 if n >= 1024 else 1)
         more, _ = _calm(soft, lab[r:], ok1, 4 if n >= 1024 else 1)
         soft = np.where(big[..., None], more, soft)
         whole = np.concatenate([a[:r], soft])
+        self.join(whole)
         whole = plug(whole, np.concatenate([ok[:r], ok1]))
         if self.group == "lamp":  # right beside a flame it is white in any case: keep the scale for the dusk
             m = whole.max(2, keepdims=True)
             whole = whole * np.where(m > 1.6, (1.6 + 1.6 * (1 - np.exp((1.6 - m) / 1.6))) / np.maximum(m, 1e-6), 1)
         out = self._oidn(whole.astype(np.float32))
         out[r:] = np.where((lab[r:] > 0)[..., None], whole[r:], out[r:])
+        # the cut is ledge upon ledge, some no higher than a texel: a row that
+        # happens to run along under one comes out as a long black smear
+        _, zy, _, zh = self.ZONES["cut"]
+        c = out[n - (zy + zh) * n // CELLS : n - zy * n // CELLS]
+        c[1:-1] = (c[:-2] + 2 * c[1:-1] + c[2:]) / 4
         return out
 
     # ------------------------------------------------ stand-ins

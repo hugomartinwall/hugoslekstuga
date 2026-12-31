@@ -904,7 +904,7 @@ def armchair():
                     y = 0.445 + j * LY
                     if 0.02 < s < 0.98 and y < crest(s) - 0.065:
                         (px, pz), (nx, nz) = plan(s)
-                        k = lean(s, y) + 0.004
+                        k = lean(s, y) - 0.003
                         M.ball(0.0085, (px + nx * k, y, pz + nz * k), V, seg=8, rings=5, tint="#8f5a18")
             # seat, front rail, a cushion that slid
             M.cushion((0.60, 0.170, 0.60), (0, 0.395, 0.0), V, puff=0.42, tint=gold, div=8)
@@ -1794,7 +1794,7 @@ def table_things():
         M.lathe([(0, 0), (0.056, 0), (0.084, 0.024), (0.098, 0.062), (0.094, 0.100), (0.074, 0.132), (0.062, 0.142), (0.066, 0.150), (0.070, 0.152)],
             (0, 0, 0), "glass", seg=24)
         with M.part("goldfish", origin=(0, 0.075, 0)):
-            fish((0, 0.075, 0.045), 0.058, ("#f07a2a", "#f9a24a", "#fbe3c0"), (0, 90, 0))      # nose along the ring it swims in
+            fish((0, 0.075, -0.045), 0.058, ("#f07a2a", "#f9a24a", "#fbe3c0"), (0, 90, 0))     # nose along the ring it swims in, clockwise
         M.anchor("goldfish", (0, 0.075, 0))
     # coffee, and the cinnamon bun one needs with it
     with M.at((x - 0.085, y, z + 0.075), (0, -35, 0)):
@@ -2080,7 +2080,9 @@ def toy_boat():
             p.x += 0.024 * math.sin(math.pi * s) * (1 - t)
             return p
 
-        M.sheet(main, 7, 10, "white_gloss", tint=lambda s, t: CORAL if 0.42 < t < 0.58 else "#fbf3de", two_sided=True)
+        # a red band is sewn into it: three pieces of cloth, so that its edges are sharp
+        for low, high, n, c in ((0, 0.42, 4, "#fbf3de"), (0.42, 0.56, 2, CORAL), (0.56, 1, 4, "#fbf3de")):
+            M.sheet(lambda s, t: main(s, low + (high - low) * t), 7, n, "white_gloss", tint=c, two_sided=True)
         M.sheet(jib, 6, 8, "white_gloss", tint="#fbf3de", two_sided=True)
         with M.at((0, 0.482, 0.034), (0, 90, 0)):
             slab([(0, 0.004), (0, -0.024), (0.060, -0.008)], 0.0018, "white_gloss", "#e0a53a")
@@ -2207,6 +2209,10 @@ def light():
     M.light("lamp", LAMP, watts=190, color="#ffc690", radius=0.3)
     M.anchor("lamp", LAMP)
     M.light("lamp", (WINDOW[0], WINDOW[1], Z_BACK + 0.06), watts=12, color="#ffab7c", kind="AREA", size=(0.95, 1.4), look=(WINDOW[0] - 0.2, WINDOW[1] - 0.5, 0))
+    # the lantern hangs behind everybody, so a little warm light comes from where
+    # we stand: enough that the man in the chair has skin and not a grey face
+    M.light("lamp", (-0.75, 4.35, 2.15), watts=11, color="#ffc48a", radius=0.12, kind="SPOT", look=(-1.95, 3.85, 0.9), angle=62)
+    M.light("lamp", (1.9, 4.6, 2.18), watts=9, color="#ffcf9c", kind="AREA", size=(3.2, 0.9), look=(1.6, 4.0, -1))
     # the sea lights the room from below: two lights inside the wave, a sheet on
     # the calm water to the right (its plane cuts a hard line across whatever
     # it meets, so it lies exactly on the waterline, where a line belongs), and
@@ -2356,8 +2362,8 @@ def gulls():
                     px, pz = dx * rad * s, dz * rad * s
                     M.tube([(px, -0.050, pz), (px, -0.050 - d, pz)], 0.0010, "white_gloss", seg=3, tint="#8a6a4c", caps=False)
                     M.ball(0.0055, (px, -0.052, pz), "white_gloss", seg=6, rings=4, tint=TEAL)
-                    # beak first round the ring, leaning into the turn
-                    gull((px, -0.064 - d, pz), math.degrees(math.atan2(pz, -px)) + 8 * s, -11)
+                    # beak first round the ring, clockwise, leaning into the turn
+                    gull((px, -0.064 - d, pz), math.degrees(math.atan2(-pz, px)) + 8 * s, 11)
 
 
 def ways():
@@ -2373,13 +2379,14 @@ def ways():
         springboard=dict(axis=(0, 0, 1), degrees=1.5), jumper=dict(on="springboard"),
         clock_hour=dict(axis=(0, 0, -1)), clock_minute=dict(axis=(0, 0, -1)),
         portrait=dict(axis=(0, 0, 1), degrees=2.5), winter=dict(axis=(0, 0, 1), degrees=2), lifering=dict(axis=(1, 0, 0), degrees=3),
-        floor_lamp=dict(axis=(0, 0, 1), degrees=0.5), ship_lamp=dict(length=0.6), gulls=dict(axis=(0, 1, 0), turns=10, length=0.3),
-        moth=dict(on="lamp", axis=(0, 1, 0), turns=80), goldfish=dict(axis=(0, 1, 0), turns=30),
+        floor_lamp=dict(axis=(0, 0, 1), degrees=0.5), ship_lamp=dict(length=0.6), gulls=dict(axis=(0, -1, 0), turns=10, length=0.3),
+        moth=dict(on="lamp", axis=(0, 1, 0), turns=80), goldfish=dict(axis=(0, -1, 0), turns=30),
         fish_a=dict(swims=(1, 0, 0)), fish_b=dict(swims=(-0.94, 0, 0.34)), fish_c=dict(swims=(0.98, 0, 0.17)), fish_d=dict(swims=(1, 0, -0.09)),
     )
     for name, way in how.items():
-        if name not in M.anchors:
-            M.anchor(name, M.parts[name].origin)
+        if name not in M.anchors:      # the middle of it, for a finger; what it turns about is the part's own origin
+            v = np.array(M.parts[name].verts)
+            M.anchor(name, (v.min(axis=0) + v.max(axis=0)) / 2 + np.array(M.parts[name].origin))
         M.anchors[name].update(way)
 
 

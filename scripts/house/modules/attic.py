@@ -59,7 +59,7 @@ PAINT, METAL, CLOTH, LIME, SNOW = "white_gloss", "tin", "cloth", "plaster", "sno
 IRON, STEEL, ZINC, BRASS = "#3d3d42", "#c4c7cb", "#a7abb0", "#cf9a3e"
 HONEY, USED, WALNUT = "#f3e6d0", "#cdb493", "#7a5a42"
 ROPE, SAWDUST = "#d6bd94", "#ffe4b4"
-YELLOW, RED, GREEN, BLUE, INK, ORANGE = "#f4c545", "#cb4f38", "#3f7a64", "#4a78a8", "#1d1b1c", "#e07c42"
+YELLOW, RED, GREEN, BLUE, INK, ORANGE = "#ffe566", "#cb4f38", "#3f7a64", "#4a78a8", "#1d1b1c", "#e07c42"
 CREAM, KRAFT, CLAY = "#f4ead6", "#d3b88c", "#e09a74"
 
 COLOURS = ["#e0674a", "#e9a93a", "#f1dcae", "#8fae7a", "#2f7d78", "#23446f",
@@ -128,45 +128,6 @@ def loose():
     """For small things that lie still: nails, shavings, cord, crumbs. In a part
     that moves they stay where they are."""
     return M.part("loose") if M._part.name == "static" else contextlib.nullcontext()
-
-
-def in_one_piece():
-    """The bench bakes one part after the other, and lets each run some texels out
-    over its edges: over what its neighbours on the map have just been given. (A
-    trestle's leg stood in the dark because a rope lay beside it there.) So for the
-    bake all parts are one thing, and then each takes its own piece of the map."""
-    lay_out, export, parts, whole = M._light_uvs, M.export, [], []
-
-    def light_uvs():
-        parts[:] = M.objects
-        bpy.ops.object.select_all(action="DESELECT")
-        for o in (o for o in parts if o["baked"]):
-            c = o.copy()
-            c.data = o.data.copy()
-            bpy.context.scene.collection.objects.link(c)
-            c.select_set(True)
-            whole.append(c)
-        bpy.context.view_layer.objects.active = whole[0]
-        bpy.ops.object.join()
-        M.objects = whole[:1] + [o for o in parts if not o["baked"]]
-        ok = lay_out()
-        uv, at = np.empty(2 * len(whole[0].data.loops), np.float32), 0
-        whole[0].data.uv_layers["Light"].data.foreach_get("uv", uv)
-        for o in (o for o in parts if o["baked"]):
-            n = 2 * len(o.data.loops)
-            o.data.uv_layers.new(name="Light").data.foreach_set("uv", uv[at : at + n])
-            o.hide_render, at = True, at + n
-        assert at == len(uv)
-        return ok
-
-    def taken_apart():
-        M.objects = list(parts)
-        export()
-
-    M._light_uvs, M.export = light_uvs, taken_apart
-
-
-in_one_piece()
 
 
 @contextlib.contextmanager
@@ -660,9 +621,9 @@ def open_slope():
         timber((0.142, 0.022, 2.35), (0.262, -0.013, 0.98), ends="fk")
         # roofing felt rolled out over the rafters, as far as the roll
         leaf(lambda a, b: (2.86 + 1.60 * b, -0.018 + 0.004 * noise(a * 5, b * 4, 1, 2) - 0.005 * math.sin(a * math.pi * 3) ** 2, -2.19 + 1.77 * a), 18, 10, CLOTH,
-             tint=lambda a, b: tuple(c * (0.9 + 0.25 * noise(a * 9, b * 5, 1, 3)) for c in srgb("#5f7268")))
+             tint=lambda a, b: tuple(c * (0.9 + 0.25 * noise(a * 9, b * 5, 1, 3)) for c in srgb("#a3b3a6")))
         with M.at((3.66, 0.029, -0.425), (0, 0, 90)):
-            M.lathe([(0, -0.79), (0.022, -0.79), (0.022, -0.80), (0.052, -0.80), (0.052, 0.80), (0.022, 0.80), (0.022, 0.79), (0, 0.79)], (0, 0, 0), CLOTH, seg=16, tint="#6a7f74")
+            M.lathe([(0, -0.79), (0.022, -0.79), (0.022, -0.80), (0.052, -0.80), (0.052, 0.80), (0.022, 0.80), (0.022, 0.79), (0, 0.79)], (0, 0, 0), CLOTH, seg=16, tint="#a9baad")
         nails(heads, "t")
         # snow that has stayed on the battens
         for _ in range(17):
@@ -1224,23 +1185,45 @@ def plank_stack():
 
 STACK = plank_stack()
 
-# on the stack: a wooden mallet, gloves, a jar of nails
-with M.at((-2.28, STACK, 1.02), (0, 28, 0)):
+# on the stack: a wooden mallet, and the helmet nobody puts on to go and wave
+with M.at((-2.50, STACK, 1.33), (0, 72, 0)):
     M.lathe([(0, -0.075), (0.040, -0.075), (0.046, -0.066), (0.049, 0), (0.046, 0.066), (0.040, 0.075), (0, 0.075)], (0, 0.049, 0), WOOD, seg=18, rot=(0, 0, 90), tint=USED)
     M.lathe([(0, -0.02), (0.012, -0.015), (0.014, 0.10), (0.012, 0.18), (0.015, 0.25), (0.012, 0.262), (0, 0.264)], (0, 0.040, 0.045), WOOD, seg=10, rot=(94, 0, 0), tint=HONEY)
 
 
-def glove(at, turn, tint):
+def helmet(at, turn, tint):
+    """A builder's helmet, peak forward along z. The crown is drawn in lines from
+    neck to brow, so its three ribs are part of one skin and not laid on it."""
+    wide, long, high, low = 0.112, 0.138, 0.112, 0.018
+    across = [-1, -0.985, -0.93, -0.82, -0.68, -0.56, -0.53, -0.37, -0.34, -0.21, -0.17]
+    across += [0.0] + [-x for x in across[::-1]]
+    ribs = [(0, 0.19, 0.0085, 44), (-0.45, 0.095, 0.0060, 38), (0.45, 0.095, 0.0060, 38)]
+    V, m = [], 18
+    for j in range(m + 1):
+        q = -90 + 180 * j / m
+        for x in across:
+            fit = math.sqrt(max(0.0, 1 - x * x))
+            h = sum(up for c, half, up, brow in ribs if abs(x - c) < half and -72 < q < brow)
+            V.append((wide * x * (1 + 0.4 * h), low + (high * fit + h) * math.cos(math.radians(q)), (long * fit + h) * math.sin(math.radians(q))))
+    n = len(across)
+
+    def brim(s, t):
+        a = 2 * math.pi * s
+        x, z, peak = math.sin(a), math.cos(a), max(0.0, math.cos(a)) ** 3
+        out = -0.006 + (0.020 + 0.046 * peak) * t
+        return (wide + out) * x, low + 0.004 - (0.008 + 0.012 * peak) * t, (long + out) * z
+
     with M.at(at, (0, turn, 0)):
-        M.cushion((0.095, 0.030, 0.115), (0, 0.015, 0), CLOTH, tint=tint, div=3)
-        for i in range(4):
-            M.cushion((0.023, 0.022, 0.075), (-0.036 + i * 0.024, 0.013, 0.082 - abs(i - 1.4) * 0.007), CLOTH, rot=(uni(-4, 10), (i - 1.5) * -5, 0), tint=tint, div=2)
-        M.cushion((0.024, 0.022, 0.07), (0.055, 0.014, 0.02), CLOTH, rot=(0, -42, 0), tint=tint, div=3)
-        M.cushion((0.088, 0.034, 0.05), (0, 0.017, -0.072), CLOTH, tint="#b5402c", div=3)
+        M.mesh(V, [(j * n + i, (j + 1) * n + i, (j + 1) * n + i + 1, j * n + i + 1) for j in range(m) for i in range(n - 1)], PAINT, tint=tint, smooth=True)
+        leaf(brim, 36, 3, PAINT, tint=tint, gap=0.003)
+        with loose(), M.at((0, 0.0625, 0.1310), (62, 0, 0)):      # whoever it belongs to has put a heart on it
+            M.cyl(0.022, 0.003, (0, 0, 0), PAINT, seg=18, tint=CREAM)
+            heart = [(16 * math.sin(a) ** 3, 13 * math.cos(a) - 5 * math.cos(2 * a) - 2 * math.cos(3 * a) - math.cos(4 * a) + 1.5) for a in (i * math.pi / 11 for i in range(22))]
+            M.mesh([(0, 0.0021, 0)] + [(x * 0.00095, 0.0021, -y * 0.00095) for x, y in heart], [(0, (i + 1) % 22 + 1, i + 1) for i in range(22)], PAINT, tint=RED)
+        tube([(0.108, 0.020, 0.020), (0.150, 0.006, 0.060), (0.168, 0.0045, 0.125), (0.120, 0.0045, 0.185), (0.060, 0.0045, 0.222)], 0.0036, CLOTH, seg=5, tint=INK, smooth_path=4)
 
 
-glove((-2.42, STACK, 0.62), 25, "#d9b06a")
-glove((-2.36, STACK + 0.022, 0.55), -48, "#d9b06a")
+helmet((-2.33, STACK, 0.82), 38, "#4a9cff")
 
 # ---------------------------------------------------------------- bags, bucket, trowel
 
@@ -1403,7 +1386,7 @@ with M.part("bird", origin=BIRD):
 
 def raincoat(at, turn):
     """Yellow oilskin on a nail, still a little in the shape of its owner."""
-    yellow, dark, inside = "#f5d066", "#c29a44", "#7a5c2c"
+    yellow, dark, inside = "#ffe96e", "#d6ab4a", "#8a6a30"
     L = 0.62
     with M.at(at, (0, turn, 0)):
         def f(s, t):
@@ -1754,11 +1737,12 @@ cable_coil((2.30, 7.66, BACK), (0, 0, 3))
 
 LX, LZ = 1.45, 0.98
 HEADS = 7.98
+LAMP_YELLOW = "#ffd656"
 
 
 def work_lamp():
     legs = [(LX + 0.02, LZ + 0.395), (LX - 0.375, LZ - 0.225), (LX + 0.385, LZ - 0.225)]
-    y = "#f4c850"
+    y = LAMP_YELLOW
     tube([(LX, FLOOR + 0.22, LZ), (LX, HEADS - 0.05, LZ)], 0.0155, PAINT, seg=10, tint=y)
     tube([(LX, FLOOR + 0.75, LZ), (LX, FLOOR + 1.02, LZ)], 0.0205, PAINT, seg=10, tint=y)
     M.cyl(0.027, 0.045, (LX, FLOOR + 0.80, LZ), PAINT, seg=12, tint=INK)
@@ -1786,7 +1770,7 @@ def lamp_head(at, look):
     c = Vector(at) + Vector((0, 0.085, 0))
     with along(c, c + d):
         with M.at((0, 0, -0.5)):
-            y = "#f4c850"
+            y = LAMP_YELLOW
             prism([(-0.115, -0.085), (0.115, -0.085), (0.115, 0.085), (-0.115, 0.085)], -0.030, 0.045, PAINT, bevel=0.010, tint=y)
             prism([(-0.085, -0.060), (0.085, -0.060), (0.085, 0.060), (-0.085, 0.060)], -0.075, -0.028, PAINT, bevel=0.008, tint=y)
             for i in range(5):
@@ -1860,43 +1844,44 @@ def snow_in():
 snow_in()
 
 
-def footprints(path, step=0.058):
-    """Three toes forward, one back, left and right in turn: the way in."""
+def footprints(path, step=0.094):
+    """Small birds hop: both feet side by side, three toes forward, one back.
+    They are drawn in the blue of a shadow, since they are too small to have one."""
     P = [Vector(p) for p in path]
-    pts, acc = [], 0.0
+    pts = []
     for i in range(len(P) - 1):
         p0, p1, p2, p3 = P[max(i - 1, 0)], P[i], P[i + 1], P[min(i + 2, len(P) - 1)]
         for k in range(24):
             t = k / 24
             pts.append(0.5 * ((2 * p1) + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t ** 2 + (3 * p1 - p0 - 3 * p2 + p3) * t ** 3))
-    verts, faces, n, acc = [], [], 0, 0.0
+    verts, faces, acc = [], [], step
     for a, b in zip(pts, pts[1:]):
         acc += (b - a).length
         if acc < step:
             continue
-        acc, n = 0.0, n + 1
+        acc = uni(-0.010, 0.010)
         d = (b - a).normalized()
-        side = Vector((-d.y, d.x)) * (0.016 if n % 2 else -0.016)
-        c = b + side
-        for ang, L, w in ((0, 0.030, 0.0042), (32, 0.026, 0.0038), (-32, 0.026, 0.0038), (180, 0.017, 0.0034)):
-            q = math.radians(ang + uni(-4, 4))
-            t = Vector((d.x * math.cos(q) - d.y * math.sin(q), d.x * math.sin(q) + d.y * math.cos(q)))
-            o = Vector((-t.y, t.x))
-            k = len(verts)
-            for m, s in ((0, 0), (0.45, 1), (1.0, 0), (0.45, -1)):
-                v = c + t * L * m + o * w * s
-                verts.append((v.x, snow_y(v.x, v.y) + 0.0022, v.y))
-            faces.append((k, k + 1, k + 2, k + 3))
+        for sd in (-1, 1):
+            c = b + Vector((-d.y, d.x)) * 0.021 * sd + d * uni(-0.005, 0.005)
+            for ang, L, w in ((0, 0.036, 0.0062), (34, 0.031, 0.0056), (-34, 0.031, 0.0056), (180, 0.021, 0.0052)):
+                q = math.radians(ang + uni(-4, 4))
+                t = Vector((d.x * math.cos(q) - d.y * math.sin(q), d.x * math.sin(q) + d.y * math.cos(q)))
+                o = Vector((-t.y, t.x))
+                k = len(verts)
+                for m, s in ((0, 0), (0.45, 1), (1.0, 0), (0.45, -1)):
+                    v = c + t * L * m + o * w * s
+                    verts.append((v.x, snow_y(v.x, v.y) + 0.0024, v.y))
+                faces.append((k, k + 1, k + 2, k + 3))
     # wind the faces so that they look up
     out = []
     for f in faces:
         a, b, c = (Vector(verts[f[i]]) for i in range(3))
         out.append(f if (b - a).cross(c - a).y > 0 else f[::-1])
     with loose():
-        M.mesh(verts, out, LIME, tint="#8c9db4")
+        M.mesh(verts, out, LIME, tint="#40527a")
 
 
-footprints([(2.67, 0.96), (2.53, 1.20), (2.38, 1.49), (2.24, 1.63), (2.12, 1.57), (2.03, 1.46)])
+footprints([(2.66, 1.02), (2.55, 1.30), (2.41, 1.55), (2.24, 1.70), (2.08, 1.69), (1.98, 1.56), (1.96, 1.44)])
 
 # ---------------------------------------------------------------- the sign on the front tie
 
@@ -2160,7 +2145,7 @@ def crate():
                 for r, y in ((0.153, 0.588), (0.0885, 0.790)):
                     M.lathe([(r, y - 0.005), (r + 0.002, y), (r, y + 0.005)], (0, 0, 0), CLOTH, seg=26, tint="#f0d9a0")
                 M.ball(0.026, (0, 0.665, 0), "bulb", seg=10, rings=8)
-                M.light("aux", (0, 0.665, 0), watts=9, color="#ffb765", radius=0.03)
+                M.light("aux", (0, 0.665, 0), watts=14, color="#ffb765", radius=0.03)
                 for k in range(26):
                     a = k * 2 * math.pi / 26
                     M.box((0.006, 0.026, 0.003), (0.149 * math.sin(a), 0.573, 0.149 * math.cos(a)), CLOTH, rot=(0, math.degrees(a), 0), bevel=0, tint="#f0d9a0")
@@ -2233,7 +2218,7 @@ def signal_lamp(at):
         M.lathe([(0, -0.040), (0.026, -0.040), (0.028, -0.036), (0.028, -0.022), (0.020, -0.018)], (0, 0, 0), PAINT, seg=14, tint=YELLOW)
         M.lathe([(0.020, -0.018), (0.024, 0.0), (0.020, 0.018)], (0, 0, 0), "bulb", seg=14)
         M.lathe([(0.020, 0.018), (0.028, 0.019), (0.028, 0.024), (0.012, 0.036), (0, 0.037)], (0, 0, 0), PAINT, seg=14, tint=YELLOW)
-        M.light("aux", (0, 0, 0), watts=2.8, color="#ffb765", radius=0.014)
+        M.light("aux", (0, 0, 0), watts=4.5, color="#ffb765", radius=0.014)
 
 
 def waving_arm():
@@ -2261,8 +2246,12 @@ M.light("lamp", BULB, watts=30, color="#ffc98a", radius=0.035)
 # its way (nobody can see that it is cheating)
 M.light("lamp", (0, PEAK[1] - 0.030, PEAK[2] + 0.085), watts=9, color="#ffdcae", radius=0.025, kind="SPOT", look=(0, 9.20, 2.55), angle=112)
 M.light("lamp", (0.15, 9.72, 3.10), watts=155, color="#ffdcae", radius=0.32, kind="SPOT", look=(0.05, FLOOR, 1.05), angle=74)
+# a lamp never lights itself: this is what the room throws back at it
+M.light("lamp", (0.95, 8.45, 2.75), watts=110, color="#ffe9c8", radius=0.22, kind="SPOT", look=(LX + 0.02, 7.62, LZ), angle=35)
 M.light("lamp", TINY, watts=0.3, color="#ffc98a", radius=0.006)
-M.light("aux", LANTERN, watts=22, color="#ffb765", radius=0.03)
+M.light("aux", LANTERN, watts=26, color="#ffb765", radius=0.03)
+# and what the lanterns out there do to the tiles
+M.light("aux", (4.15, 8.95, 2.55), watts=30, color="#ffb765", radius=0.14, kind="SPOT", look=(2.72, 7.80, 1.40), angle=56)
 
 M.anchor("lamp", LAMP_A, look=list(AIM_BACK))
 M.anchor("lamp2", LAMP_B, look=list(AIM_FRONT))

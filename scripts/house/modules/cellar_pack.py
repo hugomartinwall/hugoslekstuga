@@ -175,12 +175,13 @@ class _Map:
     def __init__(self, res):
         self.w = res + 2 * AIR - 4      # two texels stay free along the edge
         self.rows = [0] * self.w
-        self.all = (1 << self.w) - 1
+        self.even = int("01" * (self.w // 2 + 1), 2)
         self.gap = np.full(self.w, self.w)
         self.low = np.zeros((96, 96), np.int64)     # how far up a box of this size has looked in vain
 
     def place(self, rows, w):
-        """Puts a piece as low as it can lie, and answers where. rows: the piece, bit by bit."""
+        """Puts a piece as low as it can lie, and answers where. rows: the piece, bit by bit.
+        Only every other texel is a place: so the piece fills whole texels of the half-size maps too."""
         h, solid = len(rows), rows[0] == (1 << w) - 1 and len(set(rows)) == 1
         W, H = w + 2 * AIR, h + 2 * AIR
         if solid:
@@ -203,7 +204,8 @@ class _Map:
         ok = np.ones(max(0, room - y0), bool)
         for j in {0, H - 1, H // 2, H // 4, 3 * H // 4, H // 8, 7 * H // 8}:
             ok &= self.gap[y0 + j:y0 + j + len(ok)] >= (W if solid else longest[j])
-        fit = (1 << (self.w - W + 1)) - 1
+        ok[1 - y0 % 2::2] = False
+        fit = ((1 << (self.w - W + 1)) - 1) & self.even
         look = _order(H)
         for y in np.nonzero(ok)[0]:
             y = int(y) + y0
@@ -230,7 +232,7 @@ class _Map:
                     self.rows[k] |= r << (x + AIR)
                     self.gap[k] = _gap(self.rows[k], self.w)
                 if small:
-                    self.low[H, W] = y
+                    self.low[H, W] = y      # so the next one of its size starts looking here
                 return x + 2, y + 2     # in the map's own texels: less AIR, plus the edge
         if small:
             self.low[H, W] = room

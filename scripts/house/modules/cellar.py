@@ -58,6 +58,8 @@ M.material("prints", c="cellar_atlas", n="gloss", color="#ffffff", rough=1.6)
 for name in ("glass", "dark"):  # not baked: one looks through the one, and never quite sees the other
     with M.part(name, baked=False):
         pass
+with M.part("paint"):   # baked, but apart: it has no thickness, and must not shade what it is painted on
+    pass
 # Everything else has one light map between it (the last section says how it is
 # shared out). So a surface is one connected mesh wherever it can be.
 
@@ -363,6 +365,9 @@ def spell(text, s):
 
 def paint(rows, s, P, tint, lift=0.0015, worn=0.0, mat="white_gloss"):
     """Pixels painted flat on a surface. rows: lists of bools (or tints)."""
+    if M._part.name == "static":
+        with M.part("paint"):
+            return paint(rows, s, P, tint, lift, worn, mat)
     h, w = len(rows), len(rows[0])
     v, f, tints = {}, [], []
     for r, row in enumerate(rows):
@@ -1113,6 +1118,7 @@ def sign():
         M.lathe([(0.022, 0.004), (0.020, -0.006), (0.008, -0.012), (0.006, -0.026)], (sx * HOOK_X, HOOK_Y, SIGN.z), "iron", seg=10)
     for x in (-0.72, 0.0, 0.72):
         M.light("lamp", (x, SIGN.y + 0.01, SIGN.z + 0.11), watts=4, color="#dff2e2", radius=0.09)
+        M.light("lamp", (x * 1.1, SIGN.y + 0.03, SIGN.z - 0.28), watts=6, color="#dff2e2", radius=0.12)  # and on the wall behind, or the sign hangs in a hole
     M.anchor("sign", SIGN, size=[2.65, 0.34, 0.08])
 
 
@@ -1310,13 +1316,13 @@ def guard():
                 M.ball(HEAD, (0, 0, 0), "skin", seg=34, rings=22, tint=skin_c)
                 for sx in (-1, 1):
                     M.ball(0.021, (sx * 0.117, -0.004, -0.008), "skin", seg=10, rings=7, tint=skin_c)
-                    face_disc((sx * 0.50, -0.20, 0.84), 0.027, "skin", "#ff9c86", skin_c)
+                    face_disc((sx * 0.50, -0.20, 0.84), 0.027, "white_gloss", "#e58a66", "#eab37e")
                     on = lambda x, y, k=1.008: Vector((x, y, math.sqrt(max(0, HEAD ** 2 - x * x - y * y)))) * k
                     M.tube([on(sx * 0.045 + (i - 2) * 0.0085, 0.018 - 0.006 * (1 - ((i - 2) / 2) ** 2)) for i in range(5)], 0.0032, "black_gloss", seg=5)  # shut
                     M.tube([on(sx * 0.045 + (i - 1.5) * 0.013 * sx, 0.049 - 0.004 * i) for i in range(4)], [0.004, 0.006, 0.006, 0.003], "white_gloss", seg=6, tint=hair)
                     M.tube([on(sx * 0.004, -0.032, 1.03), on(sx * 0.020, -0.036, 1.07), on(sx * 0.040, -0.043, 1.08), on(sx * 0.060, -0.040, 1.06), on(sx * 0.071, -0.027, 1.05)],
                            [0.010, 0.0155, 0.0145, 0.008, 0.002], "white_gloss", seg=9, tint=hair, smooth_path=3)
-                M.ball(0.018, on(0, -0.012, 1.05), "skin", seg=14, rings=9, tint="#f7b49a")
+                M.ball(0.018, on(0, -0.012, 1.05), "white_gloss", seg=14, rings=9, tint="#e58a66")
                 # the cap, sliding forward
                 with M.at((0, 0.062, -0.002), (3, 0, -4)):
                     M.lathe([(0.100, 0.0), (0.106, 0.002), (0.106, 0.034), (0.108, 0.036), (0.134, 0.058), (0.138, 0.066), (0.130, 0.075), (0, 0.082)], (0, 0, 0), "white_gloss", seg=30,
@@ -1439,7 +1445,7 @@ def lectern(x, z, yaw):
                 for t in (0, 1):
                     M.mesh([(p, y, (0.5 - t) * 0.274) for i in range(21) for p in [(i / 20 - 0.5) * 0.412] for y in (0.007, rise(i / 20))],
                            [(2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1)[:: 1 if t == 0 else -1] for i in range(20)], "plaster", tint="#c9bd9e")
-                M.tube([(0.004, 0.013, -0.13), (0.004, 0.012, 0.0), (0.006, 0.013, 0.14), (0.012, -0.03, 0.168), (0.010, -0.10, 0.176)], 0.0028, "cloth", seg=5, tint="#8a1f24", smooth_path=3)
+                M.tube([(0.004, 0.013, -0.13), (0.004, 0.012, 0.0), (0.006, 0.013, 0.14), (0.012, -0.022, 0.166), (0.013, -0.048, 0.170)], 0.0028, "cloth", seg=5, tint="#8a1f24", smooth_path=3)
             M.tube([(0.10, 0.044, 0.05), (0.185, 0.046, -0.02)], [0.0025, 0.0045], "blue_gloss", seg=8)  # the pen, on its cord
             M.tube([(0.185, 0.046, -0.02), (0.225, 0.03, -0.03), (0.262, -0.05, -0.02), (0.250, -0.13, 0.02), (0.215, -0.015, 0.10)], 0.0014, "cloth", seg=4, tint="#cbbd98", smooth_path=4)
             # a small brass lamp bends over it
@@ -1520,14 +1526,16 @@ def crate(w, h, d, at, yaw, mark=None, tint="#a07b52", lid=True, s=0.022):
         if mark:
             for i, ch in enumerate(mark):
                 rows = [[bool(b >> (2 - c) & 1) for c in range(3)] for b in LETTERS[ch]]
-                paint(rows, s, lambda a, b, e, i=i: (a + (i - (len(mark) - 1) / 2) * 4 * s, b + h - bh * 0.5, d / 2 + e), "#1a1512", worn=0.03)
+                paint(rows, s, lambda a, b, e, i=i: (a + (i - (len(mark) - 1) / 2) * 4 * s, b + h - bh * 0.5, d / 2 + e), "#1a1512", worn=0.0)
 
 
 def straw(n, w, d, at):
+    inside = lambda c, room: min(max(c, -room), room)
     for _ in range(n):
         p = Vector((R.uniform(-w, w) / 2, 0, R.uniform(-d, d) / 2))
         a, L = R.uniform(0, math.tau), R.uniform(0.05, 0.12)
         q = p + Vector((math.cos(a) * L, R.uniform(0.01, 0.05), math.sin(a) * L))
+        q.x, q.z = inside(q.x, w / 2 + 0.01), inside(q.z, d / 2 + 0.01)  # not through the planks
         M.tube([Vector(at) + p, Vector(at) + (p + q) / 2 + Vector((0, 0.018, 0)), Vector(at) + q], 0.0022, "raw_timber", seg=3, caps=False, tint=shade("#d9b661", 0.2))
 
 
@@ -1860,7 +1868,7 @@ for x, _ in NICHES:
     picture_lamp(facing_us(ZB), x, -0.885, 17)
 picture_lamp(facing_us(CHIM[2]), CN[0], -1.47, 15)
 picture_lamp(facing_us(ZB), -2.35, -1.02, 24, reach=0.50, w=0.26, drop=1.4)
-picture_lamp(facing_left(X1), 1.55, -1.66, 26, reach=0.20, w=0.30, drop=0.40)
+picture_lamp(facing_left(X1), 1.55, -1.66, 52, reach=0.20, w=0.30, drop=0.40)  # and enough for the wall, which the jars turn red
 
 
 def cage_lamp(P, a, b, watts=24):
@@ -2078,6 +2086,9 @@ M.anchor("lamp", (0.3, -1.0, -0.4))
 M.light("aux", (0, -1.75, 6.5), watts=34, kind="AREA", size=(9, 1.6), look=(0, -1.9, 0))
 for x, watts in ((-3.1, 60), (0.1, 30), (3.3, 42)):
     M.light("aux", (x, -1.0, 3.9), watts=watts, radius=0.30, kind="SPOT", look=(x, -2.97, 1.35), angle=46)
+for lamp in M.lights:   # aux is kept as grey, and warmed in the browser: a white lamp loses nothing on the way
+    if lamp["group"] == "aux":
+        lamp["color"] = (1, 1, 1)
 
 
 # ------------------------------------------------------------ the light map
@@ -2100,20 +2111,20 @@ def eyes():
 
 
 def worth(name, at):
-    """How much finer than a wall this is drawn."""
+    """How much finer than a wall this is drawn: he who sits there, and they who live there."""
     if name == "mouse" or math.dist(at, M.anchors["mouse_door"]["at"]) < 0.16:
         return 2.6
-    if name != "static":
-        return 1.6      # the exhibits, and what moves
     g = M.anchors["guard"]
-    return 1.8 if all(abs(p - q) < s / 2 for p, q, s in zip(at, g["at"], g["size"])) else 1.0
+    sits = all(abs(p - q) < s / 2 for p, q, s in zip(at, g["at"], g["size"]))
+    return 1.8 if sits or name == "guard_head" else 1.0
 
 
 def packed(light_uvs):
     def made():
         light_uvs()
-        obs = [o for o in M.objects if o["baked"]]
-        repack(obs, M.res, still=next(o for o in obs if o.name == "static"), eyes=eyes(), worth=worth)
+        obs = {o.name: o for o in M.objects if o["baked"]}
+        obs["paint"].visible_shadow = obs["paint"].visible_diffuse = False
+        repack(list(obs.values()), M.res, still=obs["static"], eyes=eyes(), worth=worth)
         return True
     return made
 
