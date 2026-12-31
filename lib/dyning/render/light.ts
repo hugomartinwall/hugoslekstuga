@@ -28,8 +28,10 @@ export const air = {
   uNight: { value: 0 },
   uCam: { value: new THREE.Vector3() },
   uTime: { value: 0 },
-  /** 0 above the water, 1 below. */
+  /** 0 above the water, 1 below. In between, the waterline stands that far up the glass. */
   uUnder: { value: 0 },
+  /** The plane through the eye and that line: directions on its negative side look through water. sky.ts keeps it. */
+  uGlass: { value: new THREE.Vector3(0, 1, 0) },
   /** The painted sky, for reflections and haze. sky.ts fills it; until then dySky paints a plain one. */
   uSkyMap: { value: null as THREE.Texture | null },
   /** Its last mip, and 1 once it is there. */
@@ -40,20 +42,28 @@ export const air = {
   uHaze: { value: new THREE.Vector2(1.3e-4, 0.9e-4) },
   /** The colour of the water when you are in it. */
   uDeep: { value: new THREE.Vector3(0.02, 0.16, 0.19) },
+  /**
+   * The clouds from above (its w), for their shadows on what is far off. And how that lies over the ground just now:
+   * shifted by x and y, z tiles to a metre, taking w of the light. sky.ts keeps both.
+   */
+  uSkyShade: { value: null as THREE.Texture | null },
+  uSkyShadeAt: { value: new THREE.Vector4(0, 0, 0, 0) },
 } satisfies Record<string, THREE.IUniform>;
 
 /**
  * GLSL every material may use, once per shader. Declares the uniforms above.
  *   vec3 dySky(vec3 dir, float rough)   linear radiance of the sky that way (no sun disc), rough 0..1:
  *                                       0 a mirror, 1 what a matt white surface facing that way gathers
- *   vec3 dyAir(vec3 col, vec3 world)    what is left of a colour after the air between it and the camera
+ *   vec3 dyAir(vec3 col, vec3 world)    what is left of a colour after the air between it and the camera;
+ *                                       far off, a cloud's shadow may lie on it too
  */
 export const AIR_GLSL = /* glsl */ `
 #ifndef DY_AIR
 #define DY_AIR
 uniform vec3 uSunDir; uniform vec3 uSun; uniform vec3 uSkyUp; uniform vec3 uHorizon; uniform vec3 uBounce;
-uniform float uNight; uniform vec3 uCam; uniform float uTime; uniform float uUnder;
+uniform float uNight; uniform vec3 uCam; uniform float uTime; uniform float uUnder; uniform vec3 uGlass;
 uniform highp sampler2D uSkyMap; uniform vec2 uSkyLod; uniform vec2 uHaze; uniform vec3 uDeep; uniform vec3 uAround[4];
+uniform highp sampler2D uSkyShade; uniform vec4 uSkyShadeAt;
 
 // Where a direction lies on the painted sky: round the compass, and up with most of the rows near the horizon.
 vec2 dySkyUv(vec3 d) {
@@ -72,9 +82,11 @@ vec3 dySky(vec3 d, float rough) {
   vec3 soft = max(uAround[0] + uAround[1] * d.x + uAround[2] * d.y + uAround[3] * d.z, 0.0);
   if (all >= 1.0) return soft;
   float lod = sqrt(clamp(rough, 0.0, 1.0)) * uSkyLod.x;
-  if (d.y >= 0.0) return mix(dySkyLod(d, lod), soft, all);
+  // Of a ruffled surface one sees the slopes that lean towards the eye, and they mirror a higher, bluer piece of sky than a still one would.
+  float lift = 0.6 * rough * (1.0 - abs(d.y));
+  if (d.y >= 0.0) return mix(dySkyLod(normalize(vec3(d.x, d.y + lift, d.z)), lod), soft, all);
   // Under the horizon a mirror sees the sea: the low sky again, darker the steeper it looks.
-  vec3 sky = dySkyLod(normalize(vec3(d.x, -d.y * 0.35 + 0.02, d.z)), max(lod, 2.0));
+  vec3 sky = dySkyLod(normalize(vec3(d.x, -d.y * 0.35 + 0.02 + lift, d.z)), max(lod, 2.0));
   float down = clamp(-d.y * 3.0, 0.0, 1.0);
   return mix(mix(sky, sky * vec3(0.10, 0.16, 0.18) + uDeep * 0.6, down * (2.0 - down)), soft, all);
 }
@@ -83,11 +95,16 @@ vec3 dyAir(vec3 col, vec3 world) {
   vec3 v = world - uCam;
   float d = length(v);
   vec3 dir = v / max(d, 1e-3);
-  if (uUnder > 0.5) {
+  if (uUnder > 0.99 || (uUnder > 0.01 && dot(dir, uGlass) < 0.0)) {
     vec3 T = exp(-d * vec3(0.30, 0.085, 0.075));
     float up = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0);
     vec3 fog = uDeep * mix(0.30, 2.1, up * up) * (1.0 + 0.6 * pow(max(dot(dir, uSunDir), 0.0), 3.0));
     return col * T + fog * (1.0 - T);
+  }
+  // The shadows of the clouds wander over what is far off. Near by the sun always shines: the waves live by it. A mirror gives up less of its light than land does.
+  if (d > 300.0 && uSkyShadeAt.w > 0.0) {
+    float shade = uSkyShadeAt.w * smoothstep(300.0, 900.0, d) * textureLod(uSkyShade, world.xz * uSkyShadeAt.z + uSkyShadeAt.xy, 0.0).w;
+    col *= 1.0 - shade * mix(vec3(0.50, 0.42, 0.32), vec3(0.84, 0.76, 0.60), smoothstep(0.5, 6.0, world.y));
   }
   // Clear air everywhere, and a layer of salt that thins out over fifty metres.
   float y0 = max(uCam.y, 0.0) * 0.02;
@@ -129,6 +146,22 @@ export function dress<M extends THREE.Material>(m: M): M {
   const key = m.customProgramCacheKey;
   m.customProgramCacheKey = () => `${key ? key.call(m) : ""}|dy-air`;
   return m;
+}
+
+/**
+ * Wait for the programs of what `renderer.compile` has sent off. The same as compileAsync, which trips when a material
+ * is thrown away while it waits; a page may well be left while it is loading.
+ */
+export async function settled(renderer: THREE.WebGLRenderer, sent: Iterable<THREE.Material>): Promise<void> {
+  const left = new Set(sent);
+  for (;;) {
+    for (const m of left) {
+      const { currentProgram } = renderer.properties.get(m) as { currentProgram?: { isReady(): boolean } };
+      if (!currentProgram || currentProgram.isReady()) left.delete(m);
+    }
+    if (left.size === 0) return;
+    await new Promise((r) => setTimeout(r, 10));
+  }
 }
 
 // ---------------------------------------------------------------- where the sun and the moon stand
@@ -275,14 +308,14 @@ const ROWS: readonly Row[] = [
   { day: 0.233, exposure: 1.4, sun: [0, 0, 0], top: "#28437a", mid: "#94749c", mid2: "#4e5a90", low: "#ee8f70", low2: "#74689a", glow: [0.35, 0.15, 0.1], cloud: [0.5, 0.2, 0.2] },
   { day: 0.252, exposure: 1.15, sun: [0.8, 0.33, 0.16], top: "#3d6aa8", mid: "#d3a5b0", mid2: "#8290c4", low: "#eea274", low2: "#c795b0", glow: [1.2, 0.6, 0.3], cloud: [2.9, 1.4, 0.8] },
   { day: 0.272, exposure: 1.0, sun: [1.7, 1.05, 0.58], top: "#3f7dbf", mid: "#dbb3b4", mid2: "#8ba9da", low: "#efb98a", low2: "#dcb4c4", glow: [1.15, 0.6, 0.26], cloud: [3.7, 2.5, 1.6] },
-  { day: 0.33, exposure: 0.95, sun: [2.3, 1.85, 1.3], top: "#2c78cb", mid: "#8ec3e6", mid2: "#74afe2", low: "#ebe2cc", low2: "#c4dcec", glow: [0.8, 0.65, 0.45], cloud: [4.2, 3.6, 2.8] },
-  { day: 0.42, exposure: 0.92, sun: [2.45, 2.2, 1.8], top: "#1f6dcb", mid: "#62b0ea", mid2: "#56a6e6", low: "#c4e5ee", low2: "#b3dcee", glow: [0.6, 0.56, 0.48], cloud: [4.5, 4.1, 3.5] },
-  { day: 0.51, exposure: 0.9, sun: [2.5, 2.35, 2.05], top: "#1a66c8", mid: "#58abea", mid2: "#50a4e8", low: "#bbe3ee", low2: "#addcee", glow: [0.55, 0.53, 0.48], cloud: [4.6, 4.3, 3.8] },
-  { day: 0.6, exposure: 0.92, sun: [2.45, 2.15, 1.7], top: "#1e6ccb", mid: "#66b0e8", mid2: "#54a5e6", low: "#d1e6e8", low2: "#b0dbee", glow: [0.7, 0.62, 0.46], cloud: [4.5, 4.0, 3.2] },
-  { day: 0.68, exposure: 0.97, sun: [2.45, 1.8, 1.1], top: "#226ec4", mid: "#b2d1e4", mid2: "#5fa6dd", low: "#efdeae", low2: "#b7d8ec", glow: [0.95, 0.66, 0.28], cloud: [4.4, 3.4, 2.2] },
-  { day: 0.7, exposure: 0.98, sun: [2.45, 1.66, 0.92], top: "#246dbe", mid: "#d3d4d4", mid2: "#69a7da", low: "#f0d391", low2: "#bed4e8", glow: [1.07, 0.67, 0.25], cloud: [4.4, 3.2, 1.9] },
-  { day: 0.72, exposure: 1.0, sun: [2.4, 1.5, 0.72], top: "#276bb8", mid: "#e8ccae", mid2: "#72a8d6", low: "#efc672", low2: "#c3cfe4", glow: [1.2, 0.68, 0.2], cloud: [4.4, 2.95, 1.55] },
-  { day: 0.745, exposure: 1.03, sun: [2.15, 1.05, 0.38], top: "#2b5fa6", mid: "#ebb286", mid2: "#87a0ce", low: "#eea64c", low2: "#d3b0c0", glow: [1.45, 0.68, 0.16], cloud: [4.3, 2.3, 0.98] },
+  { day: 0.33, exposure: 0.95, sun: [2.3, 1.85, 1.3], top: "#2c78cb", mid: "#8ec3e6", mid2: "#74afe2", low: "#ebe2cc", low2: "#c4dcec", glow: [0.72, 0.68, 0.5], cloud: [4.2, 3.6, 2.8] },
+  { day: 0.42, exposure: 0.92, sun: [2.45, 2.2, 1.8], top: "#1f6dcb", mid: "#62b0ea", mid2: "#56a6e6", low: "#c4e5ee", low2: "#b3dcee", glow: [0.46, 0.6, 0.55], cloud: [4.5, 4.1, 3.5] },
+  { day: 0.51, exposure: 0.9, sun: [2.5, 2.35, 2.05], top: "#1a66c8", mid: "#58abea", mid2: "#50a4e8", low: "#bbe3ee", low2: "#addcee", glow: [0.4, 0.57, 0.55], cloud: [4.6, 4.3, 3.8] },
+  { day: 0.6, exposure: 0.92, sun: [2.45, 2.15, 1.7], top: "#1e6ccb", mid: "#66b0e8", mid2: "#54a5e6", low: "#d1e6e8", low2: "#b0dbee", glow: [0.54, 0.66, 0.54], cloud: [4.5, 4.0, 3.2] },
+  { day: 0.68, exposure: 0.97, sun: [2.45, 1.8, 1.1], top: "#1f70c6", mid: "#b4d5e2", mid2: "#5ba6df", low: "#efdeae", low2: "#b7d8ec", glow: [0.9, 0.7, 0.32], cloud: [4.4, 3.4, 2.2] },
+  { day: 0.7, exposure: 0.98, sun: [2.45, 1.66, 0.92], top: "#1f70c2", mid: "#d6dac8", mid2: "#62a7dc", low: "#f0d391", low2: "#bed4e8", glow: [1.07, 0.67, 0.25], cloud: [4.4, 3.2, 1.9] },
+  { day: 0.72, exposure: 1.0, sun: [2.4, 1.5, 0.72], top: "#2070be", mid: "#ecd2a0", mid2: "#6ba8da", low: "#efc672", low2: "#c3cfe4", glow: [1.2, 0.68, 0.2], cloud: [4.4, 2.95, 1.55] },
+  { day: 0.745, exposure: 1.03, sun: [2.15, 1.05, 0.38], top: "#2764ae", mid: "#efb67a", mid2: "#80a2d2", low: "#eea64c", low2: "#d3b0c0", glow: [1.45, 0.68, 0.16], cloud: [4.3, 2.3, 0.98] },
   { day: 0.76, exposure: 1.08, sun: [1.55, 0.6, 0.17], top: "#2a4f97", mid: "#e5946f", mid2: "#8d8abf", low: "#ee8d3c", low2: "#cd949e", glow: [1.5, 0.58, 0.12], cloud: [3.8, 1.6, 0.58] },
   { day: 0.77, exposure: 1.15, sun: [0.8, 0.24, 0.068], top: "#253f82", mid: "#d2756f", mid2: "#7b70aa", low: "#ee7034", low2: "#a5788d", glow: [1.2, 0.36, 0.08], cloud: [2.9, 0.95, 0.38] },
   { day: 0.779, exposure: 1.3, sun: [0, 0, 0], top: "#1f346f", mid: "#ad5f84", mid2: "#5a5792", low: "#ea6a3c", low2: "#6a699a", glow: [0.7, 0.18, 0.07], cloud: [1.5, 0.38, 0.26] },
@@ -324,7 +357,10 @@ function readHours(day: number): void {
   const from = ROWS[j].day;
   const span = (((ROWS[(j + 1) % n].day - from) % 1) + 1) % 1;
   const t = Math.min(1, (day - from) / span);
-  for (const k of COLOURS) for (let i = 0; i < 3; i++) hour[k][i] = a[k][i] + (b[k][i] - a[k][i]) * t;
+  for (let j = 0; j < COLOURS.length; j++) {
+    const k = COLOURS[j];
+    for (let i = 0; i < 3; i++) hour[k][i] = a[k][i] + (b[k][i] - a[k][i]) * t;
+  }
   hour.exposure = a.exposure + (b.exposure - a.exposure) * t;
 }
 
@@ -411,10 +447,13 @@ export function setHour(day: number): Light {
   return light;
 }
 
+/** How far up the glass the water stands, 0..1 from the bottom of the picture: a little out of it at both ends. */
+export const waterline = (under: number): number => -0.12 + 1.24 * under;
+
 /** What water over sand sends back up. */
 const SEND_BACK: V3 = [0.07, 0.11, 0.12];
 /** Heights to look at, how much of the dome each stands for, and how much of it is cloud. */
-const RINGS = [[0.1127, 5 / 18, 0.5], [0.5, 8 / 18, 0.3], [0.8873, 5 / 18, 0.2]] as const;
+const RINGS = [{ y: 0.1127, share: 5 / 18, cover: 0.5 }, { y: 0.5, share: 8 / 18, cover: 0.3 }, { y: 0.8873, share: 5 / 18, cover: 0.2 }] as const;
 const seen: V3 = [0, 0, 0];
 
 /**
@@ -425,11 +464,15 @@ const seen: V3 = [0, 0, 0];
  */
 function gather(): void {
   const { sky, horizon, bounce } = light;
-  const [mean, ex, ey, ez] = air.uAround.value;
-  for (const v of air.uAround.value) v.setScalar(0);
+  const around = air.uAround.value;
+  const mean = around[0].setScalar(0);
+  const ex = around[1].setScalar(0);
+  const ey = around[2].setScalar(0);
+  const ez = around[3].setScalar(0);
   horizon[0] = horizon[1] = horizon[2] = 0;
   const N = 8;
-  for (const [y, share, cover] of RINGS) {
+  for (let j = 0; j < RINGS.length; j++) {
+    const { y, share, cover } = RINGS[j];
     const r = Math.sqrt(1 - y * y);
     for (let i = 0; i < N; i++) {
       const a = ((i + 0.5) / N) * 2 * Math.PI;

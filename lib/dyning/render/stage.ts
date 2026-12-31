@@ -39,7 +39,13 @@ export type StageOptions = {
 };
 
 /** What the picture needs beside the frame itself. */
-export type Shot = { eye: readonly [number, number]; veil: number; flash: number };
+export type Shot = {
+  eye: readonly [number, number];
+  veil: number;
+  flash: number;
+  /** A photograph: taken from beside, with a dry lens. */
+  still?: boolean;
+};
 
 export type Stage = {
   readonly renderer: THREE.WebGLRenderer;
@@ -56,8 +62,8 @@ export type Stage = {
   setQuality(q: QualityTier): void;
   /** The rider has been carried: his track does not follow him through the air. */
   cut(): void;
-  /** Get every shader ready before anybody looks. */
-  warm(): Promise<void>;
+  /** Get every shader and the first clouds ready before anybody looks. Give it the first frame, and draw that one next. */
+  warm(first: Frame): Promise<void>;
   dispose(): void;
 };
 
@@ -157,8 +163,11 @@ export async function createStage(o: StageOptions, onStep: (k: number) => void =
   await breath();
 
   // ---------------------------------------------------------------- each frame
+  // A lamp that stops throwing shadows makes other programs of everything it lights, and a machine that has just been found
+  // too slow would compile them all in the middle of a wave. So it goes on, and the shadow only fades out of the sum.
   const shadows = () => {
-    key.castShadow = quality !== "low";
+    renderer.shadowMap.autoUpdate = quality !== "low";
+    key.shadow.intensity = quality === "low" ? 0 : 1;
   };
   shadows();
   const x = new THREE.Vector3();
@@ -170,7 +179,6 @@ export async function createStage(o: StageOptions, onStep: (k: number) => void =
   const rail: Cut = { a0: 0, b0: 0, a1: 0, b1: 0, r: 0.3, foam: 0, cut: 0 };
   let was: { a: number; b: number } | null = null;
   const none: ReadonlySet<number> = new Set();
-  let when = 0;
   let pixels = 1;
 
   /** The tail cuts a groove, and a rail that is held down hard leaves white behind it. */
@@ -228,6 +236,24 @@ export async function createStage(o: StageOptions, onStep: (k: number) => void =
     spray.update(frame);
   }
 
+  /** The hour, the moment, and where one looks from. */
+  function stand(frame: Frame): void {
+    light = setHour(frame.day);
+    const c = frame.camera;
+    camera.position.set(c.pos[0], c.pos[1], c.pos[2]);
+    camera.up.set(c.up[0], c.up[1], c.up[2]);
+    camera.lookAt(c.pos[0] + c.forward[0], c.pos[1] + c.forward[1], c.pos[2] + c.forward[2]);
+    if (camera.fov !== c.fov) {
+      camera.fov = c.fov;
+      camera.updateProjectionMatrix();
+    }
+    camera.updateMatrixWorld();
+    air.uCam.value.copy(camera.position);
+    air.uTime.value = frame.time;
+    air.uUnder.value = c.under;
+    su.setTime(frame.time);
+  }
+
   const stage: Stage = {
     renderer,
     scene,
@@ -238,22 +264,8 @@ export async function createStage(o: StageOptions, onStep: (k: number) => void =
     },
     draw(frame, shot) {
       renderer.info.reset();
-      when = frame.time;
-      light = setHour(frame.day);
+      stand(frame);
       const c = frame.camera;
-      camera.position.set(c.pos[0], c.pos[1], c.pos[2]);
-      camera.up.set(c.up[0], c.up[1], c.up[2]);
-      camera.lookAt(c.pos[0] + c.forward[0], c.pos[1] + c.forward[1], c.pos[2] + c.forward[2]);
-      if (camera.fov !== c.fov) {
-        camera.fov = c.fov;
-        camera.updateProjectionMatrix();
-      }
-      camera.updateMatrixWorld();
-      air.uCam.value.copy(camera.position);
-      air.uTime.value = frame.time;
-      air.uUnder.value = c.under;
-
-      su.setTime(frame.time);
       water.setKey(light.keyDir, light.key);
 
       const r = frame.rider;
@@ -283,6 +295,7 @@ export async function createStage(o: StageOptions, onStep: (k: number) => void =
         flash: shot.flash,
         time: frame.time,
         reducedMotion: o.calm(),
+        still: shot.still,
       });
     },
     follow(frame) {
@@ -312,9 +325,10 @@ export async function createStage(o: StageOptions, onStep: (k: number) => void =
       was = null;
       water.wake.clear(renderer);
     },
-    async warm() {
-      su.setTime(when);
-      await renderer.compileAsync(scene, camera);
+    async warm(first) {
+      stand(first);
+      await post.warm(scene, camera);
+      await sky.warm(light, first.time);
     },
     dispose() {
       for (const f of done.reverse()) {

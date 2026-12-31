@@ -205,7 +205,7 @@ export async function createDyning(root: HTMLElement, canvas: HTMLCanvasElement,
       }
       const cut = frameFor(snap.fov, canvas.width, canvas.height);
       const still: Frame = { ...frame, dt: 0, events: [], camera: { pos: snap.pos, forward: snap.forward, up: [0, 1, 0], fov: cut.fov, under: 0 } };
-      s.draw(still, { eye: [snap.pos[0], snap.pos[2]], veil: 0, flash: 0 });
+      s.draw(still, { eye: [snap.pos[0], snap.pos[2]], veil: 0, flash: 0, still: true });
       const ink = print.getContext("2d");
       if (!ink) return;
       ink.imageSmoothingQuality = "high";
@@ -428,8 +428,8 @@ export async function createDyning(root: HTMLElement, canvas: HTMLCanvasElement,
 
     // ---------------------------------------------------------------- ready
     if (!calm()) rig.arrive(3.4);
-    draw(0);
-    await s.warm();
+    look(0);
+    await s.warm(frame);
     if (left()) throw new Error("dyning: gone");
     draw(0);
     tell({ phase: document.hidden ? "paused" : "play", loaded: 1, here: state.here() });

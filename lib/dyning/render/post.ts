@@ -13,7 +13,7 @@
  */
 import * as THREE from "three";
 import type { QualityTier } from "../types";
-import { air, FILM_GLSL } from "./light";
+import { air, FILM_GLSL, settled, waterline } from "./light";
 
 export type PostOptions = {
   /** Light.exposure. */
@@ -24,19 +24,28 @@ export type PostOptions = {
   barrel: number;
   /** 0..1: how fast it goes. 1 is as fast as anybody ever gets. */
   speed: number;
-  /** 0..1 fades the picture to dark. */
+  /** 0..1 fades the picture to the dark of deep water. */
   veil: number;
   /** 0..1, a burst of light: out of the barrel, into the sun. */
   flash: number;
   /** Seconds. Only differences matter. */
   time: number;
   reducedMotion: boolean;
+  /** A photograph, taken by somebody who stands beside: their lens is dry and wide open, and this one remembers nothing of it. */
+  still?: boolean;
 };
 
 export type Post = {
+  /**
+   * Get every shader ready, this one's and the scene's. Three makes another
+   * program for a picture that goes to the screen than for one that goes
+   * into a target, so renderer.compileAsync by itself readies the wrong ones.
+   */
+  warm(scene: THREE.Scene, camera: THREE.Camera): Promise<void>;
   render(scene: THREE.Scene, camera: THREE.Camera, opts: PostOptions): void;
   /** CSS size and pixels per CSS pixel. A lower dpr than the canvas has is fine: the last pass scales up. */
   resize(w: number, h: number, dpr: number): void;
+  /** Quick, and safe in the middle of play: nothing is compiled for it. */
   setQuality(q: QualityTier): void;
   dispose(): void;
 };
@@ -110,14 +119,14 @@ void main() {
   vec3 c = vec3(0.0); float w = 1.0, all = 0.0;
   for (int i = 0; i < 20; i++) {
     vec2 off = (at - uSun) * vec2(uAspect, 1.0);
-    c += min(texture(uFrom, at).rgb, vec3(4.0)) * w * exp(-dot(off, off) * 14.0);
+    c += min(textureLod(uFrom, at, 0.0).rgb, vec3(4.0)) * w * exp(-dot(off, off) * 14.0);
     all += w; w *= 0.93; at += step_;
   }
   o = vec4(c / all, 1.0);
 }
 `;
 
-/** Water on the glass: each drop a little lens. xy which way it bends, z how thick, for the light on its rim. */
+/** Water on the glass: each drop a little lens. xy which way it bends, z how thick, for the light on its rim; all times w, so that the edges filter well. */
 const DROP_VERT = /* glsl */ `
 in vec3 position; in vec4 aDrop; out vec2 vAt; out float vThick;
 uniform float uAspect;
@@ -137,18 +146,19 @@ void main() {
   float r2 = dot(p, p);
   if (r2 > 1.0) discard;
   float body = 1.0 - r2;
-  o = vec4(p * 0.5 + 0.5, sqrt(body), smoothstep(0.0, 0.22, body) * vThick);
+  float there = smoothstep(0.0, 0.22, body) * vThick;
+  o = vec4(vec3(p * 0.5 + 0.5, sqrt(body)) * there, there);
 }
 `;
 
-const LENS_FRAG = (b: Budget): string => /* glsl */ `
+// Every read names its mip, so that what stands inside an if is really left out when it is not wanted.
+const LENS_FRAG = /* glsl */ `
 ${HEAD}
-#define PRISM ${b.prism ? 1 : 0}
-#define SHAFTS ${b.shafts ? 1 : 0}
 uniform sampler2D uScene, uGlow, uDrops, uShafts;
 uniform vec2 uTexel;
-uniform float uAspect, uExposure, uUnder, uBarrel, uRush, uVeil, uFlash, uTime, uWet, uSheet, uSway, uShaft;
+uniform float uAspect, uExposure, uUnder, uLine, uBarrel, uRush, uVeil, uFlash, uTime, uWet, uSheet, uSway, uShaft, uPrism;
 ${FILM_GLSL}
+vec3 scene(vec2 at) { return textureLod(uScene, at, 0.0).rgb; }
 float dice(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 
 void main() {
@@ -162,7 +172,7 @@ void main() {
   float sunk = 0.0, line = 0.0;
   if (uUnder > 0.001) {
     float lap = 0.030 * sin(uv.x * 7.0 + uTime * 2.3) + 0.014 * sin(uv.x * 17.0 - uTime * 3.1);
-    float up = mix(-0.12, 1.12, uUnder) + lap * uSway - uv.y;
+    float up = uLine + lap * uSway - uv.y;
     sunk = smoothstep(-0.004, 0.012, up);
     line = exp(-up * up * 1800.0);
     uv += sunk * uSway * 0.0055 * vec2(sin(uv.y * 11.0 + uTime * 1.9) + 0.6 * sin(uv.y * 23.0 - uTime * 2.7), cos(uv.x * 9.0 + uTime * 1.6));
@@ -174,34 +184,33 @@ void main() {
     float f = sin(q.x * 1.7 + sin(q.y * 3.1) * 1.3) + 0.6 * sin(q.x * 3.9 - q.y * 4.7 + sin(q.y * 7.3)) + 0.35 * sin(q.x * 9.1 + q.y * 6.1);
     uv += uSheet * 0.016 * vec2(f, 0.7 * cos(q.x * 2.3 + q.y * 5.0));
   }
-  vec4 drop = vec4(0.5, 0.5, 0.0, 0.0);
+  vec4 drop = vec4(0.0);
   if (uWet > 0.002) {
-    drop = texture(uDrops, vUv);
-    // A drop shows the whole view, small and upside down.
-    uv -= (drop.xy * 2.0 - 1.0) * drop.w * vec2(0.13 / uAspect, 0.13) * (0.4 + 0.6 * dot(drop.xy * 2.0 - 1.0, drop.xy * 2.0 - 1.0));
+    drop = textureLod(uDrops, vUv, 0.0) * (1.0 - sunk);
+    if (drop.w > 0.004) {
+      drop.xyz = vec3(drop.xy / drop.w * 2.0 - 1.0, drop.z / drop.w);
+      // A drop shows the whole view, small and upside down.
+      uv -= drop.xy * drop.w * vec2(0.13 / uAspect, 0.13) * (0.4 + 0.6 * dot(drop.xy, drop.xy));
+    } else drop = vec4(0.0);
   }
 
   // ---------- the light ----------
-  vec3 c;
-#if PRISM
-  // Glass bends blue more than red: a hair at the rim, more when the water rushes past.
-  vec2 bend = mid * r2 * (0.0016 + 0.0065 * uRush + 0.004 * sunk + 0.003 * uFlash);
-  c.r = texture(uScene, uv - bend).r;
-  c.g = texture(uScene, uv).g;
-  c.b = texture(uScene, uv + bend).b;
-#else
-  c = texture(uScene, uv).rgb;
-#endif
-  if (sunk > 0.001) {
-    vec2 s = uTexel * 2.2;
-    vec3 soft = texture(uScene, uv + s * vec2(1.0, 0.35)).rgb + texture(uScene, uv + s * vec2(-0.35, 1.0)).rgb + texture(uScene, uv - s * vec2(1.0, 0.35)).rgb + texture(uScene, uv + s * vec2(0.35, -1.0)).rgb;
-    c = mix(c, soft * 0.25, 0.75 * sunk);
+  vec3 c = scene(uv);
+  if (uPrism > 0.5) {
+    // Glass bends blue more than red: a hair at the rim, more when the water rushes past.
+    vec2 bend = mid * r2 * (0.0016 + 0.0042 * uRush + 0.004 * sunk + 0.003 * uFlash);
+    c.r = scene(uv - bend).r;
+    c.b = scene(uv + bend).b;
+  }
+  // Out of focus: everything under water, and the little picture in a drop, which would sparkle otherwise.
+  if (sunk > 0.001 || drop.w > 0.0) {
+    vec2 s = uTexel * (drop.w > 0.0 ? 3.6 : 2.2);
+    vec3 soft = scene(uv + s * vec2(1.0, 0.35)) + scene(uv + s * vec2(-0.35, 1.0)) + scene(uv - s * vec2(1.0, 0.35)) + scene(uv + s * vec2(0.35, -1.0));
+    c = mix(c, soft * 0.25, 0.75 * max(sunk, drop.w));
   }
   c = max(c, 0.0) * uExposure;
-  c += texture(uGlow, uv).rgb * (0.55 + 0.6 * uFlash + 0.35 * sunk);
-#if SHAFTS
-  c += texture(uShafts, uv).rgb * uShaft;
-#endif
+  c += textureLod(uGlow, uv, 0.0).rgb * (0.55 + 0.6 * uFlash + 0.35 * sunk);
+  if (uShaft > 0.0) c += textureLod(uShafts, uv, 0.0).rgb * uShaft;
 
   // ---------- water in the way ----------
   if (sunk > 0.001) {
@@ -217,7 +226,7 @@ void main() {
     // Bright where it gathers the sky, dark at the rim.
     float rim = 1.0 - drop.z;
     c *= 1.0 - drop.w * (0.55 * rim * rim - 0.16);
-    vec2 g = drop.xy * 2.0 - 1.0 - vec2(-0.38, 0.45);
+    vec2 g = drop.xy - vec2(-0.38, 0.45);
     c += drop.w * exp(-dot(g, g) * 38.0) * 0.5 * uExposure;
   }
 
@@ -225,8 +234,10 @@ void main() {
   c *= 1.0 - 0.20 * r2 * r2 - 0.10 * r2;
   // In the barrel the rim goes dark and green, as if one looked out of it with narrowed eyes.
   float shut = smoothstep(0.16, 1.05, r2) * uBarrel;
-  c *= mix(vec3(1.0), vec3(0.10, 0.25, 0.30), shut * 0.9);
+  c *= mix(vec3(1.0), vec3(0.22, 0.38, 0.43), shut);
   c += uFlash * vec3(1.0, 0.92, 0.76) * (0.75 - 0.45 * r2);
+  // The veil: the light sinks away, red first, as if the sea closed over the lens.
+  c *= pow(vec3(0.03, 0.10, 0.13), vec3(uVeil));
 
   // ---------- the film ----------
   c = dyFilm(c);
@@ -234,7 +245,7 @@ void main() {
   c = max(mix(vec3(grey), c, 1.09), 0.0);
   // Shade leans to the sea, light to the sun.
   c *= mix(vec3(0.965, 1.0, 1.045), vec3(1.018, 1.0, 0.972), smoothstep(0.04, 0.6, grey));
-  c = mix(c, vec3(0.0035, 0.013, 0.021), uVeil);
+  c = mix(c, vec3(0.0035, 0.013, 0.021), smoothstep(0.5, 1.0, uVeil));
   c = clamp(c, 0.0, 1.0);
   c = mix(12.92 * c, 1.055 * pow(max(c, 1e-6), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
   vec2 at = gl_FragCoord.xy + fract(uTime * 7.13) * 61.0;
@@ -293,8 +304,8 @@ export function createPost(renderer: THREE.WebGLRenderer, quality: QualityTier):
   let wet = 0;
   let sheet = 0;
   let trail = 0;
-  let wasUnder = 0;
-  let wasBarrel = 0;
+  let sunk = false;
+  let shut = false;
   let lastTime = -1;
   const wetten = (how: number): void => {
     wet = Math.max(wet, how);
@@ -364,10 +375,11 @@ export function createPost(renderer: THREE.WebGLRenderer, quality: QualityTier):
   dark.needsUpdate = true;
   const lensU = {
     uScene: { value: null as THREE.Texture | null }, uGlow: { value: dark as THREE.Texture }, uDrops: { value: dark as THREE.Texture }, uShafts: { value: dark as THREE.Texture },
-    uTexel: { value: new THREE.Vector2() }, uAspect: { value: 1 }, uExposure: { value: 1 }, uUnder: { value: 0 }, uBarrel: { value: 0 }, uRush: { value: 0 },
+    uTexel: { value: new THREE.Vector2() }, uAspect: { value: 1 }, uExposure: { value: 1 }, uUnder: { value: 0 }, uLine: { value: 0 }, uBarrel: { value: 0 }, uRush: { value: 0 },
     uVeil: { value: 0 }, uFlash: { value: 0 }, uTime: { value: 0 }, uWet: { value: 0 }, uSheet: { value: 0 }, uSway: { value: 1 }, uShaft: { value: 0 },
+    uPrism: { value: 0 },
   };
-  let lens = pass(LENS_FRAG(budget), lensU);
+  const lens = pass(LENS_FRAG, lensU);
 
   const small = (w: number, h: number, type: THREE.TextureDataType): THREE.WebGLRenderTarget =>
     new THREE.WebGLRenderTarget(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)), { type, depthBuffer: false });
@@ -388,6 +400,8 @@ export function createPost(renderer: THREE.WebGLRenderer, quality: QualityTier):
     glass = small(width / 2, height / 2, THREE.UnsignedByteType);
     if (budget.shafts) beams = small(width / 8, height / 8, THREE.HalfFloatType);
     const aspect = width / height;
+    lensU.uPrism.value = budget.prism ? 1 : 0;
+    lensU.uShaft.value = 0;
     lensU.uScene.value = hdr.texture;
     lensU.uGlow.value = chain[0].texture;
     lensU.uDrops.value = glass.texture;
@@ -411,25 +425,40 @@ export function createPost(renderer: THREE.WebGLRenderer, quality: QualityTier):
   const ink = new THREE.Color();
 
   return {
+    async warm(world, camera) {
+      if (!hdr) build();
+      const was = renderer.getRenderTarget();
+      renderer.setRenderTarget(hdr);
+      const sent = [...renderer.compile(world, camera), ...renderer.compile(dropScene, eye)];
+      for (const m of [bright, down, up, lens, ...(budget.shafts ? [shaft] : [])]) {
+        quad.material = m;
+        sent.push(...renderer.compile(scene, eye));
+      }
+      renderer.setRenderTarget(was);
+      await settled(renderer, sent);
+    },
     render(world, camera, opts) {
       if (!hdr) build();
       const main = hdr!;
       const was = renderer.getRenderTarget();
       const { autoClear } = renderer;
-      const dt = lastTime < 0 ? 0 : Math.min(0.1, Math.max(0, opts.time - lastTime));
-      lastTime = opts.time;
+      const still = opts.still === true;
 
       // ---------- is the glass wet? ----------
-      if (wasUnder > 0.5 && opts.under <= 0.5) {
-        wetten(1);
-        sheet = 1;
-      } else if (wasBarrel > 0.6 && opts.barrel < 0.35 && wet < 0.5) wetten(0.55);
-      wasUnder = opts.under;
-      // Remember the barrel until it has let go.
-      wasBarrel = opts.barrel > 0.6 ? 1 : opts.barrel < 0.35 ? 0 : wasBarrel;
-      sheet = Math.max(0, sheet - dt / 0.9);
-      if (opts.under > 0.5) wet = 0;
-      if (wet > 0) runDrops(dt, opts.reducedMotion);
+      if (!still) {
+        const dt = lastTime < 0 ? 0 : Math.min(0.1, Math.max(0, opts.time - lastTime));
+        lastTime = opts.time;
+        if (sunk && opts.under < 0.3) {
+          wetten(1);
+          sheet = 1;
+        } else if (shut && opts.barrel < 0.35 && wet < 0.5) wetten(0.55);
+        // Quite under before it counts, and quite out again: a lens that bobs in the line is not wetted at every lap.
+        sunk = opts.under > 0.8 || (sunk && opts.under >= 0.3);
+        shut = opts.barrel > 0.6 || (shut && opts.barrel >= 0.35);
+        sheet = Math.max(0, sheet - dt / 0.9);
+        if (opts.under > 0.5) wet = 0;
+        if (wet > 0) runDrops(dt, opts.reducedMotion);
+      }
 
       // ---------- the world ----------
       renderer.autoClear = true;
@@ -459,7 +488,7 @@ export function createPost(renderer: THREE.WebGLRenderer, quality: QualityTier):
       }
 
       // ---------- the drops ----------
-      if (wet > 0) {
+      if (wet > 0 && !still) {
         renderer.getClearColor(ink);
         const alpha = renderer.getClearAlpha();
         renderer.setClearColor(0x000000, 0);
@@ -473,14 +502,15 @@ export function createPost(renderer: THREE.WebGLRenderer, quality: QualityTier):
       const calm = opts.reducedMotion ? 0.25 : 1;
       lensU.uExposure.value = opts.exposure;
       lensU.uUnder.value = opts.under;
-      lensU.uBarrel.value = opts.barrel;
-      lensU.uRush.value = calm * THREE.MathUtils.smoothstep(opts.speed, 0.38, 0.97);
+      lensU.uLine.value = waterline(opts.under);
+      lensU.uBarrel.value = still ? 0 : opts.barrel;
+      lensU.uRush.value = still ? 0 : calm * THREE.MathUtils.smoothstep(opts.speed, 0.38, 0.97);
       lensU.uVeil.value = opts.veil;
       lensU.uFlash.value = opts.flash * calm;
       // Kept small, so the sines stay fine.
       lensU.uTime.value = opts.time % 628.3185307;
-      lensU.uWet.value = wet;
-      lensU.uSheet.value = opts.reducedMotion ? 0 : sheet * sheet;
+      lensU.uWet.value = still ? 0 : wet;
+      lensU.uSheet.value = still || opts.reducedMotion ? 0 : sheet * sheet;
       lensU.uSway.value = opts.reducedMotion ? 0 : 1;
       draw(lens, was);
       renderer.autoClear = autoClear;
@@ -497,8 +527,6 @@ export function createPost(renderer: THREE.WebGLRenderer, quality: QualityTier):
     setQuality(q) {
       if (BUDGETS[q] === budget) return;
       budget = BUDGETS[q];
-      lens.dispose();
-      lens = pass(LENS_FRAG(budget), lensU);
       if (hdr) build();
     },
     dispose() {

@@ -25,11 +25,11 @@ import { air, AIR_GLSL } from "./light";
 import { floatTarget } from "./pass";
 import { SEABED_GLSL, SEABED_UNIFORMS } from "./seabed";
 
-type Tier = { rings: number; spokes: number; chop: number; foam: number; wake: number; steps: number; fine: number };
+type Tier = { rings: number; spokes: number; chop: number; foam: number; wake: number; fine: number };
 const TIERS: Record<QualityTier, Tier> = {
-  high: { rings: 300, spokes: 330, chop: 256, foam: 1024, wake: 512, steps: 2, fine: 1 },
-  medium: { rings: 220, spokes: 240, chop: 256, foam: 1024, wake: 384, steps: 2, fine: 1 },
-  low: { rings: 150, spokes: 170, chop: 128, foam: 512, wake: 256, steps: 1, fine: 0 },
+  high: { rings: 300, spokes: 330, chop: 256, foam: 1024, wake: 512, fine: 1 },
+  medium: { rings: 220, spokes: 240, chop: 256, foam: 1024, wake: 384, fine: 1 },
+  low: { rings: 150, spokes: 170, chop: 128, foam: 512, wake: 256, fine: 0 },
 };
 
 /** Ring radii: even steps near the eye, even *shares* further out, and a few long strides to the horizon. */
@@ -214,7 +214,7 @@ ${SEA_GLSL}
 ${SEABED_GLSL}
 uniform sampler2D uChopFar; uniform sampler2D uChopNear; uniform sampler2D uFoamTile; uniform sampler2D uWake; uniform vec3 uWakeAt;
 uniform float uLostFar[10]; uniform float uLostNear[10]; uniform float uChopSize;
-uniform vec2 uRider; uniform vec4 uBody; uniform vec3 uKeyDir; uniform vec3 uKey;
+uniform vec2 uRider; uniform vec4 uBody; uniform vec3 uKeyDir; uniform vec3 uKey; uniform float uFine;
 
 const vec3 EXT = vec3(0.42, 0.072, 0.046);          // what a metre of this water takes out of red, green, blue
 const vec3 DEEP = vec3(0.0035, 0.056, 0.088);       // what a deep sea sends back
@@ -392,10 +392,10 @@ void main() {
       vec2 at = vWorld.xz + T.xz * run;
       float hb = -dyDepth(at);
       run = clamp((vWorld.y - hb) / down, 0.02, 60.0);
-#if STEPS > 1
-      at = vWorld.xz + T.xz * run; hb = -dyDepth(at);
-      run = clamp((vWorld.y - hb) / down, 0.02, 60.0);
-#endif
+      if (uFine > 0.5) {
+        at = vWorld.xz + T.xz * run; hb = -dyDepth(at);
+        run = clamp((vWorld.y - hb) / down, 0.02, 60.0);
+      }
       at = vWorld.xz + T.xz * run;
       vec3 bed = dySeabed(at, hb);
       float under = max(vWorld.y - hb, 0.02);
@@ -540,6 +540,8 @@ export function createWater(renderer: THREE.WebGLRenderer, sea: SeaUniforms, qua
     uLostFar: { value: new Float32Array(10) },
     uLostNear: { value: new Float32Array(10) },
     uFoamTile: { value: null },
+    /** 1: look twice for where the eye meets the bottom. */
+    uFine: { value: 1 },
     uWake: { value: null },
     uWakeAt: { value: new THREE.Vector3(0, 0, 1) },
   };
@@ -548,7 +550,6 @@ export function createWater(renderer: THREE.WebGLRenderer, sea: SeaUniforms, qua
     vertexShader: VERT,
     fragmentShader: FRAG,
     uniforms,
-    defines: { STEPS: 2 },
     side: THREE.DoubleSide,
   });
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
@@ -588,8 +589,8 @@ export function createWater(renderer: THREE.WebGLRenderer, sea: SeaUniforms, qua
       wake = createWake(t.wake, type);
       wakeSize = t.wake;
     }
-    material.defines.STEPS = t.steps;
-    material.needsUpdate = true;
+    // A number and not a #define: nothing may have to be compiled in the middle of a wave.
+    uniforms.uFine.value = t.fine;
   };
   setQuality(quality);
 

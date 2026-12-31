@@ -13,14 +13,16 @@
  *
  * From that the dome is drawn at full sharpness, and, every few frames, a
  * finished picture of the sky with mip levels goes to `air.uSkyMap`: that is
- * what the water mirrors and what distance fades into.
+ * what the water mirrors and what distance fades into. And the plan they
+ * were built from goes to `air.uSkyShade`: seen from above, clouds are
+ * shadows, and dyAir lets them wander over the far land and sea.
  *
  * Far out to the south-south-east stands one thunderhead, always the same,
  * fifteen times as big as the rest. It has a small map of its own.
  */
 import * as THREE from "three";
 import type { Light, QualityTier, V3 } from "../types";
-import { air, hour, PAINT_GLSL } from "./light";
+import { air, hour, PAINT_GLSL, settled, waterline } from "./light";
 
 type Budget = {
   /** The cloud map, the far cloud's, and the finished sky. */
@@ -46,28 +48,42 @@ const STRIPS = 8;
 
 /** How long one map takes to give way to the next, s. */
 const FADE_SECONDS = 3;
-/** Clouds drawn for another hour than this (in days) or this long ago (s) are thrown away: the clock has been moved. */
-const OTHER_HOUR = 0.03;
-const LONG_AGO = 90;
+/** Clouds drawn for another hour than this (in days) or this long ago (s) are out of date: the clock has been moved. */
+const OTHER_HOUR = 0.045;
+const LONG_AGO = 45;
+/** While time stands still and somebody drags the hour about, a much smaller difference shows. */
+const DRAGGED = 0.012;
+/** Then the next ones are drawn in this many frames, and simply take their place. */
+const HURRY = 4;
 
 /** The trade wind: from the east-north-east, km/s. The rows of clouds lie along it. */
 const WIND: readonly [number, number] = [-0.0114, 0.0038];
 
 /** What the shaded side of a cloud leans to. */
-const SHADE: V3 = [0.98, 0.9, 1.16];
+const SHADE: V3 = [1.0, 0.92, 1.12];
 /** The last light on the thunderhead, when the sun has gone from everything else. */
 const ROSE: V3 = [2.7, 1.0, 0.74];
 
 /** Side of the square of clouds that repeats, km. */
 const TILE = 28;
+/** The same for their shadows. Half the size: one true shadow would cover the island from shore to shore, and patches of light are the picture. */
+const SHADE_TILE = 8;
 /** Cloud bottoms, and the tallest cloud above them, km. */
 const BASE = 0.8;
 const SPAN = 2.2;
+/** The volume that says how far it is to the outline of a cloud: cells across (a power of two) and up, and what it can hold, km outside and inside. */
+const HULL = 256;
+const HULL_UP = 24;
+const OUTSIDE = 0.3;
+const INSIDE = 0.5;
 /** The furthest a gap is measured, and how far round a roof is good for, km. */
 const GAP = 3;
 const ROOF = 0.4;
-/** And how far the wind may pull a cloud out of its place: the marcher must know. */
-const PULL = 0.3;
+/** And how far the wind and the puffs may carry a cloud beyond its outline: the marcher must know. */
+const PULL = 0.4;
+
+/** The square of ice cloud that repeats, km: along the way it is combed, and across. */
+const ICE: readonly [number, number] = [84, 66];
 
 /** The thunderhead: which way over the ground (x, z), how far off, km, and the piece of sky its map covers: half its width in radians, and the sine of its height. */
 const FAR_AT: readonly [number, number] = [Math.sin((150 * Math.PI) / 180), -Math.cos((150 * Math.PI) / 180)];
@@ -107,8 +123,8 @@ void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0
 
 /**
  * One slice of the billow noise, which repeats in every direction. x: round
- * puffs with creases between them, three sizes; y: the same, finer; z: a
- * soft drift for bending things.
+ * puffs with creases between them, three sizes; y: the same, finer; z and
+ * w: soft drifts for bending things.
  */
 const BILLOW_FRAG = /* glsl */ `
 ${HEAD}
@@ -123,7 +139,7 @@ float puffs(vec3 p, float n) {
     vec3 r = g + 0.15 + 0.7 * hash3(mod(i + g, n) + n * 7.0) - f;
     best = min(best, dot(r, r));
   }
-  return clamp(1.0 - best * 1.25, 0.0, 1.0);
+  return clamp(1.0 - best * 2.0, 0.0, 1.0);
 }
 float soft(vec3 p, float n) {
   p *= n;
@@ -142,14 +158,23 @@ void main() {
   float a = puffs(p, 4.0), b = puffs(p + 0.37, 8.0), c = puffs(p + 0.71, 16.0);
   float d = puffs(p + 0.13, 28.0);
   float s = soft(p, 4.0) * 0.55 + soft(p + 0.5, 8.0) * 0.3 + soft(p + 0.2, 16.0) * 0.15;
-  o = vec4(a * 0.58 + b * 0.28 + c * 0.14, b * 0.3 + c * 0.42 + d * 0.28, s, 1.0);
+  float s2 = soft(p + 0.625, 4.0) * 0.65 + soft(p + 0.875, 8.0) * 0.35;
+  o = vec4(a * 0.44 + b * 0.34 + c * 0.22, b * 0.3 + c * 0.42 + d * 0.28, s, s2);
 }
 `;
 
-/** High ice cloud: long combed threads. A tile, drawn once. */
-const CIRRUS_FRAG = /* glsl */ `
+/**
+ * High ice cloud, in two passes over a tile that is drawn once. First where
+ * the crystals fall from (x), and which way the wind turns up there (y, z);
+ * then each is drawn out down that wind into a tail that thins as it goes.
+ */
+const ICE_HEAD = /* glsl */ `
 ${HEAD}
 in vec2 vUv; out vec4 o;
+const vec2 ICE = vec2(${ICE[0].toFixed(1)}, ${ICE[1].toFixed(1)}); // km to a tile
+`;
+const SEED_FRAG = /* glsl */ `
+${ICE_HEAD}
 float vn(vec2 p, vec2 n) {
   p *= n; vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f);
   vec2 j = mod(i + 1.0, n); i = mod(i, n);
@@ -157,13 +182,27 @@ float vn(vec2 p, vec2 n) {
 }
 void main() {
   vec2 p = vUv;
-  float bend = vn(p, vec2(3, 2)) - 0.5, curl = vn(p + 0.3, vec2(7, 5)) - 0.5;
-  vec2 q = vec2(p.x, p.y + 0.16 * bend + 0.035 * curl);
-  float where = vn(p + 0.11, vec2(3, 4)) * 0.55 + vn(p + 0.57, vec2(7, 9)) * 0.45;
-  float thread = vn(q, vec2(5, 34)) * 0.34 + vn(q + 0.2, vec2(9, 71)) * 0.28 + vn(q + 0.4, vec2(17, 150)) * 0.22 + vn(q + 0.6, vec2(40, 300)) * 0.16;
-  float body = smoothstep(0.50, 0.80, where);
-  float c = body * smoothstep(0.30, 0.78, thread * 0.75 + body * 0.25);
-  o = vec4(c, 0.0, 0.0, 1.0);
+  float bank = vn(p + 0.11, vec2(3, 3)) * 0.55 + vn(p + 0.57, vec2(8, 7)) * 0.45;
+  float tuft = vn(p + 0.23, vec2(31, 27)) * 0.6 + vn(p + 0.41, vec2(67, 59)) * 0.4;
+  float grain = vn(p + 0.79, vec2(410, 330));
+  float x = smoothstep(0.46, 0.80, bank) * smoothstep(0.42, 0.82, tuft) * (0.1 + 1.5 * grain * grain * grain);
+  float turn = 2.6 * (vn(p + 0.37, vec2(3, 4)) - 0.5) + 1.3 * (vn(p + 0.63, vec2(7, 6)) - 0.5);
+  o = vec4(x, cos(turn) * 0.5 + 0.5, sin(turn) * 0.5 + 0.5, 1.0);
+}
+`;
+const COMB_FRAG = /* glsl */ `
+${ICE_HEAD}
+uniform sampler2D uSeed;
+void main() {
+  vec2 p = vUv;
+  float ice = 0.0, all = 0.0, w = 1.0;
+  for (int i = 0; i < 64; i++) {
+    vec3 s = textureLod(uSeed, p, 0.0).xyz;
+    ice += s.x * w; all += w; w *= 0.955;
+    p -= normalize(s.yz - 0.5) * 0.24 / ICE;
+  }
+  ice /= all;
+  o = vec4(smoothstep(0.015, 0.40, ice), 0.0, 0.0, 1.0);
 }
 `;
 
@@ -171,41 +210,49 @@ void main() {
  * A tile of the cloud map. Out: x sun, y sky from above, z light from below,
  * all already weighed by how much shows; w how much of the sky is hidden.
  */
-const CLOUD_FRAG = (steps: number) => /* glsl */ `
+const CLOUD_FRAG = /* glsl */ `
 ${HEAD}
 in vec2 vUv; out vec4 o;
-uniform sampler3D uBillow;
+uniform sampler3D uBillow, uHull;
 uniform sampler2D uPlan;
 uniform vec3 uToLight;
 uniform vec2 uDrift;
 uniform vec2 uSize;
 uniform float uSeed;
+uniform int uSteps; // not a constant: the same program serves every quality, so changing it costs no compiling in the middle of a wave
 const float BASE = ${BASE.toFixed(3)}, SPAN = ${SPAN.toFixed(3)}, TILE = ${TILE.toFixed(1)}, GAP = ${GAP.toFixed(1)};
-const float THICK = 34.0; // how much light a kilometre of cloud stops
+// How much a kilometre of cloud stops of the sunlight, and of the view: firmer, or the small puffs would melt together.
+const float THICK = 34.0, SOLID = 80.0;
+// The wind is stronger higher up: they lean.
+const vec2 LEAN = vec2(0.26, -0.09);
 
-// The plan of the clouds: see planClouds. Kilometres; w turns depth under the top into depth under the skin.
-vec4 plan(vec3 q) {
-  // The wind is stronger higher up: they lean. And it pulls their sides about, or every wall would stand straight.
+// How far inside the outline of a cloud, km; outside it is below nought. See planClouds.
+float hull(vec3 q) {
   vec3 at = vec3(q.x + uDrift.x, q.y, q.z + uDrift.y);
-  vec2 pull = textureLod(uBillow, at / 2.3 + 0.4, 1.0).xz - 0.5;
-  vec4 w = textureLod(uPlan, (at.xz + vec2(0.26, -0.09) * q.y + pull * vec2(0.42, 0.55)) / TILE, 0.0);
-  float steep = w.w * 14.0;
-  return vec4(w.x * SPAN, w.y * SPAN, w.z * GAP, inversesqrt(1.0 + steep * steep));
+  // Nothing up there is round: the wind pulls it about.
+  vec2 pull = textureLod(uBillow, at / 2.3 + 0.4, 1.0).wz - 0.5;
+  vec2 p = (at.xz + LEAN * q.y + pull * 0.6) / TILE;
+  return textureLod(uHull, vec3(p, (q.y + 0.05) / (SPAN + 0.1)), 0.0).x * ${(OUTSIDE + INSIDE).toFixed(3)} - ${OUTSIDE.toFixed(3)};
 }
-float dense(vec3 q, vec4 p, float fine, float mip) {
-  float under = p.x - q.y;
-  if (under <= 0.0 || q.y < -0.04) return 0.0;
+// How deep the creases go between the puffs: big clouds are heaped high, small ones are rags.
+float relief(float top) { return 0.06 + 0.34 * min(top, 1.1); }
+// x: how thick the cloud is, 0..1. y: about how far that is from changing, km: below nought it is empty here.
+vec2 dense(vec3 q, float top, float d, float fine, float mip) {
+  if (q.y < -0.04) return vec2(0.0, -0.05);
+  // Heaped above, calm below.
+  float calm = smoothstep(0.02, 0.38, q.y), deep = relief(top) * (0.6 + 0.4 * calm);
   vec3 at = vec3(q.x + uDrift.x, q.y, q.z + uDrift.y);
-  vec3 n = textureLod(uBillow, at / 1.55, mip).xyz;
-  // Small ones are rags, big ones are firm.
-  float rag = smoothstep(0.55, 0.12, p.x);
-  float s = under * p.w - (0.03 + 0.21 * min(p.x, 1.3)) * (1.0 - n.x);
+  vec3 n = textureLod(uBillow, at / 2.4, mip).xyz;
+  // The bottom is flat, and the edge round it is rounded off.
+  float skin = d + deep * 0.5, sole = (q.y + 0.05) * 3.0;
+  float s = (skin <= 0.0 ? skin : skin + sole - sqrt(skin * skin + sole * sole)) - deep * (1.0 - n.x);
+  float rag = smoothstep(0.55, 0.12, top);
   if (fine > 0.0) {
-    float m = textureLod(uBillow, at / 0.37 + n.z * 0.15, mip).y;
-    s -= fine * (0.035 + 0.05 * rag) * (1.0 - m);
+    float m = textureLod(uBillow, at / 0.55 + n.z * 0.15, mip).y;
+    s -= fine * (0.045 + 0.04 * rag) * (0.6 + 0.4 * calm) * (1.0 - m);
   }
   float foot = smoothstep(-0.03, 0.09, q.y - 0.20 * (n.z - 0.42));
-  return clamp(s / (0.03 + 0.07 * rag), 0.0, 1.0) * foot;
+  return vec2(clamp(s / (0.022 + 0.08 * rag), 0.0, 1.0) * foot, s);
 }
 float lobe(float c, float g) { float k = 1.0 + g * g - 2.0 * g * c; return (1.0 - g * g) / (k * sqrt(k)); }
 
@@ -220,24 +267,27 @@ void main() {
   float through = 1.0;
   vec3 got = vec3(0.0);
   float where = 0.0, seen = 0.0;
-  float slow = 0.0, leapt = 0.0;
   float c = dot(d, uToLight);
   // Forward: the silver edge. Back and around: the white body.
   float p0 = 0.62 * lobe(c, 0.78) + 0.5 * lobe(c, -0.18), p1 = 0.55 * lobe(c, 0.45) + 0.6, p2 = 1.0;
-  for (int i = 0; i < ${steps}; i++) {
+  for (int i = 0; i < uSteps; i++) {
     if (t > tOut || through < 0.015) break;
     float fine = max(0.011, t * pixel * 1.1);
     vec3 q = vec3(d.x * t, rise(d.y, t) - BASE, d.z * t);
-    vec4 p = plan(q);
-    if (p.z > fine) { t += p.z / flatness; leapt = 0.0; continue; }
-    if (q.y > p.y) { leapt = 0.0; t += ${ROOF.toFixed(2)} / flatness; continue; }
-    // Over a hollow between two heads: the higher above it, the longer the step. Into the next head by surprise: back, and in slowly.
-    if (q.y > p.x) { leapt = t < slow ? fine : clamp((q.y - p.x) * p.w * 0.7, fine, 0.08); t += leapt; continue; }
-    if (leapt > fine * 1.5) { slow = t; t -= leapt - fine; leapt = 0.0; continue; }
-    leapt = 0.0;
+    // Over open sea, and over the roofs: long steps.
+    vec3 p = textureLod(uPlan, (q.xz + uDrift + LEAN * q.y) / TILE, 0.0).xyz * vec3(SPAN, SPAN, GAP);
+    if (p.z > fine) { t += p.z / flatness; continue; }
+    if (q.y > p.y) { t += ${ROOF.toFixed(2)} / flatness; continue; }
+    float h = hull(q), deep = relief(p.x);
+    // No puff stands out further than this.
+    float off = -h - 0.36 * deep;
+    if (off > 0.0) { t += max(fine, off * 0.75); continue; }
     float near = clamp(1.4 - t * pixel / 0.03, 0.0, 1.0);
-    float mip = max(0.0, log2(t * pixel / 0.016));
-    float s = dense(q, p, near, mip);
+    float mip = max(0.0, log2(t * pixel / 0.022));
+    vec2 thick = dense(q, p.x, h, near, mip);
+    float s = thick.x;
+    // Long strides across the creases, and half ones through the skin, or it would show how they fell.
+    float stride = max(fine * 0.5, thick.y * -0.45);
     if (s > 0.004) {
       // How much cloud lies between here and the light.
       float od = 0.0, far = 0.0;
@@ -245,23 +295,26 @@ void main() {
         float leg = 0.045 * exp2(float(k) * 1.02);
         vec3 l = q + uToLight * (far + leg * 0.5);
         far += leg;
-        od += dense(l, plan(l), k < 2 ? near * 0.7 : 0.0, mip + float(k) * 0.5) * leg;
+        float lh = hull(l);
+        if (lh > -0.36 * deep) od += dense(l, p.x, lh, k < 2 ? near * 0.7 : 0.0, mip + float(k) * 0.5).x * leg;
       }
       od *= THICK;
-      float sun = p0 * exp(-od) + 0.50 * p1 * exp(-od * 0.34) + 0.20 * p2 * exp(-od * 0.09);
+      // The creases between the puffs lie deeper than their heads, and get less from everywhere.
+      float open = exp(-max(h + 0.3 * deep, 0.0) * 4.5);
+      float sun = p0 * exp(-od) + 0.50 * p1 * exp(-od * 0.36) * (0.45 + 0.55 * open) + 0.20 * p2 * exp(-od * 0.09) * (0.4 + 0.6 * open);
       // Thin edges facing the light are darker than the body behind them.
       sun *= 1.0 - 0.45 * exp(-s * fine * THICK * 3.0 - od * 1.5) * (0.5 - 0.5 * c);
-      float depth = p.x - q.y;
       float tall = clamp(q.y / max(p.x, 0.25), 0.0, 1.0);
-      float sky = (0.35 + 0.65 * tall) * mix(1.0, exp(-depth * 1.6), 0.75) + 0.12;
-      float sea = (1.0 - tall) * (1.0 - tall) * 0.8 + 0.12;
-      float lets = exp(-s * THICK * fine);
+      float sky = ((0.35 + 0.65 * tall) * mix(1.0, exp(-max(p.x - q.y, 0.0) * 1.6), 0.75) + 0.12) * (0.45 + 0.65 * open);
+      // A thick belly is darker than a thin one.
+      float sea = ((1.0 - tall) * (1.0 - tall) * 0.8 + 0.12) * (0.62 + 0.85 * exp(-max(h, 0.0) * 6.0));
+      float lets = exp(-s * SOLID * stride);
       float w = through * (1.0 - lets);
       got += w * vec3(sun, sky, sea);
       where += w * t; seen += w;
       through *= lets;
-      t += fine;
-    } else t += fine;
+    }
+    t += stride;
   }
   if (seen > 0.0) {
     // What is far off sinks into the haze: the sky behind shows through it.
@@ -293,7 +346,7 @@ const float OFF = ${FAR_OFF.toFixed(1)}, THICK = 3.6;
 float head(vec3 q, float x, float z, float tall, float r) { return r - length(vec3(q.x - x, max(q.y - tall + r, 0.0), q.z - z)); }
 // How deep inside, km. x to the right, y up, z away from us.
 float inside(vec3 q) {
-  float waist = 4.2 + 0.8 * smoothstep(6.5, 2.5, q.y) + 3.4 * smoothstep(8.6, 11.8, q.y);
+  float waist = 5.6 + 1.6 * smoothstep(7.5, 2.5, q.y) + 2.6 * smoothstep(8.2, 11.6, q.y);
   float d = min(waist - length(vec2(q.x + 0.12 * q.y - 0.6, q.z)), 12.2 - q.y);
   d = max(d, max(head(q, -0.9, 0.0, 13.9, 3.0), head(q, 4.3, -1.8, 9.2, 2.6)));
   d = max(d, max(head(q, 6.7, -0.6, 7.0, 2.4), head(q, 9.3, 0.4, 4.9, 2.1)));
@@ -310,7 +363,7 @@ float dense(vec3 q, float deep) {
   vec3 a = textureLod(uBillow, q / 9.5, 0.0).xyz, b = textureLod(uBillow, q / 3.3 + 0.3, 0.0).xyz;
   // Heaped below, combed out along the wind above.
   float comb = textureLod(uBillow, vec3(q.x / 34.0, q.y / 9.0, q.z / 6.0) + 0.17, 0.0).z;
-  float s = deep - mix(1.7, 0.25, ice) * (1.0 - a.x) - mix(0.5, 0.12, ice) * (1.0 - b.y) - ice * max(0.0, 0.62 - comb) * 2.6 * exp(-deep * 0.8);
+  float s = deep - mix(1.5, 0.2, ice) * (1.0 - a.x) - mix(0.42, 0.1, ice) * (1.0 - b.y) - ice * max(0.0, 0.62 - comb) * 2.6 * exp(-deep * 0.8);
   return clamp(s / mix(0.14, 0.7, ice), 0.0, 1.0) * smoothstep(0.65, 1.0, q.y);
 }
 float lobe(float c, float g) { float k = 1.0 + g * g - 2.0 * g * c; return (1.0 - g * g) / (k * sqrt(k)); }
@@ -369,9 +422,24 @@ vec3 slide(vec3 d, vec2 by) {
   vec2 p = d.xz * t - by;
   return normalize(vec3(p.x, d.y * t, p.y));
 }
+#ifdef CLOSE
+// On the dome each of the map's cells is two or three pixels wide: a rounder filter than the plain one, or they show as a grid.
+vec4 readClouds(sampler2D t, vec2 uv) {
+  vec2 size = vec2(textureSize(t, 0)), p = uv * size - 0.5, i = floor(p), f = p - i, r = 1.0 - f;
+  vec2 far0 = r * r * r / 6.0, far1 = f * f * f / 6.0;
+  vec2 w1 = far1 + (1.0 + 3.0 * f * (1.0 + f * r)) / 6.0, w0 = 1.0 - w1;
+  vec2 at0 = (i + 0.5 - far0 / w0) / size, at1 = (i + 1.5 + far1 / w1) / size;
+  return (textureLod(t, at0, 0.0) * w0.x + textureLod(t, vec2(at1.x, at0.y), 0.0) * w1.x) * w0.y
+    + (textureLod(t, vec2(at0.x, at1.y), 0.0) * w0.x + textureLod(t, at1, 0.0) * w1.x) * w1.y;
+}
+#else
+vec4 readClouds(sampler2D t, vec2 uv) { return textureLod(t, uv, 0.0); }
+#endif
+// Both drawings only while one fades into the other.
 vec4 cloudsAt(vec3 d) {
-  vec4 a = textureLod(uCloudA, uvOf(slide(d, uSlideA)), 0.0), b = textureLod(uCloudB, uvOf(slide(d, uSlideB)), 0.0);
-  return mix(a, b, uFade);
+  if (uFade <= 0.0) return readClouds(uCloudA, uvOf(slide(d, uSlideA)));
+  vec4 b = readClouds(uCloudB, uvOf(slide(d, uSlideB)));
+  return uFade >= 1.0 ? b : mix(readClouds(uCloudA, uvOf(slide(d, uSlideA))), b, uFade);
 }
 // The thunderhead, if it stands that way. It is too far off for the wind to show.
 vec3 behind(vec3 c, vec3 d) {
@@ -392,11 +460,11 @@ vec4 crisp(vec4 k, vec3 d, float px) {
   vec3 by = vec3(uNow.x, 0.0, uNow.y);
   vec2 n1 = textureLod(uBillow, (d * T + by) / 0.44, 0.0).xy, n2 = textureLod(uBillow, (d * T * 2.0 + by) / 0.44, 0.0).xy;
   float n = dot(mix(n1, n2, fract(z)), vec2(0.6, 0.4));
-  float a = k.w + (n - 0.52) * 1.1 * near * sqrt(k.w) * (1.0 - k.w * k.w);
+  float a = k.w + (n - 0.46) * 0.8 * near * sqrt(k.w) * (1.0 - k.w * k.w);
   a = mix(a, smoothstep(0.08, 0.92, a), 0.7 * near);
   a = clamp(a, 0.0, 1.0);
   vec3 c = k.xyz / k.w * a;
-  c.x *= 1.0 + (n - 0.52) * 0.5 * near;
+  c.x *= 1.0 + (n - 0.46) * 0.4 * near;
   return vec4(c, a);
 }
 vec3 lightClouds(vec4 k) { return k.x * uCloudSun + k.y * uCloudSky + k.z * uCloudSea; }
@@ -405,12 +473,13 @@ float cirrusAt(vec3 d) {
   float t = reach(max(d.y, 0.0), 9.0);
   vec2 p = d.xz * t;
   // Combed across the sunset, not towards it: seen end on they would all run to one point.
-  vec2 q = vec2(p.x * 0.743 + p.y * 0.669, p.y * 0.743 - p.x * 0.669) / vec2(88.0, 62.0) + uHighDrift;
+  vec2 q = vec2(p.x * 0.743 + p.y * 0.669, p.y * 0.743 - p.x * 0.669) / vec2(${ICE[0].toFixed(1)}, ${ICE[1].toFixed(1)}) + uHighDrift;
   return texture(uCirrus, q).x * smoothstep(0.02, 0.22, d.y) * 0.5;
 }
+// White laid thinly over blue looks lilac on a screen: the light it has from the sky leans to green to make up for that.
 vec3 lightCirrus(vec3 d) {
   float c = max(dot(d, uLightAt), 0.0);
-  return uHighSun * (0.13 + 0.13 * c * c + 0.20 * pow(c, 10.0)) + uCloudSky * 0.55;
+  return uHighSun * (0.145 + 0.13 * c * c + 0.20 * pow(c, 10.0)) + uCloudSky * vec3(0.34, 0.74, 0.50);
 }
 `;
 
@@ -444,6 +513,7 @@ void main() {
 
 const DOME_FRAG = /* glsl */ `
 ${HEAD}
+#define CLOSE
 ${PAINT_GLSL}
 ${SHOW_GLSL}
 in vec3 vDir; out vec4 o;
@@ -525,51 +595,58 @@ function dice(seed: number): () => number {
 }
 
 /**
- * The plan of the clouds, seen from above. Composed, not sampled from noise:
- * trade cumulus gathers in rows along the wind, in families, one or two big
- * ones with small ones round their feet, and leaves clean sky between. Every
- * cloud is a heap of towers with round heads, higher towards its middle.
+ * Where the clouds stand. Composed, not sampled from noise: trade cumulus
+ * gathers in rows along the wind, in families, one or two big ones with
+ * small ones round their feet, and leaves clean sky between. Every cloud is
+ * a heap of towers with round heads, higher towards its middle.
+ *
+ * Two pictures of it. `hull`, a volume: how far each point is inside the
+ * outline of the heaps, or outside; the puffs are cut from that. And `plan`,
+ * from above, so that a ray can cross the empty parts in long strides:
  *   r  how tall the cloud is here      g  the tallest within half a kilometre
- *   b  how far to the nearest cloud    a  how steep its top is here
+ *   b  how far to the nearest cloud    a  how much of a shadow it throws, softened
  */
-function planClouds(n: number): THREE.DataTexture {
+function planClouds(): { plan: THREE.DataTexture; hull: THREE.Data3DTexture } {
+  const n = HULL;
+  /** Any whole number `& wrap` lies on the tile. */
+  const wrap = n - 1;
+  const cell = TILE / n;
+  const floor = (SPAN + 0.1) / HULL_UP;
+  const solid = new Uint8ClampedArray(n * n * HULL_UP);
   const top = new Float32Array(n * n);
-  const km = n / TILE;
   const r = dice(7);
-  // Nothing up there is round: the plan is laid on a sheet that has been pulled about.
-  const L = 112;
-  const pull = Float32Array.from({ length: L * L * 2 }, () => r() - 0.5);
-  const pulled = (i: number, j: number, k: 0 | 1): number => {
-    const u = ((((i / n) % 1) + 1) % 1) * L;
-    const w = ((((j / n) % 1) + 1) % 1) * L;
-    const a = u | 0;
-    const b = w | 0;
-    const fu = (u - a) ** 2 * (3 - 2 * (u - a));
-    const fw = (w - b) ** 2 * (3 - 2 * (w - b));
-    const v = (x: number, z: number): number => pull[((z % L) * L + (x % L)) * 2 + k];
-    return (v(a, b) * (1 - fu) + v(a + 1, b) * fu) * (1 - fw) + (v(a, b + 1) * (1 - fu) + v(a + 1, b + 1) * fu) * fw;
-  };
+  /** A column with a round head: every place in reach takes the nearest one's word for it. */
   const tower = (x: number, z: number, wide: number, tall: number): void => {
-    const R = wide * km;
-    const head = Math.min(wide * 0.9, tall * 0.8);
-    const loose = 0.42 * km * Math.min(1, 0.45 + wide);
-    const out = R + loose * 0.5;
-    for (let j = Math.ceil(z * km - out); j <= z * km + out; j++)
-      for (let i = Math.ceil(x * km - out); i <= x * km + out; i++) {
-        const q = ((i - x * km + loose * pulled(i, j, 0)) ** 2 + (j - z * km + loose * pulled(i, j, 1)) ** 2) / (R * R);
-        if (q >= 1) continue;
-        const o = (((j % n) + n) % n) * n + (((i % n) + n) % n);
-        top[o] = Math.max(top[o], tall - head * (1 - Math.sqrt(1 - q)));
+    const far = wide + OUTSIDE;
+    const j0 = Math.ceil((z - far) / cell - 0.5);
+    const j1 = Math.floor((z + far) / cell - 0.5);
+    const i0 = Math.ceil((x - far) / cell - 0.5);
+    const i1 = Math.floor((x + far) / cell - 0.5);
+    for (let k = 0; k < HULL_UP; k++) {
+      const over = Math.max(0, (k + 0.5) * floor - 0.05 - (tall - wide)) ** 2;
+      if (over >= far * far) break;
+      for (let j = j0; j <= j1; j++) {
+        const dz = ((j + 0.5) * cell - z) ** 2;
+        const row = (j & wrap) * n;
+        for (let i = i0; i <= i1; i++) {
+          const away = ((i + 0.5) * cell - x) ** 2 + dz;
+          if (away + over >= far * far) continue;
+          const o = row + (i & wrap);
+          const v = ((wide - Math.sqrt(away + over) + OUTSIDE) / (OUTSIDE + INSIDE)) * 255;
+          if (v > solid[k * n * n + o]) solid[k * n * n + o] = v;
+          if (k === 0 && away < wide * wide) top[o] = Math.max(top[o], tall - wide + Math.sqrt(wide * wide - away));
+        }
       }
+    }
   };
   const heap = (x: number, z: number, wide: number, tall: number): void => {
-    tower(x, z, wide * 0.62, tall);
-    const many = 6 + Math.floor(wide * 22);
+    tower(x, z, wide * 0.6, tall);
+    const many = 6 + Math.floor(wide * 20);
     for (let k = 0; k < many; k++) {
       // Evenly over the disc, by the golden angle, then pushed about.
       const at = Math.sqrt((k + 0.7) / many) * (0.85 + 0.3 * r());
       const a = k * 2.39996 + r() * 0.9;
-      const w = wide * (0.2 + 0.2 * r()) * (1.15 - 0.35 * at);
+      const w = wide * (0.22 + 0.2 * r()) * (1.15 - 0.35 * at);
       const h = tall * Math.sqrt(Math.max(0.04, 1 - at * at * 0.86)) * (0.82 + 0.3 * r());
       tower(x + Math.cos(a) * at * wide * 0.86, z + Math.sin(a) * at * wide * 0.86, Math.max(0.09, w), h);
     }
@@ -612,54 +689,66 @@ function planClouds(n: number): THREE.DataTexture {
     }
   }
 
-  // Coarser, for stepping: the roof over each place, and how far to the nearest cloud.
-  const c = n / 4;
-  const wrap = (i: number): number => ((i % c) + c) % c;
+  // For the strides, half as fine: how far to the nearest cloud (two sweeps over the tile, there and back, and once more for the wrap)...
+  const c = n / 2;
+  const wrapC = c - 1;
   const most = new Float32Array(c * c);
-  for (let j = 0; j < n; j++)
-    for (let i = 0; i < n; i++) {
-      const o = (j >> 2) * c + (i >> 2);
-      most[o] = Math.max(most[o], top[j * n + i]);
-    }
+  for (let o = 0; o < n * n; o++) {
+    const p = (((o / n) | 0) >> 1) * c + ((o & wrap) >> 1);
+    if (top[o] > most[p]) most[p] = top[o];
+  }
   const gap = new Float32Array(c * c);
   for (let o = 0; o < c * c; o++) gap[o] = most[o] > 0 ? 0 : 1e3;
-  const near = [[-1, 0, 1], [0, -1, 1], [-1, -1, Math.SQRT2], [1, -1, Math.SQRT2]];
-  // Two sweeps over the tile, there and back, and once more for the wrap.
   for (let turn = 0; turn < 4; turn++) {
     const dir = turn % 2 === 0 ? 1 : -1;
     for (let a = 0; a < c * c; a++) {
       const o = dir > 0 ? a : c * c - 1 - a;
-      const i = o % c;
+      const i = o & wrapC;
       const j = (o - i) / c;
-      for (const [dx, dz, l] of near) gap[o] = Math.min(gap[o], gap[wrap(j + dz * dir) * c + wrap(i + dx * dir)] + l);
+      const back = ((j - dir) & wrapC) * c;
+      const l = (i - dir) & wrapC;
+      gap[o] = Math.min(gap[o], gap[j * c + l] + 1, gap[back + i] + 1, gap[back + l] + Math.SQRT2, gap[back + ((i + dir) & wrapC)] + Math.SQRT2);
     }
   }
-  const wide = Math.ceil(((ROOF + PULL) * c) / TILE) + 1;
+  // ...and the roof over each place: the tallest that a stride might meet.
+  const wide = Math.ceil((ROOF + PULL) / cell / 2) + 1;
   const across = new Float32Array(c * c);
   const roof = new Float32Array(c * c);
   for (let j = 0; j < c; j++)
-    for (let i = 0; i < c; i++) for (let k = -wide; k <= wide; k++) across[j * c + i] = Math.max(across[j * c + i], most[j * c + wrap(i + k)]);
+    for (let i = 0; i < c; i++) for (let k = -wide; k <= wide; k++) across[j * c + i] = Math.max(across[j * c + i], most[j * c + ((i + k) & wrapC)]);
   for (let j = 0; j < c; j++)
-    for (let i = 0; i < c; i++) for (let k = -wide; k <= wide; k++) roof[j * c + i] = Math.max(roof[j * c + i], across[wrap(j + k) * c + i]);
+    for (let i = 0; i < c; i++) for (let k = -wide; k <= wide; k++) roof[j * c + i] = Math.max(roof[j * c + i], across[((j + k) & wrapC) * c + i]);
 
-  const data = new Uint8Array(n * n * 4);
-  const at = (i: number, j: number): number => top[((j + n) % n) * n + ((i + n) % n)];
+  // A shadow from so high up has no edge: smoothed along, and then across.
+  let shadow = top.map((h) => Math.min(1, Math.max(0, (h - 0.06) / 0.4)));
+  for (const by of [1, n]) {
+    const at = (o: number, k: number): number => (by === 1 ? (o & ~wrap) | ((o + k) & wrap) : (o + k * n) & (n * n - 1));
+    const from = shadow;
+    shadow = from.map((v, o) => v * 0.375 + (from[at(o, 1)] + from[at(o, -1)]) * 0.25 + (from[at(o, 2)] + from[at(o, -2)]) * 0.0625);
+  }
+
+  const flat = new Uint8ClampedArray(n * n * 4);
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       const o = j * n + i;
-      const k = (j >> 2) * c + (i >> 2);
-      const steep = (Math.hypot(at(i + 2, j) - at(i - 2, j), at(i, j + 2) - at(i, j - 2)) * km) / 4;
-      data[o * 4] = Math.min(255, (top[o] / SPAN) * 255);
-      data[o * 4 + 1] = Math.min(255, Math.ceil((roof[k] / SPAN) * 255));
+      const p = (j >> 1) * c + (i >> 1);
+      flat[o * 4] = (top[o] / SPAN) * 255;
+      // The puffs stand out of the outline, upwards too.
+      flat[o * 4 + 1] = roof[p] > 0 ? Math.ceil(((roof[p] + 0.16) / SPAN) * 255) : 0;
       // A cell and a half short, so a step never lands inside.
-      data[o * 4 + 2] = Math.min(255, (Math.max(0, ((gap[k] - 1.5) * TILE) / c - PULL) / GAP) * 255);
-      data[o * 4 + 3] = Math.min(255, (steep / 14) * 255);
+      flat[o * 4 + 2] = (((gap[p] - 1.5) * cell * 2 - PULL) / GAP) * 255;
+      flat[o * 4 + 3] = THREE.MathUtils.smoothstep(shadow[o], 0.03, 0.4) * 255;
     }
-  const t = new THREE.DataTexture(data, n, n, THREE.RGBAFormat, THREE.UnsignedByteType);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.minFilter = t.magFilter = THREE.LinearFilter;
-  t.needsUpdate = true;
-  return t;
+  const plan = new THREE.DataTexture(new Uint8Array(flat.buffer), n, n, THREE.RGBAFormat, THREE.UnsignedByteType);
+  const hull = new THREE.Data3DTexture(new Uint8Array(solid.buffer), n, n, HULL_UP);
+  hull.format = THREE.RedFormat;
+  hull.type = THREE.UnsignedByteType;
+  for (const t of [plan, hull]) {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.minFilter = t.magFilter = THREE.LinearFilter;
+    t.needsUpdate = true;
+  }
+  return { plan, hull };
 }
 
 // ---------------------------------------------------------------- the sky itself
@@ -667,11 +756,17 @@ function planClouds(n: number): THREE.DataTexture {
 export type Sky = {
   mesh: THREE.Object3D;
   /**
-   * Once a frame, before the scene is drawn; also writes air.uCam and
-   * air.uTime. The first call draws all the clouds at once, and so does the
-   * first one after the clock has been moved: do both behind a curtain.
+   * Once a frame, before the scene is drawn and after air.uUnder is set;
+   * also writes air.uCam, air.uTime and air.uGlass. The very first call draws all the clouds at once: make it
+   * behind the loading picture.
    */
   update(light: Light, time: number, camera: THREE.Camera): void;
+  /**
+   * Better than leaving it to the first call: gets the shaders ready in the background, then draws the first clouds
+   * a few tiles at a time and lets the page breathe between. Give it the hour and the time of the first frame.
+   */
+  warm(light: Light, time: number): Promise<void>;
+  /** Quick, and safe in the middle of play: what is on show stays until it has been drawn again at the new size. */
   setQuality(q: QualityTier): void;
   dispose(): void;
 };
@@ -697,46 +792,55 @@ export function createSky(renderer: THREE.WebGLRenderer, quality: QualityTier): 
     renderer.setRenderTarget(rt, layer);
     renderer.render(scene, eye);
   };
-  // Every pass goes through here: the renderer is handed back as it was found.
-  const quietly = (work: () => void): void => {
-    const was = renderer.getRenderTarget();
-    const face = renderer.getActiveCubeFace();
-    const mip = renderer.getActiveMipmapLevel();
-    const { autoClear } = renderer;
-    const xr = renderer.xr.enabled;
+  // The renderer is borrowed for these passes, and handed back as it was found.
+  const lent = { rt: null as THREE.WebGLRenderTarget | null, face: 0, mip: 0, autoClear: true, xr: false };
+  const borrow = (): void => {
+    lent.rt = renderer.getRenderTarget();
+    lent.face = renderer.getActiveCubeFace();
+    lent.mip = renderer.getActiveMipmapLevel();
+    lent.autoClear = renderer.autoClear;
+    lent.xr = renderer.xr.enabled;
     renderer.autoClear = false;
     renderer.xr.enabled = false;
-    work();
-    renderer.autoClear = autoClear;
-    renderer.xr.enabled = xr;
-    renderer.setRenderTarget(was, face, mip);
+  };
+  const handBack = (): void => {
+    renderer.autoClear = lent.autoClear;
+    renderer.xr.enabled = lent.xr;
+    renderer.setRenderTarget(lent.rt, lent.face, lent.mip);
   };
 
   // ---------- drawn once ----------
-  const plan = planClouds(1024);
+  const { plan, hull } = planClouds();
   const N = 96;
   const billow = new THREE.WebGL3DRenderTarget(N, N, N, { depthBuffer: false });
   const bt = billow.texture;
   bt.minFilter = THREE.LinearMipmapLinearFilter;
   bt.magFilter = THREE.LinearFilter;
   bt.wrapS = bt.wrapT = (bt as THREE.Data3DTexture).wrapR = THREE.RepeatWrapping;
+  const round = { depthBuffer: false, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping } as const;
   const cirrus = new THREE.WebGLRenderTarget(1024, 1024, {
-    depthBuffer: false, format: THREE.RedFormat, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping,
-    minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: 4,
+    ...round, format: THREE.RedFormat, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: 4,
   });
-  quietly(() => {
-    const m = pass(BILLOW_FRAG, { uZ: { value: 0 } });
-    for (let i = 0; i < N; i++) {
-      m.uniforms.uZ.value = (i + 0.5) / N;
-      // The mips are made after a draw: wait for the last slice.
-      bt.generateMipmaps = i === N - 1;
-      draw(m, billow, i);
-    }
-    m.dispose();
-    const c = pass(CIRRUS_FRAG, {});
-    draw(c, cirrus);
-    c.dispose();
-  });
+  borrow();
+  const slices = pass(BILLOW_FRAG, { uZ: { value: 0 } });
+  for (let i = 0; i < N; i++) {
+    slices.uniforms.uZ.value = (i + 0.5) / N;
+    // The mips are made after a draw: wait for the last slice.
+    bt.generateMipmaps = i === N - 1;
+    draw(slices, billow, i);
+  }
+  slices.dispose();
+  const seeds = new THREE.WebGLRenderTarget(1024, 1024, round);
+  const sow = pass(SEED_FRAG, {});
+  const comb = pass(COMB_FRAG, { uSeed: { value: seeds.texture } });
+  draw(sow, seeds);
+  draw(comb, cirrus);
+  sow.dispose();
+  comb.dispose();
+  seeds.dispose();
+  handBack();
+
+  air.uSkyShade.value = plan;
 
   // ---------- shared uniforms ----------
   const v = (): THREE.IUniform<THREE.Vector3> => ({ value: new THREE.Vector3() });
@@ -767,8 +871,9 @@ export function createSky(renderer: THREE.WebGLRenderer, quality: QualityTier): 
       generateMipmaps: mips, minFilter: mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter, magFilter: THREE.LinearFilter,
     });
   const room = (): Omit<Shot, "time" | "day"> => ({ near: half(budget.w, budget.h, true, false), far: half(budget.farW, budget.farH, false, false) });
-  const nearM = (): THREE.RawShaderMaterial =>
-    pass(CLOUD_FRAG(budget.steps), { uBillow: { value: bt }, uPlan: { value: plan }, uToLight: v(), uDrift: flat(), uSize: flat(), uSeed: { value: 0 } });
+  const nearM = pass(CLOUD_FRAG, {
+    uBillow: { value: bt }, uPlan: { value: plan }, uHull: { value: hull }, uToLight: v(), uDrift: flat(), uSize: flat(), uSeed: { value: 0 }, uSteps: { value: 0 },
+  });
   const farM = pass(FAR_FRAG, { uBillow: { value: bt }, uToLight: v(), uDusk: { value: 0 } });
   const picture = (): THREE.WebGLRenderTarget => {
     const m = half(budget.mapW, budget.mapH, true, true);
@@ -776,7 +881,6 @@ export function createSky(renderer: THREE.WebGLRenderer, quality: QualityTier): 
     air.uSkyLod.value.set(Math.log2(budget.mapW) - 4, 0);
     return m;
   };
-  let cloudM = nearM();
   let map = picture();
   const shots: [Shot, Shot] = [{ ...room(), time: 0, day: 0 }, { ...room(), time: 0, day: 0 }];
   const hang = (): void => {
@@ -796,12 +900,13 @@ export function createSky(renderer: THREE.WebGLRenderer, quality: QualityTier): 
   let frame = 0;
   let last = 0;
 
-  const START: V3 = [4, 0, 9]; // which part of the plan is overhead when the clock is at nought
+  /** Which part of the plan is overhead when the clock is at nought, km. */
+  const START: readonly [number, number] = [4, 9];
   const pieces = (): number => budget.tx * budget.ty + STRIPS;
   /** The next piece of the drawing that is not on show. */
   const drawPiece = (light: Light, time: number): void => {
     const s = shots[1 - front];
-    const n = cloudM.uniforms;
+    const n = nearM.uniforms;
     if (piece === 0) {
       if (s.near.width !== budget.w) {
         // The quality has changed since it was last drawn.
@@ -812,11 +917,12 @@ export function createSky(renderer: THREE.WebGLRenderer, quality: QualityTier): 
       }
       s.time = time;
       s.day = light.day;
-      n.uToLight.value.set(...hour.at);
-      n.uDrift.value.set(START[0] - WIND[0] * time, START[2] - WIND[1] * time);
+      n.uToLight.value.fromArray(hour.at);
+      n.uDrift.value.set(START[0] - WIND[0] * time, START[1] - WIND[1] * time);
       n.uSize.value.set(budget.w, budget.h);
+      n.uSteps.value = budget.steps;
       n.uSeed.value = (n.uSeed.value + 37) % 997;
-      farM.uniforms.uToLight.value.set(...hour.at);
+      farM.uniforms.uToLight.value.fromArray(hour.at);
       // The sun leaves the ground first and the top of the tower last.
       const under = Math.min(0, Math.asin(hour.at[1]));
       farM.uniforms.uDusk.value = 6360 * (1 / Math.cos(under) - 1) - (under < 0 ? 0 : 5);
@@ -830,114 +936,178 @@ export function createSky(renderer: THREE.WebGLRenderer, quality: QualityTier): 
     const k = i < tiles ? i : i - tiles;
     rt.scissor.set((k % across) * w, Math.floor(k / across) * h, w, h);
     rt.scissorTest = true;
-    draw(i < tiles ? cloudM : farM, rt);
+    draw(i < tiles ? nearM : farM, rt);
     rt.scissorTest = false;
   };
 
-  const set = (light: Light, time: number): void => {
-    const p = (u: THREE.IUniform<THREE.Vector3>, c: readonly number[], k = 1): void => void u.value.set(c[0] * k, c[1] * k, c[2] * k);
-    p(paint.uTop, hour.top);
-    p(paint.uMid, hour.mid);
-    p(paint.uMid2, hour.mid2);
-    p(paint.uLow, hour.low);
-    p(paint.uLow2, hour.low2);
-    p(paint.uGlow, hour.glow);
-    paint.uLightAt.value.set(...hour.at);
-    paint.uSide.value.set(...hour.side);
-    p(show.uCloudSun, hour.cloud, 0.34);
-    // Cloud lights cloud, so its shade is paler than the sky that fills it; but never grey: it leans to violet.
-    const grey = light.sky[0] * 0.25 + light.sky[1] * 0.6 + light.sky[2] * 0.15;
+  const turn = new THREE.Matrix4();
+  const POLE = new THREE.Vector3(0, 0.29, -0.957);
+  const setAll = (light: Light, time: number): void => {
+    paint.uTop.value.fromArray(hour.top);
+    paint.uMid.value.fromArray(hour.mid);
+    paint.uMid2.value.fromArray(hour.mid2);
+    paint.uLow.value.fromArray(hour.low);
+    paint.uLow2.value.fromArray(hour.low2);
+    paint.uGlow.value.fromArray(hour.glow);
+    paint.uLightAt.value.fromArray(hour.at);
+    paint.uSide.value.fromArray(hour.side);
+
+    show.uCloudSun.value.fromArray(hour.cloud).multiplyScalar(0.34);
+    show.uHighSun.value.fromArray(hour.cloud).multiplyScalar(0.9);
+    // High up the day is longer, and ends in rose.
+    const high = (light.sunDir[1] * 180) / Math.PI;
+    const rose = hour.at[1] === light.sunDir[1] ? 1 - THREE.MathUtils.smoothstep(high, -1, 4) : 0;
+    const left = THREE.MathUtils.smoothstep(high, -6.2, -2.4);
+    // What fills their shade comes from overhead and from the far side of the sky: blue against the gold. Cloud lights
+    // cloud, so it is paler than the sky itself; but never grey.
+    const { sky, horizon, bounce } = light;
+    const far = (hour.top[0] + hour.mid2[0]) * 0.125 + (hour.top[1] + hour.mid2[1]) * 0.3 + (hour.top[2] + hour.mid2[2]) * 0.075;
+    const grey = sky[0] * 0.25 + sky[1] * 0.6 + sky[2] * 0.15;
     for (let i = 0; i < 3; i++) {
-      const up = (light.sky[i] + (grey - light.sky[i]) * 0.3) * SHADE[i];
-      const low = light.horizon[i];
-      show.uCloudSky.value.setComponent(i, up * 0.95 + low * 0.1);
-      show.uCloudSea.value.setComponent(i, up * 0.2 + low * 0.2 + light.bounce[i] * 0.35);
-      show.uHighSun.value.setComponent(i, hour.cloud[i] * 0.9);
-      // Up there the day is longer, and ends in rose.
-      const high = light.sunDir[1] / 0.01745;
-      const rose = hour.at === light.sunDir || hour.at[1] === light.sunDir[1] ? THREE.MathUtils.smoothstep(-high, -4, 1) : 0;
-      show.uFarSun.value.setComponent(i, 0.34 * (hour.cloud[i] + (ROSE[i] * THREE.MathUtils.smoothstep(high, -6.2, -2.4) - hour.cloud[i]) * rose));
+      const blue = sky[i] * 0.2 + ((hour.top[i] + hour.mid2[i]) * 0.4 * grey) / far;
+      const up = (blue * 0.7 + grey * 0.3) * SHADE[i];
+      show.uCloudSky.value.setComponent(i, up * 0.95 + horizon[i] * 0.04);
+      show.uCloudSea.value.setComponent(i, up * 0.2 + horizon[i] * 0.11 + bounce[i] * 0.35);
+      show.uFarSun.value.setComponent(i, 0.34 * (hour.cloud[i] + (ROSE[i] * left - hour.cloud[i]) * rose));
     }
-    const [a, b] = shots;
-    show.uSlideA.value.set(WIND[0] * (time - a.time), WIND[1] * (time - a.time));
-    show.uSlideB.value.set(WIND[0] * (time - b.time), WIND[1] * (time - b.time));
-    show.uNow.value.set(START[0] - WIND[0] * time, START[2] - WIND[1] * time);
+
+    const a = time - shots[0].time;
+    const b = time - shots[1].time;
+    show.uSlideA.value.set(WIND[0] * a, WIND[1] * a);
+    show.uSlideB.value.set(WIND[0] * b, WIND[1] * b);
+    show.uNow.value.set(START[0] - WIND[0] * time, START[1] - WIND[1] * time);
     show.uHighDrift.value.set(time * 1.1e-4, time * -2e-5);
-    p(domeU.uSunAt, light.sunDir);
-    p(domeU.uSunDisc, hour.cloud, light.sunDir[1] > -0.03 ? 9 : 0);
-    p(domeU.uMoonAt, light.moonDir);
+
+    // Where the light that a cloud stops would have come down, and how much of all the light there that is. When the sun
+    // stands low it would be far away, and the moon's shadows nobody sees.
+    const to = light.keyDir;
+    const slant = 1.2 / Math.max(0.12, to[1]);
+    const direct = light.key[1] * Math.max(0, to[1]);
+    const over = show.uNow.value;
+    air.uSkyShadeAt.value.set(
+      ((to[0] * slant + over.x) / SHADE_TILE) % 1, ((to[2] * slant + over.y) / SHADE_TILE) % 1, 0.001 / SHADE_TILE,
+      (direct / (direct + sky[1])) * THREE.MathUtils.smoothstep(to[1], 0.1, 0.25) * (1 - light.night),
+    );
+
+    domeU.uSunAt.value.fromArray(light.sunDir);
+    domeU.uSunDisc.value.fromArray(hour.cloud).multiplyScalar(light.sunDir[1] > -0.03 ? 9 : 0);
+    domeU.uMoonAt.value.fromArray(light.moonDir);
     const moon = light.moonDir[1] > -0.02 ? 0.35 + 0.5 * light.night : 0;
     domeU.uMoonDisc.value.set(moon * 0.95, moon * 0.97, moon);
     domeU.uNight.value = light.night;
-    domeU.uTime.value = time;
+    domeU.uTime.value = time % 6283.1853;
     // The stars turn once a day round a pole low in the north.
-    turn.makeRotationAxis(POLE, light.day * Math.PI * 2);
-    domeU.uTurn.value.setFromMatrix4(turn);
+    domeU.uTurn.value.setFromMatrix4(turn.makeRotationAxis(POLE, light.day * Math.PI * 2));
   };
-  const turn = new THREE.Matrix4();
-  const POLE = new THREE.Vector3(0, 0.29, -0.957);
 
-  const finish = (): void => {
-    draw(mapM, map);
-    air.uSkyLod.value.y = 1;
+  /** The drawing that has just been finished goes on show: at once, or fading. */
+  const swap = (slowly: boolean): void => {
+    front = 1 - front;
+    piece = 0;
+    fading = slowly;
+    if (!slowly) show.uFade.value = front;
   };
+  /** The hour has been moved while the clock stood still. */
+  let dragged = false;
+  /** How wrong a drawing is by now: over 1 it should not be seen. */
+  const wrong = (s: Shot, day: number, time: number): number =>
+    Math.max(Math.abs(((day - s.day + 1.5) % 1) - 0.5) / (dragged ? DRAGGED : OTHER_HOUR), Math.abs(time - s.time) / LONG_AGO);
+  /** The hours of the last frame, and of the finished picture. */
+  let dayWas = -1;
+  let hourOf = -1;
+  let gone = false;
+
   return {
     mesh,
     update(light, time, camera) {
       air.uCam.value.setFromMatrixPosition(camera.matrixWorld);
       air.uTime.value = time;
+      // Up, less so much of ahead: the plane through the eye and the waterline on the glass.
+      const m = camera.matrixWorld.elements;
+      const rise = (2 * waterline(air.uUnder.value) - 1) / camera.projectionMatrix.elements[5];
+      air.uGlass.value.set(m[4] + m[8] * rise, m[5] + m[9] * rise, m[6] + m[10] * rise);
       const dt = Math.min(0.1, Math.max(0, time - last));
+      if (dt > 0) dragged = false;
+      else if (dayWas >= 0 && light.day !== dayWas) dragged = true;
       last = time;
+      dayWas = light.day;
       frame++;
-      quietly(() => {
-        const on = shots[front];
-        const apart = Math.abs(((light.day - on.day + 1.5) % 1) - 0.5);
-        if (!ready || apart > OTHER_HOUR || Math.abs(time - on.time) > LONG_AGO) {
-          for (piece = 0; piece < pieces(); ) drawPiece(light, time);
-          piece = 0;
-          front = 1 - front;
-          show.uFade.value = front;
-          fading = false;
+      borrow();
+      const off = wrong(shots[front], light.day, time);
+      if (!ready || off > 1) {
+        // Nothing to show yet, or the wrong hour. What is being drawn is finished only if it comes nearer than what is
+        // on show: while somebody drags the hour about this goes round and round, always a few frames behind.
+        const next = wrong(shots[1 - front], light.day, time);
+        if (piece > 0 && next > 1 && next > off * 0.85) piece = 0;
+        fading = false;
+        show.uFade.value = front;
+        for (let n = ready ? Math.ceil(pieces() / HURRY) : pieces(); n > 0 && piece < pieces(); n--) drawPiece(light, time);
+        if (piece >= pieces()) {
+          swap(false);
           ready = stale = true;
-        } else if (fading) {
-          const f = show.uFade.value + ((front === 1 ? 1 : -1) * dt) / FADE_SECONDS;
-          show.uFade.value = Math.min(1, Math.max(0, f));
-          fading = show.uFade.value !== front;
-        } else if (dt > 0 && frame % 6 !== 0) {
-          drawPiece(light, time);
-          if (piece >= pieces()) {
-            piece = 0;
-            front = 1 - front;
-            fading = true;
-          }
         }
-        set(light, time);
-        if (stale || (dt > 0 && frame % 6 === 0)) finish();
+      } else if (fading) {
+        const f = show.uFade.value + ((front === 1 ? 1 : -1) * dt) / FADE_SECONDS;
+        show.uFade.value = Math.min(1, Math.max(0, f));
+        fading = show.uFade.value !== front;
+      } else if (dt > 0 && frame % 6 !== 0) {
+        drawPiece(light, time);
+        if (piece >= pieces()) swap(true);
+      }
+      setAll(light, time);
+      if (stale || Math.abs(light.day - hourOf) > 0.002 || (dt > 0 && frame % 6 === 0)) {
+        draw(mapM, map);
+        air.uSkyLod.value.y = 1;
+        hourOf = light.day;
         stale = false;
-      });
+      }
+      handBack();
+    },
+    async warm(light, time) {
+      const sent: THREE.Material[] = [];
+      borrow();
+      for (const [m, rt] of [[nearM, shots[0].near], [farM, shots[0].far], [mapM, map]] as const) {
+        quad.material = m;
+        renderer.setRenderTarget(rt);
+        for (const one of renderer.compile(scene, eye)) sent.push(one);
+      }
+      handBack();
+      await settled(renderer, sent);
+      while (!gone && !ready) {
+        borrow();
+        for (let n = 0; n < budget.tx && piece < pieces(); n++) drawPiece(light, time);
+        handBack();
+        if (piece >= pieces()) {
+          swap(false);
+          ready = true;
+        }
+        // A frame's time for each row, or they would only queue up on the card and hold the loading picture there. Not an animation frame: those never come to a tab in the background.
+        await new Promise((r) => setTimeout(r, 16));
+      }
     },
     setQuality(q) {
       if (BUDGETS[q] === budget) return;
       budget = BUDGETS[q];
-      cloudM.dispose();
-      cloudM = nearM();
-      map.dispose();
-      map = picture();
-      // What is on show stays there until the next one, drawn at the new size, takes over.
+      if (map.width !== budget.mapW) {
+        map.dispose();
+        map = picture();
+        stale = true;
+      }
       piece = 0;
-      stale = true;
     },
     dispose() {
+      gone = true;
       for (const s of shots) {
         s.near.dispose();
         s.far.dispose();
       }
       map.dispose();
-      cloudM.dispose();
+      nearM.dispose();
       farM.dispose();
-      air.uSkyMap.value = null;
-      air.uSkyLod.value.y = 0;
+      air.uSkyMap.value = air.uSkyShade.value = null;
+      air.uSkyLod.value.y = air.uSkyShadeAt.value.w = 0;
       plan.dispose();
+      hull.dispose();
       billow.dispose();
       cirrus.dispose();
       mapM.dispose();
