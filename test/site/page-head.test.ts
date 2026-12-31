@@ -18,6 +18,7 @@ import {
   toolMetadata,
   withSiteImage,
 } from "../../lib/site";
+import { WORKS } from "../../lib/house/rooms";
 import { tools } from "../../lib/tools";
 
 /**
@@ -143,48 +144,54 @@ describe("what a page says about itself", () => {
     });
   });
 
-  it("a homepage says its own address, with the site's share text and image", async () => {
-    // The new one, and the old one where it lives now.
-    const homes = [
-      {
-        page: await exportsOf("../../app/(house)/page", "../../app/(house)/Client"),
-        url: "https://hugoslekstuga.com",
-      },
+  it("the homepage says the site's address, with the site's share text and image", async () => {
+    const page = await exportsOf("../../app/(house)/page", "../../components/house/Bar");
+    // Its share block replaces the layout's, so it is the layout's again
+    // with the address added.
+    const url = "https://hugoslekstuga.com";
+    expect(await says(page.generateMetadata)).toEqual({
+      alternates: { canonical: url },
+      openGraph: { ...SITE_OPEN_GRAPH, url, images: [HANDED_ON] },
+    });
+    expect(page.metadata).toBeUndefined();
+  });
+
+  it("the two old pages say that they are the old ones, in the words they had", async () => {
+    const old = [
       {
         page: await exportsOf(
           "../../app/(archive)/memory-hall/old-playhouse/page",
           "../../components/HomeShell",
         ),
-        url: "https://hugoslekstuga.com/memory-hall/old-playhouse",
+        own: pageMetadata({
+          title: "The old playhouse",
+          description:
+            "Hugo spends the off-hours on experiments that occasionally turn into something worth sharing.",
+          path: "/memory-hall/old-playhouse",
+        }),
+      },
+      {
+        page: await exportsOf(
+          "../../app/(archive)/memory-hall/old-about/page",
+          "../../app/(archive)/memory-hall/old-about/Client",
+        ),
+        // Brand voice (AGENTS.md): not reworded in passing.
+        own: pageMetadata({
+          title: "The old About page",
+          description: "lekstuga (n., Swedish). Potentially useful.",
+          path: "/memory-hall/old-about",
+        }),
       },
     ];
-    // Its share block replaces the layout's, so it is the layout's again
-    // with the address added.
-    for (const { page, url } of homes) {
-      expect(await says(page.generateMetadata), url).toEqual({
-        alternates: { canonical: url },
-        openGraph: { ...SITE_OPEN_GRAPH, url, images: [HANDED_ON] },
+    for (const { page, own } of old) {
+      expect(await says(page.generateMetadata)).toEqual({
+        ...own,
+        openGraph: { ...own.openGraph, images: [HANDED_ON] },
       });
-      expect(page.metadata, url).toBeUndefined();
+      expect(page.metadata).toBeUndefined();
     }
-  });
-
-  it("the old About page says its own, and hands the site's image on", async () => {
-    const page = await exportsOf(
-      "../../app/(archive)/memory-hall/old-about/page",
-      "../../app/(archive)/memory-hall/old-about/Client",
-    );
-    // Its description is brand voice (AGENTS.md): not reworded in passing.
-    const own = pageMetadata({
-      title: "About",
-      description: "lekstuga (n., Swedish). Potentially useful.",
-      path: "/memory-hall/old-about",
-    });
-    expect(await says(page.generateMetadata)).toEqual({
-      ...own,
-      openGraph: { ...own.openGraph, images: [HANDED_ON] },
-    });
-    expect(page.metadata).toBeUndefined();
+    // And the picture above them is the old site's own.
+    expect(existsSync(join(ROOT, "app/(archive)/memory-hall/opengraph-image.tsx"))).toBe(true);
   });
 
   it("so do the new site's own pages, whatever their words are", async () => {
@@ -211,7 +218,16 @@ describe("what a page says about itself", () => {
   it("the sitemap lists every page once, at the address the page says", () => {
     const listed = sitemap().map((entry) => entry.url);
     expect(listed.toSorted()).toEqual(
-      ["/", "/about", MEMORY_HALL, OLD_HOME, OLD_ABOUT, ...tools.map((t) => pathFor(t.slug))]
+      [
+        "/",
+        "/about",
+        MEMORY_HALL,
+        OLD_HOME,
+        OLD_ABOUT,
+        // What is in the house, once its page is there.
+        ...WORKS.filter((w) => w.ready).map((w) => w.href),
+        ...tools.map((t) => pathFor(t.slug)),
+      ]
         .map((path) => `https://hugoslekstuga.com${path}`)
         .toSorted(),
     );

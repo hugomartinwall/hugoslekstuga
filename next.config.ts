@@ -61,6 +61,13 @@ const nextConfig: NextConfig = {
         destination: `${OLD_HOME}?retired=:slug`,
         permanent: true,
       },
+      // The site's share image used to be drawn, at this address. Links that
+      // were shared then still ask for it.
+      {
+        source: "/opengraph-image",
+        destination: "/opengraph-image.jpg",
+        permanent: false,
+      },
     ];
   },
 };

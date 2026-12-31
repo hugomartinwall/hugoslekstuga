@@ -2,10 +2,10 @@ import Link from "next/link";
 import Bar from "@/components/house/Bar";
 import Lift from "@/components/house/Lift";
 import { WORKS } from "@/lib/house/rooms";
-import { homeMetadata, withSiteImage } from "@/lib/site";
+import { HOME_HEAD, withSiteImage } from "@/lib/site";
 import { tools } from "@/lib/tools";
 
-export const generateMetadata = withSiteImage(homeMetadata("/"));
+export const generateMetadata = withSiteImage(HOME_HEAD);
 
 /**
  * The front page: one house, seen from the snow, then storey by storey on

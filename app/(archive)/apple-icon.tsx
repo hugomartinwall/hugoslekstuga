@@ -19,7 +19,7 @@ export const contentType = "image/png";
  * newer metadata-route additions; keeping this file self-contained
  * avoids re-tripping the same edge case. So the rows and colours below
  * are a copy: SPRITE_ROWS and spriteColors("#ff6e5e") in
- * lib/hugo/sprite.ts are the original, and app/icon.svg is the same
+ * lib/hugo/sprite.ts are the original, and icon.svg beside this is the same
  * drawing as a favicon. Change one, change all three.
  */
 const ROWS = [

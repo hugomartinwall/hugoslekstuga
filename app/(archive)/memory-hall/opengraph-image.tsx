@@ -1,3 +1,4 @@
+// Picture d823da1d: the fingerprint of what this file draws. The image's address is a hash of this file alone, so a new picture needs its new fingerprint here (test/site says which) to get a new address.
 import { ImageResponse } from "next/og";
 import {
   Hugo,
@@ -16,9 +17,10 @@ export const contentType = "image/png";
 export const alt = "HUGOS LEKSTUGA — a small playhouse of browser tools";
 
 /**
- * OG / share-card image — the homepage marquee, faithfully: HUGOS
- * LEKSTUGA as phosphor pixel blocks on the room dark, scanlines over
- * everything, Hugo signing off next to the tagline. The live wordmark
+ * The share image of the old site, now of its two pages in the memory hall:
+ * the homepage marquee, faithfully: HUGOS LEKSTUGA as phosphor pixel
+ * blocks on the room dark, scanlines over everything, Hugo signing off
+ * next to the tagline. The live wordmark
  * is sampled from Jersey 15 on a canvas; @vercel/og has no canvas, so
  * the hand-authored 5×7 pixel face in lib/og.tsx stands in — same
  * language, same room. Hugo is the canonical sprite, and the tagline is

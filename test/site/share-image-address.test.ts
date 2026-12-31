@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
+import nextConfig from "../../next.config";
 import { pathFor } from "../../lib/clusters";
 import { OG_SIZE, renderToolOG } from "../../lib/og";
 import { SITE_NAME } from "../../lib/site";
@@ -30,18 +32,10 @@ vi.mock("next/og", async () => ({
 const ROOT = join(__dirname, "..", "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 
-const SITE_IMAGE = "app/opengraph-image.tsx";
+/** The old site's own picture, on its two pages in the memory hall. The new
+ *  site's is a photograph (see the last test). */
+const OLD_SITE_IMAGE = "app/(archive)/memory-hall/opengraph-image.tsx";
 const cardFile = (slug: string) => `app/(archive)${pathFor(slug)}/opengraph-image.tsx`;
-
-/**
- * The site image has no such line yet: its address had to stay when the
- * cards got new ones. Until its picture next changes, this is the
- * picture its address stands for. Then the line goes into its file and
- * the file comes off this list.
- */
-const NO_LINE_YET: Record<string, string> = {
-  [SITE_IMAGE]: "d823da1d",
-};
 
 type ImageRoute = {
   default: () => unknown;
@@ -55,7 +49,6 @@ const HOW_TO_MEND = `
 A picture and its file's first line have parted ways. If the picture was meant to change, its
 address has to change with it: make the first line of each file below start with the
 fingerprint shown as expected, "// Picture 1a2b3c4d: " (a neighbour has the rest of the line).
-For ${SITE_IMAGE}, add the line and take the file off NO_LINE_YET in this suite.
 `;
 
 describe("a share image's address follows its picture", () => {
@@ -101,8 +94,8 @@ describe("a share image's address follows its picture", () => {
     }
   });
 
-  it("the site image is the cards' size", async () => {
-    const route = await load(`../../${SITE_IMAGE}`);
+  it("the old site's image is the cards' size", async () => {
+    const route = await load(`../../${OLD_SITE_IMAGE}`);
     expect({ size: route.size, contentType: route.contentType }).toEqual({
       size: OG_SIZE,
       contentType: "image/png",
@@ -113,15 +106,23 @@ describe("a share image's address follows its picture", () => {
   it("every image route's file says the fingerprint of the picture it draws", async () => {
     const says: Record<string, string | undefined> = {};
     const draws: Record<string, string> = {};
-    for (const file of [SITE_IMAGE, ...tools.map((tool) => cardFile(tool.slug))]) {
-      const line = read(file).match(/^\/\/ Picture ([0-9a-f]{8}): /)?.[1];
-      expect(
-        line !== undefined && file in NO_LINE_YET,
-        `${file} has its line now: take it off NO_LINE_YET`,
-      ).toBe(false);
-      says[file] = line ?? NO_LINE_YET[file];
+    for (const file of [OLD_SITE_IMAGE, ...tools.map((tool) => cardFile(tool.slug))]) {
+      says[file] = read(file).match(/^\/\/ Picture ([0-9a-f]{8}): /)?.[1];
       draws[file] = fingerprint(recorded(await (await load(`../../${file}`)).default()));
     }
     expect(says, HOW_TO_MEND).toEqual(draws);
+  });
+
+  it("the new site's is a photograph with a caption, and its old address leads to it", async () => {
+    // Next hashes a picture's own bytes into its address: nothing to keep up.
+    const { width, height, format } = await sharp(join(ROOT, "app/opengraph-image.jpg")).metadata();
+    expect({ width, height, format }).toEqual({ ...OG_SIZE, format: "jpeg" });
+    expect(read("app/opengraph-image.alt.txt").trim().length).toBeGreaterThan(20);
+    // Links shared before the house was built ask for the drawn one's address.
+    expect(await nextConfig.redirects?.()).toContainEqual({
+      source: "/opengraph-image",
+      destination: "/opengraph-image.jpg",
+      permanent: false,
+    });
   });
 });

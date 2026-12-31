@@ -90,7 +90,7 @@ export type SpriteColors = {
 
 /** How far the shade sits from the accent toward the room dark, and the
  *  highlight toward phosphor. Two copies of the mascot cannot import
- *  this file (app/apple-icon.tsx, app/icon.svg) and carry the results as
+ *  this file (apple-icon.tsx and icon.svg in app/(archive)) and carry the results as
  *  hex; test/site/mascot-copies.test.ts holds them to what is drawn here. */
 export const SHADE_MIX = 0.52;
 export const HIGHLIGHT_MIX = 0.55;

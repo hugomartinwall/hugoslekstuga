@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { MEMORY_HALL, OLD_ABOUT, OLD_HOME } from "@/lib/archive";
+import { WORKS } from "@/lib/house/rooms";
 import { tools } from "@/lib/tools";
 import { pathFor } from "@/lib/clusters";
 
@@ -34,11 +35,18 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 0.4,
     })),
   ];
+  // What is in the house, once its page is there.
+  const works = WORKS.filter((w) => w.ready).map((w) => ({
+    url: `${BASE}${w.href}`,
+    lastModified: now,
+    changeFrequency: "weekly" as const,
+    priority: 0.9,
+  }));
   const toolRoutes = tools.map((t) => ({
     url: `${BASE}${pathFor(t.slug)}`,
     lastModified: now,
     changeFrequency: "monthly" as const,
-    priority: 0.8,
+    priority: 0.5,
   }));
-  return [...roots, ...toolRoutes];
+  return [...roots, ...works, ...toolRoutes];
 }

@@ -18,8 +18,8 @@ import { findTool } from "./tools";
  * Share images are not set here. They come from each route's
  * opengraph-image file: Next adds that image to whatever `openGraph` the
  * page in the same folder sets. Whatever has no image file of its own
- * shows the site's (app/opengraph-image.tsx), and has to hand it on: see
- * `withSiteImage`.
+ * shows the site's (app/opengraph-image.jpg, a photograph of the house), and
+ * has to hand it on: see `withSiteImage`.
  */
 
 /** The site's address, spelled as app/sitemap.ts and app/robots.ts spell it. */
@@ -29,14 +29,12 @@ export const SITE_URL = "https://hugoslekstuga.com";
  *  both appear in titles and descriptions so a search matches either. */
 export const SITE_NAME = "Hugos Lekstuga";
 /** The homepage's title, and the title of a page that sets none. */
-export const SITE_TITLE = "Hugos Lekstuga (Hugos Playhouse)";
+export const SITE_TITLE = "Hugos Lekstuga, potentially fun";
 
-/** The site in one sentence: its meta description, and the description
- *  in a share preview of any page that has none of its own. The
- *  homepage's hidden intro (components/HomeShell.tsx) opens with it too,
- *  so the voice is the same by search, by preview and on the page. */
+/** The site in two sentences: its meta description, and the description
+ *  in a share preview of any page that has none of its own. */
 export const SITE_TAGLINE =
-  "Hugo spends the off-hours on experiments that occasionally turn into something worth sharing.";
+  "A little house that keeps growing: everything new gets a room of its own. Everything old is still there, down in the memory hall.";
 
 /** A page's full title: its own name, then the site's. */
 function fullTitle(name: string): string {
@@ -58,7 +56,7 @@ const TWITTER = { card: "summary_large_image" } as const;
 /**
  * The site's own share text. The root layout carries it (SITE_HEAD), so a
  * page that says nothing about itself still previews as the site, and the
- * homepage adds its address (`homeMetadata`).
+ * homepage adds its address (`HOME_HEAD`).
  */
 export const SITE_OPEN_GRAPH = {
   ...OPEN_GRAPH,
@@ -90,12 +88,12 @@ export const SITE_HEAD: Metadata = {
     "Hugos Lekstuga",
     "hugoslekstuga",
     "hugo lekstuga",
-    "hugo's playground",
-    "browser tools",
-    "free online tools",
-    "no upload tools",
-    "privacy-friendly tools",
+    "Hugos Playhouse",
     "playhouse",
+    "browser games",
+    "free browser games",
+    "3D website",
+    "no accounts",
   ],
   authors: [{ name: "Hugo", url: "https://oogywawa.se" }],
   creator: "Hugo",
@@ -110,8 +108,10 @@ export const SITE_HEAD: Metadata = {
  *
  * A layout's or a page's `openGraph` replaces the whole block it
  * inherits, the image with it, and Next only puts one back for a folder
- * that has its own opengraph-image file. The site's (app/opengraph-image)
+ * that has its own opengraph-image file. The site's (app/opengraph-image.jpg)
  * is in the folder above the root layouts, so the layouts hand it on too.
+ * The two old pages in the memory hall have a nearer one, the old site's
+ * picture (app/(archive)/memory-hall/opengraph-image.tsx), and hand on that.
  *
  * The address is made the site's own again on the way: up there no layout
  * has said yet what it is, so Next fills in the machine it runs on. (A
@@ -178,18 +178,15 @@ export function toolMetadata(slug: string): Metadata {
 }
 
 /**
- * A homepage's metadata: the site's own title and share text, at the
- * address it lives at. It sets no title and no description, so it has the
+ * The homepage's own part of its head: the site's title and share text, at
+ * the site's address. It sets no title and no description, so it has the
  * layout's. Its share block replaces the layout's, so that is the site's
  * again with the address added.
  */
-export function homeMetadata(path: string): Metadata {
-  const url = path === "/" ? SITE_URL : `${SITE_URL}${path}`;
-  return {
-    alternates: { canonical: url },
-    openGraph: { ...SITE_OPEN_GRAPH, url },
-  };
-}
+export const HOME_HEAD: Metadata = {
+  alternates: { canonical: SITE_URL },
+  openGraph: { ...SITE_OPEN_GRAPH, url: SITE_URL },
+};
 
 /**
  * Structured data — JSON-LD for the WebSite and the Person who runs
@@ -204,10 +201,10 @@ export const SITE_JSON_LD = {
       "@type": "WebSite",
       "@id": "https://hugoslekstuga.com/#website",
       name: "Hugos Lekstuga",
-      alternateName: ["hugoslekstuga", "Hugo's Lekstuga", "Hugo's Playground"],
+      alternateName: ["hugoslekstuga", "Hugo's Lekstuga", "Hugos Playhouse"],
       url: "https://hugoslekstuga.com",
       description:
-        "A small playhouse of useful, playful browser tools. No accounts, no uploads, no analytics.",
+        "A little house on the web that keeps growing: games and other small things, made for fun. No accounts, no tracking.",
       inLanguage: "en",
       publisher: { "@id": "https://hugoslekstuga.com/#person" },
     },
