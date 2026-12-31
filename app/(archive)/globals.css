@@ -1,5 +1,12 @@
 @import "tailwindcss";
 
+/* Tailwind reads the whole repository for class names. The new site's
+   files are left out, so nothing written there adds a rule here: this is
+   the archive's stylesheet, and it stays as it is. */
+@source not "../(house)";
+@source not "../../components/house";
+@source not "../../lib/house";
+
 /* ----------------------------------------------------------------------------
    hugoslekstuga — design tokens
 
