@@ -346,6 +346,17 @@ html:not([data-live]) .lighting {
   pointer-events: auto;
 }
 
+/* what goes by behind the links is now the sky, now a lamp, now the white of the wave */
+.bar::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 -1.4rem;
+  z-index: -1;
+  background: linear-gradient(rgb(7 11 26 / 0.5), rgb(7 11 26 / 0.34) 55%, transparent);
+  -webkit-mask-image: linear-gradient(270deg, #000 14rem, transparent 32rem);
+  mask-image: linear-gradient(270deg, #000 14rem, transparent 32rem);
+}
+
 /* where the page's words go by under it, they go out of sight first */
 .bar[data-ground]::before {
   content: "";
@@ -785,13 +796,17 @@ html[data-live] .scene:not([data-here]) .caption {
     display: none;
   }
 
-  /* on the way between two rooms a lamp goes by behind the links */
-  .bar:not([data-ground])::before {
-    content: "";
-    position: absolute;
-    inset: 0 0 -1.4rem;
-    z-index: -1;
-    background: linear-gradient(rgb(7 11 26 / 0.5), rgb(7 11 26 / 0.34) 55%, transparent);
+  /* the links go all the way across */
+  .bar::after {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  /* and further in, one of the lamps is a sign as white as they are */
+  .bar[data-ground]::before {
+    background: linear-gradient(rgb(7 11 26 / 0.8), rgb(7 11 26 / 0.7) 62%, transparent);
+    -webkit-mask-image: none;
+    mask-image: none;
   }
 
   .plank {
