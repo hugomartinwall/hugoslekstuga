@@ -105,6 +105,13 @@ describe("the wall between them", () => {
     expect(all.filter(isNew)).toEqual([]);
   });
 
+  it("the door from the new site to an old page is the browser's own", () => {
+    // Next's link asks for such a page twice, and after a load that was called off not at all.
+    const links = (file: string) => ts.preProcessFile(read(file)).importedFiles.some((i) => i.fileName === "next/link");
+    expect(links("components/house/Bar.tsx")).toBe(true);
+    expect(links("app/(house)/memory-hall/page.tsx")).toBe(false);
+  });
+
   it("only the archive's layout imports the old stylesheet", () => {
     const code = sources("app", "components", "lib");
     expect(code.filter((file) => imports(file).includes("app/(archive)/globals.css"))).toEqual([

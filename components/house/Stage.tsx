@@ -120,7 +120,9 @@ export default function Stage({ lost = false }: { lost?: boolean }) {
           rebuild={() => setBuilt((n) => n + 1)}
           leave={(thing, href) => {
             setCover(thing.kind === "room" ? "white" : "dark");
-            router.push(href);
+            // the old things are another site: the browser goes there itself (memory-hall/page.tsx says why)
+            if (thing.kind === "exhibit") window.location.assign(href);
+            else router.push(href);
           }}
           stayed={() => setCover("")}
           visit={(href) => router.push(href)}
