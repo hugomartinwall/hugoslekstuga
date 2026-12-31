@@ -10,15 +10,19 @@
  * grass likes the calm, and sand keeps what is left. The crisp part, the
  * outline of every coral head, lives in one small tile read at two sizes.
  *
- * Call makeSeabedTextures(world) before the first frame and give the
- * material SEABED_UNIFORMS. Without them it draws plain sand, so nothing
- * breaks while the world is still loading.
+ * seabedWork(world) fills SEABED_UNIFORMS before the first frame; give the
+ * material those. Without them it draws plain sand, so nothing breaks while
+ * the world is still loading.
  *
- * The noise and the shore distance the rest of the island is planted by
- * are in this file too: it is the one everybody else already imports.
+ * The noise the rest of the island is planted by lives in land/; it is
+ * handed on from here.
  */
 import * as THREE from "three";
+import { dice, fbm, noise, ramp, type Work } from "../land/noise";
+import { shoreWork } from "../land/shore";
 import type { World } from "../sea/field";
+
+export { atOnce, dice, fbm, inPieces, noise, ramp, type Work } from "../land/noise";
 
 export const SEABED_UNIFORMS = {
   /** Over the whole world: r coral, g sea grass, b the sand's tone, a dark rock. */
@@ -63,6 +67,8 @@ vec3 dySeabed(vec2 p, float h) {
   float turf = smoothstep(0.47 - soft, 0.57 + soft, m.g + (a.b - 0.5) * 0.75 + (b.b - 0.5) * 0.5);
   vec3 grass = mix(vec3(0.036, 0.058, 0.020), vec3(0.135, 0.158, 0.055), b.a * 0.45 + b.g * 0.25 + a.g * 0.3);
 
+  // Where the waves run out it is the beach's own sand, and wet: less than half as bright. Pale it was a second beach under the water, with an edge.
+  sand *= mix(vec3(1.0), vec3(0.43, 0.36, 0.30), smoothstep(-1.15, -0.06, h));
   vec3 c = mix(sand, grass, turf * 0.88);
   c = mix(c * (1.0 - 0.5 * skirt), coral, head);
   // Below the reach of the waves everything has the same grey-blue dust on it.
@@ -70,183 +76,6 @@ vec3 dySeabed(vec2 p, float h) {
 }
 #endif
 `;
-
-// ---------------------------------------------------------------- long sums
-
-/**
- * Work that can be put down and picked up again: it yields every few
- * milliseconds. There is two or three seconds of it before the island
- * stands (more on a phone), and a loading picture that freezes for that
- * long looks broken.
- */
-export type Work<T> = Generator<void, T, void>;
-
-/** All of it now. */
-export function atOnce<T>(w: Work<T>): T {
-  for (;;) {
-    const step = w.next();
-    if (step.done) return step.value;
-  }
-}
-
-/** A few milliseconds of it at a time, and a breath between: whatever lets the page draw. */
-export async function inPieces<T>(w: Work<T>, breath: () => Promise<unknown>, ms = 8): Promise<T> {
-  let from = performance.now();
-  for (;;) {
-    const step = w.next();
-    if (step.done) return step.value;
-    if (performance.now() - from < ms) continue;
-    await breath();
-    from = performance.now();
-  }
-}
-
-// ---------------------------------------------------------------- noise
-
-/** A small seeded generator (mulberry32): the island is the same island every time. */
-export function dice(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-const LATTICE = (() => {
-  const r = dice(20261);
-  const t = new Float32Array(65536);
-  for (let i = 0; i < t.length; i++) t[i] = r() * 2 - 1;
-  return t;
-})();
-
-/** Value noise, -1..1, smooth, one bump to the unit. `wrap` (a power of two) makes it repeat after that many. */
-export function noise(x: number, y: number, wrap = 256): number {
-  const xi = Math.floor(x);
-  const yi = Math.floor(y);
-  let u = x - xi;
-  let v = y - yi;
-  u = u * u * u * (u * (u * 6 - 15) + 10);
-  v = v * v * v * (v * (v * 6 - 15) + 10);
-  const m = wrap - 1;
-  const x0 = xi & m;
-  const x1 = (xi + 1) & m;
-  const y0 = (yi & m) << 8;
-  const y1 = ((yi + 1) & m) << 8;
-  const a = LATTICE[y0 | x0];
-  const b = LATTICE[y0 | x1];
-  const c = LATTICE[y1 | x0];
-  const d = LATTICE[y1 | x1];
-  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-}
-
-/** Octaves of it, each half as big and half as strong. About -1..1, mostly within a half. */
-export function fbm(x: number, y: number, octaves: number, wrap = 256): number {
-  let s = 0;
-  let amp = 0.5;
-  let w = wrap;
-  for (let o = 0; o < octaves; o++) {
-    s += amp * noise(x, y, w);
-    // Moved between octaves, or every one of them has a corner at the origin.
-    x = x * 2 + 17;
-    y = y * 2 + 43;
-    w = Math.min(256, w * 2);
-    amp *= 0.5;
-  }
-  return s / (1 - amp * 2) / 0.86;
-}
-
-export const ramp = (a: number, b: number, x: number): number => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
-
-// ---------------------------------------------------------------- the shore
-
-/** Metres to the waterline over the whole world, positive on land: `n` cells a side. */
-export type Shore = { n: number; data: Float32Array };
-
-const shores = new WeakMap<World, Shore>();
-
-/** Squared distances along one line, by the lower envelope of parabolas (Felzenszwalb and Huttenlocher). */
-function envelope(f: Float32Array, n: number, d: Float32Array, v: Int32Array, z: Float32Array): void {
-  let k = 0;
-  v[0] = 0;
-  z[0] = -1e20;
-  z[1] = 1e20;
-  for (let q = 1; q < n; q++) {
-    let s = 0;
-    for (;;) {
-      const p = v[k];
-      s = (f[q] + q * q - f[p] - p * p) / (2 * q - 2 * p);
-      if (s > z[k] || k === 0) break;
-      k--;
-    }
-    if (s <= z[k]) s = z[k];
-    k++;
-    v[k] = q;
-    z[k] = s;
-    z[k + 1] = 1e20;
-  }
-  k = 0;
-  for (let q = 0; q < n; q++) {
-    while (z[k + 1] < q) k++;
-    const p = v[k];
-    d[q] = (q - p) * (q - p) + f[p];
-  }
-}
-
-function* distance(n: number, inside: (i: number) => boolean): Work<Float32Array> {
-  const g = new Float32Array(n * n);
-  for (let i = 0; i < g.length; i++) g[i] = inside(i) ? 0 : 1e9;
-  const f = new Float32Array(n);
-  const d = new Float32Array(n);
-  const v = new Int32Array(n + 1);
-  const z = new Float32Array(n + 2);
-  const column = (x: number) => {
-    for (let y = 0; y < n; y++) f[y] = g[y * n + x];
-    envelope(f, n, d, v, z);
-    for (let y = 0; y < n; y++) g[y * n + x] = d[y];
-  };
-  const row = (y: number) => {
-    for (let x = 0; x < n; x++) f[x] = g[y * n + x];
-    envelope(f, n, d, v, z);
-    for (let x = 0; x < n; x++) g[y * n + x] = Math.sqrt(d[x]);
-  };
-  for (const line of [column, row])
-    for (let i = 0; i < n; i++) {
-      line(i);
-      if (i % 64 === 63) yield;
-    }
-  return g;
-}
-
-export const shoreOf = (world: World): Shore => shores.get(world) ?? atOnce(shoreWork(world));
-
-export function* shoreWork(world: World): Work<Shore> {
-  const had = shores.get(world);
-  if (had) return had;
-  const n = 512;
-  const cell = world.size / n;
-  const h = new Float32Array(n * n);
-  const N = world.height.n;
-  const src = world.height.data;
-  for (let j = 0; j < n; j++)
-    for (let i = 0; i < n; i++) {
-      const o = j * 2 * N + i * 2;
-      h[j * n + i] = (src[o] + src[o + 1] + src[o + N] + src[o + N + 1]) / 4;
-    }
-  yield;
-  const toLand = yield* distance(n, (i) => h[i] > 0);
-  const toSea = yield* distance(n, (i) => h[i] <= 0);
-  const data = new Float32Array(n * n);
-  // Half a cell off each: the line runs between the two kinds, not through either.
-  for (let i = 0; i < data.length; i++) data[i] = (h[i] > 0 ? toSea[i] - 0.5 : 0.5 - toLand[i]) * cell;
-  const out = { n, data };
-  shores.set(world, out);
-  return out;
-}
 
 // ---------------------------------------------------------------- what grows where
 
@@ -482,8 +311,6 @@ let held: { world: World; users: number } | null = null;
  * Fill SEABED_UNIFORMS for this world. Everybody who needs them may call
  * it: the work is done once, and the last dispose() lets go of it.
  */
-export const makeSeabedTextures = (world: World): { dispose(): void } => atOnce(seabedWork(world));
-
 export function* seabedWork(world: World): Work<{ dispose(): void }> {
   if (held?.world !== world) {
     const map = yield* layout(world);

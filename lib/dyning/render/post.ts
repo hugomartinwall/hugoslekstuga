@@ -8,7 +8,8 @@
  * curve (light.ts), and a grain finer than one step of the screen, so a sky
  * never shows bands.
  *
- * Low quality leaves out the edge smoothing and the prism at the rim, and
+ * Low quality does not draw its edges four times over. The last pass finds
+ * them and smooths them afterwards. It leaves out the prism at the rim, and
  * its glow is three pictures, none above a quarter of the size.
  */
 import * as THREE from "three";
@@ -43,6 +44,8 @@ export type Post = {
    * into a target, so renderer.compileAsync by itself readies the wrong ones.
    */
   warm(scene: THREE.Scene, camera: THREE.Camera): Promise<void>;
+  /** The same for something that is not in the scene yet. Gives what has been asked for: light.ts, `settled` says when it is there. */
+  prepare(root: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera): Set<THREE.Material>;
   render(scene: THREE.Scene, camera: THREE.Camera, opts: PostOptions): void;
   /** CSS size and pixels per CSS pixel. A lower dpr than the canvas has is fine: the last pass scales up. */
   resize(w: number, h: number, dpr: number): void;
@@ -165,9 +168,35 @@ ${HEAD}
 uniform sampler2D uScene, uGlow, uDrops, uShafts;
 uniform vec2 uTexel;
 uniform vec3 uGleam;
-uniform float uAspect, uExposure, uUnder, uLine, uBarrel, uRush, uVeil, uFlash, uTime, uWet, uSheet, uSway, uShaft, uPrism;
+uniform float uAspect, uExposure, uUnder, uLine, uBarrel, uRush, uVeil, uFlash, uTime, uWet, uSheet, uSway, uShaft, uPrism, uSmooth;
 ${FILM_GLSL}
 vec3 scene(vec2 at) { return textureLod(uScene, at, 0.0).rgb; }
+/** The light there, pressed into 0..1 about as the film will: otherwise the brighter side of an edge eats the other one. */
+vec3 pressed(vec2 at) {
+  vec3 c = clamp(scene(at) * uExposure, 0.0, 6e4);
+  return c / (1.0 + max(c.r, max(c.g, c.b)));
+}
+/** For who has no samples: where two things meet, a pixel takes some of the light from along the edge. Its four corners say whether there is one, and which way it runs. */
+vec3 smoothed(vec2 at) {
+  const vec3 EYE = vec3(0.299, 0.587, 0.114);
+  vec3 c = pressed(at);
+  float m = dot(c, EYE);
+  vec4 l = vec4(dot(pressed(at - uTexel), EYE), dot(pressed(at + uTexel * vec2(1, -1)), EYE), dot(pressed(at + uTexel * vec2(-1, 1)), EYE), dot(pressed(at + uTexel), EYE));
+  float least = min(m, min(min(l.x, l.y), min(l.z, l.w))), most = max(m, max(max(l.x, l.y), max(l.z, l.w)));
+  // What a wall or the sand is made of is no edge.
+  if (most - least > max(0.04, most * 0.18)) {
+    vec2 along = vec2(l.z + l.w - l.x - l.y, l.x + l.z - l.y - l.w);
+    float thin = max((l.x + l.y + l.z + l.w) * 0.03125, 0.0078125);
+    along = clamp(along / (min(abs(along.x), abs(along.y)) + thin), -6.0, 6.0) * uTexel;
+    vec3 near = 0.5 * (pressed(at - along / 6.0) + pressed(at + along / 6.0));
+    vec3 far = 0.5 * near + 0.25 * (pressed(at - along * 0.5) + pressed(at + along * 0.5));
+    // So far out that it has met something else: then only what is near.
+    float n = dot(far, EYE);
+    // Not all of it: a rope or the leg of a chair is all edge, and would be gone.
+    c = mix(c, n < least || n > most ? near : far, 0.86);
+  }
+  return c / (max(1.0 - max(c.r, max(c.g, c.b)), 1e-4) * uExposure);
+}
 float dice(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 
 void main() {
@@ -206,7 +235,7 @@ void main() {
   }
 
   // ---------- the light ----------
-  vec3 c = scene(uv);
+  vec3 c = uSmooth > 0.5 ? smoothed(uv) : scene(uv);
   if (uPrism > 0.5) {
     // Glass bends blue more than red: a hair at the rim, more when the water rushes past.
     vec2 bend = mid * r2 * (0.0016 + 0.0042 * uRush + 0.004 * sunk + 0.003 * uFlash);
@@ -415,7 +444,7 @@ export function createPost(renderer: THREE.WebGLRenderer, quality: QualityTier):
     uScene: { value: null as THREE.Texture | null }, uGlow: { value: dark as THREE.Texture }, uDrops: { value: dark as THREE.Texture }, uShafts: { value: dark as THREE.Texture },
     uTexel: { value: new THREE.Vector2() }, uAspect: { value: 1 }, uExposure: { value: 1 }, uUnder: { value: 0 }, uLine: { value: 0 }, uBarrel: { value: 0 }, uRush: { value: 0 },
     uVeil: { value: 0 }, uFlash: { value: 0 }, uTime: { value: 0 }, uWet: { value: 0 }, uSheet: { value: 0 }, uSway: { value: 1 }, uShaft: { value: 0 },
-    uPrism: { value: 0 }, uGleam: { value: new THREE.Vector3() },
+    uPrism: { value: 0 }, uSmooth: { value: 0 }, uGleam: { value: new THREE.Vector3() },
   };
   const lens = pass(LENS_FRAG, lensU);
 
@@ -443,6 +472,7 @@ export function createPost(renderer: THREE.WebGLRenderer, quality: QualityTier):
     if (budget.shafts) beams = small(width / 8, height / 8, deep);
     const aspect = width / height;
     lensU.uPrism.value = budget.prism ? 1 : 0;
+    lensU.uSmooth.value = hdr.samples > 1 ? 0 : 1;
     lensU.uShaft.value = 0;
     lensU.uScene.value = hdr.texture;
     lensU.uGlow.value = chain[0].texture;
@@ -478,6 +508,14 @@ export function createPost(renderer: THREE.WebGLRenderer, quality: QualityTier):
       }
       renderer.setRenderTarget(was);
       await settled(renderer, sent);
+    },
+    prepare(root, world, camera) {
+      if (!hdr) build();
+      const was = renderer.getRenderTarget();
+      renderer.setRenderTarget(hdr);
+      const sent = renderer.compile(root, camera, world) as Set<THREE.Material>;
+      renderer.setRenderTarget(was);
+      return sent;
     },
     render(world, camera, opts) {
       if (!hdr) build();

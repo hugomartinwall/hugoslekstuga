@@ -12,7 +12,7 @@
  *   albedo * (uSun * max(dot(n, uSunDir), 0.) + mix(uBounce, uSkyUp, n.y * .5 + .5))
  *
  * and three's own lamps, which count otherwise, get the same colours at an
- * intensity of PI: see makeLamps.
+ * intensity of PI (stage.ts).
  */
 import * as THREE from "three";
 import type { Light, V3 } from "../types";
@@ -155,12 +155,14 @@ export function dress<M extends THREE.Material>(m: M): M {
  */
 export async function settled(renderer: THREE.WebGLRenderer, sent: Iterable<THREE.Material>): Promise<void> {
   const left = new Set(sent);
+  const gl = renderer.getContext();
   for (;;) {
     for (const m of left) {
       const { currentProgram } = renderer.properties.get(m) as { currentProgram?: { isReady(): boolean } };
       if (!currentProgram || currentProgram.isReady()) left.delete(m);
     }
-    if (left.size === 0) return;
+    // A picture that was taken away meanwhile is never ready, and not every browser says so.
+    if (left.size === 0 || gl.isContextLost()) return;
     await new Promise((r) => setTimeout(r, 10));
   }
 }
@@ -503,21 +505,4 @@ function gather(): void {
     sky[k] = mean.getComponent(k) + ey.getComponent(k);
     bounce[k] = Math.max(0, mean.getComponent(k) - ey.getComponent(k));
   }
-}
-
-/** Three's own lamps, set from a Light: for stock materials. The key is the one that casts shadows. */
-export type Lamps = { key: THREE.DirectionalLight; sky: THREE.HemisphereLight; set(l: Light): void };
-export function makeLamps(): Lamps {
-  const key = new THREE.DirectionalLight(0xffffff, Math.PI);
-  const sky = new THREE.HemisphereLight(0xffffff, 0xffffff, Math.PI);
-  return {
-    key,
-    sky,
-    set(l) {
-      key.color.setRGB(...l.key);
-      key.position.set(...l.keyDir).multiplyScalar(500).add(key.target.position);
-      sky.color.setRGB(...l.sky);
-      sky.groundColor.setRGB(...l.bounce);
-    },
-  };
 }
