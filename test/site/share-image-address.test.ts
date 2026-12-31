@@ -77,6 +77,30 @@ describe("a share image's address follows its picture", () => {
     }
   });
 
+  it("a card is still at the address it had before the archive", async () => {
+    // Next adds a suffix to an image file's address inside a route group.
+    // Links shared before the move ask for the address without it.
+    for (const family of ["tools", "games"]) {
+      const file = `../../app/(archive)/${family}/[slug]/opengraph-image/route`;
+      const old: {
+        dynamicParams: boolean;
+        generateStaticParams: () => { slug: string }[];
+        GET: (request: null, context: { params: Promise<{ slug: string }> }) => Promise<unknown>;
+      } = await import(file);
+      const slugs = old.generateStaticParams().map(({ slug }) => slug);
+      expect(slugs).toEqual(
+        tools.map((tool) => tool.slug).filter((slug) => pathFor(slug) === `/${family}/${slug}`),
+      );
+      expect(old.dynamicParams).toBe(false);
+      for (const slug of slugs) {
+        const image = await old.GET(null, { params: Promise.resolve({ slug }) });
+        expect(fingerprint(recorded(image)), slug).toBe(
+          fingerprint(recorded(renderToolOG(slug))),
+        );
+      }
+    }
+  });
+
   it("the site image is the cards' size", async () => {
     const route = await load(`../../${SITE_IMAGE}`);
     expect({ size: route.size, contentType: route.contentType }).toEqual({
