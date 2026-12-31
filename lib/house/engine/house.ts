@@ -1210,10 +1210,8 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       }
       want = { a, b, t, pa, pb };
       idle = 0;
-      if (moved && !flying) {
-        hurry = 1;
-        scrollRest = 0;
-      }
+      if (!flying) scrollRest = 0; // (in the memory hall only the list goes by, and the camera is asked for the same again)
+      if (moved && !flying) hurry = 1;
       if (moved && flying) yawRaw = 0;
       refit = true;
       recount();

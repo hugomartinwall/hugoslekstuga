@@ -857,6 +857,9 @@ html[data-live] .scene:not([data-here]) .caption {
     top: 0;
     height: var(--top);
     margin: 0 calc(-1 * var(--edge)) 1.4rem;
+    /* a finger that rests on the picture marks no words */
+    -webkit-user-select: none;
+    user-select: none;
   }
 }
 
