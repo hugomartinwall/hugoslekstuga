@@ -1,0 +1,219 @@
+/**
+ * Everything small that moves by itself: snow, spray and mist from the
+ * wave, smoke, steam, the fire, dust in the lamplight, drips.
+ *
+ * One draw call. Each speck is a square that always faces the camera; its
+ * whole life is worked out in the vertex shader from its seed and the time,
+ * so nothing is stored and nothing is uploaded after the start.
+ */
+
+import * as THREE from "three";
+import type { SharedUniforms } from "./baked";
+import { HEAD, NOISE } from "./glsl";
+
+export type Spots = {
+  smoke?: number[];
+  steam?: number[];
+  fire?: number[];
+  splash?: number[];
+  drip?: number[];
+};
+
+export const KIND = { snow: 0, spray: 1, mist: 2, smoke: 3, steam: 4, fire: 5, dust: 6, splash: 7, near: 8, lip: 9, drip: 10 } as const;
+
+const VERT = /* glsl */ `${HEAD}
+in vec2 position; in vec4 seed; in float kind;
+uniform mat4 viewMatrix, projectionMatrix; uniform float uTime, uPixel, uSurfOn, uSnowOn; uniform vec2 uWind;
+uniform vec3 uSmoke, uSteam, uFire, uSplash, uDrip; uniform vec3 uLampAt; uniform float uLampGain, uAuxGain;
+uniform vec3 uSkyLight, uKeyLight;
+out vec2 vP; out vec4 vCol; out float vDist; out float vSolid; out vec2 vSeed; out float vShape;
+${NOISE}
+float ease(float a, float b, float x){ float t = clamp((x - a) / (b - a), 0., 1.); return t * t * (3. - 2. * t); }
+const vec3 WARM = vec3(1., .70, .40);
+void main(){
+  int k = int(kind + .5); vec4 s = seed; float t = uTime;
+  vec3 p = vec3(0.); float r = .02; vec3 col = vec3(1.); float a = 1., solid = 1., shape = 0.; vec2 stretch = vec2(1.); float spin = s.w * 6.283;
+  if (k == 0) {
+    // snow: falls for ever through a box, slides on the wind
+    float fall = .42 + .38 * s.w;
+    vec3 q = vec3(s.x + (t * (.10 + .10 * s.w) * uWind.x) / 30., s.y - t * fall / 17., s.z + t * .05 * uWind.y / 26.);
+    q = fract(q);
+    p = vec3(-15., -1., -13.) + q * vec3(31., 17., 26.);
+    p.x += sin(t * (.6 + s.x) + s.z * 40.) * .22; p.z += cos(t * (.5 + s.y) + s.x * 40.) * .18;
+    r = mix(.012, .032, s.w * s.w);
+    // never indoors, never under the ground
+    float house = step(-3.3, p.x) * step(p.x, 4.4) * step(-2.6, p.z) * step(p.z, 2.32) * step(p.y, 10.3 - .9 * abs(p.x));
+    float ground = p.z < 2.3 ? ease(.0, .15, p.y) : ease(-.4, .8, p.y);
+    a = (1. - house) * ground * ease(0., .06, q.y) * ease(1., .94, q.y) * uSnowOn * .85;
+    col = uSkyLight * 2.1 + uKeyLight * 2.4;
+    // lit gold where it passes the open rooms
+    vec2 d = max(abs(p.xy - vec2(.55, 3.6)) - vec2(3.2, 3.2), 0.); float front = ease(-.5, 2.6, p.z);
+    col += WARM * .75 * exp(-dot(d, d) * .9) * front * exp(-max(p.z - 2.4, 0.) * .42) * uLampGain;
+  } else if (k == 8) {
+    // a few flakes right in front of the lens, far out of focus
+    vec2 q = fract(s.xy + vec2(t * .021 * (1. + s.w) * uWind.x, -t * .035 * (1. + s.z)));
+    vec4 v = vec4((q * 2. - 1.) * 1.15, 0., 1.);
+    vP = position; vSeed = s.xy; vSolid = 1.; vDist = -1.; vShape = 2.;
+    vCol = vec4((uSkyLight * 1.6 + uKeyLight * 1.4 + WARM * .03) , (.05 + .10 * s.z) * uSnowOn);
+    v.xy += position * mix(.010, .030, s.w) * vec2(projectionMatrix[0][0] / projectionMatrix[1][1], 1.);
+    gl_Position = v; return;
+  } else if (k == 1 || k == 9) {
+    // drops: thrown up where the lip lands, torn off along its edge
+    float life = mix(.55, 1.15, s.w), n = floor(t / life + s.x * 7.), age = fract(t / life + s.x * 7.);
+    vec3 h = hash31(n * 1.7 + s.y * 311.);
+    float T = age * life; float z = mix(2.05, -2.05, fract(s.z + h.x));
+    vec3 from, v;
+    if (k == 1) { from = vec3(2.12 + (h.y - .5) * .5, 3.42, z); v = vec3((h.z - .42) * 2.6, 1.3 + 2.7 * h.x * h.y, (h.y - .5) * .9); }
+    else { from = vec3(2.02 + (h.y - .5) * .22, 4.5 + h.z * .5, z); v = vec3(.25 + h.x * .8, .5 * h.y, (h.z - .5) * .4); }
+    p = from + v * T + vec3(0., -4.9 * T * T * .82, 0.);
+    r = mix(.006, .021, h.z * h.z * h.x + .1 * h.y); a = ease(0., .08, age) * ease(1., .7, age) * uSurfOn;
+    a *= step(p.x, 3.98) * step(3.30, p.y) * step(p.z, 2.18);
+    vec3 vv = v + vec3(0., -8. * T, 0.); stretch = vec2(1., 1. + min(length(vv) * .22, 1.6)); spin = atan(vv.x, vv.y);
+    float d = length(uLampAt - p); col = vec3(1., .84, .64) * uLampGain * 2.1 / (1. + d * d * .5) + vec3(.06, .22, .22);
+  } else if (k == 2) {
+    // mist hanging over the landing
+    float life = 3.4 + 2. * s.w, age = fract(t / life + s.x);
+    p = vec3(2.15 + (s.y - .5) * .7 + (s.w - .3) * age * 1.1, 3.45 + age * (.5 + .6 * s.y), mix(1.9, -2., s.z));
+    r = mix(.20, .62, age) * (.7 + .6 * s.w); a = .13 * ease(0., .2, age) * ease(1., .35, age) * uSurfOn; shape = 1.; solid = .5; spin += t * .1;
+    float d = length(uLampAt - p); col = vec3(1., .82, .60) * uLampGain * 1.25 / (1. + d * d * .45) + vec3(.04, .16, .16);
+    a *= step(p.x, 3.7);
+  } else if (k == 3) {
+    float life = 9., age = fract(t / life + s.x);
+    vec3 w = vec3(uWind.x * .9, 0., uWind.y * .3);
+    p = uSmoke + vec3((s.y - .5) * .12, age * (3.4 + s.w), (s.z - .5) * .12) + w * age * age * 3.4
+      + vec3(sin(age * 5. + s.y * 6. + t * .3), 0., cos(age * 4. + s.z * 6.)) * .22 * age;
+    r = mix(.10, .85, pow(age, .8)) * (.8 + .4 * s.w); a = .30 * ease(0., .07, age) * pow(1. - age, 1.6); shape = 1.; spin += t * .12 * (s.y - .5);
+    col = uSkyLight * 1.5 + uKeyLight * 1.6 + WARM * .32 * exp(-age * 9.);
+  } else if (k == 4) {
+    float life = 2.6, age = fract(t / life + s.x);
+    p = uSteam + vec3((s.y - .5) * .02 + sin(age * 6. + s.y * 9. + t) * .035 * age + age * .05, age * .55, (s.z - .5) * .03);
+    r = mix(.018, .13, age) * (.7 + .6 * s.w); a = .20 * ease(0., .12, age) * pow(1. - age, 1.5); shape = 1.;
+    col = WARM * .85 * uLampGain + uSkyLight;
+  } else if (k == 5) {
+    float life = .55 + .35 * s.w, age = fract(t / life + s.x);
+    p = uFire + vec3((s.y - .5) * .15 * (1. - age * .7), -.05 + age * .16, .012 + s.z * .01);
+    r = mix(.042, .008, age) * (.7 + .6 * s.w); a = ease(0., .15, age) * (1. - age); shape = 3.; solid = 0.;
+    col = mix(vec3(6., 2.3, .55), vec3(3., .5, .06), age) * uAuxGain * .8;
+  } else if (k == 6) {
+    // dust, only where a lamp finds it
+    bool up = s.w > .45; vec3 lo = up ? vec3(-2.4, 7., -1.9) : vec3(-2.3, .7, -1.8), hi = up ? vec3(2.5, 9.6, 2.) : vec3(2.3, 2.6, 2.);
+    vec3 q = fract(s.xyz + vec3(sin(t * .05 + s.y * 9.) * .06, -t * .006 * (1. + s.x), cos(t * .04 + s.x * 9.) * .05));
+    p = mix(lo, hi, q); r = .0055 + .005 * s.x; solid = .2;
+    a = .5 * ease(0., .1, q.y) * ease(1., .9, q.y) * (.4 + .6 * sin(t * (.5 + s.x) + s.z * 30.));
+    col = vec3(1., .80, .52) * 1.1 * uLampGain;
+  } else if (k == 7) {
+    float life = .5 + .3 * s.w, n = floor(t / life + s.x * 5.), age = fract(t / life + s.x * 5.); vec3 h = hash31(n * 2.3 + s.y * 97.);
+    float T = age * life; vec3 v = vec3((h.x - .35) * 1.5, .7 + 1.5 * h.y, (h.z - .5) * 1.7);
+    p = uSplash + vec3((h.y - .5) * .14, .02, (h.z - .5) * .32) + v * T + vec3(0., -4.9 * T * T, 0.);
+    r = mix(.007, .020, h.x * h.y); a = ease(0., .1, age) * ease(1., .6, age) * .9; stretch = vec2(1., 1.5); spin = v.x;
+    col = uSkyLight * 2.2 + uKeyLight * 2.2 + vec3(.05, .22, .20) * uAuxGain;
+  } else if (k == 10) {
+    float life = 2.4, age = fract(t / life + s.x); float T = max(age - .45, 0.) * life;
+    p = uDrip + vec3(0., -4.9 * T * T, 0.); r = .012; stretch = vec2(1., 1. + T * 5.); spin = 0.;
+    a = step(-3.1, p.y) * ease(0., .4, age); col = vec3(.8, .75, .6) * uAuxGain;
+  }
+  if (a <= .001) { gl_Position = vec4(2., 2., 2., 1.); return; }
+  vec4 v = viewMatrix * vec4(p, 1.); vDist = -v.z;
+  // never thinner than a pixel: fade instead of flicker
+  float px = r * projectionMatrix[1][1] / vDist * uPixel; float least = shape == 1. ? 0. : .85;
+  if (px < least) { a *= (px * px) / (least * least); r *= least / max(px, 1e-4); }
+  float c = cos(spin), n = sin(spin); vec2 q = position * stretch; q = vec2(c * q.x + n * q.y, -n * q.x + c * q.y);
+  v.xy += q * r;
+  vP = position; vSeed = s.xy; vCol = vec4(col, a); vSolid = solid; vShape = shape;
+  gl_Position = projectionMatrix * v;
+}
+`;
+
+const FRAG = /* glsl */ `${HEAD}
+in vec2 vP; in vec4 vCol; in float vDist; in float vSolid; in vec2 vSeed; in float vShape;
+layout(location = 0) out vec4 outColor; uniform sampler2D uFoam, uBehind; uniform vec2 uRes; uniform float uTime;
+void main(){
+  float d = length(vP); if (d > 1.) discard;
+  float a;
+  if (vShape == 1.) {
+    // smoke and mist: torn, never round
+    float n = texture(uFoam, vP * .16 + vSeed * 7. + vec2(0., -uTime * .012)).g * .6 + textureLod(uFoam, vP * .30 + vSeed * 3., 2.).b * .6;
+    a = smoothstep(1., .15, d + (n - .5) * .75);
+  } else if (vShape == 2.) a = smoothstep(1., .72, d) * (.75 + .25 * smoothstep(.4, .95, d));
+  else if (vShape == 3.) a = smoothstep(1., .0, d);
+  else a = smoothstep(1., .35, d);
+  if (vDist > 0. && vShape == 1.) {
+    float wall = texture(uBehind, gl_FragCoord.xy / uRes).a;
+    a *= clamp((wall - vDist) * 2.2, 0., 1.);
+  }
+  a *= vCol.a;
+  outColor = vec4(vCol.rgb * a, a * vSolid);
+}
+`;
+
+export function createParticles(shared: SharedUniforms, look: Record<string, THREE.IUniform>, spots: Spots, full: boolean) {
+  const plan: [number, number][] = [
+    [KIND.snow, full ? 2600 : 900],
+    [KIND.near, full ? 34 : 14],
+    [KIND.spray, full ? 620 : 240],
+    [KIND.lip, full ? 260 : 100],
+    [KIND.mist, full ? 34 : 14],
+    [KIND.smoke, spots.smoke ? 26 : 0],
+    [KIND.steam, spots.steam ? 14 : 0],
+    [KIND.fire, spots.fire ? 16 : 0],
+    [KIND.dust, full ? 200 : 60],
+    [KIND.splash, spots.splash ? (full ? 90 : 40) : 0],
+    [KIND.drip, spots.drip ? 1 : 0],
+  ];
+  // big soft things first, so that drops land on top of the mist
+  plan.sort((a, b) => Number(b[0] === KIND.mist || b[0] === KIND.smoke) - Number(a[0] === KIND.mist || a[0] === KIND.smoke));
+  const total = plan.reduce((n, p) => n + p[1], 0);
+  const seeds = new Float32Array(total * 4);
+  const kinds = new Float32Array(total);
+  let i = 0;
+  // the same sky every time: a small generator with a fixed start
+  let state = 20261231;
+  const rnd = () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+  for (const [kind, n] of plan)
+    for (let k = 0; k < n; k++, i++) {
+      kinds[i] = kind;
+      for (let c = 0; c < 4; c++) seeds[i * 4 + c] = rnd();
+    }
+  const g = new THREE.InstancedBufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute([-1, -1, 1, -1, 1, 1, -1, 1], 2));
+  g.setIndex([0, 1, 2, 0, 2, 3]);
+  g.setAttribute("seed", new THREE.InstancedBufferAttribute(seeds, 4));
+  g.setAttribute("kind", new THREE.InstancedBufferAttribute(kinds, 1));
+  g.instanceCount = total;
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e3); // two numbers per corner: three cannot measure it
+  const v3 = (a?: number[]) => ({ value: new THREE.Vector3(...((a ?? [0, -50, 0]) as [number, number, number])) });
+  const uniforms: Record<string, THREE.IUniform> = {
+    ...shared,
+    ...look,
+    uPixel: { value: 500 },
+    uSurfOn: { value: 1 },
+    uSnowOn: { value: 1 },
+    uWind: { value: new THREE.Vector2(1, 0.4) },
+    uSmoke: v3(spots.smoke),
+    uSteam: v3(spots.steam),
+    uFire: v3(spots.fire),
+    uSplash: v3(spots.splash),
+    uDrip: v3(spots.drip),
+    uLampAt: { value: new THREE.Vector3(2.45, 5.55, -0.75) },
+    uLampGain: { value: 1 },
+    uAuxGain: { value: 1 },
+  };
+  const m = new THREE.RawShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    vertexShader: VERT,
+    fragmentShader: FRAG,
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
+  });
+  const mesh = new THREE.Mesh(g, m);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 10;
+  return { mesh, uniforms };
+}

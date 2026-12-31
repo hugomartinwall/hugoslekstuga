@@ -328,6 +328,26 @@ def foam():
     print("foam")
 
 
+def ripple():
+    """Small waves on water: R,G = normal, B = height."""
+    n = 512
+    f = np.fft.fftfreq(n) * n
+    kx, ky = np.meshgrid(f, f)
+    k = np.hypot(kx, ky)
+    rng = np.random.default_rng(160)
+    ang = np.arctan2(ky, kx)
+    # a wind sea: mostly long crests across the flow, thinning with frequency
+    amp = np.where((k > 1.5) & (k < 90), np.exp(-((k - 5) / 26) ** 2) / np.maximum(k, 1) ** 1.25, 0)
+    amp = amp * (0.25 + np.abs(np.sin(ang)) ** 1.5)
+    h = np.real(np.fft.ifft2(amp * np.exp(2j * np.pi * rng.random((n, n)))))
+    h = h / h.std()
+    h = h - 0.25 * np.abs(h)  # flat troughs, sharper crests
+    nx, ny = normal_from(h, 1.5)
+    img = np.stack([nx * 0.5 + 0.5, ny * 0.5 + 0.5, np.clip(h * 0.16 + 0.5, 0, 1)], -1)
+    Image.fromarray((img * 255 + 0.5).astype(np.uint8), "RGB").save(os.path.join(OUT, "ripple.webp"), quality=90, method=6)
+    print("ripple", img.std(axis=(0, 1)).round(3))
+
+
 # Metres one tile covers. kit.py and the engine read the same numbers.
 SURFACES = {
     "wood": wood,
@@ -341,6 +361,7 @@ SURFACES = {
     "weave": weave,
     "metal": metal,
     "foam": foam,
+    "ripple": ripple,
 }
 
 if __name__ == "__main__":

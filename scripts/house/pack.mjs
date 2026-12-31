@@ -1,6 +1,6 @@
 // Shrinks a .glb from the kit: welds, quantizes and meshopt-compresses it.
 // Called by kit.py; node scripts/house/pack.mjs in.glb out.glb
-import { NodeIO } from "@gltf-transform/core";
+import { NodeIO, PropertyType } from "@gltf-transform/core";
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
 import { dedup, meshopt, prune, weld } from "@gltf-transform/functions";
 import { MeshoptEncoder } from "meshoptimizer";
@@ -21,7 +21,8 @@ for (const mesh of doc.getRoot().listMeshes()) {
   }
 }
 await doc.transform(
-  dedup(),
+  // not materials: they differ by name alone, and the name is what the browser reads
+  dedup({ propertyTypes: [PropertyType.ACCESSOR, PropertyType.MESH] }),
   prune({ keepAttributes: true, keepLeaves: true }),
   weld(),
   meshopt({ encoder: MeshoptEncoder, level: "medium", quantizePosition: 14, quantizeTexcoord: 14, quantizeColor: 8, quantizeNormal: 8 }),
