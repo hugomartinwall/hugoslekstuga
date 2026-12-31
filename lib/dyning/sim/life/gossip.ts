@@ -2,7 +2,8 @@
  * The island's talk: who writes what on the phone, and when. The words are
  * content/feed.ts; this waits for something to happen, gives somebody a
  * moment to type, and keeps the rules: nothing twice in an hour, nothing
- * that is not so, never two at once, and quiet in between.
+ * that is not so, never two at once, and quiet in between. What somebody has
+ * promised to write (`write` with `done`) waits its turn and always comes.
  *
  * It rolls the same dice each time (life/dice.ts), so a suite can hold it.
  */
@@ -32,6 +33,9 @@ const TALK = {
   rich: 5000,
 } as const;
 
+/** How eager they are who write something of their own. */
+const WRITES = 2;
+
 /** A good set on its way to a wave. */
 export type Forecast = { break: BreakId; seconds: number; height: number };
 
@@ -42,8 +46,11 @@ export type Gossip = {
   hear(e: RideEvent): void;
   /** Something no event tells of. */
   cue(on: Cue, extra?: Partial<Facts>): void;
-  /** These words and no others, in a moment. */
-  write(by: Line["who"], text: string): void;
+  /**
+   * These words and no others, in a moment. With `done` it has been promised: it is never lost to anything else that
+   * happens, and `done` is called when it stands there. Without, it gives way to the next one of its kind.
+   */
+  write(by: Line["who"], text: string, done?: () => void): void;
   step(dt: number): void;
 };
 
@@ -105,6 +112,8 @@ export function createGossip(base: () => Facts, forecast: () => Forecast | null,
   let last = -99;
   let quiet = 0;
   let next: { line: Line; facts: Facts; at: number; eager: number } | null = null;
+  /** Written by somebody in particular, and not about what has just happened: one after the other. */
+  const owed: { who: Line["who"]; text: string; at: number; done?: () => void }[] = [];
   let answer: { who: Line["who"]; text: string; at: number; about: Post["about"] } | null = null;
   /** The clock at which a line, by its place in the list, was last said. */
   const said = new Map<number, number>();
@@ -120,6 +129,8 @@ export function createGossip(base: () => Facts, forecast: () => Forecast | null,
     who = by;
     last = clock;
     quiet = wait();
+    // Whoever was about to say something reads this first.
+    if (next) next.at = Math.max(next.at, clock + TALK.gap[next.eager]);
   }
 
   function choose(on: readonly Cue[], f: Facts, special: boolean): Line | null {
@@ -193,10 +204,10 @@ export function createGossip(base: () => Facts, forecast: () => Forecast | null,
       return feed;
     },
     cue: (on, extra = {}) => plan([on], extra),
-    write(by, text) {
-      const eager = 2;
-      if (next && (next.eager > eager || next.line.sure)) return;
-      next = { line: { on: "life", who: by, text }, facts: base(), eager, at: Math.max(clock + TALK.types[eager] + roll() * TALK.slow, last + TALK.gap[eager]) };
+    write(by, text, done) {
+      const old = done ? -1 : owed.findIndex((q) => !q.done);
+      if (old >= 0) owed.splice(old, 1);
+      owed.push({ who: by, text, at: clock + TALK.types[WRITES] + roll() * TALK.slow, done });
     },
     hear(e) {
       switch (e.k) {
@@ -276,13 +287,20 @@ export function createGossip(base: () => Facts, forecast: () => Forecast | null,
         post(answer.who, answer.text, answer.about, f.hour / 24, f.level, 1);
         answer = null;
       }
-      if (next && clock >= next.at && !answer) {
+      const [q] = owed;
+      const due = q !== undefined && clock >= q.at;
+      if (due && !answer && clock >= last + TALK.gap[WRITES]) {
+        const f = base();
+        owed.shift();
+        post(q.who, q.text, CUES.life.about, f.hour / 24, f.level, WRITES);
+        q.done?.();
+      } else if (next && clock >= next.at && !answer && !due) {
         const f = base();
         // The hour may have gone on; what happened has not changed.
         say(next.line, { ...next.facts, level: f.level }, next.eager, f.hour / 24);
         next = null;
       }
-      if (!next && !answer && clock - last > quiet) {
+      if (!next && !answer && owed.length === 0 && clock - last > quiet) {
         const f = base();
         const set = roll() < 0.3 ? coming() : null;
         const facts = set ? { ...f, ...set } : f;

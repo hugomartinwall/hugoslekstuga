@@ -1584,6 +1584,48 @@ describe("what the island says", () => {
     }
   });
 
+  it("what somebody has promised to write waits its turn, and comes whatever else there is to talk about", () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const g = createGossip(() => ({ ...FACTS, has: () => true }), () => null, seed);
+      const kept: string[] = [];
+      const posts: { t: number; text: string }[] = [];
+      let top = g.feed[0].id;
+      for (const text of ["One.", "Two.", "Three."]) g.write("dennis", text, () => kept.push(text));
+      for (let t = 0; t < 60; t += 0.25) {
+        // The dive that Dennis has a picture of is talked about by others as well, and so is all that comes after it.
+        if (t % 3 === 0) {
+          g.hear({ k: "plunge", height: 8, score: 1, flips: 0 });
+          g.hear({ k: "stoke", level: 5, up: true });
+          g.hear({ k: "party", on: t % 6 === 0 });
+        }
+        g.step(0.25);
+        const fresh = g.feed.filter((p) => p.id > top);
+        expect(fresh.length, `${seed}: at once`).toBeLessThanOrEqual(1);
+        top = g.feed[0].id;
+        posts.push(...fresh.map((p) => ({ t, text: p.text })));
+      }
+      const own = posts.filter((p) => /^(One|Two|Three)\.$/.test(p.text));
+      expect(own.map((p) => p.text), `${seed}`).toEqual(["One.", "Two.", "Three."]);
+      expect(kept).toEqual(["One.", "Two.", "Three."]);
+      // Each of them soon, but nobody is interrupted before he has had his answer; and none on the heels of the one before.
+      expect(own[0].t).toBeLessThan(25);
+      expect(own[2].t).toBeLessThan(50);
+      for (let i = 1; i < posts.length; i++) expect(posts[i].t - posts[i - 1].t, `${seed}: ${posts[i].text}`).toBeGreaterThanOrEqual(2.9);
+      // And the others have their say again when they are done.
+      expect(posts.at(-1)!.text).not.toBe("Three.");
+    }
+  });
+
+  it("what nobody waits for gives way to what came after it: five jumps on a moped are not five posts", () => {
+    const g = createGossip(() => ({ ...FACTS, has: () => true }), () => null, 3);
+    for (let i = 1; i <= 5; i++) {
+      g.write("siv", `${i} metres on a moped. Lovely.`);
+      g.step(0.25);
+    }
+    for (let t = 0; t < 40; t += 0.25) g.step(0.25);
+    expect(g.feed.map((p) => p.text).filter((s) => /moped\. Lovely/.test(s))).toEqual(["5 metres on a moped. Lovely."]);
+  });
+
   it("says times the way one says them", () => {
     expect([took(48.23), took(59.97), took(72.4), took(180)]).toEqual(["48.2 s", "1 min 0 s", "1 min 12 s", "3 min 0 s"]);
   });

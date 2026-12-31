@@ -108,8 +108,8 @@ export type Ways = {
   day(): number;
   /** For the picture: how far it stands between the last two steps, 0..1. */
   between(): number;
-  /** Somebody writes this on the phone, in a moment. */
-  write(by: Who, text: string): void;
+  /** Somebody writes this on the phone, in a moment. With `done` it is a promise, and `done` is called when it stands there (life/gossip.ts). */
+  write(by: Who, text: string, done?: () => void): void;
   /** A hint of its own, a key of copy.ts: shown when nothing else is, a few times at most, until it is learned. */
   hint(key: string): void;
   learn(key: string): void;
@@ -925,7 +925,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
   function welcome(make: (ways: Ways) => Guest, to: Solid): void {
     guests.push(
       make({
-        solid: to, roam, purse, water: roam.level, now: clock, day: () => day, between, write: (by, text) => gossip.write(by, text), learn,
+        solid: to, roam, purse, water: roam.level, now: clock, day: () => day, between, write: (by, text, done) => gossip.write(by, text, done), learn,
         hint(key) {
           theirs = { key, until: clock() + 12 };
         },

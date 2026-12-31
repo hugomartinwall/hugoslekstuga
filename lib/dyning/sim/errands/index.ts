@@ -198,10 +198,20 @@ export function createErrands(w: ErrandWorld): Errands {
       purse.stir(ERRANDS.stoke, w.seen(), out);
     });
   }
-  const later = (who: Who, text: string): void => {
-    book.later.push({ who, text, in: ERRANDS.later });
-    if (book.later.length > 6) book.later.shift();
-  };
+  const later = (who: Who, text: string, after: number = ERRANDS.later): void => void book.later.push({ who, text, in: after });
+  /** Who has begun to write. It stays in the book until it stands on the phone: the page may go before that. */
+  const typing = new WeakSet<Book["later"][number]>();
+  function written(dt: number): void {
+    for (const q of book.later) {
+      q.in = Math.max(0, q.in - dt);
+      if (q.in > 0 || typing.has(q)) continue;
+      typing.add(q);
+      w.write(q.who, q.text, () => {
+        book.later = book.later.filter((x) => x !== q);
+        change();
+      });
+    }
+  }
   /** It has been done: today, and once more. */
   function finish(id: ErrandId): void {
     book.times[id] = (book.times[id] ?? 0) + 1;
@@ -430,16 +440,19 @@ export function createErrands(w: ErrandWorld): Errands {
       purse.earn(Math.round((p.pay * share) / 5) * 5, "Proof for Dennis", out);
       purse.stir(ERRANDS.stoke, w.seen(), out);
     });
-    w.write("dennis", p.got);
+    later(DENNIS.who, p.got, 0);
+    if (book.proofs === DENNIS.proofs.length) later(DENNIS.who, DENNIS.done);
     finish("proof");
   }
+  /** What he says before he says what he wants: he has the last one, or they did not believe it. */
+  const asking = (): string => (book.proofs < DENNIS.proofs.length && book.proofs % 2 === 1 ? DENNIS.more : DENNIS.ask[again("proof")]);
   function dennis(): string | null {
     if (book.posing) return DENNIS.proofs[book.proofs % DENNIS.proofs.length].want;
     // One picture a time: the next one as soon as he comes back, until there are no more to take. After that, now and then.
     const all = DENNIS.proofs.length;
     if (done() < DENNIS.after || (book.proofs >= all && !wants("proof", 0))) return null;
     const p = DENNIS.proofs[book.proofs % all];
-    const text = DENNIS.ask[again("proof")];
+    const text = asking();
     book.posing = true;
     then(DENNIS.voice, p.want, spots.get(DENNIS.from) ?? null, reads(text));
     change();
@@ -715,8 +728,7 @@ export function createErrands(w: ErrandWorld): Errands {
     const left = all.filter((x) => !wished.has(x.id) && !book.called.includes(x.id));
     if (left.length === 0) return;
     const x = left[Math.floor(dice(book.day, wished.size, 97) * left.length)];
-    wished.add(x.id);
-    w.write(x.who, x.wish);
+    w.write(x.who, x.wish, () => void wished.add(x.id));
   }
 
   // ---------------------------------------------------------------- what the screen says
@@ -743,7 +755,7 @@ export function createErrands(w: ErrandWorld): Errands {
     }
     if (book.posing) {
       const p = DENNIS.proofs[book.proofs % DENNIS.proofs.length];
-      return make(DENNIS, p.line, "", null, quoted(DENNIS, p.want));
+      return make(DENNIS, p.line, "", null, `${asking()} ${p.want}`);
     }
     return null;
   }
@@ -798,13 +810,7 @@ export function createErrands(w: ErrandWorld): Errands {
         say(s.who, s.text, s.spot);
       }
     }
-    for (const q of book.later) q.in -= dt;
-    const [q] = book.later;
-    if (q && q.in <= 0) {
-      book.later.shift();
-      w.write(q.who, q.text);
-      change();
-    }
+    written(dt);
     look -= dt;
     if (look <= 0) {
       look = HARD.every;

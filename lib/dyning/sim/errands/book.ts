@@ -88,7 +88,7 @@ export function parseBook(raw: string | null): Book {
   const c = obj(o.cat);
   if (c && Array.isArray(c.p) && c.p.length === 3 && c.p.every((v) => typeof v === "number" && Math.abs(v) < 3000)) b.cat = { p: [c.p[0], c.p[1], c.p[2]] as V3, yaw: typeof c.yaw === "number" && Number.isFinite(c.yaw) ? c.yaw : 0 };
   if (Array.isArray(o.later)) {
-    for (const q of o.later.slice(0, 8)) {
+    for (const q of o.later.slice(0, 60)) {
       const r = obj(q);
       if (r && typeof r.who === "string" && r.who in CAST && typeof r.text === "string" && r.text.length <= 160) b.later.push({ who: r.who as Who, text: r.text, in: num(r.in, 600) });
     }

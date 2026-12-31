@@ -67,14 +67,15 @@ const land = joinLand([
 const solid = createSolid(land, () => 0, () => "sand");
 const at = (id: string): V3 => land.spots.find((s) => s.id === id)!.p;
 
-type Opening = { local?: Memory; day?: number; who?: (spot: string) => boolean; isle?: Solid; level?: number };
-/** Somebody who can be put anywhere, and who does what his hands are told at once. */
-function visit({ local = new Memory(), day = 0.4, who = () => true, isle = solid, level = -1 }: Opening = {}) {
+type Opening = { local?: Memory; day?: number; who?: (spot: string) => boolean; isle?: Solid; level?: number; typing?: boolean };
+/** Somebody who can be put anywhere, and who does what his hands are told at once. `typing`: whoever writes is not done with it yet. */
+function visit({ local = new Memory(), day = 0.4, who = () => true, isle = solid, level = -1, typing = false }: Opening = {}) {
   const store = createStore(local);
   const purse = createPurse(store);
   const him = { mode: "foot" as Mode, move: "ground" as Move, p: [200, 0, 200] as V3, v: [0, 0, 0] as V3, yaw: 0, busy: false, seated: false, landed: true };
   const did: string[] = [];
   const wrote: { who: string; text: string }[] = [];
+  const tried: { who: string; text: string }[] = [];
   const all: RideEvent[] = [];
   let queue: ((out: RideEvent[]) => void)[] = [];
   let hour = day;
@@ -89,7 +90,7 @@ function visit({ local = new Memory(), day = 0.4, who = () => true, isle = solid
     },
   } as unknown as ErrandWorld["roam"];
   const errands: Errands = createErrands({
-    solid: isle, roam, purse, water: () => sea, now: () => t, day: () => hour, between: () => 0, write: (by, text) => wrote.push({ who: by, text }), hint() {}, learn() {},
+    solid: isle, roam, purse, water: () => sea, now: () => t, day: () => hour, between: () => 0, write: (by, text, done) => (typing ? tried : wrote).push({ who: by, text }) && !typing && done?.(), hint() {}, learn() {},
     somebody: who, mouth: (name) => (name === NOON.voice && who("torn-prat") ? [at("torn-murare")[0], 1.2, at("torn-murare")[2]] : null), him: () => him.p, seen: () => 0,
     book: { read: store.readErrands, write: store.writeErrands },
   });
@@ -138,7 +139,7 @@ function visit({ local = new Memory(), day = 0.4, who = () => true, isle = solid
   const money = (from = 0): number => all.slice(from).reduce((n, e) => n + (e.k === "money" ? e.sum : 0), 0);
   const said = (from = 0): string[] => all.slice(from).flatMap((e) => (e.k === "say" ? [e.text] : []));
   return {
-    errands, him, all, did, wrote, wait, go, talk, use, offers, money, said, local, purse,
+    errands, him, all, did, wrote, tried, wait, go, talk, use, offers, money, said, local, purse,
     get hour() { return hour; },
     set hour(v: number) { hour = v; },
     set sea(v: number) { sea = v; },
@@ -170,6 +171,7 @@ const texts = (): string[] => {
   for (const f of CAP.finds) out.push(f.take, f.said, f.back);
   out.push(CAP.thanks, CAP.leave, CAP.note, CAP.found[1], CAP.later[1], CAP.forgot[1]);
   out.push(CAT.lift, CAT.lifted, CAT.huff, CAT.fell, CAT.wet, CAT.left, CAT.waits, CAT.give, CAT.leave, CAT.note, CAT.found[1], ...CAT.thanks.map((r) => r[1]), CAT.later[1], CAT.forgot[1]);
+  out.push(DENNIS.more, DENNIS.done);
   for (const p of DENNIS.proofs) out.push(p.want, p.line, p.got);
   out.push(ORANGES.call, ...ORANGES.done.map((r) => r[1]));
   return out.filter((s) => s !== "");
@@ -435,7 +437,7 @@ describe("what the phone quotes", () => {
       expect(told).toBe(`${text} ${c.where}`);
     }
     for (const x of [CAP, CAT, DENNIS]) {
-      const { text, told } = asked(x.from, x.id, x === DENNIS ? { proofs: n } : {});
+      const { text, told } = asked(x.from, x.id, x === DENNIS ? { proofs: n * DENNIS.proofs.length } : {});
       expect(text).toBe(x.ask[n]);
       expect(told.startsWith(`${text} `), told).toBe(true);
     }
@@ -768,6 +770,59 @@ describe("Dennis has a camera", () => {
       last = p.pay;
       expect(v.wrote.at(-1)).toEqual({ who: "dennis", text: p.got });
     }
+  });
+});
+
+describe("what they have promised to write", () => {
+  const pose = (v: Visit): void => void v.wait(0.1, [{ k: "plunge", height: 6.4, score: 1 } as RideEvent]);
+  it("Dennis writes about his picture at once, and it stays promised until it stands there", () => {
+    const local = known(1, { proofs: 1, posing: true, times: { twins: 1, proof: 1 } });
+    const v = visit({ local, typing: true });
+    pose(v);
+    expect(v.tried).toEqual([{ who: "dennis", text: DENNIS.proofs[1].got }]);
+    v.wait(30);
+    // Once is enough.
+    expect(v.tried).toHaveLength(1);
+    v.errands.keep();
+    // The page has been loaded again before he had done with it.
+    const w = visit({ local });
+    w.wait(1);
+    expect(w.wrote).toEqual([{ who: "dennis", text: DENNIS.proofs[1].got }]);
+    w.errands.keep();
+    const x = visit({ local });
+    x.wait(1);
+    expect(x.wrote).toEqual([]);
+  });
+
+  it("many at once: every one of them comes, and in their order", () => {
+    const later = Array.from({ length: 14 }, (_, i) => ({ who: "gun" as const, text: `Number ${i}.`, in: i < 7 ? 3 : 3.2 }));
+    const v = visit({ local: known(1, { later }) });
+    // And somebody promises something in the middle of it.
+    pose(v);
+    v.talk("prata-barbro");
+    v.go("prata-gun");
+    v.use("give:wax");
+    v.wait(ERRANDS.later + 5, [], true);
+    expect(v.wrote.map((w) => w.text).slice(0, 14)).toEqual(later.map((q) => q.text));
+    expect(v.wrote.map((w) => w.text)).toContain(carry("wax").later[0][2]);
+    expect(v.errands.book.later).toEqual([]);
+  });
+
+  it("Dennis has something to say about every picture, and about all of them", () => {
+    const v = visit({ local: known(1) });
+    const [first, ...rest] = [0, 1, 2, 3, 4].map(() => {
+      const text = v.talk("prata-dennis");
+      v.wait(0.5);
+      expect(v.errands.line!.told.startsWith(`${text} `), text!).toBe(true);
+      for (const e of [{ k: "flow", count: 5 }, { k: "plunge", height: 6.4, score: 5 }, { k: "trick", name: "air" }, { k: "barrel-out", seconds: 2.2 }, { k: "ride-over", ride: { break: "mormor", seconds: 9 } }] as unknown as RideEvent[]) if (v.errands.book.posing) v.wait(0.1, [e]);
+      return text;
+    });
+    expect(first).toBe(DENNIS.ask[0]);
+    expect(rest).toContain(DENNIS.more);
+    expect(rest).toContain(DENNIS.ask[1]);
+    expect(v.wrote.map((w) => w.text)).not.toContain(DENNIS.done);
+    v.wait(ERRANDS.later + 5, [], true);
+    expect(v.wrote.filter((w) => w.text === DENNIS.done)).toEqual([{ who: "dennis", text: DENNIS.done }]);
   });
 });
 
