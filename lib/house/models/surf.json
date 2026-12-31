@@ -1,0 +1,122 @@
+{
+ "name": "surf",
+ "maps": {
+  "lamp": 2.6737,
+  "sky": 1.1123,
+  "key": 0.9528
+ },
+ "anchors": {
+  "lamp": {
+   "at": [
+    1.9,
+    5.7,
+    -0.6
+   ]
+  }
+ },
+ "parts": {
+  "static": {
+   "baked": true,
+   "at": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  "lamp": {
+   "baked": true,
+   "at": [
+    1.9,
+    6.65,
+    -0.6
+   ]
+  }
+ },
+ "materials": {
+  "black_gloss": {
+   "c": "gloss",
+   "n": "gloss",
+   "color": [
+    0.0123,
+    0.011,
+    0.0116
+   ],
+   "rough": 1.0
+  },
+  "bulb": {
+   "color": [
+    1.0,
+    0.7682,
+    0.4342
+   ],
+   "rough": 1.0,
+   "emit": [
+    1.0,
+    0.5647,
+    0.2051
+   ],
+   "gain": 7.0,
+   "wake": true
+  },
+  "cloth": {
+   "c": "weave",
+   "n": "weave",
+   "color": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "rough": 1.0
+  },
+  "pine": {
+   "c": "wood",
+   "n": "wood",
+   "color": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "rough": 1.0
+  },
+  "pine_floor": {
+   "c": "wood",
+   "n": "wood",
+   "color": [
+    0.8714,
+    0.6939,
+    0.4969
+   ],
+   "rough": 0.75
+  },
+  "plaster": {
+   "c": "plaster",
+   "n": "plaster",
+   "color": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "rough": 1.0
+  },
+  "walnut": {
+   "c": "wood",
+   "n": "wood",
+   "color": [
+    0.1529,
+    0.0612,
+    0.0296
+   ],
+   "rough": 0.65
+  },
+  "white_wood": {
+   "c": "boards",
+   "n": "boards",
+   "color": [
+    0.9647,
+    0.9216,
+    0.8228
+   ],
+   "rough": 0.85
+  }
+ }
+}
