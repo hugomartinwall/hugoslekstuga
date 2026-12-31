@@ -15,6 +15,7 @@ import { createLoader, type LoadedModel, type ModelInfo } from "./assets";
 import { clamp, mix, smooth, Spring } from "./motion";
 import { createParticles } from "./particles";
 import { createPost } from "./post";
+import { createRider } from "./rider";
 import { createScreens } from "./screens";
 import { createSky } from "./sky";
 import { createToys, type Toys } from "./toys";
@@ -87,6 +88,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   };
   const rooms: Record<string, RoomUniforms> = {};
   const roomOf = (name: string): RoomUniforms => {
+    if (name === "rider") return roomOf("surf");
     let r = rooms[name];
     if (!r) {
       r = rooms[name] = roomUniforms();
@@ -120,7 +122,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   sky.uniforms.uGlow.value.setRGB(0.95, 0.37, 0.12);
   world.add(sky.mesh);
 
-  const post = createPost(renderer, { lens: !light, levels: light ? 4 : 6 });
+  const post = createPost(renderer, { lens: !light, levels: light ? 4 : 6, samples: Math.min(4, renderer.capabilities.maxSamples) });
   const loader = createLoader(opts.base, light, Math.min(renderer.capabilities.getMaxAnisotropy(), light ? 2 : 8), (d, n) => opts.onProgress?.(n ? d / n : 0));
   const screens = createScreens(opts.games);
 
@@ -130,6 +132,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   let wave: Wave | null = null;
   let particles: ReturnType<typeof createParticles> | null = null;
   let toys: Toys = createToys(models);
+  let rider: ReturnType<typeof createRider> = null;
   const boxes: { slug: string; box: THREE.Box3 }[] = [];
 
   function dress(m: LoadedModel): void {
@@ -218,6 +221,33 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       });
     }
     world.add(group);
+  }
+
+  /**
+   * The name hangs where there is sky: beside the house in a wide window,
+   * above it in a tall one.
+   */
+  let homePads: Pads = NO_PADS;
+  function hangName(): void {
+    const m = models.get("letters");
+    const a = m?.info.anchors.block;
+    if (!m || !a) return;
+    const [w, h] = a.size as number[];
+    const aspect = width / height;
+    if (want.a === "house") homePads = want.pa;
+    const p = frame(STOPS.house, aspect, homePads);
+    const H = 2 * Math.exp(p.far) * Math.tan((p.fov * RAD) / 2);
+    const W = H * aspect;
+    const left = p.x - (p.sx * W) / 2 - W / 2;
+    const topY = p.y - (p.sy * H) / 2 + H / 2;
+    const tall = aspect < 1;
+    const s = tall ? (W * 0.84) / w : Math.min((W * 0.355) / w, (H * 0.36) / h);
+    const x = tall ? left + W / 2 : left + W * 0.045 + (w * s) / 2;
+    const y = topY - H * (tall ? 0.085 : 0.085) - (h * s) / 2;
+    m.root.scale.setScalar(s);
+    m.root.position.set(x - a.at[0] * s, y - a.at[1] * s, tall ? 1.2 : 0);
+    m.root.updateMatrixWorld(true);
+    bounds.set("letters", new THREE.Box3(new THREE.Vector3(x - w * s, y - h * s, -3), new THREE.Vector3(x + w * s, y + 14, 5)));
   }
 
   // --------------------------------------------------- what rooms mirror
@@ -517,6 +547,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     shared.uTime.value = time;
     if (refit) {
       aim();
+      hangName();
       if (!ready) for (const k of POSE_KEYS) now[k].set(goal[k]);
       refit = false;
     }
@@ -574,6 +605,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       u.uSurfOn.value = smooth(0.5, 1, rise.x);
       u.uLampGain.value = roomOf("surf").uLampGain.value;
       u.uAuxGain.value = roomOf("workshop").uAuxGain.value;
+      u.uLens.value.set(Math.exp(now.far.x), light ? 0.05 : 0.11);
     }
     for (const [name, sign] of [["surf_l", -1], ["surf_r", 1], ["workshop_l", -1], ["workshop_r", 1]] as const) {
       const o = name.startsWith("surf") ? opened.surf.x : opened.workshop.x;
@@ -594,6 +626,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       pointer: pointer.on ? hitAt : null,
       still: reduced,
     });
+    rider?.step(time, dt, clamp(rise.x, 0, 1), pointer.on && pointed?.name === "surf" ? hitAt : null, !!flight);
     spinWas = spin;
     screens.paint(time);
 
@@ -750,7 +783,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
         dress(m);
         models.set(n, m);
         m.root.updateMatrixWorld(true);
-        bounds.set(n, new THREE.Box3().setFromObject(m.root).expandByScalar(n === "leaves" || n === "attic" ? 4 : 0.4));
+        if (n !== "rider") bounds.set(n, new THREE.Box3().setFromObject(m.root).expandByScalar(n === "leaves" || n === "attic" ? 4 : 0.4));
         if (n === "spruce") return;
         world.add(m.root);
         if (n === "cellar")
@@ -767,6 +800,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     const spruce = models.get("spruce");
     if (land && spruce && !world.getObjectByName("forest")) plant(land, spruce);
     toys = createToys(models);
+    refit = true;
   }
 
   async function start(): Promise<void> {
@@ -810,6 +844,8 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     // then the rooms, behind closed doors
     await bring(known.filter((n) => !models.has(n)));
     if (dead) return;
+    const peg = models.get("rider");
+    if (peg) rider = createRider(peg);
     if (models.has("surf")) {
       wave = createWave(shared, roomOf("surf"), foam, ripple, !light);
       wave.uniforms.uAwake.value = 0;

@@ -4,11 +4,14 @@
  * Looks up which files every material really uses (a surface is a pair,
  * wood_c and wood_n; a picture is a single file) and writes them into the
  * module's description, so the browser never asks for a file that is not
- * there. Then lists all modules in lib/house/models/index.ts.
+ * there. Zips the models, which halves them (the browser unzips them itself,
+ * so it does not matter what the server thinks of a .glb). Then lists all
+ * modules in lib/house/models/index.ts.
  */
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const models = join(root, "lib/house/models");
@@ -32,6 +35,11 @@ for (const n of names) {
       }
     }
   writeFileSync(path, JSON.stringify(info));
+  const glb = join(root, "public/house", `${n}.glb`);
+  if (existsSync(glb)) {
+    writeFileSync(`${glb}.gz`, gzipSync(readFileSync(glb), { level: 9 }));
+    rmSync(glb);
+  }
 }
 const id = (n) => n.replace(/[^a-z0-9]/gi, "_");
 writeFileSync(

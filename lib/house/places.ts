@@ -19,7 +19,7 @@ export const STOPS: Record<StopName, Stop> = {
     turn: 62,
     sharp: 4.5,
     soft: 0.045,
-    tall: { box: [-4.3, 5.7, -4.9, 15.2], el: 2.5 },
+    tall: { box: [-4.3, 5.7, -4.9, 17.4], el: 2.5 },
   },
   surf: {
     box: [-3.1, 4.2, 2.72, 6.78],

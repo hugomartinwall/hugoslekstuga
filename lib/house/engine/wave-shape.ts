@@ -144,3 +144,32 @@ export function waveTable(): Float32Array<ArrayBuffer> {
   }
   return data;
 }
+
+/**
+ * How far the wave has come at depth `v` (0 the cut, 1 the back wall). The
+ * shader has the same line (`stageAt` in wave.ts); this one is for whoever
+ * rides it.
+ */
+export function stageAt(v: number, t: number, awake: number): number {
+  const ease = (a: number, b: number, x: number) => {
+    const k = Math.min(1, Math.max(0, (x - a) / (b - a)));
+    return k * k * (3 - 2 * k);
+  };
+  const barrel = 2.8 + 0.22 * ease(0, 0.3, v) + 0.82 * Math.pow(ease(0.42, 1, v), 1.4) + 0.075 * Math.sin(t * 0.55 - v * 2.6) + 0.03 * Math.sin(t * 1.31 + v * 7);
+  const pool = 0.42 + 0.34 * Math.sin(t * 0.8 - v * 1.7) * Math.sin(t * 0.37);
+  return pool + (barrel - pool) * awake;
+}
+
+/** A place on the water, moving with it: x, y in the house, and the slope. */
+export function waterAt(u: number, v: number, t: number, awake: number): { x: number; y: number; slope: number } {
+  const st = stageAt(v, t, awake);
+  const [ax, ay] = waveCurve(u - 0.008, st);
+  const [bx, by] = waveCurve(u + 0.008, st);
+  const [x, y] = waveCurve(u, st);
+  const high = Math.min(1, Math.max(0, (y - 0.5) / 2.4)) * awake;
+  return {
+    x: x + 0.05 * Math.sin(t * 0.5 + v * 2.2) + 0.025 * Math.sin(t * 1.1 - v * 6) * high,
+    y: ROOM.floor + y + high * (0.045 * Math.sin(t * 0.62 + v * 1.8) + 0.03 * Math.sin(t * 1.7 - v * 9)),
+    slope: Math.atan2(by - ay, bx - ax),
+  };
+}

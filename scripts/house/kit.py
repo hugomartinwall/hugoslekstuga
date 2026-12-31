@@ -761,6 +761,8 @@ class Module:
             lm = o.data.uv_layers.new(name="Light")
             o.data.uv_layers.active = lm
             o.select_set(True)
+        if not obs:
+            return False                        # nothing here keeps its light
         bpy.context.view_layer.objects.active = obs[0]
         bpy.ops.object.mode_set(mode="EDIT")
         bpy.ops.mesh.select_all(action="SELECT")
@@ -769,10 +771,12 @@ class Module:
         bpy.ops.uv.average_islands_scale()
         bpy.ops.uv.pack_islands(rotate=True, scale=True, margin_method="FRACTION", margin=1.6 / self.res, shape_method="AABB")
         bpy.ops.object.mode_set(mode="OBJECT")
+        return True
 
     def bake(self, draft=False, groups=None):
         t0 = time.time()
-        self._light_uvs()
+        if not self._light_uvs():
+            return
         print(f"[{self.name}] light uvs in {time.time() - t0:.0f}s")
         have = {L["group"] for L in self.lights}
         plan = [("lamp", self.res, 40), ("aux", self.res // 2, 48), ("sky", self.res // 2, 48), ("key", self.res // 2, 32)]

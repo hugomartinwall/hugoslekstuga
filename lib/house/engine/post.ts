@@ -140,7 +140,7 @@ export type Lens = {
 
 export type Post = ReturnType<typeof createPost>;
 
-export function createPost(renderer: THREE.WebGLRenderer, opts: { lens: boolean; levels: number }) {
+export function createPost(renderer: THREE.WebGLRenderer, opts: { lens: boolean; levels: number; samples: number }) {
   const HF = THREE.HalfFloatType;
   const rt = (depth: boolean) => {
     const t = new THREE.WebGLRenderTarget(4, 4, {
@@ -150,6 +150,8 @@ export function createPost(renderer: THREE.WebGLRenderer, opts: { lens: boolean;
       magFilter: THREE.LinearFilter,
       depthBuffer: depth,
       generateMipmaps: false,
+      // cords, needles and window bars are thinner than a dot from far away
+      samples: depth ? opts.samples : 0,
     });
     if (depth) {
       t.depthTexture = new THREE.DepthTexture(4, 4);

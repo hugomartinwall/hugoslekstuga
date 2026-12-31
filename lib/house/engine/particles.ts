@@ -25,7 +25,7 @@ const VERT = /* glsl */ `${HEAD}
 in vec2 position; in vec4 seed; in float kind;
 uniform mat4 viewMatrix, projectionMatrix; uniform float uTime, uPixel, uSurfOn, uSnowOn; uniform vec2 uWind;
 uniform vec3 uSmoke, uSteam, uFire, uSplash, uDrip; uniform vec3 uLampAt; uniform float uLampGain, uAuxGain;
-uniform vec3 uSkyLight, uKeyLight;
+uniform vec3 uSkyLight, uKeyLight; uniform vec2 uLens;   // where the lens is sharp, how fast it blurs
 out vec2 vP; out vec4 vCol; out float vDist; out float vSolid; out vec2 vSeed; out float vShape;
 ${NOISE}
 float ease(float a, float b, float x){ float t = clamp((x - a) / (b - a), 0., 1.); return t * t * (3. - 2. * t); }
@@ -54,8 +54,8 @@ void main(){
     vec2 q = fract(s.xy + vec2(t * .021 * (1. + s.w) * uWind.x, -t * .035 * (1. + s.z)));
     vec4 v = vec4((q * 2. - 1.) * 1.15, 0., 1.);
     vP = position; vSeed = s.xy; vSolid = 1.; vDist = -1.; vShape = 2.;
-    vCol = vec4((uSkyLight * 1.6 + uKeyLight * 1.4 + WARM * .03) , (.05 + .10 * s.z) * uSnowOn);
-    v.xy += position * mix(.010, .030, s.w) * vec2(projectionMatrix[0][0] / projectionMatrix[1][1], 1.);
+    vCol = vec4((uSkyLight * 1.6 + uKeyLight * 1.4 + WARM * .03) , (.03 + .06 * s.z) * uSnowOn);
+    v.xy += position * mix(.016, .046, s.w) * vec2(projectionMatrix[0][0] / projectionMatrix[1][1], 1.);
     gl_Position = v; return;
   } else if (k == 1 || k == 9) {
     // drops: thrown up where the lip lands, torn off along its edge
@@ -114,6 +114,11 @@ void main(){
   }
   if (a <= .001) { gl_Position = vec4(2., 2., 2., 1.); return; }
   vec4 v = viewMatrix * vec4(p, 1.); vDist = -v.z;
+  if (k == 0) {
+    // the lens again: a flake out of focus is a wide, faint disc
+    float wide = 1. + abs(vDist - uLens.x) * uLens.y; r *= wide; a /= pow(wide, 1.55); vP = position;
+    if (wide > 2.2) shape = 2.;
+  }
   // never thinner than a pixel: fade instead of flicker
   float px = r * projectionMatrix[1][1] / vDist * uPixel; float least = shape == 1. ? 0. : .85;
   if (px < least) { a *= (px * px) / (least * least); r *= least / max(px, 1e-4); }
@@ -189,6 +194,7 @@ export function createParticles(shared: SharedUniforms, look: Record<string, THR
     ...shared,
     ...look,
     uPixel: { value: 500 },
+    uLens: { value: new THREE.Vector2(20, 0.1) },
     uSurfOn: { value: 1 },
     uSnowOn: { value: 1 },
     uWind: { value: new THREE.Vector2(1, 0.4) },

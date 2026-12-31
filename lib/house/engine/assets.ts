@@ -71,6 +71,16 @@ export function createLoader(base: string, small: boolean, anisotropy: number, o
     return p;
   }
 
+  /** Models are stored zipped; a server that unzipped one already is fine too. */
+  async function unzipped(url: string): Promise<ArrayBuffer> {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`${url}: ${res.status}`);
+    const raw = await res.arrayBuffer();
+    const head = new Uint8Array(raw, 0, 2);
+    if (head[0] !== 0x1f || head[1] !== 0x8b) return raw;
+    return new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  }
+
   async function model(info: ModelInfo): Promise<LoadedModel> {
     const needs: Promise<unknown>[] = [];
     for (const s of Object.values(info.materials)) {
@@ -81,10 +91,10 @@ export function createLoader(base: string, small: boolean, anisotropy: number, o
     for (const g of ["lamp", "aux", "sky", "key"] as const)
       if (info.maps[g] !== undefined)
         needs.push(count(image(`${base}${info.name}_${g}${small ? ".s" : ""}.webp`, g === "lamp" ? "color" : "grey", false).then((t) => (maps[g] = t))));
-    const scene = count(gltf.loadAsync(`${base}${info.name}.glb`));
+    const scene = count(unzipped(`${base}${info.name}.glb.gz`).then((b) => gltf.parseAsync(b, "")));
     await Promise.all(needs);
     const root = (await scene).scene;
-    root.name = info.name;
+    root.name = ""; // named last: a part may carry the module's own name
     const parts = new Map<string, THREE.Object3D>();
     for (const n of Object.keys(info.parts)) {
       // GLTFLoader cleans names for its animation paths; look for both
@@ -104,6 +114,7 @@ export function createLoader(base: string, small: boolean, anisotropy: number, o
       o.position.sub(pivot.position);
       parts.set(n, pivot);
     }
+    root.name = info.name;
     return { info, root, parts, maps: Object.keys(info.maps).length ? maps : null };
   }
 

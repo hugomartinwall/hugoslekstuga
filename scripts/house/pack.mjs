@@ -18,6 +18,11 @@ for (const mesh of doc.getRoot().listMeshes()) {
     for (const s of prim.listSemantics()) {
       if (/^(COLOR_[1-9]|TANGENT|_)/.test(s)) prim.setAttribute(s, null);
     }
+    // surfaces tile, so their coordinates stay floats; a thousandth of a
+    // tile is finer than any dot in them, and round numbers pack well
+    const uv = prim.getAttribute("TEXCOORD_0");
+    const a = uv?.getArray();
+    if (a instanceof Float32Array) uv.setArray(a.map((x) => Math.round(x * 1024) / 1024));
   }
 }
 await doc.transform(
