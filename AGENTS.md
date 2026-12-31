@@ -6,46 +6,187 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 # Working on hugoslekstuga
 
-A small playhouse of single-purpose, browser-only tools. This file is the
-short orientation for whoever — human or agent — is about to write code in
-this repo.
+A little house on the web that keeps growing, made for fun. This file is the
+short orientation for whoever, human or agent, is about to write code in this
+repo. **First find out which of its two sites you are in.**
 
 ## Two sites in one
 
-The site started over in 2026-12. The repository now holds two sites, and
-they share no stylesheet, no font and no component:
+The site started over on 2026-12-31. The repository holds two sites, and they
+share no stylesheet, no font and no component:
 
-- **The archive**, `app/(archive)/`: everything built before. The tools
-  and games are at the addresses they always had, the old homepage is at
-  `/memory-hall/old-playhouse` and the old About page at
+- **The house**, `app/(house)/`: the site. `/`, `/about`, `/memory-hall`, and
+  every new thing. Its stylesheet is `app/(house)/house.css`; it has no
+  Tailwind. **New things go here.** The next part of this file is about it.
+- **The archive**, `app/(archive)/`: everything built before, kept as it was.
+  The tools and games are at the addresses they always had, the old homepage is
+  at `/memory-hall/old-playhouse` and the old About page at
   `/memory-hall/old-about`. Its look is `app/(archive)/globals.css` and
-  `components/`.
-- **The house**, `app/(house)/`: the new site. `/`, `/about` and
-  `/memory-hall`, the page that leads into the archive. Its stylesheet is
-  `app/(house)/house.css`; it has no Tailwind.
+  `components/`. **It is frozen**: fix what breaks in it; do not restyle it,
+  reword it or add to it. The last part of this file is its old rule book.
 
-Each has its own root layout, with its own `<html>`, and every page is in
-one of the two (there is no `app/layout.tsx`). So going from one to the
-other is a full page load: nothing unmounts and no clean-up of React's
-runs, which is what `lib/leave-game.ts` is for. Both use `lib/`: the
-registry, `lib/site.ts`, and `lib/archive.ts`, which says where the hall
-and the two old pages are. Old code asks there and never writes `/` or
-`/about`, which are the new site's. An address nobody has gets
-`app/global-not-found.tsx`, or the archive's own 404 when it is under
-`/tools` or `/games`.
+Each has its own root layout, with its own `<html>`, and every page is in one
+of the two (there is no `app/layout.tsx`). So going from one to the other is a
+full page load: nothing unmounts and no clean-up of React's runs, which is what
+`lib/leave-game.ts` is for. Both use `lib/`: the old registry (`lib/tools.ts`),
+`lib/site.ts`, and `lib/archive.ts`, which says where the hall and the two old
+pages are. Old code asks there and never writes `/` or `/about`, which are the
+new site's. An address nobody has gets `app/global-not-found.tsx` (the attic),
+or the archive's own 404 when it is under `/tools` or `/games`.
 
-**The archive is frozen.** Fix what breaks in it; do not restyle it,
-reword it or add to it. The new site imports nothing from it: what it
-needs of its own goes in `components/house/` and `lib/house/`, which the
-old stylesheet does not read. `test/site/two-sites.test.ts` holds the two
-apart.
-
-The rest of this file was written for what is now the archive. The three
-house rules, the things not to do and the privacy audit hold for both.
+The new site imports nothing from the archive: what it needs of its own goes in
+`components/house/` and `lib/house/`, which the old stylesheet does not read.
+`test/site/two-sites.test.ts` holds the two apart.
 
 ## Stack
 
-Next 16 (Turbopack) + React 19 + Tailwind v4 + TypeScript.
+Next 16 (Turbopack) + React 19 + TypeScript. three.js in the house and in two of
+the old games. Tailwind v4 in the archive only.
+
+## Promises, in both
+
+1. **No tracking, no accounts, no cookies, no third-party scripts.** The promise
+   is the brand, and the front page ends with it.
+2. **No server.** Everything runs in the visitor's browser. What is remembered
+   lives in `localStorage`, keyed `hugoslekstuga:*`.
+3. **Nothing from anybody else's address.** The house fetches its own models from
+   its own `public/house/`. The one exception is the old Sjökort's map tiles.
+4. **An address is for ever.** Titles and words can change; the URL somebody
+   bookmarked cannot, and a retired one leads somewhere.
+5. **It is for fun.** No sales talk, no onboarding, nothing to sign up for.
+
+# The house
+
+One detailed miniature playhouse, cut open like a doll's house, on a winter
+evening. It keeps growing: **every new thing gets a room of its own.** The
+sitting room has a wave in it (Dyning, the surfing game), the workshop is the
+About page, the cellar is the memory hall, and the attic is where the next room
+is being built. "Potentially fun" is the line, on the plank under the name.
+
+The look has one rule: **real materials, real light, toy inhabitants.** The
+rooms are modelled in Blender and their light is baked with Cycles
+(`scripts/house/`, read its README before touching a room). Nothing is low-poly,
+outlined, pixelated or glowing for its own sake. The old look, with its pixels
+and phosphor, exists in one place: down in the cellar, on the old machines.
+
+## Where things are
+
+| | |
+|---|---|
+| `lib/house/rooms.ts` | the registry: what is in the house. The front page makes a scene of every entry, the sitemap lists it. `ready: false` until its page is there |
+| `lib/house/places.ts` | where each room is and how the camera looks at it (stops, openings) |
+| `components/house/Stage.tsx` | the house behind the pages. It lives in the layout, so changing page is a camera move. It reads the page's attributes, never the other way round |
+| `app/(house)/*` | the pages: plain HTML with `data-stop`, `data-caption`, `data-wake`, `data-enter`, `data-go`, `data-follow` (explained at the top of `Stage.tsx`) |
+| `lib/house/engine/house.ts` | `createHouse(canvas, options)`: loads, lights, moves, draws, and `destroy()`s |
+| `lib/house/engine/wave*.ts` | the wave. Its shape is a table made in `wave-shape.ts`, read by the shader and by whoever rides it |
+| `lib/house/engine/sound.ts`, `tune.ts` | the sound, made in the browser. Off until somebody presses the key, and never remembered |
+| `scripts/house/` | the workshop: `kit.py`, one module for each part of the house, the bake, the index and the photographer |
+| `public/house/` | what the workshop delivers: models, light maps, surfaces, posters. Written by scripts, never by hand |
+
+## Rules
+
+1. **The page works without the picture.** Every room is a link in the HTML and
+   every word is text. No WebGL, a lost context or an old machine leaves the
+   poster and the page, and nothing is missing but the show.
+2. **The words stay plain.** Two fonts (`app/(house)/fonts.ts`): Gasoek One for
+   names, Familjen Grotesk for everything that is said. Short sentences. Hugo
+   does this for fun, and the About page says that and stops.
+3. **The picture keeps clear of the words.** Mark them with `data-caption` and the
+   camera shifts its lens; never lay a panel over the house.
+4. **It has to run on a phone.** `light` is the phone's version: half-size light
+   maps, fewer flakes, no depth of field. The engine lowers its own resolution
+   when frames get slow (`govern`). Look at a phone size before calling anything
+   done.
+5. **Reduced motion means a still house.** Same light, same picture, no flights:
+   the camera is simply there.
+6. **Everything the engine makes, it can take away.** `destroy()` disposes and gives
+   the context back; StrictMode mounts twice.
+7. **A thing is not a category.** There are no sections, filters or tags until there
+   are about ten things. A big thing gets a room made for it; a small one can share.
+
+## A new thing
+
+`scripts/house/README.md` has it step by step ("A new room"). In short: model and
+bake its room, say where it is in `lib/house/places.ts`, add a line to
+`lib/house/rooms.ts`, and put its page in `app/(house)/<where it lives>/`. A page
+that fills the window itself, like a game, does not show the house behind it
+(`START` in `Stage.tsx` is the list of the pages that do), and leads back to `/`.
+
+## Checking it
+
+`npm run dev`, then `window.__house` (development only): `dev.hold()`,
+`dev.at(seconds)`, `dev.settle(seconds)`, `dev.turn(degrees)`, `dev.set({ lit,
+open, rise })`, `dev.draw()`, `dev.stats()`. Headless Chromium draws it with
+`--use-angle=swiftshader`, a second or three a frame. `node
+scripts/house/poster.mjs` takes the still pictures (loading, share image, home
+screen icon) the same way: run it when a room, a lamp or a stop has changed.
+`test/house/` holds what can be held without a graphics card.
+
+# Working in either
+
+## Privacy audit (run before any network-adjacent commit)
+
+```sh
+rg -n 'fetch\(|gtag|analytics|googletagmanager|cdn\.|XMLHttpRequest' \
+  --glob '!node_modules' --glob '!.next' --glob '!public/vendor' \
+  app components lib
+```
+
+Legitimate hits:
+- `lib/house/engine/assets.ts` fetching the house's own models from
+  `/house/`, our own address.
+- `app/(archive)/tools/strip/Client.tsx` reading a local `URL.createObjectURL` blob.
+- `app/(archive)/tools/sjokort/**` — map-tile fetches (OSM + OpenSeaMap) and the
+  browser Geolocation calls. The one sanctioned runtime-fetch tool; see
+  rule 4 above. GPS never leaves the device.
+- `lib/sjokort/routing.worker.ts` — `fetch('/sjokort/graph.v1.bin')`, the
+  Web Worker loading our **own same-origin** baked routing graph. Not a
+  third-party call.
+- `scripts/bake-sjokort-graph.ts` — fetches OSM water + seamark-hazard data,
+  but at **author time** only (build tool, never shipped). Not a runtime fetch.
+
+Honest "no analytics" copy also matches the grep (the old homepage's
+screen-reader intro in `components/HomeShell.tsx`): words, not network
+calls. When auditing,
+exclude the
+sjökort tool and its lib: append `--glob '!app/(archive)/tools/sjokort/**'
+--glob '!lib/sjokort/**' --glob '!scripts/**'` to scope the grep to the
+tools that are supposed to be fetchless.
+
+## Run scripts
+
+```sh
+npm run dev           # Next dev on :3000
+npm run lint
+npm run test          # vitest: the house (test/house), the site as a whole
+                      # (test/site: head tags, share images, the wall between
+                      # the two sites), and every old game's own suites
+npm run build         # rm -rf .next first if Next caches stale routes —
+                      # NOTE: that rm kills a running dev server; restart it
+npm run bake:sjokort  # rebake the sjökort routing graph (author-time only)
+```
+
+The flat suites in `test/*.ts` are copied **verbatim** from the upstream
+Overrun repo and are excluded from eslint for that reason — fix the
+engine, not the test. `tsc` still typechecks them. The suites in
+`test/adventure/`, `test/greyrot/` and `test/knuff/` have no upstream:
+they are linted normally and may be edited freely.
+
+## Commit style
+
+- Atomic — one concern per commit
+- Lowercase present-tense subject, short
+- Body explains the *why*, not the *what*
+- Agent-authored commits include
+  `Co-Authored-By: Claude ... <noreply@anthropic.com>`
+
+# The archive
+
+What follows was written while this was the whole site, and is still true for every
+file under `app/(archive)`, for `components/*` (except `components/house`) and for
+the old games in `lib/`. Where it says "the homepage" it means the old one, and
+where it says "every page" it means every old page. Nothing is added here any more:
+a new thing is a room in the house.
 
 ## The skin — Nattöppet
 
@@ -309,7 +450,7 @@ new.
 - `lib/colors.ts` — single source for the 8 accent colours (+ `INK_HEX`
   / `CREAM_HEX` literals for canvas code that can't read CSS variables)
 - `lib/site.ts` — the site's address, name and tagline, and
-  `toolMetadata()` / `pageMetadata()` / `homeMetadata()`: what a page says
+  `toolMetadata()` / `pageMetadata()` / `HOME_HEAD`: what a page says
   about itself in its `<head>` (see "Tool page shape")
 - `lib/archive.ts` — where the memory hall, the old homepage and the old
   About page are
@@ -366,9 +507,8 @@ sets `openGraph` replaces the layout's whole object. For the same reason
 the root layouts say only what is true of every page (`SITE_HEAD`). Never
 put a canonical link or an og:url there: it carried the homepage's until
 2026-11, and every tool, the 404 and the lab said they were the
-homepage. The two homepages, new and old, use `homeMetadata(path)`. Any
-other page outside the registry uses
-`pageMetadata({ title, description, path })`. `lib/site.ts` is the only
+homepage. The homepage uses `HOME_HEAD`, and any other page outside the
+registry uses `pageMetadata({ title, description, path })`. `lib/site.ts` is the only
 place an address is written: a canonical link or a share block by hand
 anywhere under `app/` fails `test/site/page-head.test.ts`.
 
@@ -377,7 +517,9 @@ opengraph-image file to the page's share block. A page that sets
 `openGraph` and has no image file of its own gets no picture at all, so
 one that shows the site's hands it on with `withSiteImage()`
 (`app/(archive)/memory-hall/old-about/page.tsx` is the pattern). The root
-layouts do too: the site's image is in `app/`, above both of them.
+layouts do too: the site's image is in `app/`, above both of them. The two
+old pages in the memory hall show the old site's instead, because
+`app/(archive)/memory-hall/opengraph-image.tsx` is nearer.
 
 **The card's address.** The `?…` on an og:image address is a hash of
 the wrapper file alone, not of `lib/og.tsx`, where the picture is drawn,
@@ -387,10 +529,9 @@ wrapper's first line carries the fingerprint of the picture it draws
 `lib/og.tsx`, or a tool's title, tagline, colour or icon),
 `test/site/share-image-address.test.ts` fails and says the new
 fingerprint; writing it into the wrapper is what gives the card its new
-address. The site image (`app/opengraph-image.tsx`) is held the same
-way. Its fingerprint is still kept in that suite and not in its file,
-because its address had to stay when the cards got theirs; it moves
-into the file the next time its picture changes (the suite says how).
+address. The old site's own image is held the same way. (The new site's,
+`app/opengraph-image.jpg`, is a photograph: Next hashes its bytes, and there
+is nothing to keep up.)
 Inside a route group Next adds a suffix as well
 (`/tools/advice/opengraph-image-1haf8i`). The cards' addresses without it,
 from before the archive, are kept alive by
@@ -461,8 +602,8 @@ map), `pixelDisc`, `readAccent`/`subscribeAccent` (his persisted colour,
 CSS circles or a second sprite sheet — extend the one module.
 
 Two files cannot import it and carry a copy of him in coral:
-`app/apple-icon.tsx` (kept import-free, its comment says why) and
-`app/icon.svg`. The share images (`lib/og.tsx`) import his rows, his
+`app/(archive)/apple-icon.tsx` (kept import-free, its comment says why) and
+`app/(archive)/icon.svg`, the icons an old page still wears. The share images (`lib/og.tsx`) import his rows, his
 palette and `RESTING_PUPILS`, and place the boxes themselves.
 `test/site/mascot-copies.test.ts` has the real painter draw him at rest
 and fails when any of the three stops matching it, cell for cell: change
@@ -1072,34 +1213,6 @@ dev handle is `window.__knuff`, development only.
    accounts, friends lists, persistent ranks, and anything else that
    would need a backend.
 
-## Privacy audit (run before any network-adjacent commit)
-
-```sh
-rg -n 'fetch\(|gtag|analytics|googletagmanager|cdn\.|XMLHttpRequest' \
-  --glob '!node_modules' --glob '!.next' --glob '!public/vendor' \
-  app components lib
-```
-
-Legitimate hits:
-- `app/(archive)/tools/strip/Client.tsx` reading a local `URL.createObjectURL` blob.
-- `app/(archive)/tools/sjokort/**` — map-tile fetches (OSM + OpenSeaMap) and the
-  browser Geolocation calls. The one sanctioned runtime-fetch tool; see
-  rule 4 above. GPS never leaves the device.
-- `lib/sjokort/routing.worker.ts` — `fetch('/sjokort/graph.v1.bin')`, the
-  Web Worker loading our **own same-origin** baked routing graph. Not a
-  third-party call.
-- `scripts/bake-sjokort-graph.ts` — fetches OSM water + seamark-hazard data,
-  but at **author time** only (build tool, never shipped). Not a runtime fetch.
-
-Honest "no analytics" copy also matches the grep (the site description
-in `lib/site.ts` and the homepage's screen-reader intro in
-`components/HomeShell.tsx`): words, not network calls. The footer's
-line is "No tracking, no accounts." and does not match. When auditing,
-exclude the
-sjökort tool and its lib: append `--glob '!app/(archive)/tools/sjokort/**'
---glob '!lib/sjokort/**' --glob '!scripts/**'` to scope the grep to the
-tools that are supposed to be fetchless.
-
 ## Hooks + state conventions
 
 - Persist state with `useLocalStorageState(key, initial)`. `initial` must be
@@ -1120,33 +1233,6 @@ tools that are supposed to be fetchless.
 - The React 19 compiler memoises automatically — **drop manual `useCallback`
   in new code**. Older tools still use it; they pass lint but new code
   doesn't need to follow that pattern.
-
-## Run scripts
-
-```sh
-npm run dev           # Next dev on :3000
-npm run lint
-npm run test          # vitest — Overrun's suites + Adventure's + Greyrot's
-                      # + Knuff's (test/knuff)
-                      # + the site's own (test/site: head tags, share images)
-npm run build         # rm -rf .next first if Next caches stale routes —
-                      # NOTE: that rm kills a running dev server; restart it
-npm run bake:sjokort  # rebake the sjökort routing graph (author-time only)
-```
-
-The flat suites in `test/*.ts` are copied **verbatim** from the upstream
-Overrun repo and are excluded from eslint for that reason — fix the
-engine, not the test. `tsc` still typechecks them. The suites in
-`test/adventure/`, `test/greyrot/` and `test/knuff/` have no upstream:
-they are linted normally and may be edited freely.
-
-## Commit style
-
-- Atomic — one concern per commit
-- Lowercase present-tense subject, short
-- Body explains the *why*, not the *what*
-- Agent-authored commits include
-  `Co-Authored-By: Claude ... <noreply@anthropic.com>`
 
 ## The lab (`/lab`)
 
@@ -1181,36 +1267,3 @@ route. The lab is a workshop, not an archive. The lab index should be
 0–3 entries at any given time. (The 2026 rebrand + logo experiments
 were deleted after Nattöppet and sprite-Hugo shipped — recoverable
 from git history.)
-
-## When adding a new tool
-
-The bar from `README.md`: it (a) beats the alternatives, (b) is genuinely
-useful, (c) feels cool. Most pitches don't clear it; that's the point.
-
-Mechanical steps once it's earned a slot:
-
-1. Add an entry to `lib/tools.ts` (slug, title, tagline, description,
-   color, emoji — colour by category, see the colour rules). For games,
-   also add the slug to `GAME_SLUGS` in `lib/clusters.ts` so `pathFor()`
-   routes it to `/games/<slug>`, and give its cabinet a screen: a
-   painter in `lib/hugo/cabinet-screens.ts`. Every entry, tool or game,
-   gets a 12×12 icon in `lib/pixel-icons.ts` under its slug. The footer
-   index and the search palette pick the new entry up from the registry.
-2. Create `app/(archive)/tools/<slug>/Client.tsx` (`"use client"`) and the
-   server wrapper `page.tsx` exporting `metadata = toolMetadata("<slug>")`.
-3. Create `app/(archive)/tools/<slug>/opengraph-image.tsx` — a one-line wrapper
-   around `renderToolOG("<slug>")` from `lib/og.tsx`. Copy any existing
-   tool's OG file as the template and update the slug, the alt string
-   and the fingerprint in its first line (step 5 says which).
-   Skipping this leaves the tool's share preview with no picture at
-   all (its page sets its own share block, and nothing puts the site
-   image back).
-4. Use the shared components and helpers — don't reinvent.
-5. `npm run test`: `test/site/` fails if the page or the image route
-   names another tool's slug, if the title or tagline has a character
-   the share image cannot draw, and until the wrapper's first line
-   carries the new card's fingerprint (the failure prints it).
-
-That's it. The cluster system is retired and there's no `lib/links.ts`
-to update — the homepage swarm picks up the new tool automatically
-from the `tools` array.

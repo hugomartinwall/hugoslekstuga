@@ -10,13 +10,14 @@ is strictly the operational view.
 
 | Surface | Host | URL |
 |---|---|---|
-| Static site (9 tools + 5 games + about) | Vercel | https://hugoslekstuga.com |
+| The site: the house, and the archive in its memory hall | Vercel | https://hugoslekstuga.com |
 | Source | GitHub (public) | https://github.com/hugomartinwall/hugoslekstuga |
 
 The multiplayer games (Munch + Noodle) and their Fly.io WebSocket server
 (`hugoslekstuga-munch`) were shut down 2026-08 — the app was destroyed,
 `fly.toml`/`Dockerfile` deleted, and `/games/munch` + `/games/noodle`
-now 308-redirect to the homepage. Everything below is Vercel-only.
+now 308-redirect to the old homepage in the memory hall. Everything below
+is Vercel-only.
 
 `hugoslekstuga.vercel.app` still works as a fallback (Vercel keeps the
 auto-generated subdomain alive forever) but the canonical URL is the
@@ -62,14 +63,16 @@ git push
 curl -fsS https://hugoslekstuga.com/sitemap.xml >/dev/null && echo OK
 ```
 
-## Outstanding
+## After a change to the house
 
-1. **Final QA pass.**
-   - Walk the homepage swarm at 375px viewport (iPhone SE size) and
-     ~5 of the kept tools. Mobile inputs (Strip image drop, Roll
-     entry editor, etc.) need a real-touch sanity check.
-   - Run Lighthouse on `/`, `/tools/strip`, `/tools/sudoku`,
-     `/games/overrun`. Target ≥90 a11y, ≥90 perf.
+The models, the light and the still pictures are built on somebody's own machine
+and committed (`scripts/house/README.md`); Vercel only builds the site. After
+changing a room, a lamp or a camera, take the pictures again with
+`node scripts/house/poster.mjs`: they are what a visitor sees while the house
+loads, and what a shared link shows.
+
+Then look at the live site once on a computer and once on a phone. Lighthouse on
+`/`, `/memory-hall` and one old tool should say at least 90 for accessibility.
 
 ## When something breaks
 
