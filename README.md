@@ -17,8 +17,8 @@ npm run dev          # Next dev on :3000
 ## Stack
 
 - Next.js 16 + React 19 + Tailwind v4 + TypeScript
-- 9 single-purpose tools at `app/tools/<slug>/page.tsx` and five
-  single-player games at `app/games/<slug>/page.tsx` (overrun,
+- 9 single-purpose tools at `app/(archive)/tools/<slug>/page.tsx` and five
+  single-player games at `app/(archive)/games/<slug>/page.tsx` (overrun,
   adventure, greyrot, survival-maxx, knuff) — everything runs in the
   browser, no server
 - Source of truth for the catalogue: `lib/tools.ts` (registry) +
