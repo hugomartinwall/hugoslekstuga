@@ -663,7 +663,7 @@ export function createSurfer(gltf: { scene: THREE.Group }, opts: SurferOptions =
     (i) => DAMP[i],
   );
   /** Eased inputs: wall side, contact of each hand, the lean the slope asks for. */
-  const soft = { wall: 0, holdR: new Follow(), leanX: new Follow(), leanZ: new Follow() };
+  const soft = { wall: 0, holdR: new Follow(), leanX: new Follow(), leanZ: new Follow(), nose: new Follow() };
   let started = false;
   let mode: RiderPose["mode"] = "ride";
   let whirl = 0;
@@ -1147,7 +1147,7 @@ export function createSurfer(gltf: { scene: THREE.Group }, opts: SurferOptions =
     place(at.neck);
 
     // ---- head: held level with the world, eyes where the board is going
-    gaze(x);
+    gaze(x, dt);
     place(at.head);
     for (const h of ["hair_1", "hair_2", "hair_3"]) {
       Q[at[h]].copy(Q[at.head]);
@@ -1178,16 +1178,16 @@ export function createSurfer(gltf: { scene: THREE.Group }, opts: SurferOptions =
   }
 
   /** The head: turned to look, kept level, never further round than a neck goes. */
-  function gaze(x: Float64Array): void {
-    // Level: straight ahead over the water, not along the deck, unless the board stands on end.
-    const flat = 1 - Math.abs(down.z);
+  function gaze(x: Float64Array, dt: number): void {
+    // Level: straight ahead over the water, not along the deck. A drop or a climb draws the eyes with it, a rattling board does not.
     v0.copy(down).negate();
     v1.set(0, 0, 1).addScaledVector(v0, -v0.z).normalize();
     v2.crossVectors(v1, v0); // to the rider's right
     const a = x[I.lookA] * DEG;
-    const e = x[I.lookE] * DEG;
+    const e = x[I.lookE] * DEG + 0.45 * soft.nose.to(Math.asin(clamp(v0.z, -1, 1)), 8, dt);
     look.copy(v1).multiplyScalar(Math.cos(a) * Math.cos(e)).addScaledVector(v2, Math.sin(a) * Math.cos(e)).addScaledVector(v0, Math.sin(e));
-    look.lerp(aim(v3, x[I.lookA], x[I.lookE]), 1 - 0.7 * flat).normalize();
+    // A board on its end has no level way ahead.
+    look.lerp(aim(v3, x[I.lookA], x[I.lookE]), smooth(0.6, 0.95, Math.abs(v0.z))).normalize();
     face.set(0, 0, 1).applyQuaternion(Q[at.chest]);
     const turn = Math.acos(clamp(face.dot(look), -1, 1));
     const most = 82 * DEG;

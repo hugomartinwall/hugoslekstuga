@@ -306,6 +306,81 @@ describe("the stance", () => {
   });
 });
 
+describe("nothing snaps", () => {
+  const FPS = 60;
+  const facing = (o: THREE.Object3D): THREE.Quaternion => o.getWorldQuaternion(new THREE.Quaternion());
+  const PARTS = ["hips", "chest", "head", "upperarm_L", "upperarm_R", "forearm_L", "forearm_R", "twist_R", "hand_L", "hand_R", "thigh_L", "thigh_R", "shin_L", "shin_R"];
+
+  /** Plays `frame` and says how far the board and each part of the body turned in the world between one frame and the next, at most: radians. */
+  function furthest(s: Surfer, frames: number, frame: (i: number) => RiderPose): Map<string, number> {
+    const parts: [string, THREE.Object3D][] = [["board", s.board], ...PARTS.map((n) => [n, bones(s).get(n)!] as [string, THREE.Object3D])];
+    const was = parts.map(([, o]) => facing(o));
+    const most = new Map<string, number>();
+    for (let i = 0; i < frames; i++) {
+      const p = frame(i);
+      s.update(1 / FPS, p, i / FPS);
+      s.group.updateMatrixWorld(true);
+      parts.forEach(([n, o], k) => {
+        const q = facing(o);
+        most.set(n, Math.max(most.get(n) ?? 0, q.angleTo(was[k])));
+        was[k].copy(q);
+      });
+    }
+    return most;
+  }
+
+  // The simulation lays the board flat between one frame and the next, and what it shows can be a frame behind its mode.
+  for (const [mode, late] of [["ride", 0], ["ride", 1], ["fall", 0], ["fall", 1]] as const) {
+    it(`when he ${mode === "ride" ? "lands" : "falls"}, with the sea ${late ? "one frame behind" : "at once"}`, () => {
+      const s = make({ bank: 0.5 });
+      const flying = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.5, 0.3, 0.35));
+      const flat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.15, 0.2, -0.1));
+      s.group.quaternion.copy(flying);
+      for (let i = 0; i < 40; i++) s.update(1 / FPS, { ...STILL, mode: "air", modeTime: i / FPS, rail: 0.4, turn: 0.3 }, 0);
+      s.group.updateMatrixWorld(true);
+      expect(flying.angleTo(flat)).toBeGreaterThan(0.6);
+      const most = furthest(s, 45, (i) => {
+        if (i >= late) s.group.quaternion.copy(flat);
+        return { ...STILL, mode, modeTime: i / FPS, rail: 0.4, turn: 0.3 };
+      });
+      for (const [n, a] of most) expect(a, n).toBeLessThan(0.26);
+      if (mode === "fall") return;
+      // And then it lies on the water.
+      for (let i = 0; i < 30; i++) s.update(1 / FPS, STILL, 1);
+      s.group.updateMatrixWorld(true);
+      expect(facing(s.board).angleTo(flat)).toBeLessThan(0.01);
+    });
+  }
+
+  it("while the back hand takes the rail in a barrel, and lets it go", () => {
+    const s = make({ bank: 0.5 });
+    const ramp = (i: number, a: number, b: number): number => Math.min(1, Math.max(0, (i - a) / (b - a)));
+    for (let i = 0; i < 60; i++) s.update(1 / FPS, { ...STILL, wall: -1, joy: 1, speed: 13 }, 0);
+    s.group.updateMatrixWorld(true);
+    const most = furthest(s, 150, (i) => ({ ...STILL, wall: -1, speed: 13, joy: 1 - ramp(i, 0, 30), crouch: 0.4 * ramp(i, 10, 25), barrel: ramp(i, 10, 25) - ramp(i, 90, 102) }));
+    for (const [n, a] of most) expect(a, n).toBeLessThan(0.36);
+  });
+
+  it("when the sea rattles the board: the legs take it, the head stays", () => {
+    const s = make({ bank: 0.5 });
+    const swing = (o: THREE.Object3D, rest: THREE.Quaternion): number => facing(o).angleTo(rest);
+    for (let i = 0; i < 90; i++) s.update(1 / FPS, STILL, 0);
+    s.group.updateMatrixWorld(true);
+    const head = bones(s).get("head")!;
+    const from = [facing(s.board), facing(head)];
+    let [board, body] = [0, 0];
+    for (let i = 0; i < 120; i++) {
+      s.group.rotation.x = 0.14 * Math.sin((i / FPS) * 2 * Math.PI * 4);
+      s.update(1 / FPS, STILL, 0);
+      s.group.updateMatrixWorld(true);
+      board = Math.max(board, swing(s.board, from[0]));
+      body = Math.max(body, swing(head, from[1]));
+    }
+    expect(board).toBeGreaterThan(0.13);
+    expect(body).toBeLessThan(board * 0.4);
+  });
+});
+
 describe("whatever comes in", () => {
   it("stays finite under any numbers at all, and through every change of mode", () => {
     const s = make({ bank: 0.5 });
