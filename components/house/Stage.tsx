@@ -25,6 +25,8 @@ import { isGameSlug } from "@/lib/clusters";
  *   data-wake="room:surf"       pointing at this link wakes that room
  *   data-enter="room:surf"      following this link flies in through it
  *   data-go="surf"              this one only goes to that section
+ *   data-follow                 a list that scrolls by itself (the memory hall
+ *                               on a phone): the item being read leads the camera
  */
 
 const START: Record<string, StopName> = { "/": "house", "/about": "about", "/memory-hall": "hall" };
@@ -203,8 +205,9 @@ function House({ path, leave }: { path: string; leave: (thing: Thing, href: stri
       if (queued) return;
       queued = requestAnimationFrame(() => {
         queued = 0;
-        if (house) sync(house, false);
-        else sync(null, false);
+        sync(house, false);
+        const list = document.querySelector<HTMLElement>("[data-follow]");
+        if (list && list.scrollHeight > list.clientHeight + 8) house?.wake(reading(list));
       });
     };
     const onMove = (e: PointerEvent) => {
@@ -237,7 +240,7 @@ function House({ path, leave }: { path: string; leave: (thing: Thing, href: stri
     const onShow = (e: PageTransitionEvent) => {
       if (e.persisted) house?.home();
     };
-    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("scroll", onScroll, { passive: true, capture: true });
     window.addEventListener("resize", onScroll);
     window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("click", onClick, true);
@@ -249,7 +252,7 @@ function House({ path, leave }: { path: string; leave: (thing: Thing, href: stri
     return () => {
       gone = true;
       cancelAnimationFrame(queued);
-      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("scroll", onScroll, { capture: true });
       window.removeEventListener("resize", onScroll);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("click", onClick, true);
@@ -296,6 +299,23 @@ function nameOf(thing: Thing): [string, string] | null {
     return t ? [t.title, t.tagline] : null;
   }
   return ROOM_NAMES[thing.name] ?? null;
+}
+
+/** The item of a list that is being read: a third of the way down. */
+function reading(list: HTMLElement): Thing | null {
+  const box = list.getBoundingClientRect();
+  const line = box.top + box.height * 0.34;
+  let best: HTMLElement | null = null;
+  let bestD = Infinity;
+  for (const a of list.querySelectorAll<HTMLElement>("[data-wake]")) {
+    const r = a.getBoundingClientRect();
+    const d = Math.abs(r.top + r.height / 2 - line);
+    if (d < bestD) {
+      bestD = d;
+      best = a;
+    }
+  }
+  return parse(best?.dataset.wake);
 }
 
 /** Read the page: which sections are in view, and how far between them. */

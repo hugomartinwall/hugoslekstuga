@@ -298,6 +298,7 @@ a {
   padding: 0 0.9rem;
   font-size: 1.02rem;
   font-weight: 600;
+  white-space: nowrap;
   text-decoration: none;
   text-shadow: 0 1px 12px rgb(5 9 22 / 0.95), 0 0 3px rgb(5 9 22 / 0.6);
 }
@@ -612,8 +613,7 @@ a {
     width: 100%;
   }
 
-  .about,
-  .hall {
+  .about {
     justify-content: flex-start;
     padding-top: 56svh;
   }
@@ -624,15 +624,37 @@ a {
     width: auto;
     background: linear-gradient(transparent, rgb(7 11 26 / 0.88) 24svh, rgb(7 11 26 / 0.96));
   }
+
+  /* the cellar stays in sight above, and the list goes by below it */
+  .hall {
+    height: 100svh;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .hall .caption {
+    position: absolute;
+    inset: 46svh 0 0;
+    width: auto;
+    padding: 1.4rem var(--edge) max(3rem, env(safe-area-inset-bottom));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-mask-image: linear-gradient(transparent, #000 1.6rem);
+    mask-image: linear-gradient(transparent, #000 1.6rem);
+  }
 }
 
-@media (max-width: 26rem) {
+@media (max-width: 27rem) {
+  .bar {
+    gap: 0;
+  }
+
   .bar .home {
-    font-size: 1.05rem;
+    font-size: 1rem;
   }
 
   .bar nav a {
-    padding: 0 0.6rem;
+    padding: 0 0.5rem;
     font-size: 0.98rem;
   }
 

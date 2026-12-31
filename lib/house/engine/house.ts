@@ -47,6 +47,8 @@ export type HouseOptions = {
 };
 
 const RAD = Math.PI / 180;
+/** How much closer the camera comes to an exhibit the list is at (a logarithm). */
+const STEP_UP = Math.log(0.66);
 /** How far up the name goes, metres. */
 const NAME_UP = 15;
 const OUTSIDE = ["shell", "leaves", "land", "spruce", "letters"] as const;
@@ -562,6 +564,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     const t = dwell(want.t);
     return (PLACES[want.a] === name ? 1 - t : 0) + (PLACES[want.b] === name ? t : 0);
   }
+  const ledTo = new THREE.Vector3();
   let dripFalls = 0; // where in its beat the drop lands
   let dripWas = 0;
 
@@ -577,11 +580,19 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     // follow the page closely while it scrolls, fly calmly between pages
     scrollRest += dt;
     hurry = Math.max(0, hurry - dt * 0.8);
-    const speed = mix(0.34, 1.15, smooth(0, 1, hurry));
+    // in the memory hall the list leads: step up to the thing it is at
+    const led = nudged?.kind === "exhibit" && inCellar() ? boxes.find((b) => b.slug === nudged!.name)?.box : undefined;
+    if (led) led.getCenter(ledTo);
+    const speed = led ? 0.42 : mix(0.34, 1.15, smooth(0, 1, hurry));
     for (const k of POSE_KEYS) {
       now[k].target = goal[k];
+      if (led) {
+        if (k === "x") now[k].target = mix(goal.x, ledTo.x, 0.86);
+        else if (k === "y") now[k].target = mix(goal.y, ledTo.y, 0.45);
+        else if (k === "far") now[k].target = goal.far + STEP_UP;
+      }
       now[k].speed = speed;
-      if (reduced) now[k].set(goal[k]);
+      if (reduced) now[k].set(now[k].target);
       else now[k].step(dt);
     }
 
@@ -605,7 +616,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     pitch.target = lean.y.x * 1.8 * inside + Math.abs(yaw.x) * 0.06;
     pitch.step(dt);
     const come = arrive.step(dt);
-    const az = now.az.x + yaw.x - lean.x.x * 3.4 * inside - come * 19;
+    const az = now.az.x + yaw.x - lean.x.x * 3.4 * inside - come * (width < height ? 8 : 19);
     if (dt > 0) {
       spin = (az - azWas) / dt;
       azWas = az;

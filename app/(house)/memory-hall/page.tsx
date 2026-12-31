@@ -38,7 +38,7 @@ export default function MemoryHall() {
       <Bar at="hall" />
       <main className="page">
         <section className="hall" data-stop="hall">
-          <div className="caption" data-caption="left">
+          <div className="caption" data-caption="left" data-follow>
             <h1 className="name">Memory hall</h1>
             <p>Everything from before the house was built. It all still works.</p>
             <h2>Games</h2>

@@ -1,4 +1,11 @@
-/** The evening behind the forest: blue hour, a last warm band, first stars. */
+/**
+ * The evening behind the forest: blue hour, a last warm band, first stars.
+ *
+ * A long lens sees only a few degrees of real sky, all of it horizon. So
+ * this is what a model-maker would hang up behind the house: a painted
+ * backdrop, a whole evening sky drawn into the part the lens can see
+ * (STRETCH times as steep as the real one).
+ */
 
 import * as THREE from "three";
 import type { SharedUniforms } from "./baked";
@@ -9,6 +16,8 @@ in vec3 position; out vec2 vNdc;
 void main(){ vNdc = position.xy; gl_Position = vec4(position.xy, 1., 1.); }
 `;
 
+const STRETCH = 4.2;
+
 const FRAG = /* glsl */ `${HEAD}
 in vec2 vNdc; layout(location = 0) out vec4 outColor;
 uniform mat4 uUnproject; uniform vec3 cameraPosition; uniform float uTime;
@@ -16,8 +25,8 @@ uniform vec3 uZenith, uMid, uHorizon, uGlow; uniform float uStars;
 ${NOISE}
 void main(){
   vec4 f = uUnproject * vec4(vNdc, 1., 1.); vec3 d = normalize(f.xyz / f.w - cameraPosition);
-  float e = asin(clamp(d.y, -1., 1.)) * 57.2958;             // degrees up
-  float az = atan(d.x, -d.z) * 57.2958;                      // 0 straight behind the house
+  float e = min(asin(clamp(d.y, -1., 1.)) * 57.2958 * ${STRETCH.toFixed(1)}, 88.);  // degrees up
+  float az = atan(d.x, -d.z) * 57.2958 * 1.8;                // 0 straight behind the house
   vec3 col = mix(uHorizon, uMid, smoothstep(-3., 11., e));
   col = mix(col, uZenith, smoothstep(8., 44., e));
   // the sun went down behind the hills, a little to the right
