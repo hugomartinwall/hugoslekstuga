@@ -533,7 +533,8 @@ html:not([data-live]) .lighting {
 }
 
 /* where the words stand beside the picture, the camera leaves them two fifths
-   of the window at the most (padsOf in Stage.tsx) */
+   of the window at the most (padsOf in Stage.tsx). In a window that is very
+   small, or looked at from very near, they need more than that. */
 .hold .caption {
   max-width: min(27rem, 42vw);
 }
@@ -644,7 +645,7 @@ html[data-live] .scene:not([data-here]) .caption {
 }
 
 .about .caption {
-  width: min(29rem, 42vw);
+  width: min(29rem, 100%, max(42vw, 18rem));
 }
 
 .about p {
@@ -656,7 +657,7 @@ html[data-live] .scene:not([data-here]) .caption {
 }
 
 .hall .caption {
-  width: min(33rem, 50vw);
+  width: min(33rem, 100%, max(50vw, 18rem));
 }
 
 .hall .over {
