@@ -168,15 +168,17 @@ export function createFigure(parts: Parts, opts: FigureOptions = {}): Figure {
   const hangers = createHangers(rig);
   const leash = new Leash(deck.top, deck.half);
   group.add(leash.mesh);
-  const surfing = createRide(rig, { group, ride, board, hangers, leash }, deck, { calm, bank: opts.bank ?? 0 });
+  const riding = (): ReturnType<typeof createRide> => createRide(rig, { group, ride, board, hangers, leash }, deck, { calm, bank: opts.bank ?? 0 });
+  let surfing = riding();
   let floor: Ground | null = null;
   const setGround = (g: Solid | Ground | null): void => {
     floor = !g ? null : isSolid(g) ? (x, y, z, drop, out) => g.floor(x, y, z, drop, out) : g;
   };
   setGround(opts.ground ?? null);
   const library = parts.moves instanceof ArrayBuffer ? unpackMoves(parts.moves) : (parts.moves ?? standing());
-  const walk = createWalk(rig, library, { calm, ground: () => floor, lift: () => kit?.lift ?? 0 });
-  const carry = createCarry(rig, walk, deck);
+  const walking = (): ReturnType<typeof createWalk> => createWalk(rig, library, { calm, ground: () => floor, lift: () => kit?.lift ?? 0 });
+  let walk = walking();
+  let carry = createCarry(rig, walk, deck);
 
   // ---- from the one to the other
   /** Everything but what swings by itself. */
@@ -373,6 +375,47 @@ export function createFigure(parts: Parts, opts: FigureOptions = {}): Figure {
     hangers.step(NONE, down, wind, h);
   }
 
+  /**
+   * Is every part of him somewhere? What moves him makes each frame from the
+   * one before, so a single number that is none, wherever it came from, would
+   * stay in him for good, and nobody sees a man who is nowhere. Then he is
+   * made afresh, all that remembers with him: a jolt, once.
+   */
+  function isSomewhere(): boolean {
+    let sum = 0;
+    for (const o of [ride, board]) sum += o.position.x + o.position.y + o.position.z + o.quaternion.x + o.quaternion.y + o.quaternion.z + o.quaternion.w;
+    for (let i = 0; i < Q.length; i++) sum += Q[i].x + Q[i].y + Q[i].z + Q[i].w + P[i].x + P[i].y + P[i].z;
+    return Number.isFinite(sum);
+  }
+  function afresh(): void {
+    Q.forEach((q, i) => {
+      q.identity();
+      P[i].copy(restP[i]);
+    });
+    for (const o of [ride, board]) {
+      o.position.set(0, 0, 0);
+      o.quaternion.identity();
+    }
+    hangers.reset();
+    leash.reset();
+    surfing = riding();
+    walk = walking();
+    carry = createCarry(rig, walk, deck);
+    velWas.set(0, 0, 0);
+    cross.left = shown.n = 0;
+    mode = null;
+  }
+  /** One frame of him, and once more from nothing if it came to nothing. */
+  function show(frame: () => void, dt: number): void {
+    frame();
+    if (!isSomewhere()) {
+      afresh();
+      frame();
+    }
+    rig.write();
+    remember(num(dt, 0, 0.1));
+  }
+
   /** The sea runs off him and off his board in half a minute. `land`: 1 when it lies round them, and not the sea: the light that comes back from below is another. */
   const dressed = (dt: number, wet: number, land: number): void => {
     kit?.update(wet, dt, land);
@@ -398,23 +441,20 @@ export function createFigure(parts: Parts, opts: FigureOptions = {}): Figure {
     body: skin,
     board: () => board,
     surf(dt, pose, time) {
-      surf(dt, pose, time);
-      rig.write();
-      remember(num(dt, 0, 0.1));
+      show(() => surf(dt, pose, time), dt);
     },
     update(dt, frame) {
-      const now = frame.mode === "foot" ? "foot" : "surf";
       if (frame.board && parts.boards) setBoard(frame.board.id);
-      if (now === "surf") {
-        placeRider(frame);
-        surf(dt, frame.rider.pose, frame.time);
-        dressed(num(dt, 0, 0.1), 1, 0);
-      } else {
-        walkOn(dt, frame);
+      if (frame.mode === "foot") {
+        show(() => walkOn(dt, frame), dt);
         dressed(num(dt, 0, 0.1), num(frame.man.pose.wet, 0, 1), /^(swim|under)$/.test(frame.man.pose.move) ? 0 : 1);
+      } else {
+        show(() => {
+          placeRider(frame);
+          surf(dt, frame.rider.pose, frame.time);
+        }, dt);
+        dressed(num(dt, 0, 0.1), 1, 0);
       }
-      rig.write();
-      remember(num(dt, 0, 0.1));
     },
     wear(look) {
       kit?.wear(look);

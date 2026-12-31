@@ -122,6 +122,8 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
   let askedHands = "";
   let missing = 0;
   let asking = false;
+  /** It is on the thumb's key, and nothing else speaks of it. */
+  let quiet = false;
 
   function prompt(s: HudState, day: number, dt: number): void {
     const p = s.prompt;
@@ -129,26 +131,30 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
     if (p) {
       const words = promptWords(p, s.ware, day);
       missing = 0;
-      if (words.line !== asked || hands !== askedHands) {
-        const first = !asking || hands !== askedHands;
+      const hush = !!p.quiet;
+      if (words.line !== asked || hands !== askedHands || hush !== quiet) {
+        const first = !asking || quiet || hands !== askedHands;
+        quiet = hush;
         asked = words.line;
         askedHands = hands;
-        // It comes in as the first of them and changes in place after that: nothing flickers while he walks along a row of boards.
-        ask.innerHTML = `<span>${spell(`${keyFor("act", hands)} ${words.line}`, hands === "pad")}</span>`;
-        // What a sign says is read where its key stands, and the key steps back for as long (dyning.css).
-        ask.toggleAttribute("data-read", p.key === "read");
-        if (first) hooks.tell(`${hands === "keys" ? "E" : hands === "pad" ? "X" : "The key"}: ${words.line}.`);
+        if (!quiet) {
+          // It comes in as the first of them and changes in place after that: nothing flickers while he walks along a row of boards.
+          ask.innerHTML = `<span>${spell(`${keyFor("act", hands)} ${words.line}`, hands === "pad")}</span>`;
+          // What a sign says is read where its key stands, and the key steps back for as long (dyning.css).
+          ask.toggleAttribute("data-read", p.key === "read");
+          if (first) hooks.tell(`${hands === "keys" ? "E" : hands === "pad" ? "X" : "The key"}: ${words.line}.`);
+        }
         hooks.act(words.short);
       }
       asking = true;
     } else if (asking) {
       missing += dt;
       if (missing < BLINK) return;
-      asking = false;
+      asking = quiet = false;
       asked = "";
       hooks.act(null);
     }
-    light(ask, asking && hands !== "touch");
+    light(ask, asking && !quiet && hands !== "touch");
   }
 
   // ---------------------------------------------------------------- the tag on a thing in the shop
@@ -490,7 +496,7 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
       holder.toggleAttribute("data-line", lineFor > 0);
     },
     get asks() {
-      return asking && hooks.hands() !== "touch";
+      return asking && !quiet && hooks.hands() !== "touch";
     },
     get post() {
       return beside !== null;

@@ -27,7 +27,7 @@ export type Spray = {
   update(frame: Frame): void;
   /**
    * One moment of spray at a place.
-   *   splash  the board comes down: size 0..1, how hard; dir its velocity, m/s
+   *   splash  the board comes down, or a foot, a hand, all of him: size 0..1, how hard; dir its velocity, m/s
    *   lip     the lip comes down on someone: size the wave's height, m
    *   fall    someone goes under: size the wave's height, m
    *   float   a glass float is picked up: size 0..1
@@ -65,6 +65,8 @@ const BUBBLES = 8;
 /** What pours off the edge of a lip: strands of it, and heavy drops. One stands right under them. Their pictures are the last on the sheet, from after `LIP`. */
 const STRAND = 9;
 const BEAD = 10;
+/** Air in the sea again, but so fine that it is only a paleness in the water. */
+const FIZZ = 11;
 const LIP = 15;
 
 type Kind = {
@@ -102,9 +104,10 @@ const KINDS: readonly Kind[] = [
   { drag: 0.4, fall: 0.9, wind: 0.5, stir: 1, streak: 0, longest: 0, rise: 0.06, erode: 0.62, body: 1, swell: 0.8, look: 0.32, cells: [0, 1, 2] },
   { drag: 0.3, fall: 0.03, wind: 1, stir: 2.4, streak: 0.15, longest: 3.2, rise: 0.1, erode: 0.3, body: 0.15, swell: 2.2, look: 0.15, cells: [13, 14, 4, 15] },
   { drag: 0.4, fall: 1, wind: 0.3, stir: 0.6, streak: 0.06, longest: 1.5, rise: 0.04, erode: 0.7, body: 0.7, swell: 1.3, look: 0.26, cells: [11, 12] },
-  { drag: 2.4, fall: -0.06, wind: 0, stir: 6, streak: 0, longest: 0, rise: 0.05, erode: 0.7, body: 1, swell: 1.5, look: 1e9, cells: [0, 1, 2] },
+  { drag: 2.4, fall: -0.06, wind: 0, stir: 6, streak: 0, longest: 0, rise: 0.05, erode: 0.7, body: 1, swell: 1.5, look: 0.16, cells: [0, 1, 2] },
   { drag: 0.4, fall: 1, wind: 0.3, stir: 0.6, streak: 0.05, longest: 0.9, rise: 0.04, erode: 0.72, body: 0.7, swell: 1.3, look: 0.26, cells: [16, 17] },
   { drag: 0.3, fall: 1, wind: 0.3, stir: 0.4, streak: 0.05, longest: 2.2, rise: 0.02, erode: 0.7, body: 0.4, swell: 1.7, look: 0.26, cells: [18, 19] },
+  { drag: 2.4, fall: -0.04, wind: 0, stir: 6, streak: 0, longest: 0, rise: 0.08, erode: 0.2, body: 0.15, swell: 1.2, look: 0.16, cells: [3, 4, 5] },
 ];
 
 // ---------------------------------------------------------------- the pictures
@@ -573,7 +576,7 @@ const BODIES = Array.from({ length: COLS * ROWS }, (_, q) => KINDS.find((k) => k
 const VERTEX = /* glsl */ `
 attribute vec4 iPos;   // middle, half size
 attribute vec4 iAxis;  // drawn out along this, m; w the turn of a round one, or the side a long one shows
-attribute vec4 iLook;  // how much, how far eaten away, how much sun reaches it, picture and (behind the point) how open to the sky
+attribute vec4 iLook;  // how much, how far eaten away, how much sun reaches it (and twice the quarter metres of wave it shines through), picture and (behind the point) how open to the sky
 attribute vec4 iMore;  // the water next to it: how far off, m, and two parts of the way its surface faces; night glow, below zero where that surface faces down
 uniform vec4 uHim;      // the middle of the rider, and how far what flies before him gives way
 uniform vec3 uLie;      // from his feet to his head, 1 long
@@ -593,6 +596,8 @@ void main() {
   vec2 c = position.xy;
   float r = iPos.w;
   bool sunk = iMore.x > 500.0;
+  float hill = floor(iLook.z * 0.5);
+  float sunned = iLook.z - 2.0 * hill;
   float cell = floor(iLook.w);
   float open = (iLook.w - cell) / 0.99;
   float body = BODY[int(cell + 0.5)];
@@ -634,14 +639,20 @@ void main() {
   float clear = smoothstep(0.9 + 0.8 * r, mix(4.0 + 5.0 * r, 2.2 + 3.4 * r, body), away);
   // But whoever stands under a lip has its edge pouring down right before him, and that is what he came for.
   if (cell > ${LIP}.5) clear = smoothstep(0.5 + 0.5 * r, 1.2 + 2.4 * r, away);
+  // And under a wave it is white right up to the eye.
+  if (sunk) clear = smoothstep(0.3 + 0.5 * r, 1.0 + 1.6 * r, away);
 
   vUv.xy = (vec2(mod(cell, ${COLS}.0), floor(cell / ${COLS}.0)) + c * 0.5 + 0.5) / vec2(${COLS}.0, ${ROWS}.0);
   vMix = vec4(iLook.x * clear, iLook.y, body, open);
   // The last hundredths of it nobody sees, and they cost as much as the rest: large, faint and dozens deep.
   vMix.x *= smoothstep(0.008, 0.045, vMix.x);
   // How far this corner stands off the water, which is a slope, a wall or a roof as often as not: it melts into it, lumps late and haze early, before it is there: the sea has ripples nobody measured.
+  // The air in the sea melts into it from the other side, or the wall of the wave would cut it off with a straight edge.
   vec3 N = vec3(iMore.y, sqrt(max(0.0, 1.0 - dot(iMore.yz, iMore.yz))) * (iMore.w < 0.0 ? -1.0 : 1.0), iMore.z);
-  vDry.x = (iMore.x + dot(N, world - iPos.xyz)) / (0.1 + r * mix(0.8, 0.3, body));
+  float out1 = dot(N, world - iPos.xyz);
+  vDry.x = sunk ? (iMore.x - 1000.0 - out1) / (0.1 + r * 0.8) : (iMore.x + out1) / (0.1 + r * mix(0.8, 0.3, body));
+  // And it frays there. Only fading, it would be a cloth hung up by its edge.
+  if (sunk) vMix.y = max(vMix.y, 1.0 - clamp(vDry.x, 0.0, 1.0));
   vDry.y = (iMore.w < 0.0 ? -1.0 - iMore.w : iMore.w) * uNight;
   // None of it is seen through water. With the eye half in, that is what lies below the line on the glass.
   // And the other way round for the air that has been beaten into the sea.
@@ -664,8 +675,8 @@ void main() {
   float ahead = 0.25 * (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5);
   // As on the foam (water.ts): an evening gilds what the light comes through. What it only falls on stays white, or it is dust.
   // The moon keeps its blue.
-  vSun = mix(uSun, vec3(dot(uSun, vec3(0.3, 0.5, 0.2))) * vec3(1.0, 0.985, 0.95), 0.6 - 0.6 * uNight) * iLook.z;
-  vHaze = uSun * iLook.z * min(ahead, 2.6);
+  vSun = mix(uSun, vec3(dot(uSun, vec3(0.3, 0.5, 0.2))) * vec3(1.0, 0.985, 0.95), 0.6 - 0.6 * uNight) * sunned;
+  vHaze = uSun * sunned * min(ahead, 2.6);
   vec3 sky = dySky(vec3(0.0, 1.0, 0.0), 1.0);
   vec3 rim = dySky(normalize(vec3(-V.x, 0.12, -V.z)), 1.0) * 0.5 + dySky(normalize(vec3(V.x, 0.12, V.z)), 1.0) * 0.5;
   // It is the same white as the foam it came from (water.ts): white to an eye that has got used to the blue, and a little blue itself under a high sun.
@@ -676,11 +687,15 @@ void main() {
   vHigh = mix(rim, sky, 0.5);
   // From below haze is lit by the sea, which has taken the red out; white water mostly by more white water.
   vLow = mix(rim, sky, 0.4) * mix(vec3(0.42, 0.64, 0.68), vec3(0.7, 0.8, 0.84), body);
+  // In the shade of a wave with the sun behind it: what comes through the water, as on the foam there (water.ts).
+  vec3 green = uSun * exp(vec3(-0.108, -0.021, -0.0145) * hill) * vec3(0.62, 1.0, 0.86) * 0.25;
+  vHigh += green;
+  vLow += green;
 
   if (sunk) {
     // White that has the whole sea between it and the day.
     vec3 day = (uSun * 0.45 + sky) * vec3(0.8, 1.05, 1.08);
-    vSun = day * 0.6 * iLook.z;
+    vSun = day * 0.6 * sunned;
     vHaze = vec3(0.0);
     vHigh = day;
     vLow = day * 0.4;
@@ -712,7 +727,7 @@ void main() {
   float e = vMix.y * 0.9;
   // There may be dozens of these before him, and what each of them leaves adds up: near him it has to be next to nothing.
   // What is thin goes first, so that the gap has the edge of torn water and not of a hole punched in it.
-  float show = 1.0 - vDry.w * smoothstep(1.15, 0.2, dot(vUv.zw, vUv.zw) + 0.55 * t.a - 0.2);
+  float show = 1.0 - vDry.w * (1.0 - smoothstep(0.2, 1.15, dot(vUv.zw, vUv.zw) + 0.55 * t.a - 0.2));
   float a = clamp((t.a - e) / (0.16 + 0.55 * (1.0 - e)), 0.0, 1.0) * vMix.x * smoothstep(0.12 - 0.12 * vMix.z, 1.0, vDry.x) * smoothstep(-0.01, 0.02, vDry.z) * show * show;
   if (a < 0.004) discard;
   vec3 n = vec3(t.rg * 2.0 - 1.0, 0.0);
@@ -752,8 +767,9 @@ const FAR = 105;
 const FLOATS = 16;
 /** The air is stirred by this many different eddies. */
 const EDDIES = 64;
-/** The distance to the water of what is in it, m: it needs no look at it, and by this the shader knows it. */
-const SUNK = 999;
+/** Added to how deep it is, m, for what is in the water and not over it: by this the shader knows it. */
+const SUNK = 1000;
+const inWater = (k: number): boolean => k === BUBBLES || k === FIZZ;
 /** Off his board he is told by his feet, standing or swimming: the middle of him is so far over them, m. */
 const CHEST = 1.1;
 
@@ -788,8 +804,10 @@ type Stretch = {
   H: number;
   K: number;
   W: number;
-  /** Sprite size for this distance, the most a picture of drops may measure, m. */
+  /** Sprite size for this distance: of water, and of what hangs in the air, and how much there is to one of those; the most a picture of drops may measure, m. */
   big: number;
+  fog: number;
+  faint: number;
   grain: number;
   /** Clumps, small and large, 0..1: the sea never bursts evenly along a line. */
   lump: number;
@@ -798,13 +816,15 @@ type Stretch = {
   sparse: number;
   /** How high it is thrown where it lands, in H. */
   tall: number;
+  /** The share of jets in what leaps off the front: single drops are lost sooner with distance. */
+  jets: number;
   /** The chance of a breath from the tube, per s. */
   gasp: number;
   /** Sprites a second. */
   rate: Float64Array;
 };
 const makeStretch = (): Stretch => ({
-  a: 0, b: 0, nx: 0, nz: 0, c: 0, k: 0, in: 0, mid: 0, out: 0, B: 0, H: 0, K: 0, W: 0, big: 1, grain: 1, lump: 0, lumpy: 0, sparse: 0, tall: 0, gasp: 0, rate: new Float64Array(RATES),
+  a: 0, b: 0, nx: 0, nz: 0, c: 0, k: 0, in: 0, mid: 0, out: 0, B: 0, H: 0, K: 0, W: 0, big: 1, fog: 1, faint: 1, grain: 1, lump: 0, lumpy: 0, sparse: 0, tall: 0, jets: 0.4, gasp: 0, rate: new Float64Array(RATES),
 });
 
 /** Seconds between the breaths of one tube, about. */
@@ -834,6 +854,8 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
   const soon = f();
   /** The sun and the climbing air it is on its way to: neither jumps from one look to the next. */
   const shade = f(), loft = f();
+  /** Metres of wave the sun has come through to get here, and what that is on its way to. */
+  const wave = f(), hill = f();
   const open = f(), glow = f();
   /** Which way a long one lies that does not lie along its flight, and how many times its size longer it is. */
   const lieX = f(), lieZ = f();
@@ -930,6 +952,7 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
     nY[i] = 1;
     lieX[i] = lieZ[i] = 0;
     sun[i] = shade[i] = 1;
+    wave[i] = hill[i] = DARK;
     next[i] = q.look * (0.4 + 0.6 * roll());
     soon[i] = q.look;
     open[i] = 1;
@@ -944,29 +967,48 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
     return i;
   };
 
+  /** So much wave, m, that no light comes through it. */
+  const DARK = 99;
+  /** What `sunAt` found besides: metres of wave the light has come through to a place in its shade. */
+  let through = DARK;
   /**
-   * How much of the sun clears the wave on its way to a point. A big wave
-   * between you and a low sun is a hill: the foot of the burst is in its
-   * shadow and only what flies higher than the lip lights up.
+   * How much of the sun clears the wave on its way to a place, `ahead` of the
+   * crest and `y` high. A big wave between you and a low sun is a hill: the
+   * foot of the burst is in its shadow, and only what flies higher than the
+   * lip lights up. It is the shadow that lies on the water there (water.ts),
+   * and so is the green light that comes through: spray on such a wave would
+   * lie on its own foam like dust without it.
    */
   const sunAt = (y: number, ahead: number, H: number, B: number, nx: number, nz: number): number => {
     const s = air.uSunDir.value;
     const along = s.x * nx + s.z * nz;
-    const crest = (B > 1.7 ? 0.62 : 0.8) * H;
-    const from = ahead - 0.4 * H;
-    // Only if the sun is on the other side of the crest from here.
-    if (from * along >= 0 || Math.abs(along) < 0.02) return 1;
-    const ray = y + (Math.abs(from) * s.y) / Math.abs(along);
-    // Not as dark as it is: the foam it stands on is lit from all around, and next to it these would be grey balls.
-    return 0.68 + 0.32 * smooth01(crest - 0.25 * H - 0.1, crest + 0.2 * H + 0.1, ray);
+    through = DARK;
+    // Only if the sun is on the other side of the crest.
+    if (along >= -0.02 || H < 0.4 || B < -0.97) return 1;
+    const x = ahead / H;
+    const front = 0.12 + 0.88 * smooth01(-0.35, 1.3, B);
+    const tall = 0.78 - 0.22 * smooth01(0.4, 3, B);
+    const clear = y / H + ((x - front) * s.y) / Math.max(-along, 0.04) - tall;
+    const before = smooth01(0, 0.3, x - front * (0.4 + 0.6 * smooth01(2.2, 3, B))) * smooth01(-0.95, -0.3, B);
+    const shaded = before * (1 - smooth01(-0.1, 0.12 + 0.05 * Math.max(0, x), clear));
+    const glows = shaded * smooth01(-0.98, -0.45, B) * (1 - 0.85 * smooth01(2.2, 3.2, B));
+    if (glows > 0.01) {
+      const back = Math.max(tall + 0.02 - y / H + 0.31 * (x - 0.12 - 0.3 * smooth01(-0.2, 0.7, B)), 0.02) / (Math.max(s.y, 0.02) - 0.31 * along);
+      // What is only half in the shade gets half of that light: as if there were more wave before it.
+      through = Math.min(DARK, back * H - Math.log(glows) / 0.084);
+    }
+    // It is never as dark there as the water: what flies has the sky all round it. And white water that boils is lit
+    // from all sides, so that in its midst these would be grey balls.
+    return 1 - shaded * (0.56 - 0.24 * smooth01(0.6, 1.6, B));
   };
 
   /** The water that rests at one place: where it is, which way it faces, how fast it goes and how fast its surface comes. What leaves it together shares this. */
-  const bed = { x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, u: 0, v: 0, w: 0, comes: 0, sun: 1 };
+  const bed = { x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, u: 0, v: 0, w: 0, comes: 0, sun: 1, through: DARK };
   const feel = (a: number, b: number, t: number): void => {
     const p = sea.at(a, b, t, w1);
     const { x, y, z, nx, nz, c } = p;
-    bed.sun = sunAt(y, p.s, p.H, p.B, nx, nz);
+    bed.sun = sunAt(y, p.s + (x - a) * nx + (z - b) * nz, p.H, p.B, nx, nz);
+    bed.through = through;
     // Which way it faces: from the water next to it, further along the way the wave runs. The air is on the left, on a wall and under a roof as well.
     const h = 0.04 * p.W + 0.04;
     let q = sea.at(a + nx * h, b + nz * h, t, w1);
@@ -1001,6 +1043,7 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
     nZ[i] = bed.nz;
     comes[i] = bed.comes;
     sun[i] = shade[i] = bed.sun;
+    wave[i] = hill[i] = bed.through;
     if (KINDS[kind[i]].fall < 0.5) next[i] = 0;
   };
 
@@ -1068,8 +1111,10 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
     const w = sea.at(x, z, t, w1);
     const { nx, nz, s, c, B, H } = w;
     const light = KINDS[kind[i]].fall < 0.5;
+    const wet = inWater(kind[i]);
     let far: number;
-    if (light && w.K > 0.25 && B > -0.1 && B < 3.2 && s > 0.05 * H && s < 2.1 * H && y < 1.2 * H) far = outline(i, x, y, z, x - nx * s, z - nz * s, nx, nz, w.W, c, t);
+    // What is inside the wave sees its back as well.
+    if (light && w.K > 0.25 && B > -0.1 && B < 3.2 && s > (wet ? -w.W : 0.05 * H) && s < 2.1 * H && y < 1.2 * H) far = outline(i, x, y, z, x - nx * s, z - nz * s, nx, nz, w.W, c, t);
     else if (B > -0.95 && Math.abs(s) < 3.2 * H && y - w.y < 3 + 4 * size[i] + 0.5 * H) {
       // Near a wave it takes two looks. Water is named by where it rests, and here it has been carried
       // off: ask as well for the water that has come here instead. Between the two lies the slope.
@@ -1108,8 +1153,11 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
       nX[i] = nZ[i] = comes[i] = 0;
       nY[i] = 1;
     }
-    loft[i] = climb(s, far, H, B, c, nx, nz);
-    shade[i] = sunAt(y, s, H, B, nx, nz);
+    // For what is in there it had better be too near than too far: a wall it is said to be clear of cuts it off.
+    if (wet) far += 0.025 * H;
+    loft[i] = wet ? 0 : climb(s, far, H, B, c, nx, nz);
+    shade[i] = wet ? 1 : sunAt(y, s, H, B, nx, nz);
+    hill[i] = wet ? DARK : through;
     // Right before a standing wave there is more to see.
     const wall = light && B > -0.6 && B < 2.8 && s > -0.1 * H && s < 1.6 * H && far < 2 * size[i] + 0.15 * H;
     soon[i] = wall ? Math.min(0.15, KINDS[kind[i]].look) : KINDS[kind[i]].look;
@@ -1119,6 +1167,7 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
   const lookAt = (i: number, t: number): void => {
     off[i] = look(i, px[i], py[i], pz[i], t);
     sun[i] = shade[i];
+    wave[i] = hill[i];
     lift[i] = loft[i];
     if (soon[i] < KINDS[kind[i]].look) next[i] = 0;
   };
@@ -1173,17 +1222,23 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
     s.H = H;
     s.K = K;
     s.W = w.W;
-    // Bigger and fewer with distance, smaller and more close by.
-    const lod = Math.max(Math.min(1, Math.max(0.58, far / 5)), far * 0.085);
-    s.big = Math.min(lod, 3.4) * tier.big;
+    // Bigger and fewer with distance, smaller and more close by. From the beach one looks at a wave from fifty times its
+    // height, and lumps as high as the wave itself would be cotton wool there, and mist a fire.
+    const lod = Math.max(Math.min(1, Math.max(0.58, far / 5)), 0.23 * far ** 0.6);
+    s.big = Math.min(lod, 3.2) * tier.big;
+    s.fog = Math.min(lod, Math.sqrt(lod)) * tier.big;
+    // Of mist there are then more pieces and fainter ones, or each of them would be a ghost over dark water.
+    const airy = Math.max(1, lod);
+    s.faint = 1 / Math.sqrt(airy);
     // A picture of drops is drawn no bigger than a few of its drops may look.
     s.grain = 0.12 + 0.055 * away;
     let many = (tier.many * (1 - smooth01(FAR * 0.7, FAR, far))) / (lod * lod);
     if (ex * gaze[0] + ez * gaze[2] < -0.25 * away && away > H * 2) many *= 0.4;
     // Sprites a second, per H x H of sea run over.
     const per = ((dx * c) / (H * H)) * many;
-    // Single drops are not seen from far away.
+    // Single drops are not seen from far away; a jet of them is.
     const fine = per * (1 - smooth01(14, 28, far));
+    const spiky = per * (1 - smooth01(50, 95, far));
     const lump = 0.5 + 0.5 * noise(s.a / (0.62 * H) + k * 7.3, s.b / (0.62 * H) - k * 3.1);
     const lumpy = 0.5 + 0.5 * noise(s.a / (1.7 * H) - k * 2.7, s.b / (1.7 * H) + k * 5.9);
     s.lump = lump;
@@ -1212,12 +1267,14 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
     if (fall > 0.01) {
       const blow = smooth01(1.85, 2.15, B) * (1 - smooth01(2.45, 2.9, B));
       s.tall = ((0.5 + 0.95 * lump * lump + 0.4 * lumpy) * smooth01(0.68, 0.98, B) + blow * (0.2 + 0.8 * lumpy)) * (0.92 + 0.42 * smooth01(4, 12, H));
-      const land = fall * (1 - 0.35 * smooth01(1.2, 1.6, B)) * (0.4 + 1.2 * lump);
+      const lands = fall * (1 - 0.35 * smooth01(1.2, 1.6, B));
+      const land = lands * (0.4 + 1.2 * lump);
       const heavy = smooth01(0.9, 1.14, B);
       rate[HEAPS] = per * (2 + 52 * heavy) * land;
-      rate[FINGERS] = fine * (56 - 20 * heavy) * land;
+      rate[FINGERS] = spiky * (56 - 20 * heavy) * land;
       rate[SHOT] = fine * (44 - 18 * heavy) * land;
-      rate[CLOUD] = per * (6 + 6 * heavy) * land;
+      // The mist of all that hangs along the whole of it: a puff by itself is the smoke of a gun.
+      rate[CLOUD] = per * (6 + 6 * heavy) * lands * (0.7 + 0.5 * lumpy) * airy;
     }
 
     // 4. The front of the white water, and the crumbling crest of a soft one.
@@ -1226,8 +1283,9 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
     if (bore > 0.01) {
       const small = 1 - smooth01(1.2, 3, H);
       rate[ROLLS] = per * (84 - 20 * small) * bore;
-      rate[LEAPS] = fine * (16 + 26 * small) * bore;
-      rate[STEAM] = per * 8 * bore * smooth01(1, 3.5, H);
+      rate[LEAPS] = (0.4 * spiky + 0.6 * fine) * (16 + 26 * small) * bore;
+      s.jets = (0.4 * spiky) / (0.4 * spiky + 0.6 * fine + 1e-9);
+      rate[STEAM] = per * 8 * bore * smooth01(1, 3.5, H) * airy;
     }
 
     // 5. Where the tube falls in the air has to go somewhere: once in a while it all goes at once.
@@ -1296,6 +1354,7 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
         const ahead = (px[i] - on.a) * nx + (pz[i] - on.b) * nz - (nowT - on.mid) * c;
         off[i] = Math.max(0.02 * H, py[i] - hit[1]);
         sun[i] = shade[i] = sunAt(py[i], ahead, H, B, nx, nz);
+        wave[i] = hill[i] = through;
         lift[i] = loft[i] = climb(ahead, off[i], H, B, c, nx, nz);
       }
     }
@@ -1312,11 +1371,11 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
    * the wave's own burst here.
    */
   const throwUp = (what: number, count: number, ago: number, secs0: number, half: number, alpha: number, low: number, high: number, reach: number): void => {
-    const { H, c, nx, nz, big, grain } = on;
+    const { H, c, nx, nz, big, fog, grain } = on;
     const T = Math.sqrt(H / G);
     for (let q = some(count); q > 0; q--) {
       const k = Math.sqrt(roll());
-      const up = Math.sqrt(2 * G * H * on.tall * (low + (high - low) * k));
+      const up = Math.sqrt(2 * G * H * (what === MIST ? 0.3 + 0.6 * on.tall : on.tall) * (low + (high - low) * k));
       let secs = secs0 * T * (0.75 + 0.5 * roll());
       if (what === SPIKE) secs = Math.min(secs, sheetLife(up));
       const edge = roll() < 0.5;
@@ -1326,8 +1385,9 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
       const ahead = c * (0.98 + reach * roll());
       const aside = ((on.lumpy - 0.5) * 0.5 + (roll() - 0.5) * 0.4) * up;
       // The big lumps stay low; what flies high is what is small.
-      const r = half * H * (0.65 + 0.7 * roll()) * (what === MIST ? 1 : 1.3 - 0.65 * k) * big;
-      const i = born(spawn(what, hit[0] + nx * out, hit[1], hit[2] + nz * out, nx * ahead - nz * aside, up, nz * ahead + nx * aside, secs, what === DROP ? Math.min(grain, r) : what === SPIKE ? Math.min(grain * 1.6, r) : r, alpha, c * nx, c * nz, room), 0, 1);
+      const r = half * H * (0.65 + 0.7 * roll()) * (what === MIST ? fog : (1.3 - 0.65 * k) * big);
+      // What hangs there is torn by the wind before it has got anywhere: half of it is in shreds.
+      const i = born(spawn(what === MIST && roll() < 0.5 ? VEIL : what, hit[0] + nx * out, hit[1], hit[2] + nz * out, nx * ahead - nz * aside, up, nz * ahead + nx * aside, secs, what === DROP ? Math.min(grain, r) : what === SPIKE ? Math.min(grain * 1.6, r) : r, alpha, c * nx, c * nz, room), what === MIST ? 0.04 : 0, 1);
       // The foot of it stands in the shade of the rest; what stands before it does not.
       if (i >= 0) open[i] = edge ? 0.78 + 0.22 * k : 0.9 + 0.1 * k;
     }
@@ -1341,7 +1401,7 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
 
   /** What one stretch of crest throws in `dt` seconds. `ago`: this is being made up for that long ago, so leave out what has come and gone. */
   const throwFrom = (s: Stretch, t: number, dt: number, share: number, ago: number): void => {
-    const { rate, H, B, c, nx, nz, lump, big, grain, sparse } = s;
+    const { rate, H, B, c, nx, nz, lump, big, fog, faint, grain, sparse } = s;
     on = s;
     nowT = t;
     nowDt = dt;
@@ -1359,7 +1419,7 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
       if (secs < ago || !place(s, t, dt, -0.02 - 0.16 * roll() * roll(), true)) continue;
       const up = V * (0.18 + 0.66 * roll() * (0.3 + lump));
       born(spawn(VEIL, hit[0], hit[1] + 0.015 * H, hit[2], run[0] * 0.75 + (roll() - 0.5) * 0.14 * V, Math.max(run[1], -0.1 * V) * 0.7 + up, run[2] * 0.75 + (roll() - 0.5) * 0.14 * V,
-        secs, H * (0.06 + 0.08 * roll()) * big, 0.45 + 0.45 * roll(), cn, cm, room), 0.08, 1);
+        secs, H * (0.06 + 0.08 * roll()) * fog, 0.45 + 0.45 * roll(), cn, cm, room), 0.08, 1);
     }
     for (let q = some(x * rate[SMOKE]); q > 0; q--) {
       const secs = T * (1.3 + 1.5 * roll());
@@ -1368,10 +1428,10 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
       const up = V * (0.26 + 0.86 * rise * rise * (0.4 + lump));
       if (roll() < 0.72 + 0.28 * sparse) {
         // Where there is little of it, it is thin sheets: seen from above, single puffs are dabs of white paint.
-        born(spawn(VEIL, hit[0], hit[1] + 0.02 * H, hit[2], cn * 0.85, up * 0.8, cm * 0.85, secs, H * (0.09 + 0.1 * roll()) * big, 0.8 * (1.1 - 0.5 * rise) * (1 - 0.35 * sparse), cn, cm, room), 0.05, 1);
+        born(spawn(VEIL, hit[0], hit[1] + 0.02 * H, hit[2], cn * 0.85, up * 0.8, cm * 0.85, secs, H * (0.09 + 0.1 * roll()) * fog, 0.8 * (1.1 - 0.75 * rise) * (1 - 0.35 * sparse), cn, cm, room), 0.05, 1);
         continue;
       }
-      const i = born(spawn(MIST, hit[0], hit[1] + 0.02 * H, hit[2], cn * 0.85, up, cm * 0.85, secs, H * (0.05 + 0.08 * roll()) * big * (1 + 0.8 * sparse), 0.72 * (1.15 - 0.6 * rise) * (1 - 0.65 * sparse), cn, cm, room), 0.05, 1);
+      const i = born(spawn(MIST, hit[0], hit[1] + 0.02 * H, hit[2], cn * 0.85, up, cm * 0.85, secs, H * (0.05 + 0.08 * roll()) * fog * (1 + 0.8 * sparse), 0.72 * (1.15 - 0.6 * rise) * (1 - 0.65 * sparse), cn, cm, room), 0.05, 1);
       if (i < 0) continue;
       // A veil hangs along the whole crest: each piece of it is longer that way, so they join up.
       const way = roll() < 0.5 ? 1.4 : -1.4;
@@ -1396,7 +1456,7 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
     throwUp(PUFF, x * rate[HEAPS], ago, 1.7, 0.13, 0.95, 0.06, 0.62, 0.22);
     throwUp(SPIKE, x * rate[FINGERS], ago, 1.7, 0.13, 0.95, 0.25, 0.9, 0.5);
     throwUp(DROP, x * rate[SHOT], ago, 2.3, 0.1, 0.9, 0.4, 1.05, 0.6);
-    throwUp(MIST, x * rate[CLOUD], ago, 4, 0.29, 0.36, 0.25, 0.8, 0.2);
+    throwUp(MIST, x * rate[CLOUD], ago, 2.9, 0.22, 0.42 * faint, 0.2, 0.75, 0.2);
 
     for (let q = some(x * rate[ROLLS]); q > 0; q--) {
       const secs = T * (0.6 + 0.8 * roll());
@@ -1415,7 +1475,7 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
     }
     for (let q = some(x * rate[LEAPS]); q > 0; q--) {
       const up = V * (0.25 + 0.55 * roll() * (0.4 + lump));
-      const what = roll() < 0.4 ? SPIKE : DROP;
+      const what = roll() < s.jets ? SPIKE : DROP;
       const secs = what === SPIKE ? sheetLife(up) : T * (0.9 + 0.8 * roll());
       if (secs < ago || !place(s, t, dt, front(B), false) || foam < 0.3) continue;
       const ahead = c * (0.95 + 0.4 * roll());
@@ -1423,9 +1483,9 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
     }
     for (let q = some(x * rate[STEAM]); q > 0; q--) {
       // A breath over the white water, and no bank of fog: from land the next wave is seen through it.
-      const secs = T * (2 + 2 * roll());
+      const secs = T * (1.5 + 1.5 * roll());
       if (secs < ago || !place(s, t, dt, -0.4 + 2 * roll(), false)) continue;
-      born(spawn(MIST, hit[0], hit[1], hit[2], cn * 0.8, V * (0.15 + 0.35 * roll()), cm * 0.8, secs, H * (0.17 + 0.14 * roll()) * big, 0.2, cn, cm, room), 0, 1);
+      born(spawn(roll() < 0.5 ? VEIL : MIST, hit[0], hit[1], hit[2], cn * 0.8, V * (0.08 + 0.24 * roll()), cm * 0.8, secs, H * (0.11 + 0.1 * roll()) * fog, 0.27 * faint, cn, cm, room), 0.04, 1);
     }
     if (ago === 0 && s.gasp > 0 && roll() < s.gasp * dt) breathe(s.a + nx * (t - s.mid) * c, s.b + nz * (t - s.mid) * c, 0, t);
   };
@@ -1660,28 +1720,73 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
     return 0.76 + 0.34 * lit * Math.max(-1, Math.min(1, seen * 2.5));
   };
 
-  /** One cloud of it, so far from a place, in water this wild (m/s). */
-  const bubble = (x: number, y: number, z: number, away: number, wild: number, half: number): void => {
+  /** The water he is in, m/s along the sea: the air in it goes with that. */
+  let carryX = 0;
+  let carryZ = 0;
+  /**
+   * One cloud of it, so far from a place, in water this wild (m/s). `loose`,
+   * 0..1: how little of it there is. A white-out is clouds that have run into
+   * one; a cloud by itself would be a ball of wool, so where there is little
+   * of it, it is strings of single bubbles in a haze of small ones.
+   */
+  const bubble = (x: number, y: number, z: number, away: number, wild: number, half: number, loose: number): void => {
     const a = roll() * 6.283;
     const v = roll() * 2 - 1;
     const h = Math.sqrt(1 - v * v);
     const cx = Math.cos(a) * h;
     const cz = Math.sin(a) * h;
+    // Clouds of it; and single ones, on their way up. It holds together only in the thick of it, right round him: what is torn off that is haze.
+    const single = roll() < 0.45 + 0.25 * loose;
+    const fine = !single && roll() < Math.max(3 * loose, 1.5 * smooth01(1.2, 2.6, away));
+    const thick = !single && !fine;
     // It is wrung round him, and driven down before it can rise.
-    const round = (roll() < 0.5 ? -1 : 1) * wild;
-    const i = spawn(BUBBLES, x + cx * away, y + v * away * 0.75, z + cz * away, going[0] - cz * round, -wild * roll() * 0.7, going[2] + cx * round, 0.6 + 1.3 * roll(), half * (0.5 + 0.9 * roll()) * tier.big ** 0.5, 0.8, 0, 0, cap);
-    if (i < 0) return;
-    off[i] = SUNK;
-    open[i] = 0.55 + 0.45 * roll();
-    // Clouds of it; and single ones, on their way up.
-    if (roll() < 0.45) cell[i] = 6 + Math.floor(roll() * 3);
-    glow[i] = 0.5 + 0.9 * roll();
+    const round = (roll() < 0.5 ? -1 : 1) * wild * (thick ? 0.4 : 1);
+    const secs = (0.6 + 1.3 * roll()) * (thick ? 0.6 : 1);
+    const r = half * (0.5 + 0.9 * roll()) * (1 - 0.5 * loose) * tier.big ** 0.5;
+    const down = -wild * roll() * 0.7;
+    // What is thick hangs in a haze of its own: bubbles have no skin round them.
+    for (let q = thick ? 1 : 0; q >= 0; q--) {
+      const haze = fine || q === 1;
+      const i = spawn(haze ? FIZZ : BUBBLES, x + cx * away, y + v * away * 0.75, z + cz * away, carryX - cz * round, down, carryZ + cx * round, secs, haze ? r * 1.5 : r, 0.8, 0, 0, cap);
+      if (i < 0) return;
+      lookAt(i, last);
+      open[i] = 0.55 + 0.45 * roll();
+      if (single) cell[i] = 6 + Math.floor(roll() * 3);
+      if (haze) thins[i] = 0.04;
+      glow[i] = 0.5 + 0.9 * roll();
+    }
   };
-  /** Under with him, fallen or swimming: for as long as the wave is over him, it is white all round. `chest`: how high over his feet the middle of him is, m. */
-  const drown = (chest: number, t: number, dt: number): void => {
-    const w = sea.state(rest[0], rest[1], t, w0);
-    const wild = Math.max(0, 1 - Math.abs(w.sigma) / 2.5) * smooth01(-0.2, 0.8, w.B) * smooth01(0.3, 1, w.H);
-    for (let q = some(dt * 120 * wild * tier.many ** 0.75); q > 0; q--) bubble(was[0], was[1] + chest, was[2], 0.5 + 2.7 * roll(), 1 + 3 * wild, 0.3 + 0.03 * w.H);
+  /** He is on his own feet, or swims: not on the board, and not thrown off it. */
+  let afoot = false;
+  /** The air he has taken down with him and has not lost yet, 0..1. */
+  let gulp = 0;
+  /** In the water with him, fallen or swimming. `chest`: how high over his feet the middle of him is, m. `seen`: by an eye that is down there too. */
+  const drown = (chest: number, seen: boolean, t: number, dt: number): void => {
+    const { x0, y0, z0, x, y, z } = deck;
+    const many = dt * tier.many ** 0.75;
+    let top = Infinity;
+    if (afoot) {
+      // A wave that has thrown him takes him along with its water. When he swims, what comes off him stays where it is.
+      feel(rest[0], rest[1], t);
+      carryX = bed.u;
+      carryZ = bed.w;
+      top = bed.y - 0.15;
+      // He is out of it again.
+      if (y > bed.y + 0.5) gulp = 0;
+    }
+    if (seen) {
+      // For as long as the wave is over him, it is white all round.
+      const w = sea.state(rest[0], rest[1], t, w0);
+      const wild = Math.max(0, 1 - Math.abs(w.sigma) / 2.5) * smooth01(-0.2, 0.8, w.B) * smooth01(0.3, 1, w.H);
+      for (let q = some(many * 150 * wild * (2 - wild)); q > 0; q--) bubble(x, y + chest, z, 0.5 + 2.7 * roll(), 1 + 3 * wild, 0.3 + 0.03 * w.H, 1 - wild);
+    }
+    // Who jumps in from a height takes air down with him, and it comes off him in a tail.
+    for (let q = some(many * 330 * gulp); q > 0; q--) {
+      const back = roll();
+      bubble(x + (x0 - x) * back, Math.min(top, y + (y0 - y) * back + chest), z + (z0 - z) * back, 0.1 + 0.5 * roll(), 0.6, 0.22, 1 - 0.6 * gulp);
+    }
+    // And after that, now and then, a little of his breath.
+    gulp = Math.max(gulp * Math.exp(-dt / 0.4), afoot && seen && y + chest < top ? 0.008 : 0);
   };
 
   /** What the rail, the tail, the jet and the nose throw. Metres and m/s: a board is a board on every wave. */
@@ -1700,8 +1805,12 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
     d.vz = going[2] = vel[2];
     rest[0] = frame.rider.rest[0];
     rest[1] = frame.rider.rest[1];
-    const none = pose.mode === "fall" || pose.mode === "off";
-    if (none && moved < 6 && frame.camera.under > 0.01) drown(pose.mode === "off" ? CHEST : 0, t, dt);
+    carryX = vel[0];
+    carryZ = vel[2];
+    afoot = pose.mode === "off";
+    const none = pose.mode === "fall" || afoot;
+    if (!none || !(moved < 6)) gulp = 0;
+    else if (gulp > 0.004 || frame.camera.under > 0.01) drown(afoot ? CHEST : 0, frame.camera.under > 0.01, t, dt);
     if (none || !(moved < 6)) return;
     const far = Math.hypot(pos[0] - eye[0], pos[1] - eye[1], pos[2] - eye[2]);
     if (far > 160) return;
@@ -1814,8 +1923,9 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
     const gust = 1 + 0.22 * Math.sin(t * 0.7) + 0.14 * Math.sin(t * 1.9 + 1);
     for (let k = 0; k < KINDS.length; k++) {
       keep[k] = Math.exp(-KINDS[k].drag * dt);
-      airX[k] = k === BUBBLES ? going[0] : WIND[0] * gust * KINDS[k].wind;
-      airZ[k] = k === BUBBLES ? going[2] : WIND[2] * gust * KINDS[k].wind;
+      const wet = inWater(k);
+      airX[k] = wet ? carryX : WIND[0] * gust * KINDS[k].wind;
+      airZ[k] = wet ? carryZ : WIND[2] * gust * KINDS[k].wind;
     }
     for (let i = 0; i < n; i++) {
       const old = age[i] + dt;
@@ -1848,6 +1958,7 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
         next[i] = T;
       }
       sun[i] = shade[i] + (sun[i] - shade[i]) * glide;
+      wave[i] = hill[i] + (wave[i] - hill[i]) * glide;
       lift[i] += (loft[i] - lift[i]) * Math.min(1, dt / next[i]);
       wy = lift[i] * (heavy ? 0.25 : 1);
       const u = wx + (vx[i] - wx) * h + q.stir * stirX[e];
@@ -1859,7 +1970,7 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
       turn[i] += spin[i] * dt;
       const d = off[i] + (nX[i] * u + nY[i] * v + nZ[i] * w - comes[i]) * dt;
       off[i] = d;
-      if (d < 0) {
+      if (d < 0 && !inWater(k)) {
         if (!heavy) {
           // Mist cannot sink into the sea: it is carried along by it.
           const out = -d * Math.min(1, dt * 6);
@@ -1916,7 +2027,9 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
     // When it has him it has him. Under water he comes out of the white again, tumbling.
     if (pose.mode === "fall") to = frame.camera.under > 0.5 ? 0.75 : 0;
     // Behind the wave there is nobody to be seen, and a gap in its spray would be a dark spot.
-    const { H } = sea.state(rest[0], rest[1], t, w0);
+    const { H, B, sigma } = sea.state(rest[0], rest[1], t, w0);
+    // On his feet, with no wave about that throws anything as high as he is, there is nothing before him but what his own feet throw up. That is to be seen.
+    if (afoot && frame.camera.under < 0.5) to *= smooth01(0.6, 1.4, H) * smooth01(-0.6, -0.2, B) * (1 - smooth01(3, 5, Math.abs(sigma)));
     for (let q = 0; q < SIGHT.length; q++) {
       const k = (SIGHT[q] * H) / far;
       if (to > 0 && k < 0.9 && pose.mode !== "fall" && look(PROBE, x + (eye[0] - x) * k, y + (eye[1] - y) * k, z + (eye[2] - z) * k, t) < -0.5) to = 0;
@@ -1984,10 +2097,10 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
         inst[o + 4] = inst[o + 5] = inst[o + 6] = 0;
         inst[o + 7] = turn[i];
       }
-      const dry = off[i];
+      const dry = inWater(kind[i]) ? SUNK + Math.max(0, -off[i]) : off[i];
       const over = thins[i] > 0 ? Math.min(1, Math.max(0, dry / thins[i])) : 1;
       let fade = Math.min(1, age[i] / dawn[i]) * (1 - u * u) * tier.dense * over;
-      // What the wind takes off a crest is all there is of it: as it spreads it gets thin.
+      // What the wind takes off a wave is all there is of it: as it spreads it gets thin.
       if (thins[i] > 0) fade *= 1.35 / grown;
       if (tucked > 0) {
         if (outer[i] === 1) fade *= 1 - tucked * (1 - smooth01(4 * hood, 9 * hood, depth[i]));
@@ -1997,7 +2110,8 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
       inst[o + 8] = Math.min(1, much[i] * fade);
       inst[o + 9] = k.erode * u;
       const lit = open[i] + (1 - open[i]) * u * u;
-      inst[o + 10] = sun[i] * lit;
+      // Two in one: the sun, less than 2, on top of twice the quarter metres of wave.
+      inst[o + 10] = Math.min(1.99, sun[i] * lit) + 2 * Math.round(4 * wave[i]);
       inst[o + 11] = cell[i] + 0.99 * Math.min(1, lit);
       inst[o + 12] = dry;
       inst[o + 13] = nX[i];
@@ -2006,6 +2120,8 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
       inst[o + 15] = nY[i] < 0 ? -1 - spark : spark;
     }
     geometry.instanceCount = shown;
+    // With his back to the sea there is nothing to send, and a range of no length would be taken for all of it.
+    if (shown === 0) return;
     buffer.clearUpdateRanges();
     buffer.addUpdateRange(0, shown * FLOATS);
     buffer.needsUpdate = true;
@@ -2029,6 +2145,8 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
     }
     let dt = t - last;
     last = t;
+    // A hair back is a clock that rounds, and nothing has happened since.
+    if (dt < 0 && dt > -0.02) dt = 0;
     if (!(dt >= 0 && dt < 0.6) || jump > 90) {
       // Somewhere or somewhen else: let the last few seconds of spray happen now, so nothing starts from empty air.
       n = 0;
@@ -2088,9 +2206,13 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
       jetZ[j] = Math.sin(a) * far;
       jetUp[j] = 0.5 + 0.75 * roll();
     }
+    // The nearer the eye the finer it has to be: a picture of drops grows as it flies, and right before the lens those would be scraps of paper.
+    const grain = 0.07 + 0.024 * Math.hypot(pos[0] - eye[0], pos[1] - eye[1], pos[2] - eye[2]);
     /** `out` and `up` m/s: how wide and how high it is thrown. `keep0`: the share of `dir` it goes on with. */
-    const crown = (k: number, count: number, wide: number, out: number, rise: number, secs: number, half: number, alpha: number, keep0: number): void => {
-      for (let q = some(count * few); q > 0; q--) {
+    const crown = (k: number, count: number, wide: number, out: number, rise: number, secs: number, size0: number, alpha: number, keep0: number): void => {
+      const most = k === SPIKE ? grain * 1.25 : k === SHEET ? grain * 1.35 : k === DROP ? grain * 0.9 : Infinity;
+      const half = Math.min(size0, most);
+      for (let q = some(count * few * Math.min(2.5, (size0 / half) ** 1.3)); q > 0; q--) {
         const j = Math.floor(roll() * JETS);
         const share = Math.sqrt(roll());
         const loose = roll() * 6.283;
@@ -2113,15 +2235,20 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
       }
     };
     if (what === "splash") {
-      const f0 = Math.min(1, force);
+      let f0 = Math.min(1, force);
+      if (afoot) {
+        // A foot that runs throws more than one that walks. And whoever comes from a height takes air down with him.
+        if (f0 < 0.3) f0 = Math.min(0.28, f0 * Math.max(1, 0.4 + 0.07 * (dx * dx + dz * dz)));
+        gulp = Math.max(gulp, smooth01(0, 8, -dy));
+      }
       // A foot in the shallows or a hand that swims is none of a board coming down: under a third it is less of everything, and has no smoke.
       const s0 = Math.sqrt(Math.min(1, f0 / 0.3));
       const some0 = s0 ** 1.3;
       const half0 = s0 ** 1.4;
       // White where it leaves the water and nowhere else. What stands up out of that is jets of it and torn film, and one sees through them.
-      crown(PUFF, 14 * f0 * s0 * s0, 0.3 * s0, (1 + 1.5 * f0) * s0, (0.9 + 1.7 * f0) * s0, 0.55, (0.15 + 0.15 * f0) * half0, 0.8, 0.35);
-      crown(SPIKE, (10 + 42 * f0) * some0, 0.4 * s0, (1.9 + 4.2 * f0) * s0, (2.6 + 6.6 * f0) * s0, 1.1, (0.17 + 0.25 * f0) * half0, 0.95, 0.35);
-      crown(SHEET, (12 + 16 * f0) * some0, 0.45 * s0, (2.2 + 4.6 * f0) * s0, (2.2 + 5.2 * f0) * s0, 1.1, (0.16 + 0.2 * f0) * half0, 0.9, 0.35);
+      crown(PUFF, 16 * f0 * s0 * s0, 0.3 * s0, (1 + 1.5 * f0) * s0, (0.9 + 1.7 * f0) * s0, 0.4, (0.15 + 0.13 * f0) * half0, 0.75, 0.35);
+      crown(SPIKE, (10 + 42 * f0) * some0, 0.4 * s0, (1.9 + 4.2 * f0) * s0, (2.6 + 6.6 * f0) * s0, 0.9, (0.17 + 0.25 * f0) * half0, 0.95, 0.35);
+      crown(SHEET, (12 + 16 * f0) * some0, 0.45 * s0, (2.2 + 4.6 * f0) * s0, (2.2 + 5.2 * f0) * s0, 0.8, (0.16 + 0.2 * f0) * half0, 0.9, 0.35);
       crown(DROP, (24 + 60 * f0) * some0, 0.5 * s0, (2.4 + 5 * f0) * s0, (2.8 + 6.6 * f0) * s0, 1.05, (0.14 + 0.16 * f0) * half0, 0.9, 0.35);
       crown(MIST, (4 + 6 * f0) * Math.max(0, 2 * s0 * s0 - 1), 0.9, 1.6 + 1.8 * f0, 1.7 + 2.4 * f0, 1.2, 0.45 + 0.35 * f0, 0.17, 0.3);
     } else if (what === "float") {
@@ -2135,7 +2262,7 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
       const T = Math.sqrt(H / G);
       const down = what === "lip";
       // He takes the air down with him.
-      if (!down) for (let q = some(64 * few); q > 0; q--) bubble(pos[0], pos[1] - 0.8, pos[2], 0.3 + 2.4 * roll(), 2 + 0.25 * H, 0.35 + 0.04 * H);
+      if (!down) for (let q = some(90 * few); q > 0; q--) bubble(pos[0], pos[1] - 0.8, pos[2], 0.3 + 2.4 * roll(), 2 + 0.25 * H, 0.35 + 0.04 * H, 0);
       crown(PUFF, 26, 0.3 * H, V * (down ? 0.5 : 0.26), V * (down ? 0.28 : 0.36), 0.4 + 0.6 * T, 0.26 + 0.04 * H, 0.88, 0.3);
       crown(SPIKE, 64, 0.26 * H, V * (down ? 0.8 : 0.44), V * (down ? 0.72 : 1.1), 0.6 + 0.9 * T, 0.28 + 0.055 * H, 0.95, 0.3);
       crown(DROP, 68, 0.3 * H, V * (down ? 0.9 : 0.54), V * (down ? 0.8 : 1.2), 0.6 + 1.1 * T, 0.2 + 0.03 * H, 0.9, 0.3);

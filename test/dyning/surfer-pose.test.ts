@@ -493,6 +493,31 @@ describe("whatever comes in", () => {
     }
   });
 
+  it("is himself again a second after the sea has thrown the board about", () => {
+    const [thrown, spared] = [make({ bank: 0.5 }), make({ bank: 0.5 })];
+    let t = 0;
+    const run = (frames: number, turn?: (i: number) => void): void => {
+      for (let i = 0; i < frames; i++) {
+        turn?.(i);
+        t += 1 / 60;
+        for (const s of [thrown, spared]) s.update(1 / 60, STILL, t);
+        expect(finite(thrown), `frame ${i}`).toBe(true);
+      }
+    };
+    run(60);
+    // Over and over, further than anybody can lean, for as long as a bad wipe-out takes.
+    const r = dice(5);
+    const axis = new THREE.Vector3();
+    run(240, (i) => {
+      if (i % 30 === 0) axis.set(r() - 0.5, 0, r() - 0.5).normalize();
+      thrown.group.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, 0.35));
+    });
+    thrown.group.quaternion.identity();
+    run(90);
+    spared.group.updateMatrixWorld(true);
+    for (const n of ["hips", "chest", "head", "hand_L", "hand_R"]) expect(where(bones(thrown).get(n)!).distanceTo(where(bones(spared).get(n)!)), n).toBeLessThan(0.01);
+  });
+
   it("lets go of the board in a fall, keeps it on the leash, and is back on it afterwards", () => {
     const s = make();
     let t = 0;

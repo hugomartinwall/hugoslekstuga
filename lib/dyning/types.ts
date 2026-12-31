@@ -474,8 +474,8 @@ export type HudState = {
   /** 0..5, how much the island talks about him, and what that multiplies his pay by. */
   stoke: number;
   times: number;
-  /** What the action key does here, or null: a key of copy.ts PROMPTS and what it is about. */
-  prompt: { key: string; name: string } | null;
+  /** What the action key does here, or null: a key of copy.ts PROMPTS and what it is about. `quiet`: only the thumb's own key says it, which is not there without a word on it. */
+  prompt: { key: string; name: string; quiet?: boolean } | null;
   /** The thing in the shop he stands before, for the card about it. */
   ware: Ware | null;
   /** What somebody wants from him, while he is on it: the line under the small map, how it stands, where it goes and in whose colour, how much of its time is gone (0..1, when it has one), who asked and what they said. */

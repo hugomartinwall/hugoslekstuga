@@ -81,6 +81,8 @@ export const STATE = {
   washed: 10,
   /** So near the boards on their hooks he is in the shop, m. */
   shop: 25,
+  /** Whoever sits on a moped that has stood still for so long, s, may want to be told how he gets off. */
+  seatTold: 3,
 } as const;
 
 /** Something that has a life of its own on the island and gets on with it by itself: the mopeds, people who want something. */
@@ -593,6 +595,8 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
   /** A hint the guest would like to give, and until when it is worth giving. */
   let theirs: { key: string; until: number } | null = null;
   let sat = false;
+  /** How long he has been sitting on something that stands still, s. */
+  let stood = 0;
   let day: number = STATE.day;
   let dayWas: number = STATE.day;
   /** When things were news the last time: when he came, or the last morning that counted. */
@@ -801,6 +805,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
       sat = roam.seated;
       hint = null;
     }
+    stood = sat && Math.hypot(roam.v[0], roam.v[2]) < 0.3 ? stood + h : 0;
     show(h, veil > 0.4 || roam.dark > 0.4, (k) => lessons.over(k as never), () => {
       const k = theirs && now < theirs.until ? can(theirs.key, true) : null;
       if (k || roam.busy || roam.seated) return k;
@@ -1194,7 +1199,9 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
         money: purse.life.money,
         stoke: purse.level,
         times: purse.times,
-        prompt: roam.mode === "foot" ? (island?.prompt ?? null) : exit ? { key: "off", name: exit.k } : null,
+        prompt: roam.mode !== "foot" ? (exit ? { key: "off", name: exit.k } : null)
+          // Whoever has a keyboard is told once how he gets off. A thumb has only the key that lies there, and it was gone.
+          : roam.seated ? { key: "off", name: "seat", quiet: stood < STATE.seatTold } : (island?.prompt ?? null),
         ware: island?.ware ?? null,
         route: island?.runs.hud() ?? null,
         flow: roam.mode === "foot" ? (island?.flow ?? 0) : 0,

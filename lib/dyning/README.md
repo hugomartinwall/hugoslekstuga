@@ -139,7 +139,7 @@ them:
 | `land-far.v1.bin` | the whole island as it looks from out there: loaded at the door |
 | `land-<district>.v1.bin`, `props.v1.bin` | close up, in cells of 32 m, and the loose things: after play has begun, the nearest first |
 | `cut-{1024,2048}.v1.avif` | the picture that signs, leaves and nets are cut out of: loaded at the door, for without it a palm is nothing at all |
-| `surfaces-{512,1024}.v2.bin` | the twenty-five surfaces: after the street he stands in. Until they are there a wall has its mean colour (`MEAN` in `render/surfaces.ts`) |
+| `surfaces-{512,1024}.v3.bin` | the twenty-five surfaces: after the street he stands in. Until they are there a wall has its mean colour (`MEAN` in `render/surfaces.ts`) |
 
 After that `PILES=1 … coast.py` prints `content/piles.ts` (what stands in
 the water, for the board to run into), and
@@ -268,6 +268,15 @@ made beside the game. What will need a stuff only later (the first glass, a
 board) keeps one invisible mesh with it in its group from the start, or goes
 through `attire`. A phone looks at sixteen pictures in one shader and the ground
 uses all of them; it has room for 224 rows of uniforms.
+
+**What lies under no alpha may be gone.** Safari unpacks a picture onto a canvas, and
+a canvas holds colours times their alpha: under little of it slopes are lost, and in the
+holes between leaves and strands there is black, which bleeds into every edge and every
+smaller copy. So the game asks the browser which kind it is (`probe` in
+`render/pictures.ts`) and gives the holes the colour of what is nearest again
+(`fillHoles`), and a picture that says something in all four channels keeps its alpha in
+the upper half (`lifted` in `surfaces.py`, `RELIEF_GLSL` in `render/surfaces.ts`). This
+was made against a page that unpacks its pictures that way, not against a real Safari.
 
 **`low` is not the poor man's version, it is the iPhone.** Safari never says more
 than four cores, so every iPhone has the lowest tier by itself, with the pictures

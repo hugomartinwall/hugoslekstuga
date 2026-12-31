@@ -17,6 +17,7 @@ import { districts, loadAssets, loadRest, type Assets } from "./load";
 import { createPace, guessTier, pixelsFor } from "./pace";
 import { createRig } from "./render/camera";
 import { createPhotographer, frameFor, PRINT } from "./render/photo";
+import { probe } from "./render/pictures";
 import { createStage, type Stage } from "./render/stage";
 import { surfacesFile } from "./render/surfaces";
 import { browserStorage, createStore } from "./save";
@@ -131,7 +132,9 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
     const test = document.createElement("canvas").getContext("webgl2");
     if (!test) throw new Error("dyning: this browser has no WebGL 2");
     const pace = createPace(guessTier(gpuName(test), coarse, navigator.hardwareConcurrency || 4));
+    await probe(test);
     test.getExtension("WEBGL_lose_context")?.loseContext();
+    if (left()) throw new Error("dyning: gone");
     if (view.quality !== "auto") pace.fix(view.quality);
     /** A phone in the hand: it has no use for large pictures, and its browser closes a page that takes too much, however well it draws. */
     const phone = coarse && Math.min(screen.width, screen.height) < 500;
@@ -182,22 +185,24 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
     /** Everything that is drawn, on the canvas there is now. */
     const raise = async (from: Assets, step?: (k: number) => void): Promise<Stage> => {
       const made = await createStage({ canvas, assets: from, sea, quality: pace.tier, small, calm, floatAt: state.rules.floatAt, found: state.rules.found }, step);
-      if (left()) {
+      try {
+        if (left()) throw new Error("dyning: gone");
+        made.settle(solid);
+        // Asked every frame, not once: they are only there when the land has been handed over, and again after another island has come.
+        made.show(state, people.list, {
+          get errands() {
+            return errands;
+          },
+          get mopeds() {
+            return mopeds;
+          },
+        });
+        made.hang(view.photos);
+        return made;
+      } catch (e) {
         made.dispose();
-        throw new Error("dyning: gone");
+        throw e;
       }
-      made.settle(solid);
-      // Asked every frame, not once: they are only there when the land has been handed over, and again after another island has come.
-      made.show(state, people.list, {
-        get errands() {
-          return errands;
-        },
-        get mopeds() {
-          return mopeds;
-        },
-      });
-      made.hang(view.photos);
-      return made;
     };
     /** Taken away while it was still being made, before anybody listened (`hold`): he has answered a message meanwhile. */
     let early = false;

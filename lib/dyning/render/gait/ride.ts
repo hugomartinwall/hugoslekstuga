@@ -594,14 +594,20 @@ export function createRide(
    * The sea tips the board, not him. When the deck rocks, his lean stays what
    * it was in the world and the legs take the difference; feel() then brings
    * him to the new balance in his own time. A change of heading is no tipping.
+   *
+   * It has an end. A lean is a slope here, and past the level a slope has no
+   * number: without the end, a board that turned right over under him made
+   * every next tip two or three times the last one, until he stood bent double
+   * on a calm sea and then was no numbers at all, and gone.
    */
+  const FURTHEST = 2.5;
   function steady(): void {
     q0.copy(wasShown).invert().multiply(shown);
     q1.set(0, q0.y, 0, q0.w);
     if (q1.lengthSq() < 1e-6) return;
     q0.multiply(q1.normalize().invert());
     v0.set(soft.leanX.x, 1, soft.leanZ.x).applyQuaternion(q0.invert());
-    const y = Math.max(0.35, v0.y);
+    const y = Math.max(0.35, v0.y, Math.hypot(v0.x, v0.z) / FURTHEST);
     soft.leanX.x = v0.x / y;
     soft.leanZ.x = v0.z / y;
   }

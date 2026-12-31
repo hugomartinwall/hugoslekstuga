@@ -539,6 +539,30 @@ describe("his board when he is not on it", () => {
     expect(h).toBeLessThan(2);
   });
 
+  it("the net it goes by is made a little at a time, and is the same net", () => {
+    let asked = 0;
+    const counted = { ...sea, depth: (x: number, z: number) => (asked++, sea.depth(x, z)) };
+    const slow = createChannels(counted, SOLIDS);
+    let most = 0;
+    for (let i = 0; i < 20 * 60; i++) {
+      const before = asked;
+      slow.warm();
+      most = Math.max(most, asked - before);
+    }
+    const all = asked;
+    expect(all).toBeGreaterThan(50_000);
+    expect(most).toBeLessThan(all / 50);
+    // It is all there: nobody waits for it when he whistles, and nothing more is made after that.
+    const home = slow.home();
+    expect(asked).toBe(all);
+    expect(home.far).toEqual(createChannels(sea, SOLIDS).home().far);
+    // Whoever whistles while it is being made gets the same way as anybody.
+    const half = createChannels(sea, SOLIDS);
+    for (let i = 0; i < 520; i++) half.warm();
+    expect(half.wayTo(100, 90).far).toEqual(slow.wayTo(100, 90).far);
+    expect(half.home().far).toEqual(home.far);
+  });
+
   it("what takes two hands he does not do with it, and is told so once", () => {
     const g = play();
     g.ashore();
@@ -1193,7 +1217,7 @@ describe("something with wheels", () => {
     // Into the seat and not on to it by magic.
     expect(leap).toBeLessThan(0.09);
     expect(leap).toBeGreaterThan(0.01);
-    expect(s.hud()).toMatchObject({ mode: "foot", prompt: null });
+    expect(s.hud()).toMatchObject({ mode: "foot", prompt: { key: "off", name: "seat", quiet: true } });
     expect(s.man().pose.crouch).toBe(0.25);
     const lost = g.all("route").length;
     let far = 0;
@@ -1211,7 +1235,7 @@ describe("something with wheels", () => {
     expect(far).toBeGreaterThan(20);
     expect(gap).toBeLessThan(0.05);
     expect(g.all("route").length).toBe(lost);
-    expect(s.hud()).toMatchObject({ route: null, prompt: null, hint: "trolley" });
+    expect(s.hud()).toMatchObject({ route: null, prompt: { key: "off", quiet: true }, hint: "trolley" });
     expect(g.all("coin").length).toBeGreaterThan(1);
     // The board key does nothing up there.
     g.press("board", 0.3);

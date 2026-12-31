@@ -346,7 +346,7 @@ describe("the surfaces are the same list everywhere", () => {
   }
 
   for (const [size, most] of [[1024, 7_000_000], [512, 2_300_000]] as const) {
-    const path = join(root, "public", "dyning", `surfaces-${size}.v2.bin`);
+    const path = join(root, "public", "dyning", `surfaces-${size}.v3.bin`);
     it.skipIf(!existsSync(path))(`and in the file for ${size}, which is small enough to send`, () => {
       const file = open(path);
       const { head, from } = readSurfaces(file);

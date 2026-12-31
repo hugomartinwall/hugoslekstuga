@@ -16,7 +16,7 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import { BOARDS } from "./content/boards";
 import { unpackLand, type Land } from "./land/format";
 import { CELL, unpackMesh, type Decoder, type MeshFile } from "./land/mesh";
-import { patient, picturesOf, unpack } from "./render/pictures";
+import { decode, patient, picturesOf, unpack } from "./render/pictures";
 import { unpackWorld, type World } from "./sea/field";
 import type { BoardId } from "./types";
 
@@ -191,7 +191,7 @@ export async function loadAssets(board: BoardId, onProgress: (k: number) => void
     bytes("far").then((b) => unpackMesh(b, decoder, undefined, frame)),
     // An old browser cannot read it, and is let in all the same.
     bytes("cut")
-      .then((b) => createImageBitmap(new Blob([b], { type: "image/avif" }), { premultiplyAlpha: "none", colorSpaceConversion: "none" }))
+      .then((b) => decode(new Blob([b], { type: "image/avif" })))
       .catch(() => null),
   ]);
   return { world, man, board: { id: board, gltf }, moves, flora, places, creatures, land, far, cut };

@@ -37,6 +37,9 @@ const COINS = {
   apart: 13,
   most: 150,
   share: 0.6,
+  /** Roofs the rule finds and nobody gets up on: (x, z), and nothing within `clear` of there. */
+  never: [[-8.6, -115.3]] as readonly (readonly [number, number])[],
+  clear: 3,
   /** Steps of the walk they are looked for from, m, and how many of these are looked at in one step of the game. */
   every: 6,
   looks: 8,
@@ -62,7 +65,10 @@ function* hiding(solid: Solid): Generator<undefined, V3[]> {
   const roof = makeTouch();
   const up: V3 = [0, 1, 0];
 
-  const room = (p: V3): boolean => out.length < COINS.most && out.every((q) => Math.hypot(q[0] - p[0], q[2] - p[2], (q[1] - p[1]) * 2) > COINS.apart);
+  const room = (p: V3): boolean =>
+    out.length < COINS.most &&
+    COINS.never.every(([x, z]) => Math.hypot(x - p[0], z - p[2]) > COINS.clear) &&
+    out.every((q) => Math.hypot(q[0] - p[0], q[2] - p[2], (q[1] - p[1]) * 2) > COINS.apart);
   /** Somewhere to stand at (x, z) between those heights, level, with air over it. */
   const ledge = (x: number, from: number, z: number, drop: number): number | null => {
     if (!solid.floor(x, from, z, drop, hit) || hit.n[1] < 0.93 || hit.fabric === "cloth") return null;
