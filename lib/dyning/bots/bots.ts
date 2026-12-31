@@ -137,12 +137,19 @@ export function flyer(): Bot {
 /** Stands on the tail until the lip comes over, has his three seconds in there, and then goes for the light as fast as it goes. */
 export function hunter(): Bot {
   let leave = false;
+  let going = false;
   return {
     name: "hunter",
     hands(s) {
       const { rider } = s.g;
-      if (!s.onFace && rider.barrel < 0.3) return nothing;
+      if (!s.onFace && rider.barrel < 0.3) {
+        if (!s.g.scorer.riding) going = false;
+        return nothing;
+      }
       const { w } = s;
+      // Whoever stands on the tail before the wave has him is left on top of it.
+      going ||= rider.speed > 1.1 * w.c;
+      if (!going && w.B < 0) return { steer: hold(s, -0.8, 2.5), lean: 0, crouch: false };
       const inside = rider.barrelTime;
       // Long enough, or the back wall is near, or the roof is: whoever waits for more than that stays in there.
       if (inside > 3 || w.B > 0.5 || (inside > 0 && rider.roof < 1.2)) leave = true;
@@ -237,6 +244,7 @@ export function cruiser(): Bot {
   let look = 0;
   return {
     name: "cruiser",
+    roams: true,
     hands(s) {
       if (s.g.scorer.riding && s.onFace) {
         // As long as it goes: this is not a detour.

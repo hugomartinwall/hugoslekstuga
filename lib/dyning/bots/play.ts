@@ -37,18 +37,21 @@ export function sendOut(sea: Sea, solids: readonly Solid[], at: BreakId, time: n
   return { wait, ride, events, state };
 }
 
-/** Somebody who stays out: everything that happens in so many seconds. */
+/** Somebody who stays out: everything that happens in so many seconds. Told the way back to the line-up, he takes it, a moment later. */
 export function stayOut(sea: Sea, solids: readonly Solid[], at: BreakId, time: number, bot: Bot, seconds: number): { rides: RideResult[]; events: RideEvent[]; state: GameState } {
   const state = createGameState(sea, solids, createStore(null), { time, at });
   const sight = makeSight(state);
   const events: RideEvent[] = [];
   const rides: RideResult[] = [];
+  let told = 0;
   for (let i = 0; i < seconds * TUNE.hz; i++) {
     state.step(bot.hands(sight.look()), 1 / TUNE.hz);
     for (const e of state.events) {
       events.push(e);
       if (e.k === "ride-over") rides.push(e.ride);
     }
+    told = !bot.roams && state.hud().hint === "back" ? told + 1 : 0;
+    if (told === 1.5 * TUNE.hz) state.goTo(null);
   }
   return { rides, events, state };
 }

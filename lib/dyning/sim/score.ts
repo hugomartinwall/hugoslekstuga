@@ -532,6 +532,8 @@ export function createScorer(): Scorer {
       return idle;
     },
     stop(events) {
+      // Whoever is taken out of a tube has not come out of it.
+      if (ride) ride.inside *= JUDGE.shut;
       if (ride) finish(true, events);
       forget();
     },

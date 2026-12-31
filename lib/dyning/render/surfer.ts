@@ -14,6 +14,11 @@
  * goes over the toes. The body leans into what it feels as "down", so on a
  * steep face it stands up from the wave and not out from the wall.
  *
+ * The sea is rougher with the board than with him. Chop rattles it, and a
+ * landing lays it flat between one frame and the next. He stays where he was
+ * in the world while the deck tips under him, and his legs take the
+ * difference: see `steady` and `slap`.
+ *
  * Bones are turned by directions measured against the rest pose, so it does
  * not matter how a bone was rolled in Blender. The model is made by
  * scripts/dyning/blender/surfer.py.
@@ -79,8 +84,8 @@ const N = NAMES.length;
 
 const TRIM: Stance = {
   hipT: -0.02, hipY: 0.655, hipN: 0.0, pelA: 58, pelT: 15, pelN: 2, cheA: 42, cheT: 22, cheN: 5, lookA: 0, lookE: -3, cock: 0,
-  lA: 16, lE: -24, lR: 0.88, lP: 24, lW: 12, lC: 0,
-  rA: 152, rE: -18, rR: 0.8, rP: 34, rW: 14, rC: 4,
+  lA: 2, lE: -22, lR: 0.88, lP: 24, lW: 12, lC: 0,
+  rA: 138, rE: -14, rR: 0.8, rP: 36, rW: 14, rC: 4,
   kneeF: 4, kneeB: 16,
 };
 
@@ -93,13 +98,13 @@ const from = (over: Partial<Stance>, base: Stance = TRIM): Float64Array => {
 const KEY = {
   trim: from({}),
   /** Slow, on flat water: taller, hands low, nothing to prove. */
-  cruise: from({ hipY: 0.725, pelT: 9, cheT: 11, cheN: 2, cheA: 46, lA: 22, lE: -44, lR: 0.86, rA: 146, rE: -42, rR: 0.82, rP: 26 }),
+  cruise: from({ hipY: 0.725, pelT: 9, cheT: 11, cheN: 2, cheA: 46, lA: 10, lE: -44, lR: 0.86, rA: 138, rE: -42, rR: 0.82, rP: 26 }),
   /** Flat out: low and narrow, hands ahead. */
-  fast: from({ hipY: 0.575, hipT: -0.03, pelT: 22, cheT: 31, cheN: 10, cheA: 40, lookE: 2, lA: 12, lE: -20, lR: 0.86, rA: 156, rE: -6, rR: 0.76, rP: 48, kneeB: 24 }),
+  fast: from({ hipY: 0.575, hipT: -0.03, pelT: 22, cheT: 31, cheN: 10, cheA: 40, lookE: 2, lA: -4, lE: -18, lR: 0.88, rA: 140, rE: -2, rR: 0.78, rP: 48, kneeB: 24 }),
   /** Down the line with the wall in front of him: low, open to it, the front hand pointing the way. */
-  lineFront: from({ hipT: 0.0, hipY: 0.545, hipN: -0.025, pelA: 60, pelT: 18, pelN: 2, cheA: 45, cheT: 20, cheN: 8, lookA: 5, lookE: 1, lA: 20, lE: -10, lR: 0.9, lP: 32, lW: 14, rA: 143, rE: -2, rR: 0.8, rP: 48, rW: 16, kneeF: 8, kneeB: 28 }),
+  lineFront: from({ hipT: -0.02, hipY: 0.505, hipN: -0.03, pelA: 58, pelT: 24, pelN: 3, cheA: 40, cheT: 31, cheN: 11, lookA: 5, lookE: 1, lA: -8, lE: -16, lR: 0.92, lP: 30, lW: 14, rA: 126, rE: 8, rR: 0.82, rP: 50, rW: 18, kneeF: 8, kneeB: 30 }),
   /** Down the line with his back to it: sat into the wall, chest turned to the nose, the back arm out over the drop. */
-  lineBack: from({ hipT: -0.06, hipY: 0.545, hipN: -0.02, pelA: 47, pelT: 22, pelN: 2, cheA: 23, cheT: 26, cheN: 8, lookA: -5, lookE: 1, cock: -2, lA: -16, lE: -6, lR: 0.92, lP: 36, lW: 14, rA: 94, rE: -12, rR: 0.86, rP: 42, rW: 14, kneeF: 12, kneeB: 22 }),
+  lineBack: from({ hipT: -0.075, hipY: 0.5, hipN: -0.03, pelA: 48, pelT: 28, pelN: 3, cheA: 26, cheT: 36, cheN: 12, lookA: -5, lookE: 1, cock: -2, lA: -44, lE: -12, lR: 0.92, lP: 34, lW: 14, rA: 136, rE: 8, rR: 0.82, rP: 50, rW: 18, kneeF: 12, kneeB: 28 }),
   /** Weight on the front foot. */
   nose: from({ hipN: 0.085, hipY: 0.6, pelN: 9, cheN: 17, cheT: 28, cheA: 36, lA: 6, lE: -30, lR: 0.8, rA: 166, rE: 2, rR: 0.82, rP: 44, kneeF: 10 }),
   /** Weight on the back foot, the front leg long, a hand out to slow down with. */
@@ -552,7 +557,7 @@ export function createSurfer(gltf: { scene: THREE.Group }, opts: SurferOptions =
 
   const group = new THREE.Group();
   group.name = "surfer";
-  /** Board and body together: what the rail rolls, and what slides home after a fall. */
+  /** Board and body together: what the rail rolls, what still turns after a landing, and what slides home after a fall. */
   const ride = new THREE.Group();
   const figure = new THREE.Group();
   group.add(ride);
@@ -813,8 +818,29 @@ export function createSurfer(gltf: { scene: THREE.Group }, opts: SurferOptions =
       mix(KEY.joy, free * 0.75, free);
     }
 
-    // The faster and the steeper, the lower.
-    want[I.hipY] -= 0.045 * smooth(12, 21, speed) + 0.05 * smooth(0.12, 0.5, -soft.leanZ.x);
+    // The faster and the steeper, the lower: down a face the legs fold, the
+    // chest goes to the knees and the arms come out to the sides and up.
+    const riding = p.mode === "ride" ? 1 - barrel : 0;
+    const drop = riding * smooth(0.08, 0.42, -soft.leanZ.x);
+    const steep = Math.max(drop, riding * smooth(0.2, 0.68, Math.abs(soft.leanX.x)));
+    want[I.hipY] -= 0.045 * smooth(12, 21, speed) + 0.095 * steep * smooth(0.4, 0.56, want[I.hipY]);
+    want[I.pelT] += 5 * steep;
+    want[I.cheT] += 8 * steep;
+    want[I.cheN] += 3 * steep;
+    want[I.lE] += 6 * steep * (1 - hard);
+    want[I.rE] += 6 * steep * (1 - hard);
+    // With his back to the wall he drops in along the board: one hand over the nose, the other thrown out behind.
+    const over = drop * Math.max(0, -soft.wall) * (1 - hard);
+    want[I.cheA] += 12 * over;
+    want[I.lA] += 28 * over;
+    want[I.rA] += 34 * over;
+    want[I.rR] += 0.06 * over;
+    // Covered up and still going down: what folds him towards the nose on the level would throw him over it here.
+    const dive = barrel * smooth(0.1, 0.5, -soft.leanZ.x);
+    want[I.cheN] -= 24 * dive;
+    want[I.pelN] -= 9 * dive;
+    want[I.hipN] -= 0.05 * dive;
+    want[I.cheT] -= 10 * dive;
     // Knees take the bumps: a hard one folds them, a drop lets them hang.
     want[I.hipY] -= clamp(shock, -0.9, 2.6) * (shock > 0 ? 0.062 : 0.05);
     want[I.cheT] += Math.max(0, shock) * 5;
@@ -880,6 +906,26 @@ export function createSurfer(gltf: { scene: THREE.Group }, opts: SurferOptions =
     v4.copy(v0).multiplyScalar(d).sub(v3);
     turnTo(Q[l.b], l.d2, l.h, v4, v2);
     P[l.c].copy(P[l.b]).addScaledVector(v4.normalize(), l.l2);
+  }
+
+  /** A knee may lie on the deck, not in it: the leg is turned about the line from hip to ankle until it does. */
+  const KNEE = 0.054;
+  function kneel(l: Limb, end: THREE.Vector3, pole: THREE.Vector3): void {
+    const a = P[l.a];
+    v0.subVectors(end, a);
+    const d = clamp(v0.length(), Math.abs(l.l1 - l.l2) + 1e-4, l.l1 + l.l2 - 1e-6);
+    v0.normalize();
+    v1.copy(pole).addScaledVector(v0, -pole.dot(v0)).normalize();
+    v2.crossVectors(v0, v1);
+    const x = (l.l1 * l.l1 - l.l2 * l.l2 + d * d) / (2 * d);
+    const h = Math.sqrt(Math.max(0, l.l1 * l.l1 - x * x));
+    const most = Math.hypot(v1.y, v2.y);
+    if (h < 1e-3 || most < 1e-3) return;
+    const need = (deck(0, a.z + v0.z * x + v1.z * h) + KNEE - a.y - v0.y * x) / h;
+    if (v1.y >= need) return;
+    const top = Math.atan2(v2.y, v1.y);
+    const turn = top - Math.sign(top) * Math.acos(clamp(need / most, -1, 1));
+    pole.copy(v1).multiplyScalar(Math.cos(turn)).addScaledVector(v2, Math.sin(turn));
   }
 
   const half = (mid: string, a: string, b: string, t = 0.5): void => {
@@ -1024,9 +1070,9 @@ export function createSurfer(gltf: { scene: THREE.Group }, opts: SurferOptions =
     const wr = wrist * DEG;
     v2.copy(v0).multiplyScalar(Math.cos(wr)).addScaledVector(v1, Math.sin(wr));
     if (hold > 0.001) {
-      // Fingers down past it and curled in under.
+      // Fingers down past it and curled in under: any further round and they come up through the deck.
       v2.lerp(GRIP, hold).normalize();
-      curl += (74 - curl) * hold;
+      curl += (42 - curl) * hold;
     }
     turnTo(Q[l.c], h.x, h.y, v2, v1);
     // The forearm shares the turn, so the skin at the wrist does not wring.
@@ -1161,6 +1207,7 @@ export function createSurfer(gltf: { scene: THREE.Group }, opts: SurferOptions =
       const st = s === "L" ? STANCE.front : STANCE.back;
       const inwards = s === "L" ? x[I.kneeF] : x[I.kneeB];
       const pole = aim(s === "L" ? poleL : poleR, st.yaw - inwards, 6);
+      kneel(l, s === "L" ? ankleL : ankleR, pole);
       reach(l, s === "L" ? ankleL : ankleR, pole);
       Q[l.c].copy(footQ[s === "L" ? 0 : 1]);
       P[l.c].copy(s === "L" ? ankleL : ankleR);

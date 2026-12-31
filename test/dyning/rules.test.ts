@@ -8,7 +8,7 @@ import { BREAKS, breakAt } from "../../lib/dyning/content/breaks";
 import { FLOATS } from "../../lib/dyning/content/floats";
 import { PLACES, SOLIDS, type Solid } from "../../lib/dyning/content/places";
 import { TUNE } from "../../lib/dyning/content/tune";
-import { unpackWorld } from "../../lib/dyning/sea/field";
+import { readPlane, unpackWorld } from "../../lib/dyning/sea/field";
 import { createSea, makeWater, type Sea, type Water } from "../../lib/dyning/sea/sea";
 import { makeRider, putRider, stepRider, type Rider } from "../../lib/dyning/sim/rider";
 import { createScorer, headingOnFace, JUDGE, scoreOf } from "../../lib/dyning/sim/score";
@@ -413,22 +413,25 @@ describe("the judge: what it is worth", () => {
   });
 
   it("gives little for a tube nobody came out of", () => {
-    const tube = (out: boolean): number => {
+    const tube = (end: "out" | "fall" | "lifted"): number => {
       const f = film();
       f.ride();
       f.to({ B: 1.5, barrel: 1 }, 0.2);
       f.to({}, 5);
-      if (out) {
+      if (end === "out") {
         f.to({ B: 0, barrel: 0 }, 0.2);
         f.to({ sigma: -1.2, onFace: 0 }, 0.1);
         f.to({}, 0.6);
-      } else f.fall();
+      } else if (end === "fall") f.fall();
+      else f.judge.stop(f.events);
       return f.over()!.score;
     };
     // A good one and no more: for a nine he has to do something else on the same wave.
-    expect(tube(true)).toBeGreaterThan(4.5);
-    expect(tube(true)).toBeLessThan(7);
-    expect(tube(false)).toBeLessThan(0.6 * tube(true));
+    expect(tube("out")).toBeGreaterThan(4.5);
+    expect(tube("out")).toBeLessThan(7);
+    expect(tube("fall")).toBeLessThan(0.6 * tube("out"));
+    // Asking to be carried back is no way out of one either.
+    expect(tube("lifted")).toBeLessThan(0.75 * tube("out"));
   });
 
   it("writes down what was done", () => {
@@ -555,6 +558,9 @@ describe("what is written down about the place", () => {
 });
 
 describe("where to begin", () => {
+  /** When that crest of the train is at (x, z). */
+  const arrival = (x: number, z: number, k: number): number => readPlane(sea.world.T, sea.world.size, x, z) + k * sea.world.period;
+
   it("a wave is on its way to wherever he is put, at every break, whatever the clock", () => {
     const rules = createWorldRules(sea, SOLIDS);
     const w = makeWater();
@@ -578,6 +584,11 @@ describe("where to begin", () => {
         expect(w.B, name).toBeLessThan(-0.1);
         // With the wave, not against it.
         expect(s.fx * w.nx + s.fz * w.nz, name).toBeGreaterThan(0.1);
+        // And were he to turn to the beach, it would stand up in front of him there as well.
+        const n = sea.state(s.a, s.b, t, w);
+        const [nx, nz] = [n.nx, n.nz];
+        const ahead = [0, 9, 18, 27, 36].map((d) => sea.state(s.a + nx * d, s.b + nz * d, arrival(s.a + nx * d, s.b + nz * d, s.wave!.k), w).B);
+        expect(Math.max(...ahead), name).toBeGreaterThan(-0.45);
         // Asked again, the same answer.
         if (i === 0) expect(rules.placeAt(b.id, t)).toEqual(s);
       }
@@ -605,6 +616,59 @@ describe("where to begin", () => {
       if (sea.depth(x, z) > 0) expect(Math.hypot(s.a - x, s.b - z)).toBeLessThan(170);
       for (const q of SOLIDS) expect(Math.hypot(s.a - q.x, s.b - q.z)).toBeGreaterThan(q.r + 5);
     }
+  });
+});
+
+describe("waiting for it", () => {
+  const T0 = 40;
+  const ask: Controls = { steer: 0.3, lean: 1, crouch: true };
+  /** Put down for a wave at Långdans and turned straight to the beach, at this speed. */
+  const waiting = (speed: number, turn = 0) => {
+    const rules = createWorldRules(sea, SOLIDS);
+    const r = makeRider();
+    const s = rules.placeAt("langdans", T0);
+    const { nx, nz } = sea.state(s.a, s.b, T0, makeWater());
+    const [cs, sn] = [Math.cos(turn), Math.sin(turn)];
+    placeRider(r, sea, { ...s, fx: nx * cs - nz * sn, fz: nz * cs + nx * sn, speed }, T0);
+    return { r, hands: rules.patience() };
+  };
+
+  it("holds back whoever points at the beach where one is about to stand up, and touches nothing else", () => {
+    const { r, hands } = waiting(TUNE.idleSpeed);
+    const got = hands(r, ask, T0, DT);
+    expect(got.lean).toBeLessThan(0);
+    expect(got.steer).toBe(ask.steer);
+    expect(got.crouch).toBe(ask.crouch);
+  });
+
+  it("never gives him more than he asks for", () => {
+    for (const speed of [0, 2, 5.5, 8, 12]) {
+      for (const lean of [0, 0.2, 0.6, 1]) {
+        for (const carried of [0, 0.3, 0.7, 1]) {
+          const { r, hands } = waiting(speed);
+          r.carried = carried;
+          expect(hands(r, { ...ask, lean }, T0, DT).lean).toBeLessThanOrEqual(lean);
+        }
+      }
+    }
+  });
+
+  it("lets go when it has him, when he sits back, when he looks elsewhere or comes by at speed, and where nothing breaks", () => {
+    const on = waiting(TUNE.idleSpeed);
+    on.r.carried = 1;
+    expect(on.hands(on.r, ask, T0, DT)).toBe(ask);
+    const back = waiting(TUNE.idleSpeed);
+    const slow = { ...ask, lean: -0.4 };
+    expect(back.hands(back.r, slow, T0, DT)).toBe(slow);
+    for (const turn of [Math.PI / 2, Math.PI, -Math.PI / 2]) {
+      const away = waiting(TUNE.idleSpeed, turn);
+      expect(away.hands(away.r, ask, T0, DT)).toBe(ask);
+    }
+    const past = waiting(TUNE.jetSpeed);
+    expect(past.hands(past.r, ask, T0, DT)).toBe(ask);
+    const off = waiting(TUNE.idleSpeed);
+    putRider(off.r, sea, -1150, 300, T0, 0, -1, TUNE.idleSpeed);
+    expect(off.hands(off.r, ask, T0, DT)).toBe(ask);
   });
 });
 
@@ -729,6 +793,21 @@ describe("names of places", () => {
     back.go({ lean: -1 }, 1);
     expect(names(back.events)).toEqual([{ k: "place", id: "grytan", name: "Grytan", first: false }]);
   });
+
+  it("a place he only rode through is not told afterwards, and is still new when he comes back to it", () => {
+    const rules = createWorldRules(sea, SOLIDS);
+    const spot = PLACES.find((q) => q.id === "grytan")!;
+    const names = (e: RideEvent[]): unknown[] => e.filter((x) => x.k === "place" && x.id === "grytan");
+    const by = out(rules, spot.x, spot.z, 0, -1, 0);
+    by.go({ lean: -1 }, 1, undefined, true);
+    putRider(by.r, sea, -1150, 300, 41, 0, -1, 0);
+    by.go({ lean: -1 }, 1, undefined, true);
+    by.go({ lean: -1 }, 1);
+    expect(names(by.events)).toEqual([]);
+    const back = out(rules, spot.x, spot.z, 0, -1, 0);
+    back.go({ lean: -1 }, 1);
+    expect(names(back.events)).toEqual([{ k: "place", id: "grytan", name: "Grytan", first: true }]);
+  });
 });
 
 describe("the next wave", () => {
@@ -750,6 +829,25 @@ describe("the next wave", () => {
     // Out here they only pass.
     putRider(r, sea, -1150, 300, 40, 0, -1, 0);
     expect(rules.nextWave(r, 40)).toBeNull();
+  });
+
+  it("is one crest and stays that one, wherever he goes while it comes", () => {
+    const rules = createWorldRules(sea, SOLIDS);
+    const r = makeRider();
+    const s = rules.placeAt("langdans", 40);
+    placeRider(r, sea, s, 40);
+    const { k, seconds } = rules.nextWave(r, 40)!;
+    expect(rules.due(r, k, 40)).toBe(seconds);
+    // For somebody who stays where he is it is a clock like any other.
+    expect(rules.due(r, k, 41.5)).toBeCloseTo(seconds - 1.5, 9);
+    // The one after it is a period later.
+    expect(rules.due(r, k + 1, 40)).toBeCloseTo(seconds + sea.world.period, 9);
+    // Ten metres further out it is there sooner, and still the same one.
+    const { nx, nz } = sea.state(r.a, r.b, 40, makeWater());
+    putRider(r, sea, r.a - nx * 10, r.b - nz * 10, 40, nx, nz, 5);
+    expect(rules.nextWave(r, 40)!.k).toBe(k);
+    expect(rules.due(r, k, 40)).toBeLessThan(seconds);
+    expect(rules.due(r, k, 40)).toBeGreaterThan(seconds - 3);
   });
 });
 
@@ -807,7 +905,8 @@ describe("robots on the four waves", () => {
   });
 
   it("whoever stays out has one wave after another", () => {
-    const { rides: all, state } = stayOut(sea, SOLIDS, "langdans", 50, trimmer(), 150);
+    // Each of them lasts more than a minute.
+    const { rides: all, state } = stayOut(sea, SOLIDS, "langdans", 50, trimmer(), 260);
     expect(all.length).toBeGreaterThanOrEqual(2);
     expect(state.save.rides).toBe(all.length);
     expect(state.save.breaks.langdans!.score).toBe(Math.max(...all.filter((r) => r.break === "langdans").map((r) => r.score)));

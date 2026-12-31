@@ -18,7 +18,7 @@ import { PLACES, type Solid } from "../content/places";
 import { TUNE } from "../content/tune";
 import { readPlane } from "../sea/field";
 import { makeWater, setSize, smooth01, TAU, type Sea } from "../sea/sea";
-import type { BreakId, RideEvent, V3 } from "../types";
+import type { BreakId, Controls, RideEvent, V3 } from "../types";
 import { makeRider, putRider, stepRider, type Rider } from "./rider";
 import { cross, norm } from "./surface";
 
@@ -36,6 +36,23 @@ export const WORLD = {
   worth: 1.2,
   /** How far broken the wave is when it meets a rider who has just been put down. */
   meetAt: -0.35,
+  /**
+   * Whoever has a wave coming up behind him waits for it (`patience`): from so long before it, s, where it will be
+   * broken between this far and this far. Any less and it only lifts him; any more and it is one to get away from.
+   */
+  waitFor: 7,
+  waitFrom: -0.45,
+  waitTo: 1,
+  /** For the last of it, s, he gets going again, at this much of its speed: it takes whoever moves with it more surely. But where it will be broken further than `still` he had better stay. */
+  paddle: 1.7,
+  paddleAt: 0.5,
+  still: -0.2,
+  /** Somebody who comes by faster than this, m/s, is on his way somewhere, and is let through. */
+  brisk: 9,
+  /** From here to here of having been taken (`Rider.carried`) his hands become his own again, and stay his own when it has had him this long, s. */
+  loose: 0.5,
+  free: 0.8,
+  taken: 1,
 } as const;
 
 /** One step along a break's line: where the wave stands at `meetAt`, and when. */
@@ -64,7 +81,8 @@ export type Start = {
   wave: { k: number; seconds: number; height: number } | null;
 };
 
-export type Incoming = { seconds: number; height: number };
+/** The next good wave: which of the train, when its crest is where the rider is now, s, and how high it stands up near him, m. */
+export type Incoming = { k: number; seconds: number; height: number };
 
 /** A search for a start that has not been finished. Each step hands over the best there is so far. */
 export type Search = Generator<Start | null, Start, undefined>;
@@ -88,14 +106,23 @@ export type WorldRules = {
   step(r: Rider, t: number, dt: number, busy: boolean, events: RideEvent[]): void;
   /** Where float `i` is at time `t`. */
   floatAt(i: number, t: number, out: V3): V3;
-  /** Seconds until the next good wave stands up near the rider, and how high it will be. */
+  /** The next wave that stands up near the rider, or null when neither of the next two does. */
   nextWave(r: Rider, t: number): Incoming | null;
+  /** Seconds until the crest of wave `k` is where he is: below zero it has gone by. */
+  due(r: Rider, k: number, t: number): number;
+  /**
+   * What his hands come to while a wave is on its way to him. The jet is twice as fast as a wave: whoever does what
+   * everybody does, look at the beach and lean forward, would leave every one of them behind and end on the sand. So the
+   * board holds itself back, just enough, and the moment the wave has him his hands are his own again. One for each
+   * rider: it keeps what it has worked out for a twentieth of a second.
+   */
+  patience(): (r: Rider, c: Controls, t: number, dt: number) => Controls;
   /** Where to begin at a break at time `t`; with `near`, as close to that point as its wave allows. */
   placeAt(id: BreakId, t: number, near?: readonly [number, number]): Start;
   /**
-   * The same, a bit at a time: a step of the search is a fraction of a
-   * millisecond, so it can be done behind a moving picture, for a moment
-   * that has not come yet. The likeliest are looked at first: whoever runs
+   * The same, a bit at a time: a step of the search is a third of a
+   * millisecond, and fifty of them are enough as a rule, so it can be done
+   * behind a moving picture, for a moment that has not come yet. The likeliest are looked at first: whoever runs
    * out of time takes the best so far.
    */
   seek(id: BreakId, t: number, near?: readonly [number, number]): Search;
@@ -221,7 +248,7 @@ export function createWorldRules(sea: Sea, solids: readonly Solid[]): WorldRules
     return Math.hypot(x, z) < WORLD.edge - 20;
   };
 
-  /** On a face for this much of the first ten seconds, s: the wave has him. */
+  /** On a face for this much of the first seconds after it has come, s: the wave has him. */
   const HAD = 4.5;
   const spare: RideEvent[] = [];
   /**
@@ -234,61 +261,70 @@ export function createWorldRules(sea: Sea, solids: readonly Solid[]): WorldRules
     const dt = 1 / 60;
     const scout = makeRider();
     placeRider(scout, sea, s, t);
+    const wait = patience();
+    const hands: Controls = { steer: 0, lean, crouch: false };
     let face = 0;
-    for (let i = 0; i < 10 * 60 && face < HAD; i++) {
-      if (i % 45 === 44) yield best;
+    const most = (s.wave?.seconds ?? 0) + 5.5;
+    for (let i = 0; i < most * 60 && face < HAD; i++) {
+      if (i % 15 === 14) yield best;
       spare.length = 0;
-      stepRider(scout, { steer: 0, lean, crouch: false }, sea, t + i * dt, dt, spare);
+      stepRider(scout, wait(scout, hands, t + i * dt, dt), sea, t + i * dt, dt, spare);
       if (scout.mode === "fall") break;
       if (scout.onFace > 0.5) face += dt;
-      if (face < 0.6 && i * dt > 7.2) return 0;
+      if (face < 0.6 && i * dt > most - 2.7) return 0;
     }
     return face;
   }
 
   /**
-   * How long before the crest to put him down, s, and how far he looks away
-   * from the wave's own way, towards the open side, rad. Looking at the
-   * beach is the postcard, and comes first. But a jet that is faster than
-   * the wave leaves it behind from there; looking more along the wave, he
-   * runs beside it until it has him.
+   * How long before the crest he is put down, s. Four seconds is a look round; but three waves out of four pass the best
+   * of a short reef in between, and a big one that is worth it may take somewhat longer to come than a tail end does.
+   */
+  const LEADS = [4.3, 5.4, 6.5, 7.5] as const;
+  /**
+   * How much sooner than that, if it must be, and how far he looks away from the wave's own way, towards the open side,
+   * rad. With the wall coming up beside him it lifts him to its top, and the first thing that happens is the way down.
+   * Looking at the beach it only pushes him along in front of it.
    */
   const TRIES: readonly [number, number][] = [
-    [4.6, 0.6],
-    [4.3, 0.9],
-    [4.2, 1.15],
-    [3.4, 1.25],
-    [2.7, 1.3],
-    [2, 1.35],
+    [0, 1],
+    [0, 0.8],
+    [0.1, 1.15],
+    [0.9, 1.25],
+    [1.6, 1.3],
+    [2.3, 1.35],
+    [-0.3, 0.6],
   ];
 
-  type Chance = { pts: readonly LinePoint[]; at: number; k: number; way: 1 | -1; worth: number };
+  type Chance = { pts: readonly LinePoint[]; at: number; k: number; way: 1 | -1; lead: number; worth: number };
 
-  /** The waves of the train that stand somewhere along a break `lead` seconds from `t`, the one most worth having first. */
-  function chances(id: BreakId, t: number, lead: number, near?: readonly [number, number]): Chance[] {
+  /** The waves of the train that stand somewhere along a break some seconds from `t`, the one most worth having first. */
+  function chances(id: BreakId, t: number, near?: readonly [number, number]): Chance[] {
     const { main, other } = lines[id];
     const hand = breakById(id).hand === "right" ? 1 : -1;
-    const out: Chance[] = [];
+    const all: Chance[] = [];
     for (const pts of [main, other]) {
-      if (pts.length === 0) continue;
-      const best = new Map<number, { at: number; miss: number }>();
-      for (const [at, p] of pts.entries()) {
-        const k = Math.round((t + lead - p.T) / P);
-        const miss = Math.abs(p.T + k * P - t - lead);
-        const had = best.get(k);
-        if (miss < 1.2 && (!had || miss < had.miss)) best.set(k, { at, miss });
-      }
-      for (const [k, { at }] of best) {
-        const p = pts[at];
-        if (p.H * setSize(k) < 1.35) continue;
-        const far = near ? Math.hypot(p.x - near[0], p.z - near[1]) / 220 : Math.hypot(p.x - pts[0].x, p.z - pts[0].z) / 400;
-        const size = (setSize(k) - 0.73) / 0.34;
-        // A wave that is about to come down all along its length is no start, however big it is.
-        const worth = Math.min(1, p.left / 22) + 0.9 * size + 0.5 * (p.H / pts[0].H) - far - (pts === main ? 0 : 1.8) - 4 * smooth01(26, 66, p.rush);
-        out.push({ pts, at, k, way: (pts === main ? hand : -hand) as 1 | -1, worth });
+      for (const lead of LEADS) {
+        const here = new Map<number, { at: number; miss: number }>();
+        for (const [at, p] of pts.entries()) {
+          const k = Math.round((t + lead - p.T) / P);
+          const miss = Math.abs(p.T + k * P - t - lead);
+          const had = here.get(k);
+          if (miss < 1.2 && (!had || miss < had.miss)) here.set(k, { at, miss });
+        }
+        for (const [k, { at }] of here) {
+          const p = pts[at];
+          if (p.H * setSize(k) < 1.35 || p.left < 5) continue;
+          const far = near ? Math.hypot(p.x - near[0], p.z - near[1]) / 220 : Math.hypot(p.x - pts[0].x, p.z - pts[0].z) / 400;
+          const size = (setSize(k) - 0.73) / 0.34;
+          // A wave that is about to come down all along its length is no start, however big it is.
+          const worth =
+            Math.min(1, p.left / 22) + 0.9 * size + 0.5 * (p.H / pts[0].H) - far - (pts === main ? 0 : 1.8) - 4 * smooth01(26, 66, p.rush) - 0.12 * (lead - LEADS[0]);
+          all.push({ pts, at, k, way: (pts === main ? hand : -hand) as 1 | -1, lead, worth });
+        }
       }
     }
-    return out.sort((m, n) => n.worth - m.worth);
+    return all.sort((m, n) => n.worth - m.worth);
   }
 
   /** Where he has to stand to meet that wave when it is about to let go, or null when there is no such place. */
@@ -322,17 +358,27 @@ export function createWorldRules(sea: Sea, solids: readonly Solid[]): WorldRules
     const fz = nz * cs + nx * sn;
     const back = TUNE.idleSpeed * seconds;
     const s: Start = { a: m.x - fx * back, b: m.z - fz * back, fx, fz, speed: TUNE.idleSpeed, wave: { k: c.k, seconds, height: w1.H } };
-    return clearOf(s.a, s.b, 6) && clearOf(m.x, m.z, 6) ? s : null;
+    if (!clearOf(s.a, s.b, 6) || !clearOf(m.x, m.z, 6)) return null;
+    // Whoever turns to the beach instead has to get it too. Off the tip of a reef it stands up beside him and fades in front of him.
+    sea.state(s.a, s.b, t, w1);
+    for (let d = 0; d <= 36; d += 12) {
+      const x = s.a + w1.nx * d;
+      const z = s.b + w1.nz * d;
+      sea.state(x, z, arrival(x, z) + c.k * P, w0);
+      if (w0.B > WORLD.meetAt && w0.H >= WORLD.worth && w0.depth >= 1) return s;
+    }
+    return null;
   }
 
   function* seek(id: BreakId, t: number, near?: readonly [number, number]): Search {
     let kept: Start | null = null;
     let had = -1;
-    // The two best waves, looked at every way there is; and if none of that will do, whatever else is there.
-    for (const [from, to] of [[0, 2], [2, 6]]) {
-      for (const [lead, look] of TRIES) {
-        for (const c of chances(id, t, lead, near).slice(from, to)) {
-          const s = meet(c, t, lead, look);
+    const waves = chances(id, t, near);
+    // The best one, looked at every way there is; and if none of that will do, the two after it, and then whatever else is there.
+    for (const [from, to, enough] of [[0, 1, 3.6 * HAD], [1, 3, 6], [3, 12, 99]]) {
+      for (const [sooner, look] of TRIES) {
+        for (const c of waves.slice(from, to)) {
+          const s = meet(c, t, c.lead - sooner, look);
           if (!s) continue;
           // The one who does nothing counts for more: he is not going to do anything about it.
           const idle = yield* carries(s, t, 0, kept);
@@ -344,7 +390,7 @@ export function createWorldRules(sea: Sea, solids: readonly Solid[]): WorldRules
           if (good >= 4 * HAD) return s;
         }
       }
-      if (had > 3 * 2) break;
+      if (had > enough) break;
     }
     // Nothing would take both of them: the best of what there was, or the peak itself.
     return kept ?? placeCalm(breakById(id).peak[0], breakById(id).peak[1]);
@@ -405,9 +451,8 @@ export function createWorldRules(sea: Sea, solids: readonly Solid[]): WorldRules
     ...BREAKS.map((b) => ({ id: b.id as string, name: b.name, x: b.x, z: b.z, r: b.r })),
     ...PLACES.map((p) => ({ id: p.id, name: p.name, x: p.x, z: p.z, r: p.r })),
   ];
-  const inside = new Set<string>();
-  /** Names that wait for the ride to end. */
-  const waiting: { id: string; name: string; first: boolean }[] = [];
+  /** Where he is, and whether it has been told. */
+  const inside = new Map<string, boolean>();
   let sinceSplash = 9;
   let look = 0;
 
@@ -515,22 +560,19 @@ export function createWorldRules(sea: Sea, solids: readonly Solid[]): WorldRules
 
   function greet(r: Rider, dt: number, busy: boolean, events: RideEvent[]): void {
     look -= dt;
-    if (look <= 0) {
-      look = 0.25;
-      for (const s of spots) {
-        const d = Math.hypot(r.p[0] - s.x, r.p[2] - s.z);
-        if (d < s.r) {
-          if (inside.has(s.id)) continue;
-          inside.add(s.id);
-          const first = !seen.has(s.id);
-          seen.add(s.id);
-          waiting.push({ id: s.id, name: s.name, first });
-        } else if (d > s.r * 1.2 + 10) inside.delete(s.id);
-      }
+    if (look > 0) return;
+    look = 0.25;
+    for (const s of spots) {
+      const d = Math.hypot(r.p[0] - s.x, r.p[2] - s.z);
+      if (d < s.r) {
+        if (!inside.has(s.id)) inside.set(s.id, false);
+      } else if (d > s.r * 1.2 + 10) inside.delete(s.id);
+      // A name waits until he has time for it, and where he is no longer by then he has not been.
+      if (busy || inside.get(s.id) !== false) continue;
+      inside.set(s.id, true);
+      events.push({ k: "place", id: s.id, name: s.name, first: !seen.has(s.id) });
+      seen.add(s.id);
     }
-    if (busy || waiting.length === 0) return;
-    for (const p of waiting) events.push({ k: "place", ...p });
-    waiting.length = 0;
   }
 
   // ---------------------------------------------------------------- the next one
@@ -538,23 +580,95 @@ export function createWorldRules(sea: Sea, solids: readonly Solid[]): WorldRules
   /** Round the rider and ahead of him, m: where a wave could stand up and still be his. */
   const ROUND: readonly [number, number][] = [[0, 0], [16, 0], [34, 0], [0, 26], [0, -26], [22, 24], [22, -24], [0, 55], [0, -55], [30, 50], [30, -50]];
 
+  const due = (r: Rider, k: number, t: number): number => arrival(r.a, r.b) + k * P - t;
+
+  /**
+   * It is one crest that is followed, the next that has not gone by under him, and only whether anything comes of it is
+   * asked of the water round him: a clock that jumped from one place to another as he moved would be no clock.
+   */
   function nextWave(r: Rider, t: number): Incoming | null {
-    let best: Incoming | null = null;
     sea.state(r.a, r.b, t, w1);
     const { nx, nz } = w1;
-    for (const [fwd, across] of ROUND) {
-      const x = r.a + nx * fwd - nz * across;
-      const z = r.b + nz * fwd + nx * across;
-      const T = arrival(x, z);
-      // The next crest here that has not come yet.
-      const k = Math.ceil((t - T) / P);
-      sea.state(x, z, T + k * P, w0);
-      // It stands up here: steep, and not yet spent.
-      if (w0.B < -0.5 || w0.B > 1.1 || w0.H < WORLD.worth || w0.depth < 1) continue;
-      const seconds = T + k * P - t;
-      if (!best || seconds < best.seconds - 0.4 || (seconds < best.seconds + 0.4 && w0.H > best.height)) best = { seconds, height: w0.H };
+    const next = Math.ceil(-due(r, 0, t) / P);
+    for (const k of [next, next + 1]) {
+      let height = 0;
+      for (const [fwd, across] of ROUND) {
+        const x = r.a + nx * fwd - nz * across;
+        const z = r.b + nz * fwd + nx * across;
+        sea.state(x, z, arrival(x, z) + k * P, w0);
+        // It stands up here: steep, and not yet spent.
+        if (w0.B > -0.5 && w0.B < 1.1 && w0.H >= WORLD.worth && w0.depth >= 1) height = Math.max(height, w0.H);
+      }
+      if (height > 0) return { k, seconds: due(r, k, t), height };
     }
-    return best;
+    return null;
+  }
+
+  /** How fast he may go the way he looks, m/s, and still be there when the next wave stands up. Infinity: nothing to wait for. */
+  function waitFor(r: Rider, t: number, lean: number): number {
+    const flat = Math.hypot(r.f[0], r.f[2]);
+    if (r.mode !== "ride" || flat < 0.3) return Infinity;
+    const hx = r.f[0] / flat;
+    const hz = r.f[2] / flat;
+    sea.state(r.a, r.b, t, w1);
+    // Out to sea, or along the beach: he will meet it soon enough.
+    const to = hx * w1.nx + hz * w1.nz;
+    if (to < 0.3) return Infinity;
+    const { c } = w1;
+    const k = Math.ceil(-due(r, 0, t) / P);
+    const left = due(r, k, t);
+    if (left > WORLD.waitFor) return Infinity;
+    sea.state(r.a, r.b, t + left, w0);
+    if (w0.H < WORLD.worth || w0.B > WORLD.waitTo || w0.depth < 1) return Infinity;
+    // Hands off and looking along it he only glides, and that is no hurry.
+    const glide = TUNE.idleSpeed * (1 - smooth01(0.05, 0.4, lean)) * (1 - smooth01(0.5, 0.8, to));
+    const going = Math.max(glide, left < WORLD.paddle ? WORLD.paddleAt * c * (1 - smooth01(WORLD.still, WORLD.still + 0.6, w0.B)) : 0);
+    if (w0.B > WORLD.waitFrom) return going;
+    // Not here, but further in: as fast as takes him there when it is.
+    let was = w0.B;
+    for (let d = 5; d <= 110; d += 5) {
+      const x = r.a + hx * d;
+      const z = r.b + hz * d;
+      const then = arrival(x, z) + k * P;
+      sea.state(x, z, then, w0);
+      if (w0.B > WORLD.waitFrom) {
+        if (w0.H < WORLD.worth) return Infinity;
+        const at = d - 5 * Math.min(1, (w0.B - WORLD.waitFrom) / Math.max(0.01, w0.B - was));
+        return Math.max(going, at / Math.max(0.3, then - t));
+      }
+      was = w0.B;
+    }
+    return Infinity;
+  }
+
+  function patience(): (r: Rider, c: Controls, t: number, dt: number) => Controls {
+    const held: Controls = { steer: 0, lean: 0, crouch: false };
+    let most = Infinity;
+    let since = 0;
+    let waits = false;
+    let had = 0;
+    return (r, c, t, dt) => {
+      since -= dt;
+      const speed = Math.hypot(r.v[0], r.v[2]);
+      had = r.carried > WORLD.free ? had + dt : 0;
+      // Who sits back himself knows what he is doing. And who has been on it for a while is at the bottom of a turn when it lets go of him.
+      if (c.lean < -0.05 || had > WORLD.taken) waits = false;
+      if (c.lean < -0.05 || had > 0) return c;
+      if (since <= 0) {
+        since = 0.05;
+        most = waitFor(r, t, c.lean);
+        // Somebody who comes by at speed is on his way somewhere.
+        if (most === Infinity) waits = false;
+        else if (speed < WORLD.brisk) waits = true;
+      }
+      if (!waits) return c;
+      const lean = Math.max(-0.5, Math.min(1, (most - speed) * 0.35));
+      held.steer = c.steer;
+      held.crouch = c.crouch;
+      // The more it has him, the more his hands are his own again.
+      held.lean = Math.min(c.lean, lean + (1 - lean) * smooth01(WORLD.loose, WORLD.free, r.carried));
+      return held;
+    };
   }
 
   return {
@@ -562,6 +676,7 @@ export function createWorldRules(sea: Sea, solids: readonly Solid[]): WorldRules
     solids,
     found,
     seen,
+    patience,
     step(r, t, dt, busy, events) {
       bump(r, dt, events);
       edge(r, dt);
@@ -570,6 +685,7 @@ export function createWorldRules(sea: Sea, solids: readonly Solid[]): WorldRules
     },
     floatAt,
     nextWave,
+    due,
     placeAt,
     seek,
     placeCalm,
@@ -578,7 +694,6 @@ export function createWorldRules(sea: Sea, solids: readonly Solid[]): WorldRules
     lineOf: (id) => lines[id],
     moved(r) {
       for (const s of spots) if (Math.hypot(r.p[0] - s.x, r.p[2] - s.z) > s.r) inside.delete(s.id);
-      waiting.length = 0;
       look = 0;
     },
   };

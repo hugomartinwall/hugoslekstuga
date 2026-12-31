@@ -13,10 +13,10 @@ export type Assets = { world: World; surfer: Model; flora: Model; places: Model;
 /** Where each lies, and about how heavy it is: what the loading picture is measured against when the server does not say. */
 const FILES = {
   world: ["/dyning/world.v1.bin", 1_300_000],
-  surfer: ["/dyning/surfer.v1.glb", 1_300_000],
-  flora: ["/dyning/flora.v1.glb", 1_450_000],
+  surfer: ["/dyning/surfer.v1.glb", 1_110_000],
+  flora: ["/dyning/flora.v1.glb", 1_360_000],
   places: ["/dyning/places.v1.glb", 1_200_000],
-  creatures: ["/dyning/creatures.v1.glb", 700_000],
+  creatures: ["/dyning/creatures.v1.glb", 240_000],
 } as const;
 type Name = keyof typeof FILES;
 

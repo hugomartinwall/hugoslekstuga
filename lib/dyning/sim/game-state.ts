@@ -26,16 +26,20 @@ export const STATE = {
   /** The most that is caught up in one go, s: a tab that was asleep does not surf on without anybody. */
   maxDt: 0.1,
   /** Where the sea's clock stands when nobody says: a clock at which both he who does nothing and he who only holds forward get a long first ride (scripts/dyning-balance.ts --open). */
-  opening: 98,
+  opening: 88,
   opensAt: "langdans" as BreakId,
   /** Into the dark, how long in it, and out again when he is carried somewhere, s. */
   veilUp: 0.3,
   veilDark: 0.15,
   veilDown: 0.55,
-  /** Steps of the search for a place to put him down, for each step of the game: about a third of a millisecond. */
-  looks: 4,
-  /** On dry sand, going nowhere, for this long: he is carried out, s. */
-  stranded: 5,
+  /** Steps of the search for a place to put him down, for each step of the game, a third of a millisecond each: and when there is less than so long left, s, and it is not done. */
+  looks: 1,
+  looksLate: 5,
+  late: 0.25,
+  /** In water this shallow, m, and not out of a circle this wide, m, for this long, s: he is carried out. A jet against a beach is not a game. */
+  stranded: 6,
+  shoal: 0.9,
+  astray: 14,
   /** The least and the most a hint stands there, and how long before it says the same again, s. */
   hintLeast: 2.4,
   hintMost: 9,
@@ -89,6 +93,7 @@ export function createGameState(sea: Sea, solids: readonly Solid[], store: Store
   const h = 1 / TUNE.hz;
   const start = opts.time ?? STATE.opening;
   const rules = createWorldRules(sea, solids);
+  const wait = rules.patience();
   const scorer = createScorer();
   const rider = makeRider();
   const w = makeWater();
@@ -112,6 +117,7 @@ export function createGameState(sea: Sea, solids: readonly Solid[], store: Store
   let veil = 0;
   let downAt: [number, number] = [0, 0];
   let stranded = 0;
+  const strandedAt: [number, number] = [0, 0];
 
   const pose: RiderPose = { mode: "ride", modeTime: 0, crouch: 0, rail: 0, turn: 0, weight: 0, pop: 0, barrel: 0, wall: 0, wobble: 0, speed: 0, spin: 0, grab: 0, joy: 0, shock: 0 };
   let joyFor = 0;
@@ -163,6 +169,7 @@ export function createGameState(sea: Sea, solids: readonly Solid[], store: Store
   let sprung = false;
   let ahead: Incoming | null = null;
   let lookAhead = 0;
+  let missing = 0;
 
   function learn(key: HintKey): void {
     if (taught.has(key)) return;
@@ -211,8 +218,8 @@ export function createGameState(sea: Sea, solids: readonly Solid[], store: Store
     been.ride = scorer.riding ? been.ride + dt : 0;
     been.handsOn = scorer.riding && steers ? been.handsOn + dt : been.handsOn * (1 - dt * 0.5);
     been.handsOff = scorer.riding && r.mode === "ride" && !steers ? been.handsOff + dt : 0;
-    // Down the line and nothing more to come: the ride has left him somewhere a wave does not go.
-    been.inside = !scorer.riding && scorer.idle < 60 && scorer.idle > 3 && !ahead ? been.inside + dt : 0;
+    // Nothing to come, neither the next one nor the one after: he is somewhere a wave does not go.
+    been.inside = !scorer.riding && scorer.idle > 3 && !ahead ? been.inside + dt : 0;
     if (!scorer.riding) turned = 0;
     for (const e of fresh) {
       if (e.k === "trick" && /turn|snap|cutback/.test(e.name)) turned++;
@@ -295,7 +302,7 @@ export function createGameState(sea: Sea, solids: readonly Solid[], store: Store
     const r = rider;
     hold();
     const t = clock();
-    stepRider(r, c, sea, t, h, fresh);
+    stepRider(r, wait(r, c, t, h), sea, t, h, fresh);
     ticks++;
     const now = clock();
     rules.step(r, now, h, scorer.riding, fresh);
@@ -325,11 +332,18 @@ export function createGameState(sea: Sea, solids: readonly Solid[], store: Store
     }
 
     // ---------- carried ----------
-    stranded = r.aground > 0.6 && Math.hypot(r.v[0], r.v[2]) < 0.7 ? stranded + h : 0;
+    const nowhere = r.mode === "ride" && !scorer.riding && w.depth + r.p[1] < STATE.shoal && Math.hypot(r.p[0] - strandedAt[0], r.p[2] - strandedAt[1]) < STATE.astray;
+    if (nowhere) stranded += h;
+    else {
+      stranded = 0;
+      strandedAt[0] = r.p[0];
+      strandedAt[1] = r.p[2];
+    }
     if (!carry && stranded > STATE.stranded) lift(home, STATE.veilUp + STATE.veilDark);
     if (carry) {
       carry.time -= h;
-      for (let i = 0; i < STATE.looks && !carry.done; i++) {
+      const looks = carry.time < STATE.late ? STATE.looksLate : STATE.looks;
+      for (let i = 0; i < looks && !carry.done; i++) {
         const next = carry.search.next();
         carry.best = next.value;
         carry.done = next.done === true;
@@ -343,11 +357,21 @@ export function createGameState(sea: Sea, solids: readonly Solid[], store: Store
       }
     } else veil = Math.max(0, veil - h / STATE.veilDown);
 
+    // Which wave it is, is looked for now and then; how long until it is here is true at every moment. In the air there is no
+    // water under him to ask, so it runs on by itself.
     lookAhead -= h;
-    if (ahead) ahead.seconds -= h;
-    if (lookAhead <= 0) {
+    if (ahead) ahead.seconds = r.mode === "air" ? ahead.seconds - h : rules.due(r, ahead.k, now);
+    if (scorer.riding || r.mode === "fall") ahead = null;
+    else if (r.mode === "ride" && (lookAhead <= 0 || (ahead && ahead.seconds <= 0))) {
       lookAhead = 0.25;
-      ahead = scorer.riding || r.mode === "fall" ? null : rules.nextWave(r, now);
+      const next = rules.nextWave(r, now);
+      // At the edge of where it breaks it is there at one look and not at the next: three in a row without it, and it is gone.
+      const lost = ahead !== null && ahead.seconds > 0 && (next === null || next.k > ahead.k);
+      missing = lost ? missing + 1 : 0;
+      if (!lost || missing > 2) {
+        ahead = next;
+        missing = 0;
+      }
     }
     teach(c, h, fresh);
     posing(h, fresh);
@@ -356,8 +380,9 @@ export function createGameState(sea: Sea, solids: readonly Solid[], store: Store
 
   // ---------------------------------------------------------------- what is heard
 
-  let lipFar = 400;
+  let lipFar = 0;
   let lipBig = 0;
+  let heard = -Infinity;
   function listen(t: number): void {
     const { p } = rider;
     let loud = 0;
@@ -386,9 +411,11 @@ export function createGameState(sea: Sea, solids: readonly Solid[], store: Store
         }
       }
     }
-    // The places listened to are few and the lip runs between them: smooth over the steps.
-    lipFar += (far - lipFar) * 0.2;
-    lipBig += (big - lipBig) * 0.2;
+    // The places listened to are few and the lip runs between them: smooth over the steps, by the clock and not by the frame.
+    const k = 1 - Math.exp(-13 * (t - heard));
+    lipFar += (far - lipFar) * k;
+    lipBig += (big - lipBig) * k;
+    heard = t;
   }
 
   const between = (): number => (ticks === 0 ? 1 : Math.min(1, left / h));
@@ -397,7 +424,7 @@ export function createGameState(sea: Sea, solids: readonly Solid[], store: Store
   placeRider(rider, sea, rules.placeAt(home, start), start);
   hold();
   sea.state(rider.a, rider.b, start, w);
-  for (let i = 0; i < 12; i++) listen(start);
+  listen(start);
 
   return {
     rider,

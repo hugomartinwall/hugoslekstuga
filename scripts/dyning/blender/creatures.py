@@ -320,14 +320,14 @@ def whale():
         s, a = np.array([.222]), np.array([1.80 * sx]); at = b(s, a)[0]; n = b.facing(s, a)[0]; own = coat(s, a, b(s, a), b.facing(s, a))[0]; P.add(dome(at - n * .03, n, .15, own * .7, 8, 2, .36, swim=(.222, 0), rim=own * .92), dome(at - n * .012, n, .058, lin("#0a1016"), 7, 2, .8, swim=(.222, 0)))
 
     z = b.z
-    # the wings: four metres of white, scalloped along the front
+    # the wings: four metres, white below and dark above as in this ocean, scalloped along the front
     r0 = b(np.array([.272, .338]), np.array([1.92, 2.02])) * [.93, .93, 1]; T = r0[0] + [3.35, -1.15, -2.35]
     base = bow(r0[0], r0[0] + [.95, -.28, -.10], r0[0] + [2.35, -.78, -.80], T); rear = bow(r0[1], r0[1] + [.85, -.26, -.05], r0[1] + [2.10, -.72, -.55], T)
     ripple = lambda v: (.075 * np.sin(np.clip(v, 0, 1) * TAU * 3.7 - .6) * smooth(.08, .2, v) * smooth(1.0, .9, v))[:, None] * np.array([.35, 0, 1.0])
     V = np.array([.02, .10, .18, .255, .325, .395, .46, .525, .59, .655, .72, .785, .85, .92, 1])
     face = (.30, .95, 0)
     P.add(pair(fin(lambda v: base(v) + ripple(v), rear, lambda v: .17 * (1 - v) ** .62 + .006, face, V, 6,
-                   lambda v, c, sd, p: mix(mix(PALE, SLATE, np.where(sd > 0, np.clip(.85 - .55 * smooth(.0, .55, v) + .55 * speck(p, .6, 9) - .25 * smooth(.5, 0, c), 0, 1), .06)), PALE, .55 * (c < .02)),
+                   lambda v, c, sd, p: mix(mix(PALE, SLATE, np.where(sd > 0, np.clip(1.02 - .42 * smooth(.25, 1.0, v) + .60 * speck(p, .6, 9) - .30 * smooth(.22, 0, c), 0, 1), .06)), PALE, .55 * (c < .02)),
                    lambda v, c, p: np.stack([b.s(p[:, 2]), v], 1), b, coat, (1.2, 2.2))))
     # not much of a fin: a step on a hump
     y0 = b(np.array([.600, .672]), np.zeros(2)); f, r = y0[0] - [0, .06, 0], y0[1] - [0, .05, 0]; t = np.array([0, y0[0][1] + .30, z(.672)])
@@ -542,17 +542,18 @@ def frigatebird():
 def tern():
     """A white tern: 78 cm of paper, with two black eyes."""
     P = Piece(); L = .31
-    SNOW, SHADE, INK, BLUE = lin("#fdfbf4"), lin("#cfdde6"), lin("#12161c"), lin("#3f6d9e")
+    # The whitest feather gives back three quarters of the light. Painted whiter than that it is a hole in the picture at noon.
+    SNOW, SHADE, INK, BLUE = lin("#fdfbf4") * .74, lin("#c3d3de") * .62, lin("#12161c"), lin("#3f6d9e")
     b = Body(L, .52, wide=[(0, .006), (.10, .014), (.145, .030), (.175, .066), (.23, .083), (.29, .076), (.36, .078), (.45, .098), (.55, .099), (.66, .078), (.78, .050), (.9, .028), (1, .014)], high=[(0, .006), (.08, .014), (.14, .026), (.175, .060), (.23, .081), (.29, .073), (.38, .068), (.5, .073), (.62, .062), (.76, .042), (.9, .022), (1, .010)],
              deep=[(0, .005), (.08, .012), (.14, .022), (.18, .045), (.23, .064), (.30, .072), (.40, .092), (.5, .096), (.62, .078), (.76, .050), (.9, .024), (1, .010)], line=[(0, .010), (.14, .012), (.23, .018), (.34, .010), (.5, 0), (1, .012)], full=[(0, 2), (1, 2)], nose=.012, tail=.02, soft=.012)
 
     def coat(s, a, p, n):
-        c = mix(SNOW, SHADE, .45 * smooth(.2, -.9, np.cos(a))); c = mix(c, BLUE, smooth(.165, .140, s)); return mix(c, INK, smooth(.115, .075, s))
+        c = mix(SNOW, SHADE, .75 * smooth(.45, -.8, np.cos(a)) + .18 * smooth(.55, .95, s)); c = mix(c, BLUE, smooth(.165, .140, s)); return mix(c, INK, smooth(.115, .075, s))
     P.add(b.skin([.005, .04, .09, .135, .158, .185, .22, .26, .31, .38, .46, .55, .65, .76, .88, .98], around(10), coat, "feather"))
     for sx in (1, -1):
         s, a = np.array([.212]), np.array([1.33 * sx]); at = b(s, a)[0]; n = b.facing(s, a)[0]; P.add(dome(at - n * .0008, n, .0066, INK * .6, 8, 2, .6, "feather", (.212, 0)))
     lead = thread((.018, .008, .052), (.075, .010, .078), (.135, .011, .096), (.185, .010, .088), (.25, .008, .052), (.32, .004, -.010), (.39, -.001, -.088), soft=.022); trail = thread((.018, .004, -.052), (.075, .007, -.046), (.135, .008, -.030), (.19, .008, -.030), (.25, .006, -.042), (.32, .003, -.066), (.39, -.001, -.088), soft=.03)
-    P.add(pair(fin(lead, trail, lambda v: .0062 * np.clip(1 - v, 0, 1) ** .7 + .0008, (0, 1, 0), [0, .09, .18, .27, .36, .45, .54, .64, .74, .84, .93, 1], 6, lambda v, c, sd, p: mix(SNOW, SHADE, np.clip(.75 * (1 - feather_lines(v, c, 13, .9)) + .25 * (sd < 0), 0, 1)), lambda v, c, p: np.stack([b.s(p[:, 2]), np.clip((p[:, 0] - .018) / .372, 0, 1)], 1), m="feather")))
+    P.add(pair(fin(lead, trail, lambda v: .0062 * np.clip(1 - v, 0, 1) ** .7 + .0008, (0, 1, 0), [0, .09, .18, .27, .36, .45, .54, .64, .74, .84, .93, 1], 6, lambda v, c, sd, p: mix(SNOW, SHADE * (.94 - .16 * smooth(.45, 1, v))[:, None], np.clip(.80 * (1 - feather_lines(v, c, 13, .9)) + .30 * (sd < 0) + .55 * smooth(.38, .75, v) * smooth(.05, .30, c) + .25 * smooth(.55, 1, c), 0, 1)), lambda v, c, p: np.stack([b.s(p[:, 2]), np.clip((p[:, 0] - .018) / .372, 0, 1)], 1), m="feather")))
     f = np.array([[.012, .004, -.095], [.0015, .004, -.125]]); t = np.array([.040, .004, -.198]); P.add(pair(fin(bow(f[0], f[0] + [.018, 0, -.03], t + [.004, 0, .03], t), bow(f[1], f[1] + [.010, 0, -.022], t + [-.012, 0, .026], t), lambda v: .0026 * np.clip(1 - v, 0, 1) ** .6 + .0007, (0, 1, 0), [0, .3, .6, .85, 1], 6, lambda v, c, sd, p: mix(SNOW, SHADE, .25 + .3 * v), lambda v, c, p: np.stack([np.clip(b.s(p[:, 2]), 0, 1), v * 0], 1), m="feather")))
     return K.bake(P, far=.05, strength=.35, rays=28, soft=(), cull=False)
 
