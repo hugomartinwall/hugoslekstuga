@@ -14,7 +14,7 @@
 import type { Sea } from "../sea/sea";
 import { smooth01 } from "../sea/sea";
 import type { Rider } from "../sim/rider";
-import { groundAt, makeGround, topAt } from "../sim/surface";
+import { groundAt, makeGround, sheetsAt, topAt, type Sheet } from "../sim/surface";
 import type { V3 } from "../types";
 
 /** The print is as wide as three and as high as two. */
@@ -48,6 +48,28 @@ export function worthOf(r: Rider, o: { H: number; sigma: number; clear: number; 
   return o.seconds > 1.1 ? 0.7 + 0.9 * big : 0;
 }
 
+/** His chest, his head and his knees: so far over the board, m. */
+const PARTS = [1.1, 1.6, 0.5];
+const sheets: Sheet[] = [];
+/** Is there water between `eye` and the one who stands on `p`, `n` being the way his deck points? In the hollow of a wave there is air. */
+function hidden(sea: Sea, eye: V3, p: V3, n: V3, t: number): boolean {
+  return PARTS.some((up) => {
+    const x = p[0] + n[0] * up;
+    const y = p[1] + n[1] * up;
+    const z = p[2] + n[2] * up;
+    const d: V3 = [eye[0] - x, eye[1] - y, eye[2] - z];
+    const steps = Math.ceil(Math.hypot(d[0], d[1], d[2]) / 0.4);
+    // From him outwards: what hides him is most often the lip he has just left.
+    for (let i = 1; i < steps; i++) {
+      const k = i / steps;
+      let over = 0;
+      for (const s of sheetsAt(sea, x + d[0] * k, z + d[2] * k, t, sheets)) if (s.y > y + d[1] * k) over++;
+      if (over % 2 === 1) return true;
+    }
+    return false;
+  });
+}
+
 export function createPhotographer(): Photographer {
   const g = makeGround();
   let best = 0;
@@ -74,18 +96,20 @@ export function createPhotographer(): Photographer {
       const tube = r.barrel;
       const ahead = 5.6 + 0.55 * w.H + 2.2 * tube;
       const out = 2.6 + 0.42 * w.H - 1.1 * tube + 1.5 * air;
-      let x = 0;
-      let z = 0;
-      let y = 0;
-      for (let k = 1; k < 2.2; k += 0.3) {
-        x = p[0] + ex * ahead + w.nx * out * k;
-        z = p[2] + ez * ahead + w.nz * out * k;
-        y = topAt(sea, x, z, t);
-        // Nobody can stand inside the wave: further out until there is only the trough underfoot.
-        if (y < p[1] + 0.35) break;
+      let pos: V3 | null = null;
+      for (let k = 1; k < 2.2 && !pos; k += 0.3) {
+        const x = p[0] + ex * ahead + w.nx * out * k;
+        const z = p[2] + ez * ahead + w.nz * out * k;
+        const y = topAt(sea, x, z, t);
+        // Nobody can stand inside the wave: further out until there is only the trough underfoot, and nothing of the wave before him.
+        const eye: V3 = [x, y + 0.5 + 0.05 * w.H, z];
+        if (y < p[1] + (k < 2.1 ? 0.35 : 1.2) && !hidden(sea, eye, p, r.n, t)) pos = eye;
       }
-      if (y > p[1] + 1.2) return null;
-      const pos: V3 = [x, y + 0.5 + 0.05 * w.H, z];
+      if (!pos) {
+        // Not this time. He may come out of there yet.
+        rest = 0.1;
+        return null;
+      }
       // He stands a little to one side: the wave behind him is the other half of the picture.
       const lead = 0.16 * ahead;
       const at: V3 = [p[0] - ex * lead, p[1] + 0.75 + 0.1 * w.H * (1 - air) - 0.3 * air, p[2] - ez * lead];

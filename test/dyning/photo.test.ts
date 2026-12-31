@@ -10,7 +10,7 @@ import { createStore, type StorageLike } from "../../lib/dyning/save";
 import { unpackWorld } from "../../lib/dyning/sea/field";
 import { createSea, type Sea } from "../../lib/dyning/sea/sea";
 import { createGameState, STATE } from "../../lib/dyning/sim/game-state";
-import { topAt } from "../../lib/dyning/sim/surface";
+import { sheetsAt, topAt } from "../../lib/dyning/sim/surface";
 import type { BreakId } from "../../lib/dyning/types";
 
 /**
@@ -108,6 +108,65 @@ describe("on the real sea", () => {
         const off = Math.acos(Math.min(1, (d[0] * snap.forward[0] + d[1] * snap.forward[1] + d[2] * snap.forward[2]) / far));
         expect((off * 180) / Math.PI).toBeLessThan(snap.fov * 0.45);
       });
+    }
+  });
+});
+
+describe("him behind the water", () => {
+  let sea: Sea;
+  beforeAll(async () => {
+    const bin = readFileSync(join(__dirname, "../../public/dyning/world.v1.bin"));
+    sea = createSea(await unpackWorld(bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.byteLength) as ArrayBuffer));
+  });
+  /** Somebody's first rides: a thumb that goes somewhere else every half second or so. */
+  function thumb(seed: number): Bot["hands"] {
+    let x = seed * 7919 + 13;
+    const die = (): number => (x = (x * 48271) % 2147483647) / 2147483647;
+    let left = 0;
+    let now = { steer: 0, lean: 0, crouch: false };
+    return () => {
+      left -= 1 / TUNE.hz;
+      if (left <= 0) {
+        left = 0.3 + die() * 0.9;
+        const a = die();
+        now = { steer: a < 0.35 ? 0 : a < 0.67 ? -(0.3 + 0.7 * die()) : 0.3 + 0.7 * die(), lean: die() < 0.5 ? 0 : die() < 0.6 ? 1 : -1, crouch: die() < 0.15 };
+      }
+      return now;
+    };
+  }
+
+  // Each of these rides ended with a fine picture of an empty wave: he was behind its lip, or in a tube that had shut.
+  it.each([["langdans", 20], ["langdans", 21], ["langdans", 24], ["langdans", 27], ["mormor", 2], ["mormor", 25], ["mormor", 26]] as const)("is no picture (%s, %i)", (id, seed) => {
+    const g = createGameState(sea, SOLIDS, createStore(null), { time: STATE.opening + seed * 37, at: id });
+    const sight = makeSight(g);
+    const hands = thumb(seed + 1);
+    const lens = createPhotographer();
+    const h = 1 / TUNE.hz;
+    let taken: { snap: Snap; chest: number[]; time: number }[] = [];
+    let over = false;
+    for (let i = 0; i < 100 * TUNE.hz && !over; i++) {
+      g.step(hands(sight.look()), h);
+      for (const e of g.events) {
+        if (e.k === "wave-on") {
+          lens.reset();
+          taken = [];
+        } else if (e.k === "ride-over" && e.ride.seconds > 1.2) over = true;
+      }
+      if (over || i % 2) continue;
+      const { pos, up } = g.look();
+      const snap = lens.watch({ rider: g.rider, p: pos, sea, time: g.time, dt: 2 * h, riding: g.hud().ride !== null, slow: true });
+      if (snap) taken.push({ snap, chest: pos.map((v, k) => v + 1.1 * up[k]), time: g.time });
+    }
+    expect(over).toBe(true);
+    for (const { snap, chest, time } of taken) {
+      let wet = 0;
+      const n = 300;
+      for (let i = 1; i < n; i++) {
+        const at = chest.map((v, k) => v + ((snap.pos[k] - v) * i) / n);
+        // Under one sheet of water, or three, he is in it; under two he is in the hollow.
+        if (sheetsAt(sea, at[0], at[2], time, []).filter((s) => s.y > at[1]).length % 2 === 1) wet += Math.hypot(...chest.map((v, k) => snap.pos[k] - v)) / n;
+      }
+      expect(wet, "metres of water before him").toBeLessThan(0.4);
     }
   });
 });
