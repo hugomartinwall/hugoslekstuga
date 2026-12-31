@@ -89,9 +89,9 @@ export function frame(from: Stop, aspect: number, pads: Pads = NO_PADS): Pose {
   };
 }
 
-/** A still picture of a stop: the shape of the window it was taken in, and the
- *  room it leaves for the words. */
-export type Still = { stop: string; aspect: number; pads: Pads };
+/** A still picture of a stop: the window it was taken in (its shape, and its
+ *  height in CSS pixels), and the room it leaves for the words. */
+export type Still = { stop: string; aspect: number; height: number; pads: Pads };
 
 /**
  * The camera that sees what is left of a picture when a window of another

@@ -334,17 +334,17 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
    * above it in a tall one.
    */
   let homePads: Pads = NO_PADS;
-  let nameAt = 0;
+  const hung = { s: 1, x: 0, y: 0, z: 0 };
+  // in the still picture it hung where there was sky in that one: it goes from there
+  const hungThere = { ...hung };
+  const slide = new Spring(0, 0.34, 1);
   // and is hoisted out of the picture when the page goes on to a room
   const hoist = new Spring(opts.start === "house" ? 0 : 1, 0.5, 0.86);
-  function hangName(): void {
-    const m = models.get("letters");
-    const a = m?.info.anchors.block;
-    if (!m || !a) return;
+  function findSky(aspect: number, high: number, pads: Pads, out: typeof hung): void {
+    const a = models.get("letters")?.info.anchors.block;
+    if (!a) return;
     const [w, h] = a.size as number[];
-    const aspect = width / height;
-    if (want.a === "house") homePads = want.pa;
-    const p = frame(STOPS.house, aspect, homePads);
+    const p = frame(STOPS.house, aspect, pads);
     const tall = aspect < 1;
     // beside the house it hangs in front of the trees, so a little nearer than the middle of the picture
     const z = tall ? 1.2 : 2.7;
@@ -352,16 +352,22 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     const W = H * aspect;
     const left = p.x - (p.sx * W) / 2 - W / 2;
     const topY = p.y + Math.tan(p.el * RAD) * (z - p.z) - (p.sy * H) / 2 + H / 2;
-    const head = topY - H * (tall ? Math.max(0.075, 62 / height) : 0.08); // under the row of links, which is as high in a low window
+    const head = topY - H * (tall ? Math.max(0.075, 62 / high) : 0.08); // under the row of links, which is as high in a low window
     // in a tall window it hangs over the house, and stops short of the ridge
     const s = tall ? Math.min((W * 0.8) / w, Math.max(head - RIDGE, 2) / h) : Math.min((W * 0.322) / w, (H * 0.335) / h);
     const x = tall ? left + W / 2 : left + W * 0.06 + (w * s) / 2;
     const y = head - (h * s) / 2;
-    m.root.scale.setScalar(s);
-    nameAt = y - a.at[1] * s;
-    m.root.position.set(x - a.at[0] * s, nameAt + hoist.x * NAME_UP, z);
-    m.root.updateMatrixWorld(true);
-    bounds.set("letters", new THREE.Box3(new THREE.Vector3(x - w * s, y - h * s, -3), new THREE.Vector3(x + w * s, y + 14, 5)));
+    Object.assign(out, { s, x: x - a.at[0] * s, y: y - a.at[1] * s, z });
+  }
+  function hangName(): void {
+    const a = models.get("letters")?.info.anchors.block;
+    if (!a) return;
+    if (want.a === "house") homePads = want.pa;
+    findSky(width / height, height, homePads, hung);
+    const [w, h] = (a.size as number[]).map((v) => v * hung.s);
+    const x = hung.x + a.at[0] * hung.s;
+    const y = hung.y + a.at[1] * hung.s;
+    bounds.set("letters", new THREE.Box3(new THREE.Vector3(x - w, y - h, -3), new THREE.Vector3(x + w, y + 14, 5)));
   }
 
   // --------------------------------------------------- what rooms mirror
@@ -792,9 +798,11 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     hoist.target = want.a === "house" ? (want.b === "house" ? 0 : away) : want.b === "house" ? 1 - away : 1;
     if (reduced) hoist.set(hoist.target);
     else hoist.step(dt);
+    const back = slide.step(dt);
     const name = models.get("letters");
     if (name) {
-      name.root.position.y = nameAt + hoist.x * NAME_UP;
+      name.root.scale.setScalar(mix(hung.s, hungThere.s, back));
+      name.root.position.set(mix(hung.x, hungThere.x, back), mix(hung.y, hungThere.y, back) + hoist.x * NAME_UP, hung.z);
       name.root.updateMatrixWorld(true);
     }
 
@@ -1022,8 +1030,14 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     if (still?.stop === page()) {
       const from = cut(frame(STOPS[page()], still.aspect, still.pads), still.aspect, width / height, still.at);
       for (const k of POSE_KEYS) now[k].set(from[k]);
-      hoist.set(page() === "house" ? 0 : 1); // (the page may be further down already: a flight, not a dash)
-      hurry = 0;
+      hurry = 0; // (the page may be further down already: a flight, not a dash)
+      hoist.set(1);
+      if (page() === "house") {
+        findSky(still.aspect, still.height, still.pads, hungThere);
+        slide.set(1);
+        slide.target = 0;
+        hoist.set(0);
+      }
     }
     ready = true;
     last = 0;
@@ -1355,7 +1369,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       },
       draw,
       /** What the camera is asked for: the photographer writes it beside each picture. */
-      asked: (): Still => ({ stop: want.a, aspect: width / height, pads: want.pa }),
+      asked: (): Still => ({ stop: want.a, aspect: width / height, height, pads: want.pa }),
       film: post.film,
       sky: sky.uniforms,
       shared,
