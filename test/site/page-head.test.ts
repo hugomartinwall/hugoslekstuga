@@ -84,7 +84,7 @@ describe("what a page says about itself", () => {
 
   it("each tool's page exports exactly that, and has its image route beside it", async () => {
     for (const tool of tools) {
-      const dir = `app${pathFor(tool.slug)}`;
+      const dir = `app/(archive)${pathFor(tool.slug)}`;
       // Both files: a page without its own image file has no share
       // picture at all (its share block replaces the layout's).
       for (const file of ["page.tsx", "opengraph-image.tsx"]) {
@@ -100,7 +100,7 @@ describe("what a page says about itself", () => {
   });
 
   it("the homepage says its own address, with the site's share text", async () => {
-    const page = await exportsOf("../../app/page", "../../components/HomeShell");
+    const page = await exportsOf("../../app/(archive)/page", "../../components/HomeShell");
     // Its share block replaces the layout's, so it is the layout's again
     // with the address added.
     expect(page.metadata).toEqual({
@@ -111,7 +111,7 @@ describe("what a page says about itself", () => {
   });
 
   it("/about says its own, and hands the site's image on", async () => {
-    const page = await exportsOf("../../app/about/page", "../../app/about/Client");
+    const page = await exportsOf("../../app/(archive)/about/page", "../../app/(archive)/about/Client");
     const generate = page.generateMetadata as (
       props: unknown,
       parent: ResolvingMetadata,
@@ -133,7 +133,7 @@ describe("what a page says about itself", () => {
 
   it("the root layout says what is true of every page, and no address", () => {
     // Read as text: the module pulls in the fonts and the whole chrome.
-    const layout = read("app/layout.tsx");
+    const layout = read("app/(archive)/layout.tsx");
     const block = layout.match(/\nexport const metadata: Metadata = \{\n([^]*?\n)\};\n/)?.[1];
     expect(block, "the layout's metadata").toBeDefined();
     // What a page that says nothing falls back on, and the homepage's
@@ -178,14 +178,14 @@ describe("what a page says about itself", () => {
     const naming = (word: RegExp) => files.filter((file) => word.test(read(file)));
     // A canonical link: the homepage's own. Every other page gets its
     // from the helper, and the 404 and the lab have none.
-    expect(naming(/\balternates\b|\bcanonical\s*:/)).toEqual(["app/page.tsx"]);
+    expect(naming(/\balternates\b|\bcanonical\s*:/)).toEqual(["app/(archive)/page.tsx"]);
     // A share block: the layout's, the homepage's (the layout's with the
     // address added) and /about's (the helper's with the image handed on).
     expect(naming(/\bopenGraph\b/)).toEqual([
-      "app/about/page.tsx",
-      "app/layout.tsx",
-      "app/page.tsx",
+      "app/(archive)/about/page.tsx",
+      "app/(archive)/layout.tsx",
+      "app/(archive)/page.tsx",
     ]);
-    expect(naming(/\btwitter\s*:/)).toEqual(["app/layout.tsx"]);
+    expect(naming(/\btwitter\s*:/)).toEqual(["app/(archive)/layout.tsx"]);
   });
 });

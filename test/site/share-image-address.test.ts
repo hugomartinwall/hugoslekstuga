@@ -31,7 +31,7 @@ const ROOT = join(__dirname, "..", "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 
 const SITE_IMAGE = "app/opengraph-image.tsx";
-const cardFile = (slug: string) => `app${pathFor(slug)}/opengraph-image.tsx`;
+const cardFile = (slug: string) => `app/(archive)${pathFor(slug)}/opengraph-image.tsx`;
 
 /**
  * The site image has no such line yet: its address had to stay when the

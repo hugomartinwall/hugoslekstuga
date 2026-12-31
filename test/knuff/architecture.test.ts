@@ -19,7 +19,7 @@ import { describe, expect, it } from "vitest";
  */
 
 const LIB = new URL("../../lib/knuff", import.meta.url).pathname;
-const ROUTE = new URL("../../app/games/knuff", import.meta.url).pathname;
+const ROUTE = new URL("../../app/(archive)/games/knuff", import.meta.url).pathname;
 /** The folders that hold the pure part. `bots` is checked from the day it exists. */
 const PURE = ["sim", "content", "bots"];
 

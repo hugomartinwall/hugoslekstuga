@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 /**
  * An on/off switch with its label. One <button role="switch"> so the
  * whole row is the target; the stepped track is `switch-chunk` (see
- * "The kit" in app/globals.css) and takes its colour from --accent.
+ * "The kit" in app/(archive)/globals.css) and takes its colour from --accent.
  */
 export default function Switch({
   checked,

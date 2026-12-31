@@ -4,7 +4,7 @@ import type { ToolColor } from "./tools";
 /**
  * Single source of truth for the eight accent colours.
  *
- * Mirrors the @theme tokens declared in app/globals.css. Every component that
+ * Mirrors the @theme tokens declared in app/(archive)/globals.css. Every component that
  * needs to map a Tool's `color` to a Tailwind class or a literal hex pulls
  * from here — never from a hand-rolled local record. Tailwind needs the
  * literal class strings to be visible at build time, so each helper returns
@@ -22,7 +22,7 @@ import type { ToolColor } from "./tools";
 export const INK_HEX = "#e8f2e9";
 export const CREAM_HEX = "#0b0c14";
 
-/** Raw hex codes, phosphor edition. Mirrors @theme in app/globals.css. */
+/** Raw hex codes, phosphor edition. Mirrors @theme in app/(archive)/globals.css. */
 export const COLOR_HEX: Record<ToolColor, string> = {
   tomato: "#ff6e5e", // coral
   blue: "#35e0ff", // cyan
@@ -151,7 +151,7 @@ export function ringClass(c: ToolColor): string {
 
 /**
  * The two custom properties the kit reads its accent from (see "The kit"
- * in app/globals.css). Spread into a `style` on any wrapper and every
+ * in app/(archive)/globals.css). Spread into a `style` on any wrapper and every
  * chip, slider, switch and accent keycap inside wears that colour.
  * ToolFrame does this for the whole tool page.
  */

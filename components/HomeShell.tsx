@@ -51,7 +51,7 @@ const HINT_ARROW = "inline-block align-middle";
  * it is only mounted when the room is what is on screen.
  *
  * Which of the two shows is one question asked in two places: the
- * stylesheet's `room:` and `list:` variants (app/globals.css) and
+ * stylesheet's `room:` and `list:` variants (app/(archive)/globals.css) and
  * ROOM_MEDIA (lib/home-layout.ts), which holds the same query.
  */
 export default function HomeShell() {
@@ -243,7 +243,7 @@ export default function HomeShell() {
           (`data-home` names the two layouts for DevTools and for tests.
           No script reads it, and one style does: in forced colours a
           key in the room draws its focus band inside itself, see the
-          kit's forced-colours block in app/globals.css.) */}
+          kit's forced-colours block in app/(archive)/globals.css.) */}
       <div
         data-home="list"
         className={`scanlines relative room:hidden ${powerOn ? "crt-on" : ""}`}
