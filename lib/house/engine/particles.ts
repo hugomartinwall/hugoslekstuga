@@ -151,6 +151,9 @@ void main(){
 }
 `;
 
+/** The drop in the cellar: seconds between two, and how long one hangs before it falls. */
+export const DRIP = { every: 2.4, hangs: 0.45, floor: -3.1 } as const;
+
 export function createParticles(shared: SharedUniforms, look: Record<string, THREE.IUniform>, spots: Spots, full: boolean) {
   const plan: [number, number][] = [
     [KIND.snow, full ? 2600 : 900],
@@ -181,6 +184,7 @@ export function createParticles(shared: SharedUniforms, look: Record<string, THR
     for (let k = 0; k < n; k++, i++) {
       kinds[i] = kind;
       for (let c = 0; c < 4; c++) seeds[i * 4 + c] = rnd();
+      if (kind === KIND.drip) seeds[i * 4] = 0; // it falls on the beat: it can be heard (DRIP)
     }
   const g = new THREE.InstancedBufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute([-1, -1, 1, -1, 1, 1, -1, 1], 2));

@@ -8,11 +8,12 @@
 import * as THREE from "three";
 import type { LoadedModel } from "./assets";
 import { Pendulum, Spring, clamp, drift, gust, mix, smooth } from "./motion";
+import type { Knock } from "./sound";
 
 export type Models = Map<string, LoadedModel>;
 
 /** Something the pointer can push. */
-type Hanging = { part: THREE.Object3D; p: Pendulum; at: THREE.Vector3; reach: number; rest: THREE.Euler; twist: number };
+type Hanging = { part: THREE.Object3D; p: Pendulum; at: THREE.Vector3; reach: number; rest: THREE.Euler; twist: number; says: Knock; pitch: number; near: boolean };
 
 export type ToyContext = {
   t: number;
@@ -32,7 +33,10 @@ export type ToyContext = {
 const v = new THREE.Vector3();
 const near = new THREE.Vector3();
 
-export function createToys(models: Models) {
+/** What a touch sounds like: which thing, which note, how hard, where. */
+export type OnKnock = (what: Knock, pitch: number, force: number, at: THREE.Vector3) => void;
+
+export function createToys(models: Models, onKnock: OnKnock = () => {}) {
   const part = (m: string, p: string) => models.get(m)?.parts.get(p);
   const anchor = (m: string, a: string): THREE.Vector3 | null => {
     const at = models.get(m)?.info.anchors[a]?.at;
@@ -40,26 +44,27 @@ export function createToys(models: Models) {
   };
 
   const hanging: Hanging[] = [];
-  function hang(o: THREE.Object3D | undefined, length: number, opts: { drag?: number; wind?: number; reach?: number; twist?: number } = {}) {
+  function hang(o: THREE.Object3D | undefined, length: number, opts: { drag?: number; wind?: number; reach?: number; twist?: number; says?: Knock; pitch?: number } = {}) {
     if (!o) return null;
     const p = new Pendulum(length, opts.drag ?? 0.35, opts.wind ?? 0);
-    const h: Hanging = { part: o, p, at: new THREE.Vector3(o.position.x, o.position.y - length, o.position.z), reach: opts.reach ?? 0.45, rest: o.rotation.clone(), twist: opts.twist ?? 0 };
+    const h: Hanging = { part: o, p, at: new THREE.Vector3(o.position.x, o.position.y - length, o.position.z), reach: opts.reach ?? 0.45, rest: o.rotation.clone(), twist: opts.twist ?? 0, says: opts.says ?? "lamp", pitch: opts.pitch ?? 0, near: false };
     hanging.push(h);
     return h;
   }
   hang(part("surf", "lamp"), 1.1, { reach: 0.5 });
-  hang(part("workshop", "lamp"), 0.75, { reach: 0.4, drag: 0.5 });
-  hang(part("attic", "lamp"), 0.9, { reach: 0.35, wind: 0.5 });
-  hang(part("attic", "sign"), 0.7, { reach: 0.7, wind: 0.7, drag: 0.5 });
-  hang(part("attic", "crate"), 2.2, { reach: 0.7, wind: 1.1, drag: 0.12, twist: 0.35 });
-  hang(part("land", "swing"), 1.9, { reach: 0.6, wind: 0.5, drag: 0.16 });
-  hang(part("cellar", "sign"), 1.4, { reach: 1.2, drag: 0.9 });
+  hang(part("workshop", "lamp"), 0.75, { reach: 0.4, drag: 0.5, pitch: 1 });
+  hang(part("attic", "lamp"), 0.9, { reach: 0.35, wind: 0.5, pitch: 3 });
+  hang(part("attic", "sign"), 0.7, { reach: 0.7, wind: 0.7, drag: 0.5, says: "wood", pitch: 2 });
+  hang(part("attic", "crate"), 2.2, { reach: 0.7, wind: 1.1, drag: 0.12, twist: 0.35, says: "wood", pitch: 0 });
+  hang(part("land", "swing"), 1.9, { reach: 0.6, wind: 0.5, drag: 0.16, says: "wood", pitch: 1 });
+  hang(part("cellar", "sign"), 1.4, { reach: 1.2, drag: 0.9, says: "metal" });
   const letters: Hanging[] = [];
   const written = models.get("letters");
   if (written)
-    for (const [name, o] of written.parts)
+    for (const [name, o] of [...written.parts].sort(([a], [b]) => a.localeCompare(b)))
       if (name !== "static") {
-        const h = hang(o, 2.6, { reach: 1.0, wind: 0.16, drag: 0.42 });
+        // a wooden chime: a hand drawn along the name plays it from low to high
+        const h = hang(o, 2.6, { reach: 1.0, wind: 0.16, drag: 0.42, says: /^[ab]\d/.test(name) ? "letter" : "wood", pitch: letters.length });
         if (h) letters.push(h);
       }
 
@@ -185,11 +190,16 @@ export function createToys(models: Models) {
         v.set(v.x + Math.sin(h.p.ax) * h.p.length, v.y - h.p.length, v.z + Math.sin(h.p.az) * h.p.length);
         ray.closestPointToPoint(v, near);
         const d = near.distanceTo(v);
-        if (d > h.reach) continue;
+        if (d > h.reach) {
+          h.near = false;
+          continue;
+        }
         const k = 1 - d / h.reach;
         const f = press ? 1.5 : clamp(Math.hypot(dx, dy) * 3, 0, 0.9);
         const side = press ? Math.sign(v.x - near.x || 1) : Math.sign(dx || 1);
         h.p.push(side * f * k * 1.3, press ? -0.8 * k : 0);
+        if (press || (!h.near && k > 0.3 && f > 0.03)) onKnock(h.says, h.pitch, press ? 0.8 : 0.2 + f * 0.6, v);
+        if (k > 0.3) h.near = true;
         hit = true;
       }
       if (!press) return hit;
@@ -200,14 +210,17 @@ export function createToys(models: Models) {
       };
       if (reach(birdAt, 0.3)) {
         birdHop.v = 9;
+        onKnock("bird", 0, 0.8, birdAt!);
         hit = true;
       }
       if (reach(catAt, 0.35)) {
         catWake.v = 4;
+        onKnock("cat", 0, 0.8, catAt!);
         hit = true;
       }
       if (reach(vaneAt, 0.6)) {
         vaneTurn.v += 14;
+        onKnock("metal", 0, 0.5, vaneAt!);
         hit = true;
       }
       if (reach(guardAt, 0.35)) {

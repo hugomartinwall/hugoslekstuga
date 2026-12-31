@@ -12,12 +12,13 @@ import { bakedMaterial, blackCubeTexture, roomUniforms, type RoomUniforms, type 
 import { between, dwell, eye, frame, NO_PADS, POSE_KEYS, resist, type Pads, type Pose } from "./camera";
 import { createSpill, glassMaterial, glowMaterial, iceMaterial, lookUniforms, screenMaterial } from "./clear";
 import { createLoader, type LoadedModel, type ModelInfo } from "./assets";
-import { clamp, mix, smooth, Spring } from "./motion";
-import { createParticles } from "./particles";
+import { clamp, gust, mix, smooth, Spring } from "./motion";
+import { createParticles, DRIP } from "./particles";
 import { createPost } from "./post";
 import { createRider } from "./rider";
 import { createScreens } from "./screens";
 import { createSky } from "./sky";
+import type { Ears, Knock } from "./sound";
 import { createToys, type Toys } from "./toys";
 import { createWave, type Wave } from "./wave";
 import { INSIDES, OPENINGS, SPOUT, STOPS, TUBE, type RoomName, type StopName } from "../places";
@@ -41,9 +42,13 @@ export type HouseOptions = {
   onPick?: (thing: Thing) => void;
   onFrame?: () => void;
   onLost?: () => void;
+  /** Something was touched: what, which note, how hard, where (-1..1). */
+  onKnock?: (what: Knock, pitch: number, force: number, side: number) => void;
 };
 
 const RAD = Math.PI / 180;
+/** How far up the name goes, metres. */
+const NAME_UP = 15;
 const OUTSIDE = ["shell", "leaves", "land", "spruce", "letters"] as const;
 const FIRST: Partial<Record<StopName, readonly string[]>> = {
   hall: ["cellar", "land", "shell"],
@@ -131,7 +136,11 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   const clones: { from: THREE.Object3D; to: THREE.Object3D }[] = [];
   let wave: Wave | null = null;
   let particles: ReturnType<typeof createParticles> | null = null;
-  let toys: Toys = createToys(models);
+  const heard = new THREE.Vector3();
+  const knock = (what: Knock, pitch: number, force: number, at: THREE.Vector3) => {
+    if (opts.onKnock) opts.onKnock(what, pitch, force, clamp(heard.copy(at).applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix).x, -1, 1));
+  };
+  let toys: Toys = createToys(models, knock);
   let rider: ReturnType<typeof createRider> = null;
   const boxes: { slug: string; box: THREE.Box3 }[] = [];
 
@@ -228,6 +237,9 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
    * above it in a tall one.
    */
   let homePads: Pads = NO_PADS;
+  let nameAt = 0;
+  // and is hoisted out of the picture when the page goes on to a room
+  const hoist = new Spring(opts.start === "house" ? 0 : 1, 0.5, 0.86);
   function hangName(): void {
     const m = models.get("letters");
     const a = m?.info.anchors.block;
@@ -245,7 +257,8 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     const x = tall ? left + W / 2 : left + W * 0.045 + (w * s) / 2;
     const y = topY - H * (tall ? 0.085 : 0.085) - (h * s) / 2;
     m.root.scale.setScalar(s);
-    m.root.position.set(x - a.at[0] * s, y - a.at[1] * s, tall ? 1.2 : 0);
+    nameAt = y - a.at[1] * s;
+    m.root.position.set(x - a.at[0] * s, nameAt + hoist.x * NAME_UP, tall ? 1.2 : 0);
     m.root.updateMatrixWorld(true);
     bounds.set("letters", new THREE.Box3(new THREE.Vector3(x - w * s, y - h * s, -3), new THREE.Vector3(x + w * s, y + 14, 5)));
   }
@@ -508,13 +521,12 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
 
   function lamps(dt: number): void {
     const here = want.t < 0.5 ? want.a : want.b;
-    const at: Record<StopName, RoomName | null> = { house: null, surf: "surf", workshop: "workshop", cellar: "cellar", attic: "attic", about: "workshop", hall: "cellar" };
     const on = nudged ?? pointed;
     const lead = on?.kind === "room" ? on.name : on?.kind === "exhibit" ? "cellar" : null;
     const all = lit.step(dt);
     for (const name of Object.keys(wake) as RoomName[]) {
       const s = wake[name];
-      s.target = lead === name ? 1 : at[here] === name ? (lead ? 0.75 : 0.9) : at[here] ? 0.3 : lead ? 0.3 : 0.55;
+      s.target = lead === name ? 1 : PLACES[here] === name ? (lead ? 0.75 : 0.9) : PLACES[here] ? 0.3 : lead ? 0.3 : 0.55;
       const w = s.step(dt);
       wakeNow[name] = w;
       const l = LAMPS[name];
@@ -541,6 +553,15 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       r.uAuxGain.value = l.auxGain * all * rise.x;
     }
   }
+
+  /** How much the camera is at a room, 0..1. */
+  const PLACES: Record<StopName, RoomName | null> = { house: null, surf: "surf", workshop: "workshop", cellar: "cellar", attic: "attic", about: "workshop", hall: "cellar" };
+  function place(name: RoomName): number {
+    const t = dwell(want.t);
+    return (PLACES[want.a] === name ? 1 - t : 0) + (PLACES[want.b] === name ? t : 0);
+  }
+  let dripFalls = 0; // where in its beat the drop lands
+  let dripWas = 0;
 
   function tick(dt: number): void {
     if (!reduced) time += dt;
@@ -587,6 +608,17 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       azWas = az;
     }
 
+    // the name is only in the picture of the whole house
+    const away = dwell(want.t);
+    hoist.target = want.a === "house" ? (want.b === "house" ? 0 : away) : want.b === "house" ? 1 - away : 1;
+    if (reduced) hoist.set(hoist.target);
+    else hoist.step(dt);
+    const name = models.get("letters");
+    if (name) {
+      name.root.position.y = nameAt + hoist.x * NAME_UP;
+      name.root.updateMatrixWorld(true);
+    }
+
     // rooms
     lamps(dt);
     opened.surf.step(dt);
@@ -629,6 +661,11 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     rider?.step(time, dt, clamp(rise.x, 0, 1), pointer.on && pointed?.name === "surf" ? hitAt : null, !!flight);
     spinWas = spin;
     screens.paint(time);
+    if (dripFalls > 0) {
+      const beat = Math.floor(time / DRIP.every - dripFalls);
+      if (beat !== dripWas && place("cellar") > 0.5) opts.onKnock?.("drip", 0, 0.9, 0);
+      dripWas = beat;
+    }
 
     // the camera itself
     if (flight) {
@@ -708,7 +745,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     frustum.setFromProjectionMatrix(viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     for (const [name, box] of bounds) {
       const m = models.get(name);
-      if (m) m.root.visible = frustum.intersectsBox(box);
+      if (m) m.root.visible = frustum.intersectsBox(box) && (name !== "letters" || hoist.x < 0.97);
     }
     const surfSeen = !!wave && !!models.get("surf")?.root.visible;
     sky.aim(camera);
@@ -799,7 +836,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     const land = models.get("land");
     const spruce = models.get("spruce");
     if (land && spruce && !world.getObjectByName("forest")) plant(land, spruce);
-    toys = createToys(models);
+    toys = createToys(models, knock);
     refit = true;
   }
 
@@ -821,6 +858,8 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     const surfLamp = at("surf", "lamp");
     if (surfLamp) particles.uniforms.uLampAt.value.fromArray(surfLamp);
     air.add(particles.mesh);
+    const drop = at("cellar", "drip");
+    if (drop) dripFalls = DRIP.hangs + Math.sqrt(Math.max(0, drop[1] - DRIP.floor) / 4.9) / DRIP.every;
     if (at("shell", "door_out")) air.add(createSpill({ shared, room: roomOf("land"), look }, SPOUT));
     capture("land", new THREE.Vector3(0.5, 6, 9), (n) => n === "land" || n === "forest", true);
     for (const n of ["shell", "leaves", "spruce", "letters"]) roomOf(n).uEnv.value = roomOf("land").uEnv.value;
@@ -889,6 +928,22 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     wake(t: Thing | null): void {
       nudged = t;
     },
+    /** What there is to hear from here. */
+    ears(): Ears {
+      const on = nudged ?? pointed;
+      const hear = (n: RoomName) => Math.max(place(n), on?.kind === "room" && on.name === n ? 0.5 : 0.22 * place0());
+      const place0 = () => (want.a === "house" ? 1 - dwell(want.t) : want.b === "house" ? dwell(want.t) : 0);
+      return {
+        surf: hear("surf"),
+        workshop: hear("workshop"),
+        attic: hear("attic"),
+        cellar: hear("cellar"),
+        gust: reduced ? 0 : gust(time),
+        sea: rise.x,
+        side: clamp((0.5 - now.x.x) / 8 + camSx, -1, 1),
+        into: flight?.white ? clamp(flight.t / flight.length, 0, 1) : 0,
+      };
+    },
     /** Go in. `done` is called when nothing but light is left to see. */
     enter(t: Thing, done: () => void): void {
       if (flight) return;
@@ -921,6 +976,12 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       const mid = at.clone().addScaledVector(n, 2.0);
       const to = at.clone().addScaledVector(n, screen ? 0.42 : 0.55);
       flight = { t: 0, length: 1.7, turnAt: 1.0, from, mid: { p: mid, q: face(mid, at), fov: 34 }, to: { p: to, q: face(to, at), fov: 40 }, white: false, done, told: false };
+    },
+    /** Back out again: the browser showed a page it had put away. */
+    home(): void {
+      flight = null;
+      post.film.uWhite.value = post.film.uDark.value = 0;
+      last = 0;
     },
     /** Where a point of the house is on the page, in CSS pixels. */
     project(x: number, y: number, z: number): { x: number; y: number; front: boolean } {
@@ -968,6 +1029,13 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       turn(deg: number): void {
         yawRaw = deg;
         yaw.set(deg);
+      },
+      /** The show at the start, put where it is wanted. */
+      set(s: { lit: number; open: number; rise: number }): void {
+        lit.set(s.lit);
+        opened.surf.set(s.open);
+        opened.workshop.set(s.open);
+        rise.set(s.rise);
       },
       draw,
       film: post.film,
