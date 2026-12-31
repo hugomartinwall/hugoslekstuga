@@ -1169,6 +1169,14 @@ describe("the words", () => {
     for (const { rows } of Object.values(copy.LEGEND)) for (const r of rows) for (const k of r.keys) expect(legend(k), k).toMatch(/^<(kbd|svg)/);
   });
 
+  it("say to every pair of hands how one gets off a moped again: where it is taught, and in the list for whoever looks it up", () => {
+    for (const hands of ["keys", "touch", "pad"] as const) {
+      const [key] = KEY_NAMES[hands].act!;
+      expect(copy.HINTS.moped[hands], hands).toMatch(new RegExp(`\\[${key}\\] gets off`));
+      expect(copy.LEGEND[hands].rows.filter((r) => r.keys.length === 1 && r.keys[0] === key).map((r) => r.does), hands).toContain("On a moped: get off");
+    }
+  });
+
   it("cannot be made into something else on the way to the page", () => {
     expect(spell("a <b> & [Space]")).toMatch(/^a &lt;b&gt; &amp; <kbd/);
   });

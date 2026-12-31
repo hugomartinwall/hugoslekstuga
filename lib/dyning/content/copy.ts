@@ -202,7 +202,7 @@ export const HINTS = {
   },
   moped: {
     keys: "[W] gas, [S] brake, [A] [D] turn. [E] gets off.",
-    touch: "[walk] Ahead is gas, back is brake. To the side it turns.",
+    touch: "[walk] Ahead is gas, back is brake. To the side it turns. [act] gets off.",
     pad: "[stick] gas, brake and turn. [X] gets off.",
   },
 } as const satisfies Record<string, Hint>;
@@ -591,6 +591,7 @@ export const LEGEND: Readonly<Record<HintHands, { title: string; rows: readonly 
       { on: "land", keys: ["duck"], does: "Down: slide, let go, dive" },
       { on: "land", keys: ["board"], does: "The board: down, up, or whistle" },
       { on: "land", keys: ["walk"], does: "On a moped: ahead is gas, back is brake" },
+      { on: "land", keys: ["act"], does: "On a moped: get off" },
     ],
   },
   pad: {
