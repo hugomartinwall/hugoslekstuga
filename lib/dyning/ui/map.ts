@@ -32,21 +32,14 @@ export type Island = {
 /** More device pixels than this are not worth what they cost. */
 const MOST = 5_000_000;
 
-const PAGE = `#version 300 es
+export const PAGE = `#version 300 es
 void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.-1.,0.,1.);}`;
 
-const PRINT = `#version 300 es
-precision highp float;precision highp int;precision highp sampler2D;
-uniform sampler2D uGround,uSoft,uT,uH,uB,uF;
-uniform vec4 uView;   // the middle of the page, m; metres a device px; device px a CSS px
-uniform vec2 uPage;   // device px
-uniform float uSize,uPeriod,uSlow; // s a metre, out where nothing holds a wave back
-layout(location=0) out vec4 oInk;    // the colour as printed, and how much of it is land
-layout(location=1) out vec4 oSwell;  // when the crest is here (16 bits), how high, how far it has broken
-layout(location=2) out vec4 oForm;   // which way the ground looks, how it lies among its neighbours, how white the water gets
-float hash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+/** What the big chart and the small one (minimap.ts) are both printed with. */
+export const NOISE = `float hash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f*=f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
-// A cubic B-spline over a plane, with its slope: 16 looks, and no facet anywhere.
+`;
+export const SMOOTHLY = `// A cubic B-spline over a plane, with its slope: 16 looks, and no facet anywhere.
 vec3 smoothly(sampler2D t,vec2 p){
   int n=textureSize(t,0).x;vec2 u=(clamp(p,-uSize*.5+4.,uSize*.5-4.)/uSize+.5)*float(n)-.5;
   vec2 i=floor(u),f=u-i,g=1.-f;
@@ -59,7 +52,8 @@ vec3 smoothly(sampler2D t,vec2 p){
   }
   return s*vec3(1.,vec2(float(n)/uSize));
 }
-vec3 water(float d){
+`;
+export const TINTS = `vec3 water(float d){
   const vec3 c[7]=vec3[7](vec3(.72,.92,.82),vec3(.49,.83,.76),vec3(.27,.70,.68),vec3(.13,.56,.59),vec3(.075,.43,.49),vec3(.052,.335,.40),vec3(.038,.265,.325));
   const float at[7]=float[7](0.,2.,5.,10.,20.,34.,58.);
   vec3 o=c[0];for(int k=1;k<7;k++)o=mix(o,c[k],smoothstep(at[k-1],at[k],d));return o;
@@ -69,7 +63,18 @@ vec3 ground(float h){
   const float at[7]=float[7](1.2,4.5,16.,90.,170.,250.,340.);
   vec3 o=c[0];for(int k=1;k<7;k++)o=mix(o,c[k],smoothstep(at[k-1],at[k],h));return o;
 }
-void main(){
+`;
+
+const PRINT = `#version 300 es
+precision highp float;precision highp int;precision highp sampler2D;
+uniform sampler2D uGround,uSoft,uT,uH,uB,uF;
+uniform vec4 uView;   // the middle of the page, m; metres a device px; device px a CSS px
+uniform vec2 uPage;   // device px
+uniform float uSize,uPeriod,uSlow; // s a metre, out where nothing holds a wave back
+layout(location=0) out vec4 oInk;    // the colour as printed, and how much of it is land
+layout(location=1) out vec4 oSwell;  // when the crest is here (16 bits), how high, how far it has broken
+layout(location=2) out vec4 oForm;   // which way the ground looks, how it lies among its neighbours, how white the water gets
+${NOISE}${SMOOTHLY}${TINTS}void main(){
   vec2 px=vec2(gl_FragCoord.x,uPage.y-gl_FragCoord.y);
   vec2 p=uView.xy+(px-uPage*.5)*uView.z;
   vec2 q=clamp(p,-uSize*.5+6.,uSize*.5-6.),over=p-q;
@@ -139,9 +144,7 @@ uniform sampler2D uInk,uSwell,uForm;
 uniform float uTime,uPeriod,uDpx;
 uniform vec3 uLight;
 out vec4 o;
-float hash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
-float noise(vec2 p){vec2 i=floor(p),f=fract(p);f*=f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
-float near_(float x){return x-round(x);}
+${NOISE}float near_(float x){return x-round(x);}
 void main(){
   ivec2 at=ivec2(gl_FragCoord.xy);
   vec4 ink=texelFetch(uInk,at,0),sw=texelFetch(uSwell,at,0),fo=texelFetch(uForm,at,0);
@@ -178,7 +181,7 @@ void main(){
   o=vec4(mix(sea,up,land),1.);
 }`;
 
-function build(gl: WebGL2RenderingContext, fragment: string): WebGLProgram {
+export function build(gl: WebGL2RenderingContext, fragment: string): WebGLProgram {
   const p = gl.createProgram();
   for (const [type, text] of [
     [gl.VERTEX_SHADER, PAGE],
@@ -198,7 +201,7 @@ function build(gl: WebGL2RenderingContext, fragment: string): WebGLProgram {
 }
 
 /** The ground with everything smaller than a hill taken away: 8 by 8 into one. */
-function soften(p: Plane): Plane {
+export function soften(p: Plane): Plane {
   const by = 8;
   const n = p.n / by;
   const data = new Float32Array(n * n);
@@ -212,7 +215,8 @@ function soften(p: Plane): Plane {
 export function createIsland(world: World): Island | null {
   const canvas = document.createElement("canvas");
   canvas.setAttribute("aria-hidden", "true");
-  const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "low-power", preserveDrawingBuffer: false });
+  // It is drawn without a hole anywhere, but must not say so here: a canvas that is known to be opaque is laid down without blending, and where the round shape the page opens in cuts it off there was black.
+  const gl = canvas.getContext("webgl2", { alpha: true, antialias: false, depth: false, stencil: false, powerPreference: "low-power", preserveDrawingBuffer: false });
   if (!gl) return null;
 
   const print = build(gl, PRINT);

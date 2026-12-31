@@ -204,14 +204,13 @@ export const FLOATS = {
 
 // ---------------------------------------------------------------- panels
 
-/** What the two buttons in the corner are called, and what is said there when a key has turned the sound off or on. */
-export const CORNER = { pause: "Pause", map: "Map", hushed: "Sound off", heard: "Sound on" } as const;
+/** What the small map in the corner is called, being a button, and what is said under it when a key has turned the sound off or on. */
+export const CORNER = { map: "Map and pause", hushed: "Sound off", heard: "Sound on" } as const;
 
+/** One page: the chart, and what stands beside it. */
 export const PAUSE = {
-  label: "Paused",
+  label: "Map. The game is paused.",
   back: "Back to the water",
-  map: "Map",
-  near: "Nearest break",
   leave: "Back to the house",
 } as const;
 
@@ -222,6 +221,8 @@ export const SETTINGS = {
   sound: "Sound",
   music: "Music",
   controls: "Controls",
+  /** Whose hands the controls are told for. */
+  whose: "Hands",
   on: "On",
   off: "Off",
   pictures: { auto: "Auto", low: "Low", medium: "Medium", high: "High" } satisfies Record<DyningView["quality"], string>,
@@ -258,9 +259,8 @@ export const LEGEND: Readonly<Record<HintHands, { title: string; rows: readonly 
       { keys: ["down"], does: "Slow down, lean back" },
       { keys: ["Space"], does: "Hold to crouch, let go to spring" },
       { keys: ["R"], does: "Back to the line-up" },
-      { keys: ["M"], does: "Map" },
+      { keys: ["M", "Esc"], does: "Map and pause" },
       { keys: ["N"], does: "Sound" },
-      { keys: ["Esc"], does: "Pause" },
     ],
   },
   touch: {
@@ -280,8 +280,7 @@ export const LEGEND: Readonly<Record<HintHands, { title: string; rows: readonly 
       { keys: ["LT"], does: "Slow down" },
       { keys: ["A"], does: "Hold to crouch, let go to spring" },
       { keys: ["Y"], does: "Back to the line-up" },
-      { keys: ["View"], does: "Map" },
-      { keys: ["Menu"], does: "Pause" },
+      { keys: ["View"], does: "Map and pause" },
     ],
   },
 };
@@ -302,7 +301,6 @@ export const CREDITS = {
 // ---------------------------------------------------------------- the chart
 
 export const MAP = {
-  label: "Map",
   lead: "Pick a wave and you are there.",
   close: "Back to the water",
   best: (score: number): string => `Best ${scoreText(score)}`,
@@ -311,8 +309,6 @@ export const MAP = {
   unknown: "?",
   here: "You",
   floats: "Glass floats",
-  /** What a printed chart says in its corner. */
-  print: ["Depths in metres.", "Swell from the south, a wave every 13 seconds.", "Not for navigation."],
   /** The water that has a name and nothing else, and the land. */
   sea: "Öppet hav",
   lagoon: "Lagunen",

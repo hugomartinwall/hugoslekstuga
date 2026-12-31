@@ -1,7 +1,9 @@
 /**
  * The words on the water.
  *
- *   const hud = createHud(root, { onPause, onMap });
+ *   const hud = createHud(root, { onMap });
+ *   hud.sea(world)            what the small map is of, once it is there
+ *   hud.know(save)            what has been seen and found: when it changes
  *   hud.frame(state, frame)   once a drawn frame
  *   hud.photo(print)          right after the frame that ended a ride, if somebody took a picture of it
  *   hud.say(word)             a word in the corner: something was switched with a key that has no button here
@@ -15,17 +17,23 @@
  *
  * The top left is one place for one number: how big the next wave is and
  * when, or, once somebody is on it, what the ride is worth. The lower left
- * is where a film puts its titles. The middle belongs to the surfer.
+ * is where a film puts its titles. The top right is the small map
+ * (minimap.ts), which is also the one button there is. The middle belongs
+ * to the surfer.
  */
 import { BREAKS } from "../content/breaks";
 import { CORNER, FLOATS, HINTS, INCOMING, INSIDE, PICTURE as PHOTO, TRICK_WORD, bestWord, metresText, rideFacts, rideLine, rideSpoken, scoreText, type HintHands, type HintKey } from "../content/copy";
 import { PLACES } from "../content/places";
-import type { Frame, HudState, RideEvent } from "../types";
-import { ICON, spell } from "./glyphs";
+import type { World } from "../sea/field";
+import type { DyningSave, Frame, HudState, RideEvent } from "../types";
+import { ICON, keyLegend, spell } from "./glyphs";
+import { createMiniMap } from "./minimap";
 
-export type HudHooks = { onPause(): void; onMap(): void };
+export type HudHooks = { onMap(): void };
 
 export type Hud = {
+  sea(world: World): void;
+  know(save: DyningSave): void;
   frame(s: HudState, f: Frame): void;
   photo(print: HTMLCanvasElement): void;
   say(word: string): void;
@@ -57,7 +65,7 @@ const PICTURE = `
 <div class="dy-low" aria-hidden="true"></div>
 <div class="dy-print" aria-hidden="true"><div class="dy-paper"></div></div>
 <p class="dy-hint" aria-hidden="true"></p>
-<div class="dy-corner"><button type="button" class="dy-round" data-do="map" aria-label="${CORNER.map}">${ICON.map}</button><button type="button" class="dy-round" data-do="pause" aria-label="${CORNER.pause}">${ICON.pause}</button></div>
+<button type="button" class="dy-mini" aria-label="${CORNER.map}"><i class="dy-mini-grip">${ICON.pause}</i><span class="dy-mini-word" aria-hidden="true">${CORNER.map}${keyLegend("M", false)}</span></button>
 <p class="dy-said" aria-live="polite"></p>
 <p class="dy-sr" role="status"></p>`;
 
@@ -140,12 +148,10 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
   };
 
   // ---------- the corner ----------
-  const press = (e: Event): void => {
-    const what = (e.target as Element).closest<HTMLElement>("[data-do]")?.dataset.do;
-    if (what === "map") hooks.onMap();
-    else if (what === "pause") hooks.onPause();
-  };
-  home.addEventListener("click", press);
+  const map = get<HTMLButtonElement>(".dy-mini");
+  const mini = createMiniMap(map, () => root.closest("[data-calm]") !== null);
+  const press = (): void => hooks.onMap();
+  map.addEventListener("click", press);
   // A mouse that is used wakes the corner; one that lies still goes to sleep with it.
   let sleep = 0;
   const wake = (e: PointerEvent): void => {
@@ -285,9 +291,12 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
   }
 
   return {
+    sea: (world) => mini.sea(world),
+    know: (save) => mini.know(save.places, save.floats),
     frame(s, f) {
       const dt = f.dt;
       happen(f.events);
+      mini.frame(s, f);
       const { ride } = s;
       const riding = ride !== null;
 
@@ -412,6 +421,8 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
       window.clearTimeout(sleep);
       window.clearTimeout(quiet);
       root.removeEventListener("pointermove", wake);
+      map.removeEventListener("click", press);
+      mini.destroy();
       delete root.dataset.awake;
       home.remove();
     },

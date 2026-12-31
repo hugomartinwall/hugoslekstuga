@@ -1,6 +1,12 @@
 /**
- * The map: a printed sea chart with the sea still moving in it. The four
- * waves are named on their own water, and pressing one is being there.
+ * The one page behind the game: a printed sea chart with the sea still
+ * moving in it, and beside it what can be set (pause.tsx). The four waves
+ * are named on their own water, and pressing one is being there.
+ *
+ * It opens out of the small map in the corner and goes back into it. On a
+ * big page the chart is the whole of it; on a phone it is the upper part,
+ * and the rest is a drawer below that is pulled up over it, or beside it
+ * when the phone lies on its side.
  *
  * The picture is map.ts, where things go is chart-plan.ts, and this is the
  * ink on top and the four real buttons. It is all there without the
@@ -9,7 +15,7 @@
  */
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BREAKS } from "../content/breaks";
-import { FLOATS as GLASS, MAP, PICTURE, chartLabel, scoreText } from "../content/copy";
+import { FLOATS as GLASS, MAP, PAUSE, PICTURE, chartLabel, scoreText, type HintHands } from "../content/copy";
 import { FLOATS } from "../content/floats";
 import { PLACES } from "../content/places";
 import { unpackWorld, type World } from "../sea/field";
@@ -17,13 +23,17 @@ import type { BreakId, DyningHandle, DyningView } from "../types";
 import { planChart, shapeOf, toPage, type Box } from "./chart-plan";
 import { ICON } from "./glyphs";
 import { createIsland, type Island } from "./map";
+import { Pause, type PauseActs } from "./pause";
 import { trap } from "./trap";
 
 export type { Island } from "./map";
 
-export type ChartProps = {
+export type ChartProps = PauseActs & {
   view: DyningView;
-  /** Sea time when the map was opened, s: the swell goes on from there. */
+  hands: HintHands;
+  /** The hour when it was opened, 0..1. */
+  day: number;
+  /** Sea time then, s: the swell goes on from there. */
   time: number;
   calm: boolean;
   near: BreakId;
@@ -33,7 +43,6 @@ export type ChartProps = {
   onIsland(i: Island): void;
   game(): DyningHandle | null;
   onGo(id: BreakId): void;
-  onClose(): void;
 };
 
 /** The game has the sea unpacked already; without it, it is read again, from the browser's own cache as a rule. */
@@ -59,9 +68,8 @@ export function Chart(p: ChartProps) {
   const host = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
-  const lead = useRef<HTMLHeadingElement>(null);
-  const foot = useRef<HTMLDivElement>(null);
-  const [page, setPage] = useState<{ w: number; h: number; list: number; keep: Box[] } | null>(null);
+  const wave = useRef<HTMLDivElement>(null);
+  const [page, setPage] = useState<{ w: number; h: number; list: number; wall: number; keep: Box[] } | null>(null);
   // The pointer and the keyboard each have a wave in mind; the pointer is the one that was moved.
   const [over, setOver] = useState<BreakId | null>(null);
   const [focus, setFocus] = useState<BreakId | null>(null);
@@ -70,14 +78,16 @@ export function Chart(p: ChartProps) {
   const [last, setLast] = useState<BreakId | null>(null);
   /** Going without the picture: it cannot be had, or it is a while. */
   const [plain, setPlain] = useState(false);
+  /** Somebody is moving the sun: the page is out of the way for as long. */
+  const [looking, setLooking] = useState(false);
 
   // ---------- the panel ----------
-  const close = useEffectEvent(p.onClose);
+  const close = useEffectEvent(p.onBack);
   useEffect(() => {
     const el = panel.current;
     if (!el || leaving) return;
-    return trap(el, { onClose: () => close(), keys: { m: () => close() }, first: () => el.querySelector<HTMLElement>(`[data-break="${near}"]`) });
-  }, [leaving, near]);
+    return trap(el, { onClose: () => close(), keys: { m: () => close(), p: () => close() }, first: () => el.querySelector<HTMLElement>(".dy-go") });
+  }, [leaving]);
   const walk = (e: React.KeyboardEvent): void => {
     const by = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
     if (!by) return;
@@ -109,7 +119,7 @@ export function Chart(p: ChartProps) {
 
   const shape = page ? shapeOf(page.w, page.h) : undefined;
   const wide = shape === "wide";
-  // How big the page is, and how much of it the words have already. Asked again when the wall is up, or is gone.
+  // How big the page is, and how much of it the words have already. Asked again when what stands on it is another thing.
   useLayoutEffect(() => {
     const el = panel.current;
     if (!el) return;
@@ -119,12 +129,15 @@ export function Chart(p: ChartProps) {
       if (w === 0 || h === 0) return;
       const box = (e: HTMLElement | null, room: number): Box[] => (e ? [{ x: e.offsetLeft - room, y: e.offsetTop - room, w: e.offsetWidth + room * 2, h: e.offsetHeight + room * 2 }] : []);
       const shape = shapeOf(w, h);
-      const block = list.current?.parentElement ?? null;
+      const side = el.querySelector<HTMLElement>(".dy-side");
+      const column: Box[] = side ? [{ x: side.offsetLeft - 14, y: 0, w: side.offsetWidth + 28, h }] : [];
       setPage({
         w,
         h,
-        list: shape === "wide" ? 0 : shape === "low" ? w - (block?.offsetLeft ?? w / 2) : h - (block?.offsetTop ?? h / 2),
-        keep: [...box(lead.current, 14), ...box(list.current?.querySelector<HTMLElement>(".dy-map-wall") ?? null, 14), ...box(foot.current, 16), { x: w - 96, y: 0, w: 96, h: 92 }, { x: w - 250, y: h - 86, w: 250, h: 86 }, ...(shape === "wide" ? [] : box(block, 6))],
+        // What the column, the drawer or the list beside takes of the page.
+        list: !side ? 0 : shape === "wide" ? side.offsetLeft + side.offsetWidth : shape === "low" ? w - side.offsetLeft : h - side.offsetTop,
+        wall: wave.current ? w - wave.current.offsetLeft : 0,
+        keep: [...(shape === "wide" ? [...column, ...box(wave.current, 14)] : shape === "low" ? column : box(side, 6)), { x: w - 96, y: 0, w: 96, h: 92 }, { x: w - 250, y: h - 86, w: 250, h: 86 }],
       });
     };
     measure();
@@ -187,12 +200,86 @@ export function Chart(p: ChartProps) {
   const far = Math.hypot(here.x - spot.x, here.z - spot.z) > spot.r * 1.2;
   const names = PLACES.filter((s) => seen.includes(s.id)).map((s) => s.name);
   const wall = BREAKS.find((b) => b.id === (on ?? last ?? near))!;
-  const told = on ? BREAKS.find((b) => b.id === on)!.line : MAP.lead;
+  const told = on ? wall.line : MAP.lead;
+  const hung = view.photos[wall.id];
+  const ridden = view.save.breaks[wall.id];
   const at = (x: number, z: number): [number, number] => (plan ? toPage(plan.view, plan.w, plan.h, x, z) : [0, 0]);
   const [hx, hy] = at(here.x, here.z);
 
+  /** The four, on their own water or, where the chart is too small to be pressed, as a list. */
+  const waves = (
+    <ul ref={list} className="dy-map-list" aria-label={MAP.lead} onKeyDown={walk}>
+      {BREAKS.map((b) => {
+        // The box is where the name is printed.
+        const box = wide ? plan?.breaks.find((q) => q.id === b.id)?.box : undefined;
+        const r = view.save.breaks[b.id];
+        const photo = view.photos[b.id];
+        return (
+          <li key={b.id}>
+            <button
+              type="button"
+              data-break={b.id}
+              className={wide ? "dy-map-spot" : "dy-map-row"}
+              style={box && { left: box.x, top: box.y, width: box.w, height: box.h }}
+              aria-label={MAP.carry(b.name, b.gloss, b.line, best(b.id))}
+              onClick={() => p.onGo(b.id)}
+              onPointerEnter={() => {
+                setOver(b.id);
+                setLast(b.id);
+              }}
+              onPointerLeave={() => setOver(null)}
+              onFocus={() => {
+                setFocus(b.id);
+                setLast(b.id);
+              }}
+              onBlur={() => setFocus(null)}
+            >
+              {!wide && (
+                <>
+                  <b>{b.name}</b>
+                  <i>{b.gloss}</i>
+                  <span>{b.line}</span>
+                  <em>{r && r.rides > 0 ? scoreText(r.score) : ""}</em>
+                </>
+              )}
+            </button>
+            {/* No picture yet: a bare place for one, once there is a first. Before that four bare places look like four pictures that never came. */}
+            {!wide && !photo && BREAKS.some((q) => view.photos[q.id]) && <span className="dy-map-small" data-empty="1" aria-hidden="true" />}
+            {!wide && photo && (
+              <a className="dy-map-small" href={photo} download={PICTURE.file(b.id, r?.score ?? 0)} aria-label={PICTURE.saveOf(b.name, r?.score ?? 0)}>
+                <span className="dy-paper" style={{ rotate: `${TILT[b.id]}deg` }}>
+                  {/* The visitor's own picture, off his own device: there is nothing to optimise and nobody to ask. */}
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={photo} alt="" width={72} height={48} />
+                </span>
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M8 2.6v7.6M4.9 7.4 8 10.5l3.1-3.1M3.4 13.2h9.2" />
+                </svg>
+              </a>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+
+  /** What he has picked up off the sea. */
+  const glass = (
+    <div className="dy-map-floats">
+      <p>
+        {MAP.floats}
+        <b>{GLASS.count(found, FLOATS.length)}</b>
+      </p>
+      <p className="dy-dots" aria-hidden="true">
+        {FLOATS.map((_, i) => (
+          <i key={i} data-on={i < found || undefined} />
+        ))}
+      </p>
+    </div>
+  );
+
   return (
-    <div className="dy-map" data-leaving={leaving || undefined} data-shape={shape} data-drawn={plan ? "1" : undefined} inert={leaving}>
+    <div className="dy-map" data-leaving={leaving || undefined} data-shape={shape} data-drawn={plan ? "1" : undefined} data-looking={looking || undefined} inert={leaving}>
       <div ref={host} className="dy-map-picture" />
       {plan && (
         <svg className="dy-map-ink" width={plan.w} height={plan.h} viewBox={`0 0 ${plan.w} ${plan.h}`} aria-hidden="true">
@@ -283,103 +370,39 @@ export function Chart(p: ChartProps) {
         </svg>
       )}
 
-      <div ref={panel} role="dialog" aria-modal="true" aria-label={MAP.label} aria-describedby={`${id}said`} tabIndex={-1} className="dy-map-panel">
+      <div ref={panel} role="dialog" aria-modal="true" aria-label={PAUSE.label} aria-describedby={`${id}said`} tabIndex={-1} className="dy-map-panel">
         <p id={`${id}said`} className="dy-sr">
           {chartLabel(spot.name, far, here.heading, found, FLOATS.length, names)}
         </p>
-        <h2 ref={lead} className="dy-map-lead">
-          <span key={told}>{told}</span>
-        </h2>
-        <div className="dy-map-list">
-          <ul ref={list} onKeyDown={walk}>
-            {BREAKS.map((b) => {
-              // The box is where the name is printed.
-              const box = wide ? plan?.breaks.find((q) => q.id === b.id)?.box : undefined;
-              const r = view.save.breaks[b.id];
-              const photo = view.photos[b.id];
-              return (
-                <li key={b.id}>
-                  <button
-                    type="button"
-                    data-break={b.id}
-                    className={wide ? "dy-map-spot" : "dy-map-row"}
-                    style={box && { left: box.x, top: box.y, width: box.w, height: box.h }}
-                    aria-label={MAP.carry(b.name, b.gloss, b.line, best(b.id))}
-                    onClick={() => p.onGo(b.id)}
-                    onPointerEnter={() => {
-                      setOver(b.id);
-                      setLast(b.id);
-                    }}
-                    onPointerLeave={() => setOver(null)}
-                    onFocus={() => {
-                      setFocus(b.id);
-                      setLast(b.id);
-                    }}
-                    onBlur={() => setFocus(null)}
-                  >
-                    {!wide && (
-                      <>
-                        <b>{b.name}</b>
-                        <i>{b.gloss}</i>
-                        <span>{b.line}</span>
-                        <em>{r && r.rides > 0 ? scoreText(r.score) : ""}</em>
-                      </>
-                    )}
-                  </button>
-                  {/* On a big page it hangs on the wall, and in the order of things right after its wave: from there a key can reach it. */}
-                  {wide && wall.id === b.id && (
-                    <figure className="dy-map-wall">
-                      <div className="dy-paper" data-empty={photo ? undefined : "1"} style={{ rotate: `${TILT[b.id]}deg` }}>
-                        {/* The visitor's own picture, off his own device: there is nothing to optimise and nobody to ask. */}
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        {photo ? <img src={photo} alt={PICTURE.alt(b.name, r?.score ?? 0)} width={720} height={480} /> : <p>{PICTURE.none}</p>}
-                      </div>
-                      <figcaption>
-                        <b>{b.name}</b>
-                        {r && r.rides > 0 && <span>{scoreText(r.score)}</span>}
-                        {photo && (
-                          <a className="dy-map-save" href={photo} download={PICTURE.file(b.id, r?.score ?? 0)}>
-                            {PICTURE.save}
-                          </a>
-                        )}
-                      </figcaption>
-                    </figure>
-                  )}
-                  {/* No picture yet: a bare place for one, once there is a first. Before that four bare places look like four pictures that never came. */}
-                  {!wide && !photo && BREAKS.some((q) => view.photos[q.id]) && <span className="dy-map-small" data-empty="1" aria-hidden="true" />}
-                  {!wide && photo && (
-                    <a className="dy-map-small" href={photo} download={PICTURE.file(b.id, r?.score ?? 0)} aria-label={PICTURE.saveOf(b.name, r?.score ?? 0)}>
-                      <span className="dy-paper" style={{ rotate: `${TILT[b.id]}deg` }}>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={photo} alt="" width={72} height={48} />
-                      </span>
-                      <svg viewBox="0 0 16 16" aria-hidden="true">
-                        <path d="M8 2.6v7.6M4.9 7.4 8 10.5l3.1-3.1M3.4 13.2h9.2" />
-                      </svg>
-                    </a>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-        <div ref={foot} className="dy-map-foot">
-          <p className="dy-map-floats">
-            {MAP.floats}
-            <b>{GLASS.count(found, FLOATS.length)}</b>
-          </p>
-          <p className="dy-dots" aria-hidden="true">
-            {FLOATS.map((_, i) => (
-              <i key={i} data-on={i < found || undefined} />
-            ))}
-          </p>
-          <p className="dy-map-print">
-            {MAP.print.map((l) => (
-              <span key={l}>{l} </span>
-            ))}
-          </p>
-        </div>
-        <button type="button" className="dy-round dy-map-close" aria-label={MAP.close} onClick={p.onClose} dangerouslySetInnerHTML={CLOSE} />
+        <Pause view={view} hands={p.hands} day={p.day} onLook={setLooking} onBack={p.onBack} onQuality={p.onQuality} onMotion={p.onMotion} onSound={p.onSound} onMusic={p.onMusic} onDay={p.onDay} foot={!wide && glass}>
+          {!wide && waves}
+        </Pause>
+        {wide && waves}
+        {/* On a big page the wave that is meant has the other side of the chart: its picture, what it came to, and what can be said about it. */}
+        {wide && (
+          <div ref={wave} className="dy-map-wall">
+            <figure>
+              <div key={wall.id} className="dy-paper" data-empty={hung ? undefined : "1"} style={{ rotate: `${TILT[wall.id]}deg` }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {hung ? <img src={hung} alt={PICTURE.alt(wall.name, ridden?.score ?? 0)} width={720} height={480} /> : <p>{PICTURE.none}</p>}
+              </div>
+              <figcaption>
+                <b>{wall.name}</b>
+                {ridden && ridden.rides > 0 && <span>{scoreText(ridden.score)}</span>}
+                {hung && (
+                  <a className="dy-map-save" href={hung} download={PICTURE.file(wall.id, ridden?.score ?? 0)}>
+                    {PICTURE.save}
+                  </a>
+                )}
+                <span key={told} className="dy-map-lead">
+                  {told}
+                </span>
+              </figcaption>
+            </figure>
+            {glass}
+          </div>
+        )}
+        <button type="button" className="dy-round dy-map-close" aria-label={MAP.close} onClick={p.onBack} dangerouslySetInnerHTML={CLOSE} />
       </div>
     </div>
   );

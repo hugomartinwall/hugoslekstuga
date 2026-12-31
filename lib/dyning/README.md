@@ -55,7 +55,7 @@ swell to a lip that lands to white water.
 | `lib/dyning/bots/` | six pilots, from one who does nothing to one who hunts barrels |
 | `lib/dyning/render/` | what is seen. `stage.ts` puts it together and knows nothing about playing, so the sea can be used without the game |
 | `lib/dyning/audio/` | what is heard: recordings (below) and sound made on the spot, both driven by the wave beside him |
-| `lib/dyning/ui/`, `input/` | the front door, the words on the water, the chart, the pause; keys, thumbs, a gamepad |
+| `lib/dyning/ui/`, `input/` | the front door, the words on the water, the small map in the corner (`minimap.ts`), the chart with the settings beside it; keys, thumbs, a gamepad |
 | `lib/dyning/game.ts` | the running game: `createDyning(root, canvas, opts)` gives a handle with `destroy()` |
 | `lib/dyning/pace.ts` | fewer pixels, then a plainer sea, when a machine drags |
 
