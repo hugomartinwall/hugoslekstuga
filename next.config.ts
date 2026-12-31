@@ -46,6 +46,11 @@ const nextConfig: NextConfig = {
         destination: "/games/surferdude",
         permanent: true,
       },
+      {
+        source: "/games/dyning/opengraph-image.jpg",
+        destination: "/games/surferdude/opengraph-image-3dveel.jpg",
+        permanent: false,
+      },
       // Picker was folded into Roll (which now has a "remove winners as
       // they spin" mode). Anyone with a /tools/picker bookmark lands on
       // the wheel instead.
