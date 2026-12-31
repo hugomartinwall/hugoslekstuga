@@ -26,7 +26,7 @@ export const ISLAND = {
   /** A ware: so near, m, and no further off his nose than this, radians. */
   wareReach: 1.3,
   wareWide: Math.PI / 3,
-  /** What has just been paid for the key leaves alone for so long, s: two presses in a hurry are one. */
+  /** What he has just paid for, or just given back, the key leaves alone for so long, s: two presses in a hurry are one. */
   rests: 1,
   /** Racks this near his hammock are his own, m. */
   yard: 16,
@@ -177,25 +177,38 @@ export function createIsland(w: IslandWorld): Island {
 
   // ---------------------------------------------------------------- his boards at home
 
+  /** Which of them stands in which rack. */
+  const stands: (BoardId | null)[] = home.map(() => null);
+
   function fill(): void {
     const mine = purse.life.boards.filter((id) => id !== roam.plank.id);
-    racked = [];
-    mine.forEach((id, i) => {
-      const s = home[i];
-      if (s) racked.push({ id, p: [s.p[0], s.p[1], s.p[2]], yaw: s.yaw });
+    stands.forEach((id, i) => {
+      if (id && !mine.includes(id)) stands[i] = null;
     });
+    // One that comes home takes the first place there is: where the one he has taken instead stood. The others stay where they are.
+    for (const id of mine) {
+      const i = stands.includes(id) ? -1 : stands.indexOf(null);
+      if (i >= 0) stands[i] = id;
+    }
+    racked = stands.flatMap((id, i) => (id ? [{ id, p: [...home[i].p], yaw: home[i].yaw }] : []));
     // A board that is sent for turns up where nothing else stands.
-    const free = home[mine.length];
+    const free = home[stands.indexOf(null)];
     roam.racks = free ? [...others, free] : others;
   }
 
   /** Another one of his, in his arm from now on. */
   function take(id: BoardId): void {
+    const { plank } = roam;
+    const old = plank.id;
+    // It has been whistled home and stands in a rack there already: that is its place.
+    const at = plank.at === "rack" ? home.findIndex((s) => Math.hypot(s.p[0] - plank.p[0], s.p[2] - plank.p[2]) < 0.3) : -1;
+    if (at >= 0) stands[at] ??= old;
     purse.change({ board: id });
     roam.take(id);
     w.board(id);
     tell.push({ k: "board", did: "pick" });
     fill();
+    rest(old);
   }
 
   // ---------------------------------------------------------------- the shop
@@ -360,7 +373,7 @@ export function createIsland(w: IslandWorld): Island {
     }
     for (const r of racked) {
       if (Math.abs(r.p[0] - p[0]) > ISLAND.round || Math.abs(r.p[2] - p[2]) > ISLAND.round) continue;
-      list.push({ id: `rack:${r.id}`, key: "ride", name: boardOf(r.id).name, at: r.p, reach: 1.4, wide: 1.1, use: () => roam.gesture("pick", 0.45, 0.2, () => take(r.id)) });
+      list.push({ id: `rack:${r.id}`, key: resting(r.id) ? null : "ride", name: boardOf(r.id).name, at: r.p, reach: 1.4, wide: 1.1, use: () => roam.gesture("pick", 0.45, 0.2, () => take(r.id)) });
     }
     if (plank.at !== "arm" && roam.near) {
       const wet = roam.move === "swim" || roam.move === "under" || (plank.at === "water" && plank.p[1] - p[1] > 0.6);

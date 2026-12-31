@@ -946,11 +946,11 @@ describe("in the shop", () => {
     expect(s.hud().prompt).toEqual({ key: "ride", name: "Sillen" });
     g.press("act");
     expect(s.board()).toMatchObject({ id: "sillen", at: "arm" });
-    expect(s.racked.map((r) => r.id)).toEqual(["gamla", "bordet"]);
+    expect(s.racked.map((r) => r.id)).toEqual(["bordet", "gamla"]);
     expect(s.life.board).toBe("sillen");
     // At home.
     g.walk(-60, -46);
-    const { p } = s.racked[1];
+    const { p } = s.racked[0];
     g.walk(p[0], p[2] + 1.1, 0.3);
     for (let i = 0; i < 40; i++) g.step({}, {}, Math.PI);
     g.walk(p[0], p[2] + 0.5, 0.3);
@@ -958,8 +958,36 @@ describe("in the shop", () => {
     expect(s.hud().prompt).toEqual({ key: "ride", name: "Bordet" });
     g.press("act");
     expect(s.board()).toMatchObject({ id: "bordet", at: "arm" });
-    expect(s.racked.map((r) => r.id)).toEqual(["gamla", "sillen"]);
+    expect(s.racked.map((r) => r.id)).toEqual(["sillen", "gamla"]);
     expect(g.all("bought")).toEqual([]);
+  });
+
+  it("the board he gives back stands where the one he takes has stood, and the others stay where they are", () => {
+    const g = play({ life: { done: ["ashore"], boards: ["gamla", "bordet", "sillen", "potatisen", "lagom"] } });
+    const { s } = g;
+    const places = (): Record<string, number> => Object.fromEntries(s.racked.map((r) => [r.id, r.p[0]]));
+    g.ashore();
+    const before = places();
+    expect(Object.keys(before)).toEqual(["bordet", "sillen", "potatisen", "lagom"]);
+    g.walk(-60, -44);
+    const x = before.sillen;
+    g.walk(x, -45.4, 0.3);
+    for (let i = 0; i < 20; i++) g.step({}, { y: 0.05 }, Math.PI);
+    g.wait(0.3);
+    expect(s.hud().prompt).toEqual({ key: "ride", name: "Sillen" });
+    // Twice in a hurry, and he does not have the old one again.
+    g.press("act", 0.45);
+    g.press("act", 0.1);
+    expect(s.hud().prompt).toBeNull();
+    g.wait(1.2);
+    expect(s.board()).toMatchObject({ id: "sillen", at: "arm" });
+    const { sillen, ...rest } = before;
+    expect(places()).toEqual({ ...rest, gamla: sillen });
+    expect(s.hud().prompt).toEqual({ key: "ride", name: "Gamla" });
+    // By the phone it is the same.
+    expect(s.ride("lagom")).toBe(true);
+    g.step();
+    expect(places()).toEqual({ bordet: before.bordet, gamla: before.sillen, potatisen: before.potatisen, sillen: before.lagom });
   });
 
   it("from the phone: only what is his, never without trousers, and a haircut has its price", () => {
