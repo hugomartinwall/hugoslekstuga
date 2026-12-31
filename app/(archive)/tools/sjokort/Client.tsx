@@ -7,6 +7,7 @@ import Dialog from "@/components/ui/Dialog";
 import Keycap from "@/components/ui/Keycap";
 import Panel from "@/components/ui/Panel";
 import ScrollRegion from "@/components/ui/ScrollRegion";
+import { MEMORY_HALL } from "@/lib/archive";
 import { accentVars } from "@/lib/colors";
 import { swallowPresses } from "@/lib/pointer";
 import { findTool } from "@/lib/tools";
@@ -294,15 +295,15 @@ export default function SjokortClient() {
   return (
     // `contents`: the wrapper carries the accent and has no box of its own.
     <div className="contents" style={ACCENT}>
-      {/* Back to playhouse — top-left, right of Hugo. A finger can press
-          him 44px wide, and he swells when he breathes and when he is
+      {/* Back to the memory hall — top-left, right of Hugo. A finger can
+          press him 44px wide, and he swells when he breathes and when he is
           tapped: 4.75rem keeps this key clear of all of that. It comes
           first in the source so that Tab reaches it straight after him
           (it is fixed, so where it is written moves nothing on screen). */}
       <Keycap
-        href="/"
+        href={MEMORY_HALL}
         size="icon"
-        aria-label="Back to playhouse"
+        aria-label="Back to the memory hall"
         className="fixed left-[4.75rem] top-4 z-30"
       >
         <PixelIcon name="back" size={12} />

@@ -405,7 +405,7 @@ describe("what the game does with the stored night (§3.11)", () => {
     expect((JSON.parse(session.getItem(KEY.run) as string).state as State).tick).toBeGreaterThan(night.tick);
   });
 
-  it("is deleted at BACK TO PLAYHOUSE, and the unmount that follows writes nothing", () => {
+  it("is deleted at BACK TO THE MEMORY HALL, and the unmount that follows writes nothing", () => {
     const { session, b: br, game: g } = open();
     begin(br);
     g.pause();

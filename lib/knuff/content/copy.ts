@@ -37,7 +37,7 @@ export const TOO_SMALL = {
 export const KEYS = {
   resume: "RESUME",
   again: "AGAIN",
-  back: "BACK TO PLAYHOUSE",
+  back: "BACK TO THE MEMORY HALL",
   newNight: "NEW NIGHT",
 } as const;
 

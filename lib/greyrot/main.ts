@@ -117,7 +117,7 @@ const WORLD_SEED = 1337;
 const WATER_LEVEL = CAMPAIGN_WATER_LEVEL;
 
 export interface GreyrotOptions {
-  /** Leave the game — Escape, or the seam's BACK TO PLAYHOUSE. */
+  /** Leave the game — Escape, or the seam's BACK TO THE MEMORY HALL. */
   onExit: () => void;
   /** Resolved house font families; see `fonts.ts`. */
   fonts: GameFonts;
@@ -994,7 +994,7 @@ export async function createGreyrot(
    */
   function leaveAction(): SeamAction {
     return {
-      label: "Back to playhouse",
+      label: "Back to the memory hall",
       onPick: () => opts.onExit(),
     };
   }

@@ -2,6 +2,8 @@
 
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { MEMORY_HALL } from "@/lib/archive";
+import { leaveGame } from "@/lib/leave-game";
 import "@/lib/survival-maxx/style.css";
 
 /**
@@ -38,14 +40,18 @@ export default function Client() {
     // before there is anything to clean.
     let cancelled = false;
     let handle: { destroy(): void } | null = null;
+    const destroy = () => handle?.destroy();
 
     void import("@/lib/survival-maxx/main").then(({ createSurvivalMaxx }) =>
-      createSurvivalMaxx(root, { onExit: () => router.push("/") }).then(
-        (h) => {
-          if (cancelled) h.destroy();
-          else handle = h;
+      createSurvivalMaxx(root, {
+        onExit: () => {
+          leaveGame(destroy);
+          router.push(MEMORY_HALL);
         },
-      ),
+      }).then((h) => {
+        if (cancelled) h.destroy();
+        else handle = h;
+      }),
     );
 
     return () => {
@@ -53,7 +59,7 @@ export default function Client() {
       document.documentElement.style.overflow = prevHtml;
       document.body.style.overflow = prevBody;
       document.documentElement.style.overscrollBehavior = prevOverscroll;
-      handle?.destroy();
+      destroy();
     };
   }, [router]);
 
