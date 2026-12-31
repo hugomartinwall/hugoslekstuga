@@ -97,7 +97,8 @@ and phosphor, exists in one place: down in the cellar, on the old machines.
    camera shifts its lens; never lay a panel over the house.
 4. **It has to run on a phone.** `light` is the phone's version: half-size light
    maps, fewer flakes, no depth of field. The engine lowers its own resolution
-   when frames get slow (`govern`). Look at a phone size before calling anything
+   when frames get slow (`govern.ts`), and where there is no graphics card, or no
+   hope, it gives way to the poster. Look at a phone size before calling anything
    done.
 5. **Reduced motion means a still house.** Same light, same picture, no flights:
    the camera is simply there, and a small thing moves only when it is pressed.
@@ -119,7 +120,8 @@ that fills the window itself, like a game, does not show the house behind it
 `npm run dev`, then `window.__house` (development only): `dev.hold()`,
 `dev.at(seconds)`, `dev.settle(seconds)`, `dev.turn(degrees)`, `dev.set({ lit,
 open, rise })`, `dev.draw()`, `dev.stats()`. Headless Chromium draws it with
-`--use-angle=swiftshader`, a second or three a frame. `node
+`--use-angle=swiftshader`, a second or three a frame (from the dev server only: a
+production build will not start without a graphics card, see `strict`). `node
 scripts/house/poster.mjs` takes the still pictures (loading, share image, home
 screen icon) the same way: run it when a room, a lamp or a stop has changed.
 `test/house/` holds what can be held without a graphics card.
