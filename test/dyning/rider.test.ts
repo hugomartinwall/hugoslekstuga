@@ -218,6 +218,29 @@ describe("nobody waits for a wave", () => {
     for (const time of [STATE.opening, ...clocks]) expect(wait(play({ time }), forward, 8), `at ${time.toFixed(1)} s`).toBeLessThan(8);
   });
 
+  it("and pointing at the beach, with the jet or without: that is what the game tells him to do", () => {
+    const w = makeWater();
+    const waits: number[] = [];
+    for (const b of BREAKS) {
+      for (const [i, time] of clocks.entries()) {
+        const g = play({ at: b.id, time });
+        const lean = i % 2;
+        let on = Infinity;
+        for (let n = 0; n < 18 * TUNE.hz && on === Infinity; n++) {
+          const { f, a, b: z } = g.rider;
+          sea.state(a, z, g.simTime, w);
+          const off = Math.atan2(f[0] * -w.nz + f[2] * w.nx, f[0] * w.nx + f[2] * w.nz);
+          g.step({ steer: Math.abs(off) < 0.12 ? 0 : -Math.sign(off), lean, crouch: false }, H);
+          if (g.scorer.riding) on = (n + 1) * H;
+        }
+        expect(on, `${b.name} at ${time.toFixed(1)} s, lean ${lean}`).toBeLessThan(18);
+        waits.push(on);
+      }
+    }
+    // Now and then the first one goes by under him. Nearly always it does not.
+    expect(waits.filter((s) => s > 8).length).toBeLessThanOrEqual(waits.length * 0.08);
+  });
+
   it("so does going to any of the four from the map", () => {
     const g = play();
     for (const b of [...BREAKS, BREAKS[0], BREAKS[2]]) {
@@ -299,6 +322,34 @@ describe("after a fall", () => {
   });
 });
 
+describe("the clock in the corner", () => {
+  it("runs evenly, and does not change its mind from one moment to the next", () => {
+    for (const [n, b] of BREAKS.entries()) {
+      const g = play({ at: b.id, time: 30 + n * 17 });
+      const roll = dice(n + 5);
+      let c: Controls = still;
+      let until = 0;
+      let was: number | null = null;
+      const turns: number[] = [];
+      for (let i = 0; i < 60 * TUNE.hz; i++) {
+        // About in the break, at all speeds, this way and that.
+        if (i * H > until) {
+          until = i * H + 0.4 + roll() * 2;
+          c = { steer: roll() < 0.4 ? 0 : roll() * 2 - 1, lean: roll() < 0.5 ? 1 : roll() < 0.5 ? 0 : -0.5, crouch: false };
+        }
+        g.step(c, H);
+        const { ride, incoming } = g.hud();
+        const now = ride || !incoming ? null : incoming.seconds;
+        // More than a second on or back between two steps: another wave.
+        if (was !== null && now !== null && was > 0.5 && Math.abs(now - was) > 1) turns.push(i * H);
+        was = now;
+      }
+      expect(turns.length, b.name).toBeLessThanOrEqual(4);
+      for (let i = 1; i < turns.length; i++) expect(turns[i] - turns[i - 1], b.name).toBeGreaterThan(0.6);
+    }
+  });
+});
+
 describe("round the island", () => {
   it("whoever is stuck on the sand is fetched", () => {
     const g = play();
@@ -313,6 +364,30 @@ describe("round the island", () => {
       expect(sea.depth(g.rider.p[0], g.rider.p[2])).toBeGreaterThan(0.05);
     } else expect(sea.depth(g.rider.p[0], g.rider.p[2])).toBeGreaterThan(1);
     expect(g.rider.mode).toBe("ride");
+  });
+
+  it("so is whoever goes round and round in the shallows, with the jet or without", () => {
+    for (const [steer, lean] of [[1, 1], [1, 0], [0, -1]]) {
+      const g = play();
+      let z = 60;
+      while (sea.depth(-60, z) > 0.3 && z > -200) z -= 1;
+      putRider(g.rider, sea, -60, z, g.simTime, 0, -1, 2);
+      const cuts = g.cuts;
+      hold(g, { steer, lean, crouch: false }, STATE.stranded + 2, () => g.cuts > cuts);
+      expect(g.cuts, `steer ${steer}, lean ${lean}`).toBe(cuts + 1);
+      expect(sea.depth(g.rider.p[0], g.rider.p[2])).toBeGreaterThan(1);
+    }
+  });
+
+  it("and whoever sits where no wave goes is told the way back", () => {
+    const g = play();
+    putRider(g.rider, sea, 60, 168, g.simTime, 0, -1, 0);
+    let told = false;
+    for (let i = 0; i < 40 * TUNE.hz && !told; i++) {
+      g.step({ steer: 0, lean: -1, crouch: false }, H);
+      told = g.hud().hint === "back";
+    }
+    expect(told).toBe(true);
   });
 
   it("he can go anywhere on the map and is told where he is", () => {

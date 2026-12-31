@@ -29,6 +29,8 @@ export type Sight = {
 
 export type Bot = {
   readonly name: string;
+  /** Goes round the island and not from wave to wave: told the way back to the line-up, he stays where he is. */
+  readonly roams?: boolean;
   hands(s: Sight): Controls;
 };
 
@@ -51,8 +53,8 @@ export function makeSight(g: GameState): { look(): Sight } {
       g.sea.state(rider.a, rider.b, s.t, w);
       s.onFace = rider.mode === "ride" && rider.onFace > 0.4;
       const along = rider.f[0] * -w.nz + rider.f[2] * w.nx;
-      // On a face the way is settled. Before that, it is where he looks.
-      if (!s.onFace && Math.abs(along) > 0.15) s.way = along > 0 ? 1 : -1;
+      // On a face the way is settled, and in the air it is the way he left it, however often he turns there. Before that, it is where he looks.
+      if (!s.onFace && rider.mode !== "air" && Math.abs(along) > 0.15) s.way = along > 0 ? 1 : -1;
       s.phi = headingOnFace(rider, w, s.way);
       return s;
     },
