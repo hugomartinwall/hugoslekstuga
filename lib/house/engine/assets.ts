@@ -36,8 +36,21 @@ export type LoaderOptions = {
 
 export function createLoader({ base, stamps = {}, small, anisotropy, onStep }: LoaderOptions) {
   const at = (file: string) => `${base}${file}${stamps[file] ? `?v=${stamps[file]}` : ""}`;
-  const bitmaps = new THREE.ImageBitmapLoader();
-  bitmaps.setOptions({ imageOrientation: "none", premultiplyAlpha: "none", colorSpaceConversion: "none" });
+  /** Whoever leaves while the house is still arriving takes the line along: the next page has files of its own. */
+  const stop = new AbortController();
+  /** A phone goes through a tunnel: two more tries before something is missing. */
+  async function get<T>(url: string, read: (res: Response) => Promise<T>): Promise<T> {
+    for (let again = 1; ; again++) {
+      try {
+        const res = await fetch(url, { signal: stop.signal });
+        if (!res.ok) throw Object.assign(new Error(`${url}: ${res.status}`), { sure: res.status < 500 });
+        return await read(res);
+      } catch (e) {
+        if (stop.signal.aborted || again > 2 || (e as { sure?: boolean }).sure) throw e;
+        await new Promise((r) => setTimeout(r, 900 * again));
+      }
+    }
+  }
   const gltf = new GLTFLoader();
   gltf.setMeshoptDecoder(MeshoptDecoder);
   const surfaces = new Map<string, THREE.Texture>();
@@ -55,8 +68,13 @@ export function createLoader({ base, stamps = {}, small, anisotropy, onStep }: L
   };
 
   async function image(url: string, kind: "color" | "data" | "grey", wrap: boolean): Promise<THREE.Texture> {
-    const bmp = await bitmaps.loadAsync(url);
+    const bmp = await get(url, async (res) => createImageBitmap(await res.blob(), { premultiplyAlpha: "none", colorSpaceConversion: "none" }));
     const t = new THREE.Texture(bmp as unknown as HTMLImageElement);
+    // once the graphics card has it, the copy here is only in the way: 60 MB of them on a phone
+    t.onUpdate = () => {
+      bmp.close();
+      t.onUpdate = null as unknown as () => void;
+    };
     t.flipY = false;
     t.generateMipmaps = true;
     t.minFilter = THREE.LinearMipmapLinearFilter;
@@ -88,9 +106,7 @@ export function createLoader({ base, stamps = {}, small, anisotropy, onStep }: L
 
   /** Models are stored zipped; a server that unzipped one already is fine too. */
   async function unzipped(url: string): Promise<ArrayBuffer> {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`${url}: ${res.status}`);
-    const raw = await res.arrayBuffer();
+    const raw = await get(url, (res) => res.arrayBuffer());
     const head = new Uint8Array(raw, 0, 2);
     if (head[0] !== 0x1f || head[1] !== 0x8b) return raw;
     return new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
@@ -107,8 +123,7 @@ export function createLoader({ base, stamps = {}, small, anisotropy, onStep }: L
       if (info.maps[g] !== undefined)
         needs.push(count(image(at(`${info.name}_${g}${small ? ".s" : ""}.webp`), g === "lamp" ? "color" : "grey", false).then((t) => (maps[g] = t))));
     const scene = count(unzipped(at(`${info.name}.glb.gz`)).then((b) => gltf.parseAsync(b, "")));
-    await Promise.all(needs);
-    const root = (await scene).scene;
+    const [{ scene: root }] = await Promise.all([scene, ...needs]);
     root.name = ""; // named last: a part may carry the module's own name
     const parts = new Map<string, THREE.Object3D>();
     for (const n of Object.keys(info.parts)) {
@@ -141,6 +156,7 @@ export function createLoader({ base, stamps = {}, small, anisotropy, onStep }: L
       return t;
     },
     dispose() {
+      stop.abort();
       for (const t of surfaces.values()) t.dispose();
     },
   };

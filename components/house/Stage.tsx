@@ -8,7 +8,7 @@ import type { Sound } from "@/lib/house/engine/sound";
 import type { Pads } from "@/lib/house/engine/camera";
 import { listening } from "@/lib/house/listening";
 import { FIND_NAMES, ROOM_NAMES } from "@/lib/house/names";
-import type { StopName } from "@/lib/house/places";
+import type { RoomName, StopName } from "@/lib/house/places";
 import { findTool, tools } from "@/lib/tools";
 import { isGameSlug } from "@/lib/clusters";
 
@@ -30,6 +30,8 @@ import { isGameSlug } from "@/lib/clusters";
  */
 
 const START: Record<string, StopName> = { "/": "house", "/about": "about", "/memory-hall": "hall" };
+/** The room a page stands in: nobody has to be shown the way there. */
+const HERE: Partial<Record<StopName, RoomName>> = { about: "workshop", hall: "cellar" };
 /** Stops that have a still picture of their own. */
 const POSTERS: Partial<Record<StopName, string>> = { house: "house", about: "about", hall: "hall", attic: "attic" };
 const NONE: Pads = { l: 0, r: 0, t: 0, b: 0 };
@@ -74,14 +76,6 @@ export default function Stage({ lost = false }: { lost?: boolean }) {
       cancelAnimationFrame(b);
     };
   }, [path]);
-  // the browser may have put this page away as it was left, dark: on Back it is shown again
-  useEffect(() => {
-    const show = (e: PageTransitionEvent) => {
-      if (e.persisted) setCover("");
-    };
-    window.addEventListener("pageshow", show);
-    return () => window.removeEventListener("pageshow", show);
-  }, []);
 
   return (
     <>
@@ -92,6 +86,8 @@ export default function Stage({ lost = false }: { lost?: boolean }) {
             setCover(thing.kind === "room" ? "white" : "dark");
             router.push(href);
           }}
+          stayed={() => setCover("")}
+          visit={(href) => router.push(href)}
         />
       ) : null}
       <div className="cover" data-on={cover || undefined} aria-hidden="true" />
@@ -99,17 +95,23 @@ export default function Stage({ lost = false }: { lost?: boolean }) {
   );
 }
 
-function House({ start, leave }: { start: StopName; leave: (thing: Thing, href: string) => void }) {
+type HouseProps = { start: StopName; leave: (thing: Thing, href: string) => void; stayed: () => void; visit: (href: string) => void };
+
+function House({ start, leave, stayed, visit }: HouseProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const tag = useRef<HTMLDivElement>(null);
   const handle = useRef<HouseHandle | null>(null);
   const [phase, setPhase] = useState<"loading" | "here" | "still">("loading");
   const [done, setDone] = useState(0);
   const go = useRef(leave);
+  const back = useRef(stayed);
+  const walk = useRef(visit);
   const at = useRef(start);
   const stay = useRef<(() => void) | null>(null);
   useEffect(() => {
     go.current = leave;
+    back.current = stayed;
+    walk.current = visit;
     at.current = start;
   });
 
@@ -120,6 +122,8 @@ function House({ start, leave }: { start: StopName; leave: (thing: Thing, href: 
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const light = window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 900 || ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) < 4;
     const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
+    let tagW = 0;
+    let tagH = 0;
 
     // the sound is fetched and made the first time somebody asks for it
     let sound: Sound | null = null;
@@ -157,20 +161,24 @@ function House({ start, leave }: { start: StopName; leave: (thing: Thing, href: 
         window.clearTimeout(late);
         going = "";
         go.current(thing, href);
+        // it was called off on the way (Esc, or no line): nobody is left in the dark
+        late = window.setTimeout(() => stay.current?.(), 12_000);
       };
       if (!house || flying) return out();
       late = window.setTimeout(out, 4000);
       house.enter(thing, out);
     };
+    // Back out again, from wherever on the way we were.
     stay.current = () => {
-      if (!going) return;
       window.clearTimeout(late);
       going = "";
       house?.home();
+      back.current();
     };
 
-    const point = (thing: Thing | null) => {
+    const point = (what: Thing | null) => {
       const el = tag.current;
+      const thing = what?.kind === "room" && what.name === HERE[at.current] ? null : what;
       document.documentElement.toggleAttribute("data-over", !!thing);
       if (!el) return;
       const words = thing ? nameOf(thing) : null;
@@ -178,6 +186,8 @@ function House({ start, leave }: { start: StopName; leave: (thing: Thing, href: 
       if (words) {
         el.firstElementChild!.textContent = words[0];
         el.lastElementChild!.textContent = words[1];
+        tagW = el.offsetWidth;
+        tagH = el.offsetHeight;
       }
     };
 
@@ -186,8 +196,8 @@ function House({ start, leave }: { start: StopName; leave: (thing: Thing, href: 
       if (thing.kind !== "room") return; // it has answered already
       const section = document.querySelector<HTMLElement>(`[data-stop="${thing.name}"]`);
       if (!section) {
-        // on a page without that room: the room's own page
-        if (thing.name === "cellar") document.querySelector<HTMLAnchorElement>('a[href="/memory-hall"]')?.click();
+        // this page is about another room: go to the one that was pressed
+        if (thing.name !== HERE[at.current]) walk.current(thing.name === "cellar" ? "/memory-hall" : `/#${thing.name}`);
         return;
       }
       const near = Number(section.style.getPropertyValue("--near") || 0);
@@ -207,6 +217,7 @@ function House({ start, leave }: { start: StopName; leave: (thing: Thing, href: 
           stamps: STAMPS,
           light,
           reduced,
+          strict: process.env.NODE_ENV === "production",
           start: at.current,
           games: GAMES,
           onProgress: (d) => setDone((was) => Math.max(was, d)),
@@ -217,7 +228,10 @@ function House({ start, leave }: { start: StopName; leave: (thing: Thing, href: 
           onFrame: () => {
             mouse.x += (mouse.tx - mouse.x) * 0.22;
             mouse.y += (mouse.ty - mouse.y) * 0.22;
-            if (tag.current) tag.current.style.transform = `translate(${mouse.x.toFixed(1)}px, ${mouse.y.toFixed(1)}px)`;
+            // below the pointer and to its right (house.css), and always whole
+            const x = Math.min(mouse.x, window.innerWidth - tagW - 30);
+            const y = mouse.y + tagH + 32 > window.innerHeight ? mouse.y - tagH - 36 : mouse.y;
+            if (tag.current) tag.current.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
             if (sound && house && ++ear % 6 === 0) sound.hear(house.ears());
           },
           onKnock: (what, pitch, force, side) => sound?.knock(what, pitch, force, side),
@@ -256,11 +270,20 @@ function House({ start, leave }: { start: StopName; leave: (thing: Thing, href: 
     const onOut = (e: Event) => {
       if (target(e, "data-wake")) house?.wake(null);
     };
-    // walking the page with the keyboard: go where the focus went
+    // walking the front page with the keyboard: go where the focus went. (Not
+    // after a press, which gives focus too: the page would move away under it.
+    // And not when the whole window gets its focus back.)
+    let left: Element | null = null;
+    const onBlur = () => {
+      left = document.activeElement;
+    };
     const onFocus = (e: Event) => {
       onOver(e);
+      const again = e.target === left;
+      left = null;
+      if (again) return;
       const section = target(e, "data-stop");
-      if (section && !section.hasAttribute("data-here")) goTo(section);
+      if (section?.classList.contains("scene") && !section.hasAttribute("data-here") && (e.target as Element).matches(":focus-visible")) goTo(section);
     };
     const onClick = (e: MouseEvent) => {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return;
@@ -278,15 +301,14 @@ function House({ start, leave }: { start: StopName; leave: (thing: Thing, href: 
     };
     // the browser may keep this page and show it again on Back: come out
     const onShow = (e: PageTransitionEvent) => {
-      if (!e.persisted) return;
-      going = "";
-      house?.home();
+      if (e.persisted) stay.current?.();
     };
     window.addEventListener("scroll", onScroll, { passive: true, capture: true });
     window.addEventListener("resize", onScroll);
     window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("click", onClick, true);
     window.addEventListener("pageshow", onShow);
+    window.addEventListener("blur", onBlur);
     document.addEventListener("pointerover", onOver);
     document.addEventListener("pointerout", onOut);
     document.addEventListener("focusin", onFocus);
@@ -301,6 +323,7 @@ function House({ start, leave }: { start: StopName; leave: (thing: Thing, href: 
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("click", onClick, true);
       window.removeEventListener("pageshow", onShow);
+      window.removeEventListener("blur", onBlur);
       document.removeEventListener("pointerover", onOver);
       document.removeEventListener("pointerout", onOut);
       document.removeEventListener("focusin", onFocus);
@@ -317,6 +340,7 @@ function House({ start, leave }: { start: StopName; leave: (thing: Thing, href: 
   // another page, same house: fly there
   useEffect(() => {
     stay.current?.();
+    handle.current?.wake(null); // the link that was pointed at is gone
     const id = requestAnimationFrame(() => sync(handle.current, true));
     return () => cancelAnimationFrame(id);
   }, [start]);

@@ -19,7 +19,7 @@ function run(machine: (scale: number, second: number) => number, seconds: number
     t += ms / 1000;
     if (g.frame(ms)) changes.push({ at: t, scale: g.scale });
   }
-  return { scale: g.scale, changes };
+  return { scale: g.scale, changes, hopeless: g.hopeless };
 }
 
 describe("the governor", () => {
@@ -60,6 +60,21 @@ describe("the governor", () => {
     expect(scale).toBe(0.5);
     expect(changes[0].at).toBeLessThan(6);
     expect(changes.length).toBeLessThan(4);
+  });
+
+  it("knows a tired phone that cannot fill the dots for its thirty either", () => {
+    const found = [34, 40, 50, 60, 80].map((ms) => run((s) => beat(30)(ms * s * s), 240));
+    expect(found.map((f) => f.scale)).toEqual([0.86, 0.86, 0.73, 0.73, 0.61]);
+    for (const f of found) expect(f.changes.filter((c) => c.at > 60).length).toBeLessThan(5);
+  });
+
+  it("gives up only where there is no hope", () => {
+    expect(run((s) => 700 * s * s + 10, 60).hopeless).toBe(true); // five a second, and that is the best of it
+    expect(run((s) => 3000 * s * s, 60).hopeless).toBe(true);
+    expect(run(() => 4000, 60).hopeless).toBe(true);
+    expect(run((s) => 120 * s * s + 4, 60).hopeless).toBe(false); // slow, but it moves
+    let n = 0;
+    expect(run(() => (++n % 50 === 0 ? 3.6e6 : 16.7), 3.6e4).hopeless).toBe(false); // an hour in another tab
   });
 
   it("comes back when it was only busy for a while", () => {

@@ -179,7 +179,7 @@ vec3 at(float s, float w){
   float z = mix(uSpout.z, uSpout.w, w), mid = (uSpout.z + uSpout.w) * .5;
   float pull = mix(1., .46, smoothstep(0., 1., s));
   z = mid + (z - mid) * pull + sin(s * 7. - uTime * 6. + w * 5.) * .018 * s;
-  float x = uSpout.x + .66 * T + sin(w * 9. + uTime * 2.3) * .02 * s;
+  float x = uSpout.x + .3 * T + sin(w * 9. + uTime * 2.3) * .02 * s;
   return vec3(x, uSpout.y - 4.905 * T * T + .012 * sin(uTime * 3. + w * 11.) * (1. - s), z);
 }
 void main(){

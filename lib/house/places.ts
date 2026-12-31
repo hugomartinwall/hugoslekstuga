@@ -114,4 +114,4 @@ export const TUBE = { x: 1.0, y: 4.32 } as const;
 
 /** Where the lip lands, and where the water leaves the house. */
 export const LANDING = { x: 2.12, y: 3.36 } as const;
-export const SPOUT = { x: 4.1, y: 2.99, z0: 0.35, z1: 1.25 } as const;
+export const SPOUT = { x: 4.4, y: 2.945, z0: 0.6, z1: 1.0 } as const;

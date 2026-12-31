@@ -1167,7 +1167,7 @@ function surf(r: Room): void {
         straight = Math.max(0, straight - c.dt);
         hangs.target = straight > 0 ? -off * RAD : 0;
         hangs.damping = straight > 0 ? 0.32 : 0.09;
-        hangs.v -= clamp(c.spinChange * 0.0006, -0.2, 0.2);
+        hangs.v -= clamp(c.spinChange * 0.0006, -0.2, 0.2) * 60 * Math.min(c.dt, 0.1);
         o.rotation.z = rest.r.z + hangs.step(c.dt);
       });
       const at = new THREE.Vector3().fromArray(a?.at ?? [rest.p.x, rest.p.y - 0.36, rest.p.z]);
@@ -1199,7 +1199,7 @@ function surf(r: Room): void {
     const z = new Spring(0, 0.44, 0.07);
     r.each((c) => {
       const t = c.still ? 0 : c.t;
-      z.v -= clamp(c.spinChange * 0.0006, -0.2, 0.2);
+      z.v -= clamp(c.spinChange * 0.0006, -0.2, 0.2) * 60 * Math.min(c.dt, 0.1);
       o.rotation.set(rest.r.x + 0.045 * x.step(c.dt) + 0.006 * Math.sin(t * 0.7), rest.r.y, rest.r.z + 0.05 * z.step(c.dt) + 0.008 * Math.sin(t * 0.9 + 1));
     });
     const at = v1.copy(rest.p).add(v2.set(0.2, 1.76, 0.08)).clone();
