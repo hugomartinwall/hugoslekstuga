@@ -25,6 +25,18 @@ const nextConfig: NextConfig = {
     // neither: app/global-not-found.tsx answers it.
     globalNotFound: true,
   },
+  async headers() {
+    return [
+      {
+        // The house's models and light. Their addresses carry a stamp of
+        // what is in them (scripts/house/index.mjs), so a visitor who comes
+        // back has them already.
+        source: "/house/:path*",
+        has: [{ type: "query", key: "v" }],
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+    ];
+  },
   async redirects() {
     return [
       // Picker was folded into Roll (which now has a "remove winners as

@@ -110,8 +110,10 @@ A bake leaves `public/house/<room>.glb`, its light maps `<room>_*.webp` (and
 half-size `.s.webp` ones for phones) and `lib/house/models/<room>.json`, which
 says what the room is made of, which parts move and where the anchors are.
 `index.mjs` then packs the model (`.glb.gz`, unpacked in the browser), points
-the materials at the surfaces in `public/house/tex/` and writes
-`lib/house/models/index.ts`. The site knows only what that file lists.
+the materials at the surfaces in `public/house/tex/`, makes a phone's half-size
+copy of the large ones and writes `lib/house/models/index.ts`. The site knows
+only what that file lists, and asks for every file with the stamp it has there
+(`?v=…`), so browsers can keep the files for good.
 
 The engine is `lib/house/engine/`. It gives every material the baked light, the
 sky, the visitor's small lamp and the reflections of its room; it hangs what
