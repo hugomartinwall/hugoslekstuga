@@ -7,7 +7,7 @@ import PixelWordmark from "@/components/PixelWordmark";
 import HomeList from "@/components/HomeList";
 import PixelIcon from "@/components/PixelIcon";
 import Keycap from "@/components/ui/Keycap";
-import { OLD_ABOUT } from "@/lib/archive";
+import { MEMORY_HALL, OLD_ABOUT } from "@/lib/archive";
 import { tools } from "@/lib/tools";
 import { isGameSlug } from "@/lib/clusters";
 import { cabinetRow, ROOM_MEDIA } from "@/lib/home-layout";
@@ -264,7 +264,10 @@ export default function HomeShell() {
           jolt={explodeTrigger}
           notice={retiredNotice}
         >
-          <div className="mt-9 flex items-end justify-between gap-3">
+          <div className="mt-9">
+            <WayBack />
+          </div>
+          <div className="mt-3 flex items-end justify-between gap-3">
             <HomeKeys />
             <ExplodeButton onClick={press} />
           </div>
@@ -312,6 +315,20 @@ export default function HomeShell() {
           >
             <ExplodeButton onClick={press} />
           </div>
+        </div>
+
+        {/* Top-left, beside the mascot: the way back to the memory hall.
+            It is the one thing this page got when it moved in there. The
+            swarm keeps out of its box along with the mascot's (HUGO_KEEP
+            in ToolMap), and it ends well short of the parkour's controls
+            hint at every width the room is shown at. */}
+        <div
+          className={`absolute left-[76px] top-6 z-10 pt-1 ${
+            parkour ? "pointer-events-none opacity-30" : ""
+          }`}
+          inert={parkour}
+        >
+          <WayBack />
         </div>
 
         {/* The swarm and the arcade row fill the layer below all overlays. */}
@@ -426,6 +443,27 @@ function HomeKeys() {
         </span>
       </Keycap>
     </div>
+  );
+}
+
+/**
+ * Out of the old playhouse, into the hall it stands in. Drawn like a tool's
+ * back key, and said in full to whoever cannot see the arrow.
+ */
+function WayBack() {
+  return (
+    <Keycap
+      href={MEMORY_HALL}
+      prefetch={false}
+      size="sm"
+      className="min-h-11"
+      aria-label="Back to the memory hall"
+    >
+      <PixelIcon name="back" size={12} />
+      <span className="font-pixel text-[10px] tracking-[0.1em] uppercase">
+        memory hall
+      </span>
+    </Keycap>
   );
 }
 
