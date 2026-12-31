@@ -398,7 +398,8 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     if (veil > 0.4) return null;
     if (riding) {
       return (
-        can("line", been.ride > 0.4 && been.handsOn > 0.5) ??
+        // To let go is for somebody who holds on, at this very moment.
+        can("line", been.ride > 0.4 && been.handsOn > 0.5 && been.handsOff === 0) ??
         can("carve", been.ride > 5 && turned === 0 && rider.barrel < 0.2) ??
         can("stall", taught.has("carve") && been.ride > 4 && w.K > 0.55 && w.H > 2.4 && w.B < -0.12 && w.B > -0.6 && rider.barrel < 0.1) ??
         can("spring", taught.has("carve") && been.ride > 9 && been.fast > 1 && w.sigma < 1) ??
@@ -472,6 +473,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
 
   /** What a hint was about has passed: the wave went by, or the ride ended. */
   function lessonOver(k: string): boolean {
+    if (k === "line" && been.handsOff > 0) return true;
     if (k === "line" || k === "carve" || k === "stall" || k === "out") return !scorer.riding;
     if (k === "catch" || k === "go" || k === "back") return scorer.riding;
     return false;

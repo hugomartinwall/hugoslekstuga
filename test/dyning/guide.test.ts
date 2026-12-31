@@ -123,6 +123,20 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", () => {
       expect(card.from).toBeLessThan(map[0].from + 1.5);
       expect(card.to).toBeGreaterThan(map[0].from);
     });
+
+    it("he is told to let go while he holds on, and not once he has let go", () => {
+      const line = (v: Visit): Shown[] => v.read("hint").filter((h) => says(h.words, HINTS.line.keys));
+      const v = visit();
+      v.play(3, undefined, { steer: 0.8 });
+      expect(v.play(20, () => v.s.hud().ride !== null)).toBe(true);
+      v.play(0.8, undefined, { steer: 0.5 });
+      v.play(5);
+      expect(line(v)).toEqual([]);
+      const w = visit();
+      w.play(3, undefined, { steer: 0.8 });
+      expect(w.play(20, () => w.s.hud().ride !== null)).toBe(true);
+      expect(w.play(4, () => line(w).length > 0, { steer: 0.12 + 0.3 })).toBe(true);
+    });
   });
 
   // ---------------------------------------------------------------- by the map
