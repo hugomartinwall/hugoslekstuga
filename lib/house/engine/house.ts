@@ -68,6 +68,8 @@ export type HouseOptions = {
 };
 
 const RAD = Math.PI / 180;
+/** How much quicker a flight begins than it ends (a logarithm). */
+const HASTE = 2.1;
 /** How much closer the camera comes to an exhibit the list is at (a logarithm). */
 const STEP_UP = Math.log(0.66);
 /** How far up the name goes, metres. */
@@ -632,15 +634,21 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     t: number;
     length: number;
     from: { p: THREE.Vector3; q: THREE.Quaternion; fov: number; sx: number; sy: number };
-    mid: { p: THREE.Vector3; q: THREE.Quaternion; fov: number };
-    to: { p: THREE.Vector3; q: THREE.Quaternion; fov: number };
-    turnAt: number;
+    /** Right in front of what it goes into: the way there bends round to come straight in. */
+    bend: THREE.Vector3;
+    to: THREE.Vector3;
+    /** What the camera keeps its eye on. */
+    at: THREE.Vector3;
+    /** The lens at the very end, and how much of the way is left when it begins to open. */
+    fov: number;
+    wide: number;
     white: boolean;
     done: () => void;
     told: boolean;
   };
   let flight: Flight | null = null;
   const camQ = new THREE.Quaternion();
+  const ahead = new THREE.Quaternion();
   const camP = new THREE.Vector3();
   const camOne = new THREE.Vector3(1, 1, 1);
   const aimed = new THREE.Matrix4();
@@ -852,20 +860,19 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     if (flight) {
       flight.t += dt;
       const f = flight;
-      const a = clamp(f.t / f.turnAt, 0, 1);
-      const e = a * a * (3 - 2 * a);
-      const b = clamp((f.t - f.turnAt * 0.82) / (f.length - f.turnAt * 0.82), 0, 1);
-      const g = b * b * b * (0.4 + 0.6 * b);
-      camP.lerpVectors(f.from.p, f.mid.p, e);
-      camQ.slerpQuaternions(f.from.q, f.mid.q, e);
-      let fov = mix(f.from.fov, f.mid.fov, e);
-      camP.lerp(f.to.p, g);
-      camQ.slerp(f.to.q, g);
-      fov = mix(fov, f.to.fov, b * b);
-      camSx = f.from.sx * (1 - e);
-      camSy = f.from.sy * (1 - e);
-      camera.fov = fov;
-      const cover = smooth(0.62, 0.96, f.t / f.length);
+      const x = clamp(f.t / f.length, 0, 1);
+      // What is left of the way shrinks by the same share all the time, so that
+      // what it flies to grows evenly: fast from far away, slowly when it is inside.
+      const go = x * x * (2 - x);
+      const rest = (Math.exp(-HASTE * go) - Math.exp(-HASTE)) / (1 - Math.exp(-HASTE));
+      const s = 1 - rest;
+      camP.copy(f.from.p).multiplyScalar(rest * rest).addScaledVector(f.bend, 2 * s * rest).addScaledVector(f.to, s * s);
+      const turned = smooth(0, 0.5, x);
+      camQ.slerpQuaternions(f.from.q, ahead.setFromRotationMatrix(aimed.lookAt(camP, f.at, camera.up)), turned);
+      camSx = f.from.sx * (1 - turned);
+      camSy = f.from.sy * (1 - turned);
+      camera.fov = mix(mix(f.from.fov, 34, turned), f.fov, smooth(f.wide, 0, rest));
+      const cover = smooth(0.72, 1.05, x);
       post.film[f.white ? "uWhite" : "uDark"].value = cover;
       if (!f.told && f.t >= f.length) {
         f.told = true;
@@ -1222,12 +1229,11 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
         return;
       }
       const from = { p: camP.clone(), q: camQ.clone(), fov: camera.fov, sx: camSx, sy: camSy };
-      const face = (p: THREE.Vector3, at: THREE.Vector3) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(p, at, new THREE.Vector3(0, 1, 0)));
       if (t.kind === "room" && t.name === "surf") {
         if (!wave) return done();
-        const a = new THREE.Vector3(TUBE.x + 0.02, TUBE.y - 0.04, 6.4);
-        const b = new THREE.Vector3(TUBE.x + 0.05, TUBE.y - 0.2, -1.5);
-        flight = { t: 0, length: 2.3, turnAt: 1.25, from, mid: { p: a, q: face(a, new THREE.Vector3(TUBE.x, TUBE.y, -2)), fov: 34 }, to: { p: b, q: face(b, new THREE.Vector3(TUBE.x - 0.1, TUBE.y - 0.1, -9)), fov: 92 }, white: true, done, told: false };
+        // along the middle of the tube, after the one who surfs in it
+        const at = (z: number) => new THREE.Vector3(TUBE.x + 0.04, TUBE.y - 0.12, z);
+        flight = { t: 0, length: 2.5, from, bend: at(8), to: at(-0.9), at: at(-9), fov: 78, wide: 0.17, white: true, done, told: false };
         return;
       }
       if (t.kind !== "exhibit") return done();
@@ -1245,9 +1251,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
         });
         if (n.dot(new THREE.Vector3().subVectors(camP, at)) < 0) n.negate();
       }
-      const mid = at.clone().addScaledVector(n, 2.0);
-      const to = at.clone().addScaledVector(n, screen ? 0.42 : 0.55);
-      flight = { t: 0, length: 1.7, turnAt: 1.0, from, mid: { p: mid, q: face(mid, at), fov: 34 }, to: { p: to, q: face(to, at), fov: 40 }, white: false, done, told: false };
+      flight = { t: 0, length: 1.8, from, bend: at.clone().addScaledVector(n, 2.6), to: at.clone().addScaledVector(n, screen ? 0.42 : 0.55), at, fov: 40, wide: 0.3, white: false, done, told: false };
     },
     /**
      * Somebody goes on to a page without the house. What has not come yet is

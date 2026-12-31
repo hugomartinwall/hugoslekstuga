@@ -21,15 +21,15 @@ export function createRider(model: LoadedModel) {
 
   return {
     group: body,
-    /** `going`: somebody is flying into the wave, so make room. */
+    /** `going`: somebody is flying into the wave: he goes in ahead of them. */
     step(t: number, dt: number, awake: number, pointer: THREE.Vector3 | null, going: boolean): void {
       body.visible = awake > 0.35;
       if (!body.visible) return;
       // up and down the face, forward out of the tube and back into its shade
-      line.target = going ? 0.70 : 0.782 + 0.016 * drift(t * 0.9, 0.31);
-      out.target = going ? 0.5 : 0;
+      line.target = 0.782 + 0.016 * drift(t * 0.9, 0.31);
+      out.target = going ? -2.4 : 0;
       const u = line.step(dt);
-      const z = 0.55 + 0.75 * drift(t * 0.45, 0.62) + out.step(dt);
+      const z = Math.max(ROOM.back + 0.45, 0.55 + 0.75 * drift(t * 0.45, 0.62) + out.step(dt));
       const v = clamp((ROOM.front - z) / (ROOM.front - ROOM.back), 0.02, 1);
       const w = waterAt(u, v, t, awake);
       const y = mix(ROOM.floor + 0.4, w.y, smooth(0.35, 0.9, awake));

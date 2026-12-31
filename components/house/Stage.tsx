@@ -184,6 +184,8 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
     let arrive: (() => void) | null = null;
     let late = 0;
     let halted = false;
+    /** The words step aside for as long as the camera is on its way in (house.css). */
+    const aside = (on: boolean) => document.documentElement.toggleAttribute("data-going", on);
     const enter = (thing: Thing, href: string) => {
       if (going === href) return;
       const flying = going !== "";
@@ -203,6 +205,7 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
       arrive = out;
       if (!house || flying) return out();
       late = window.setTimeout(out, 4000);
+      aside(true);
       house.enter(thing, out);
     };
     // Back out again, from wherever on the way we were.
@@ -210,6 +213,7 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
       window.clearTimeout(late);
       going = "";
       arrive = null;
+      aside(false);
       house?.home();
       back.current();
       if (halted) anew.current(); // half a house is no house
@@ -397,6 +401,7 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
       document.removeEventListener("focusout", onOut);
       document.documentElement.removeAttribute("data-over");
       document.documentElement.removeAttribute("data-live");
+      aside(false);
       deaf();
       sound?.destroy();
       house?.destroy();
