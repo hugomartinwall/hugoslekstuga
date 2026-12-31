@@ -285,7 +285,9 @@ void main() {
   // The wave shades what lies before it when the sun is behind it. The top of the wave, in shares of H, and the ray that just clears it:
   float xt = mix(0.12, 1.0, smoothstep(-0.35, 1.3, B)), yt = mix(0.78, 0.56, smoothstep(0.4, 3.0, B));
   float xh = sigma * vWave.y / max(H, 0.3) + sh.x, clear = sh.y + (xh - xt) * L.y / max(-along, 0.04) - yt;
-  float shade = along < 0.0 && H > 0.4 ? mix(1.0, smoothstep(-0.10, 0.12 + 0.05 * max(xh, 0.0), clear), on * smoothstep(0.0, 0.3, xh - xt * 0.4) * smoothstep(-0.95, -0.3, B)) : 1.0;
+  // Under a lip there is shade behind the top as well as before it. Once the lip is down there is not.
+  float begins = mix(0.4, 1.0, smoothstep(2.2, 3.0, B));
+  float shade = along < 0.0 && H > 0.4 ? mix(1.0, smoothstep(-0.10, 0.12 + 0.05 * max(xh, 0.0), clear), on * smoothstep(0.0, 0.3, xh - xt * begins) * smoothstep(-0.95, -0.3, B)) : 1.0;
   float sunOn = shade * (1.0 - 0.94 * inTube);
   float openSky = 1.0 - 0.86 * inTube;
   float NL = dot(N, L);
@@ -340,6 +342,11 @@ void main() {
   // ---------------- foam ----------------
   float age = clamp(vMix.y, 0.0, uPeriod), F = clamp(vMix.x, 0.0, 1.0);
   float own = sh.w * on;
+  // White water does not end in a line: it throws itself down in front of its own feet.
+  if (B > 0.75 && sigma > 0.0) {
+    float reach = (0.35 + 0.5 * min(H, 4.0) * smoothstep(0.3, 0.75, texture(uFoamTile, q / 4.7 + 0.31).g)) / max(vWave.y, 0.5);
+    own = max(own, dyShape(clamp(sigma - reach, -4.5, 4.5), B, K).w * on * smoothstep(0.75, 1.5, B) * 0.94);
+  }
   float big = smoothstep(0.4, 3.2, H);
   float left = F * mix(0.62, 1.0, big) * (0.6 * exp(-age / mix(1.1, 3.4, big)) + mix(0.22, 0.36, big) * exp(-age / mix(5.0, 12.0, big)));
   // Behind the crest the wave has just passed: its own white water is still there.
@@ -452,8 +459,11 @@ void main() {
     // ---------------- the foam on it ----------------
     if (foam > 0.003) {
       vec2 fg = lumpG * mix(1.4, 3.4, boil);
-      vec3 Nf = normalize(N - (dot(fg, n) * Tn / sqrt(stretch) + dot(fg, vec2(-n.y, n.x)) * Te / sqrt(wide)));
+      // Its front is a heap of froth and not a wall: the light gets in from above, and a low one does not reach to shade itself.
+      float heap = boil * (1.0 - clamp(N.y, 0.0, 1.0)) * smoothstep(-0.2, 0.2, sigma);
+      vec3 Nf = normalize(normalize(N + vec3(0.0, 1.2 * heap, 0.0)) - (dot(fg, n) * Tn / sqrt(stretch) + dot(fg, vec2(-n.y, n.x)) * Te / sqrt(wide)));
       float wrap = clamp((dot(Nf, L) + 0.35) / 1.35, 0.0, 1.0);
+      float sunFoam = mix(sunOn, 1.0, heap * mix(0.8, 0.25, smoothstep(0.8, 6.0, H)));
       float hole = mix(0.62, 1.0, smoothstep(0.12, 0.62, lump)) * mix(1.0, mix(0.58, 1.0, room), boil);
       // Under a high sun it is the whitest thing there is, and a little blue with it; a low one may gild it.
       vec3 white = mix(vec3(0.90, 0.93, 0.94), vec3(0.80, 0.87, 0.91), smoothstep(0.45, 0.85, L.y));
@@ -468,7 +478,7 @@ void main() {
       float hot = behind * (0.25 + 0.75 * toward * toward) * exp(-body3 * 0.4);
       // On the side the sun is on, an evening gilds foam only a little: any more, and it is a beach.
       vec3 plain = mix(uKey, vec3(dot(uKey, vec3(0.3, 0.5, 0.2))) * vec3(1.0, 0.985, 0.95), 0.6);
-      vec3 fc = white * (plain * (wrap * 0.92 * mix(0.16, 1.0, sunOn)) + uKey * hot * 0.5 + amb * 1.05) * 0.95 * hole;
+      vec3 fc = white * (plain * (wrap * 0.92 * mix(0.16, 1.0, sunFoam)) + uKey * hot * 0.5 + amb * 1.05) * 0.95 * hole;
       fc += body * 0.6;
       // Thin foam shows the water it lies on.
       col = mix(col, fc, foam * mix(0.72, 0.985, smoothstep(0.15, 0.8, cover)));
