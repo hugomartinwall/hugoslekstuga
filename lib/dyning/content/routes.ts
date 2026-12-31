@@ -48,7 +48,9 @@ export function medalsOf(route: Route): Medals {
   return { gold: half(robot * 1.12), silver: half(robot * 1.45), bronze: half(robot * 2.2) };
 }
 
+/** What the clock shows is what counts, and it leaves out the hundredths (clockText in content/copy.ts): on the medal's own tenth he has it. */
 export function medalFor(route: Route, seconds: number): Medal | null {
   const m = medalsOf(route);
-  return seconds <= m.gold ? "gold" : seconds <= m.silver ? "silver" : seconds <= m.bronze ? "bronze" : null;
+  const shown = Math.floor(seconds * 10 + 1e-6) / 10;
+  return shown <= m.gold ? "gold" : shown <= m.silver ? "silver" : shown <= m.bronze ? "bronze" : null;
 }

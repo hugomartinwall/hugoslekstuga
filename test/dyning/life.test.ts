@@ -3,12 +3,13 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { BOARDS, boardOf } from "../../lib/dyning/content/boards";
 import { breakAt } from "../../lib/dyning/content/breaks";
+import { clockText } from "../../lib/dyning/content/copy";
 import { CAST, CHATS, CUES, KNOCKS, LINES, personOf, SHORT, SOLD, SOLD_LAST, topicOf, TOPICS, type Cue, type Facts } from "../../lib/dyning/content/feed";
 import { FLOATS } from "../../lib/dyning/content/floats";
 import { NAMED } from "../../lib/dyning/content/people";
 import { SOLIDS } from "../../lib/dyning/content/places";
 import { WALLS } from "../../lib/dyning/content/prints";
-import { medalFor, medalsOf } from "../../lib/dyning/content/routes";
+import { MEDALS, medalFor, medalsOf } from "../../lib/dyning/content/routes";
 import { AGAIN, garmentOf, kr, PAY, RESTED, ridePay, routePay, STOKE } from "../../lib/dyning/content/shop";
 import { FABRICS, joinLand, unpackLand, type DistrictFile, type Fabric, type Land, type Route, type Spot } from "../../lib/dyning/land/format";
 import { createSolid, groundFabric, makeTouch, type Solid } from "../../lib/dyning/land/solid";
@@ -1334,6 +1335,23 @@ describe("what things pay", () => {
     expect(routePay(null, "gold")).toEqual({ sum: PAY.slow, first: false });
   });
 
+  it("a time that reads as the medal's own time has the medal", () => {
+    for (const [id, m] of Object.entries(MEDALS)) {
+      const route: Route = { ...toy.land.routes[0], id };
+      for (const medal of ["gold", "silver", "bronze"] as const) {
+        const { [medal]: goal } = m!;
+        for (let h = 0; h < 10; h++) {
+          // Hundredths, as sim/life/runs.ts writes them down. The clock and the card leave them out.
+          const seconds = Math.round((goal + h / 100) * 100) / 100;
+          expect(clockText(seconds)).toBe(clockText(goal));
+          expect(medalFor(route, seconds), `${id} in ${seconds}`).toBe(medal);
+        }
+        const late = Math.round((goal + 0.1) * 100) / 100;
+        expect(medalFor(route, late), `${id} in ${late}`).not.toBe(medal);
+      }
+    }
+  });
+
   it("the same small thing again pays less, until the next morning", () => {
     const purse = createPurse(createStore(null));
     const shares = Array.from({ length: 12 }, () => purse.again("dive", "7,-3"));
@@ -1585,7 +1603,9 @@ describe("what the island says", () => {
   });
 
   it("says times the way one says them", () => {
-    expect([took(48.23), took(59.97), took(72.4), took(180)]).toEqual(["48.2 s", "1 min 0 s", "1 min 12 s", "3 min 0 s"]);
+    expect([took(48.23), took(60), took(72.4), took(180)]).toEqual(["48.2 s", "1 min 0 s", "1 min 12 s", "3 min 0 s"]);
+    // And as he has read them on the clock himself: no tenth more, and no other minute.
+    expect([took(43.09), took(59.97), took(119.96)]).toEqual([43.09, 59.97, 119.96].map((t) => (t < 60 ? `${clockText(t)} s` : "1 min 59 s")));
   });
 });
 
