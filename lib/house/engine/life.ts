@@ -237,7 +237,7 @@ function workshop(r: Room): void {
     const y = new Spring(0, 0.8, 0.8);
     const x = new Spring(0, 0.8, 0.8);
     r.each((c) => {
-      const looks = (c.wake.workshop ?? 0) > 0.8 && c.pointer;
+      const looks = !c.still && (c.wake.workshop ?? 0) > 0.8 && c.pointer;
       y.target = greeting > 0 ? 0.62 : looks && c.pointer ? clamp((c.pointer.x - rest.p.x) * 0.5, -0.7, 0.7) : c.still ? 0 : 0.12 * drift(c.t * 0.4, 0.9);
       x.target = greeting > 0 ? -0.05 : looks && c.pointer ? clamp(-(c.pointer.y - rest.p.y) * 0.4, -0.35, 0.35) : c.still ? 0 : 0.06 * Math.sin(c.t * 2.3) * smooth(-0.2, 0.5, Math.sin(c.t * 0.42));
       o.rotation.set(rest.r.x + x.step(c.dt), rest.r.y + y.step(c.dt), rest.r.z);
