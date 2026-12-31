@@ -182,22 +182,24 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
     /** Everything that is drawn, on the canvas there is now. */
     const raise = async (from: Assets, step?: (k: number) => void): Promise<Stage> => {
       const made = await createStage({ canvas, assets: from, sea, quality: pace.tier, small, calm, floatAt: state.rules.floatAt, found: state.rules.found }, step);
-      if (left()) {
+      try {
+        if (left()) throw new Error("dyning: gone");
+        made.settle(solid);
+        // Asked every frame, not once: they are only there when the land has been handed over, and again after another island has come.
+        made.show(state, people.list, {
+          get errands() {
+            return errands;
+          },
+          get mopeds() {
+            return mopeds;
+          },
+        });
+        made.hang(view.photos);
+        return made;
+      } catch (e) {
         made.dispose();
-        throw new Error("dyning: gone");
+        throw e;
       }
-      made.settle(solid);
-      // Asked every frame, not once: they are only there when the land has been handed over, and again after another island has come.
-      made.show(state, people.list, {
-        get errands() {
-          return errands;
-        },
-        get mopeds() {
-          return mopeds;
-        },
-      });
-      made.hang(view.photos);
-      return made;
     };
     /** Taken away while it was still being made, before anybody listened (`hold`): he has answered a message meanwhile. */
     let early = false;

@@ -134,13 +134,36 @@ const frame = () =>
     setTimeout(r, 80);
   });
 
+/** In the other order than it was made in, and however far that came. */
+const takeDown = (done: (() => void)[]): void => {
+  for (const f of done.splice(0).reverse()) {
+    try {
+      f();
+    } catch {
+      /* the rest still has to go */
+    }
+  }
+};
+
+/** What was made before it failed is given back: whoever tries again needs the room. */
 export async function createStage(o: StageOptions, onStep: (k: number) => void = () => {}): Promise<Stage> {
+  const done: (() => void)[] = [];
+  try {
+    return await build(o, done, onStep);
+  } catch (e) {
+    takeDown(done);
+    throw e;
+  }
+}
+
+async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) => void): Promise<Stage> {
   // `assets` is only for making things. What is named inside a function further down is held for as long as there is a stage,
   // and the files as they came are megabytes that nobody looks at again: so take what is needed out of it here.
   const { canvas, assets, sea, calm, floatAt, found, small } = o;
   const { world, moves, land: ashore } = assets;
   let quality = o.quality;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, powerPreference: "high-performance" });
+  done.push(() => renderer.forceContextLoss(), () => renderer.dispose());
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.info.autoReset = false;
   // Three asks the card about every program it uses for the first time, four questions each, and waits for the answers in
@@ -148,7 +171,6 @@ export async function createStage(o: StageOptions, onStep: (k: number) => void =
   renderer.debug.checkShaderErrors = process.env.NODE_ENV !== "production";
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  const done: (() => void)[] = [() => renderer.dispose()];
 
   const scene = new THREE.Scene();
   scene.matrixWorldAutoUpdate = true;
@@ -681,14 +703,7 @@ export async function createStage(o: StageOptions, onStep: (k: number) => void =
       await sky.warm(light, first.time);
     },
     dispose() {
-      for (const f of done.reverse()) {
-        try {
-          f();
-        } catch {
-          /* a half-made stage is still taken down */
-        }
-      }
-      renderer.forceContextLoss();
+      takeDown(done);
     },
   };
   return stage;
