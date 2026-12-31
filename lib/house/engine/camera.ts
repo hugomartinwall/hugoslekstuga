@@ -89,6 +89,25 @@ export function frame(from: Stop, aspect: number, pads: Pads = NO_PADS): Pose {
   };
 }
 
+/** A still picture of a stop: the shape of the window it was taken in, and the
+ *  room it leaves for the words. */
+export type Still = { stop: string; aspect: number; pads: Pads };
+
+/**
+ * The camera that sees what is left of a picture when a window of another
+ * shape cuts it, the way `object-fit: cover` does. `at` is its `object-position`.
+ */
+export function cut(p: Pose, was: number, aspect: number, at: readonly [number, number]): Pose {
+  const w = Math.min(1, aspect / was); // so much of its width is seen, and of its height
+  const h = Math.min(1, was / aspect);
+  return {
+    ...p,
+    fov: (2 * Math.atan(Math.tan((p.fov * RAD) / 2) * h)) / RAD,
+    sx: (p.sx - (1 - w) * (2 * at[0] - 1)) / w,
+    sy: (p.sy + (1 - h) * (2 * at[1] - 1)) / h,
+  };
+}
+
 /**
  * Between two stops. The way from the cellar to the attic is long: step back
  * on the way there, so the house is seen going by.

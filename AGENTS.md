@@ -84,6 +84,7 @@ and phosphor, exists in one place: down in the cellar, on the old machines.
 | `lib/house/engine/sound.ts`, `tune.ts` | the sound, made in the browser. Off until somebody presses the key, and never remembered |
 | `scripts/house/` | the workshop: `kit.py`, one module for each part of the house, the bake, the index and the photographer |
 | `public/house/` | what the workshop delivers: models, light maps, surfaces, posters. Written by scripts, never by hand |
+| `lib/house/stills.json` | how each still picture was taken, so that the real one can begin where it ends. Written by `poster.mjs` |
 
 ## Rules
 

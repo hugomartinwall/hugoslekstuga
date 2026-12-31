@@ -9,7 +9,7 @@
 
 import * as THREE from "three";
 import { bakedMaterial, blackCubeTexture, roomUniforms, type RoomUniforms, type SharedUniforms } from "./baked";
-import { between, dwell, eye, frame, NO_PADS, POSE_KEYS, resist, type Pads, type Pose } from "./camera";
+import { between, cut, dwell, eye, frame, NO_PADS, POSE_KEYS, resist, type Pads, type Pose, type Still } from "./camera";
 import { createSpill, glassMaterial, glowMaterial, iceMaterial, lookUniforms, screenMaterial } from "./clear";
 import { createLoader, type LoadedModel, type ModelInfo } from "./assets";
 import { createGovernor } from "./govern";
@@ -49,6 +49,8 @@ export type HouseOptions = {
   /** It was here a moment ago: the lamps are lit, and nobody has to arrive. */
   again?: boolean;
   games: readonly string[];
+  /** The still picture that is shown now, and where the window cuts it. */
+  still?: () => (Still & { at: [number, number] }) | null;
   onProgress?: (done: number) => void;
   /** The first real picture is on the canvas. */
   onReady?: () => void;
@@ -1013,6 +1015,16 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     refit = true;
     tick(0); // puts the camera where the page wants it, before anybody sees it
     hoist.set(hoist.target);
+    if (!asleep) for (const room of Object.values(wake)) room.set(room.target);
+    // The still picture comes alive where it is, in a window of any shape. From
+    // there the camera goes to its own place.
+    const still = reduced ? null : opts.still?.();
+    if (still?.stop === page()) {
+      const from = cut(frame(STOPS[page()], still.aspect, still.pads), still.aspect, width / height, still.at);
+      for (const k of POSE_KEYS) now[k].set(from[k]);
+      hoist.set(page() === "house" ? 0 : 1); // (the page may be further down already: a flight, not a dash)
+      hurry = 0;
+    }
     ready = true;
     last = 0;
     tick(0);
@@ -1340,10 +1352,12 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
         opened.surf.set(s.open);
         opened.workshop.set(s.open);
         rise.set(s.rise);
-        arrive.set(s.open ? 0 : 1);
+        arrive.set(s.open || page() !== "house" ? 0 : 1);
         arrive.target = 0;
       },
       draw,
+      /** What the camera is asked for: the photographer writes it beside each picture. */
+      asked: (): Still => ({ stop: want.a, aspect: width / height, pads: want.pa }),
       film: post.film,
       sky: sky.uniforms,
       shared,

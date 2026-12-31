@@ -6,7 +6,7 @@ import { preload } from "react-dom";
 import { pathFor } from "@/lib/clusters";
 import type { HouseHandle, Thing } from "@/lib/house/engine/house";
 import type { Sound } from "@/lib/house/engine/sound";
-import type { Pads } from "@/lib/house/engine/camera";
+import type { Pads, Still } from "@/lib/house/engine/camera";
 import { listening } from "@/lib/house/listening";
 import { FIND_NAMES, ROOM_NAMES } from "@/lib/house/names";
 import type { RoomName, StopName } from "@/lib/house/places";
@@ -31,6 +31,10 @@ import { isGameSlug } from "@/lib/clusters";
  *                               on a phone): the item being read leads the camera
  *   data-through                an empty part of it, over the picture: a thumb
  *                               there scrolls the list, and presses go to the house
+ *
+ * What it says in return is on <html>, for the stylesheet: data-live (the page
+ * is being read), data-over (there is something to press under the pointer),
+ * data-going (the camera is on its way in, and the words step aside).
  */
 
 const START: Record<string, StopName> = { "/": "house", "/about": "about", "/memory-hall": "hall" };
@@ -56,6 +60,15 @@ function heights(): { h: number; under: number } {
   const stage = document.querySelector<HTMLElement>(".stage");
   const h = stage?.querySelector<HTMLElement>(".low")?.offsetHeight || window.innerHeight;
   return { h, under: stage ? Math.max(0, 1 - h / stage.offsetHeight) : 0 };
+}
+
+/** The still picture that is shown, and which part of it (house.css) is in the window. */
+function shown(stills: Record<string, Still>): (Still & { at: [number, number] }) | null {
+  const img = document.querySelector<HTMLImageElement>(".stage .poster");
+  const still = stills[img?.currentSrc.match(/([\w-]+)\.webp/)?.[1] ?? ""];
+  if (!img || !still) return null;
+  const [x, y] = getComputedStyle(img).objectPosition.split(" ").map((v) => parseFloat(v) / 100);
+  return { ...still, at: [x, y] };
 }
 
 /** Room for the words: which side of the window they cover, and how much. */
@@ -271,7 +284,11 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
 
     (async () => {
       try {
-        const [{ createHouse }, { MODELS, STAMPS }] = await Promise.all([import("@/lib/house/engine/house"), import("@/lib/house/models")]);
+        const [{ createHouse }, { MODELS, STAMPS }, { default: stills }] = await Promise.all([
+          import("@/lib/house/engine/house"),
+          import("@/lib/house/models"),
+          import("@/lib/house/stills.json"),
+        ]);
         if (gone || halted || !canvas.current) return;
         house = createHouse(canvas.current, {
           base: "/house/",
@@ -283,6 +300,7 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
           start: at.current,
           again: old.current,
           games: GAMES,
+          still: () => shown(stills),
           onProgress: (d) => setDone((was) => Math.max(was, d)),
           onReady: () => setPhase("here"),
           onWait: () => setPhase("loading"),
@@ -453,8 +471,11 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
   return (
     <div className="stage" data-phase={phase} aria-hidden="true">
       <picture>
+        {/* a photograph for every common shape of window: the house takes over from it in the same place */}
         <source media="(max-aspect-ratio: 1/1)" srcSet={`${poster}-tall.webp`} />
-        <img className="poster" src={`${poster}-wide.webp`} alt="" fetchPriority="high" />
+        <source media="(max-aspect-ratio: 17/10)" srcSet={`${poster}-wide.webp`} />
+        <source media="(max-aspect-ratio: 193/100)" srcSet={`${poster}-wider.webp`} />
+        <img className="poster" src={`${poster}-widest.webp`} alt="" fetchPriority="high" />
       </picture>
       <canvas ref={canvas} />
       <div className="low" />

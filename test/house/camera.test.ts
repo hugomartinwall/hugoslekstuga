@@ -1,14 +1,20 @@
+import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { type Pads, NO_PADS, between, dwell, eye, frame, resist, stopFor } from "@/lib/house/engine/camera";
+import { type Pads, type Pose, type Still, NO_PADS, between, cut, dwell, eye, frame, resist, stopFor } from "@/lib/house/engine/camera";
 import { Pendulum, Spring } from "@/lib/house/engine/motion";
 import { OPENINGS, STOPS, type StopName } from "@/lib/house/places";
+import notes from "@/lib/house/stills.json";
 
 const RAD = Math.PI / 180;
 const names = Object.keys(STOPS) as StopName[];
+const stills: Record<string, Still> = notes;
 
 /** Where a point lands in the window, -1..1 both ways, with the lens shift. */
 function onScreen(name: StopName, aspect: number, pads: Pads, p: [number, number, number]): [number, number] {
-  const pose = frame(STOPS[name], aspect, pads);
+  return seen(frame(STOPS[name], aspect, pads), aspect, p);
+}
+
+function seen(pose: Pose, aspect: number, p: [number, number, number]): [number, number] {
   const e = eye(pose, 0, 0);
   const f = [pose.x - e[0], pose.y - e[1], pose.z - e[2]];
   const len = Math.hypot(...f);
@@ -55,6 +61,38 @@ describe("the framing", () => {
 
   it("never turns so far that it looks behind the cut", () => {
     for (const name of names) expect(Math.abs(STOPS[name].az) + STOPS[name].turn).toBeLessThan(75);
+  });
+});
+
+describe("the still pictures", () => {
+  const pictures = ["house", "open", "about", "hall", "attic"].flatMap((name) => ["wide", "wider", "widest", "tall"].map((shape) => `${name}-${shape}`));
+
+  it("are all there, and the engine knows how each was taken", () => {
+    expect(Object.keys(stills).sort()).toEqual([...pictures].sort());
+    for (const name of pictures) {
+      expect(existsSync(`public/house/poster/${name}.webp`), name).toBe(true);
+      expect(STOPS).toHaveProperty(stills[name].stop);
+      expect(stills[name].aspect < 1).toBe(name.endsWith("-tall"));
+    }
+  });
+
+  it("go on as the real thing where a window has cut them", () => {
+    for (const { stop, aspect: was, pads } of Object.values(stills)) {
+      const name = stop as StopName;
+      const whole = frame(STOPS[name], was, pads);
+      for (const aspect of was < 1 ? [0.46, 0.58, 0.75, 1] : [1.02, 1.33, 1.6, 1.78, 2.05, 2.6])
+        for (const at of [[0.5, 0.5], [0.18, 0.5], [0.5, 0]] as const)
+          for (const point of [[0, 0, 2.2], [-3, 5, 0], [4, -2, 1]] as [number, number, number][]) {
+            // the browser: as large as it takes to cover the window, and `at` says which part hangs over
+            const [x, y] = seen(whole, was, point);
+            const [w, h] = [Math.max(aspect, was), Math.max(1, aspect / was)]; // the picture, where the window is `aspect` wide and 1 high
+            const left = (aspect - w) * at[0] + ((x + 1) / 2) * w;
+            const top = (1 - h) * at[1] + ((1 - y) / 2) * h;
+            const [cx, cy] = seen(cut(whole, was, aspect, at), aspect, point);
+            expect(((cx + 1) / 2) * aspect).toBeCloseTo(left, 6);
+            expect((1 - cy) / 2).toBeCloseTo(top, 6);
+          }
+    }
   });
 });
 

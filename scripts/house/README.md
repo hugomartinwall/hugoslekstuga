@@ -142,6 +142,15 @@ sky, the visitor's small lamp and the reflections of its room; it hangs what
 hangs, and it draws the wave, the snow, the smoke and the fire. A part or an
 anchor it does not find is skipped, so a half-built house runs too.
 
+The still pictures (`poster.mjs`) are photographs of the first moment on every
+page: the house asleep on the front page, lit but with its other doors shut on
+the pages further in. A visitor sees one while the rooms arrive. There is one
+for each common shape of window (`SHAPES` there, `<picture>` in `Stage.tsx`), and
+`lib/house/stills.json` says how each was taken: the real picture begins on
+exactly the same spot, however the window has cut the still one, and the camera
+goes to its own place from there (`greet` in the engine). Take them again when a
+stop, a lamp or a room has changed.
+
 ## A new room, step by step
 
 1. Decide where it goes. A big thing gets a room made for it, a small one can
