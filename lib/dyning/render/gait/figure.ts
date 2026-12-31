@@ -265,6 +265,10 @@ export function createFigure(parts: Parts, opts: FigureOptions = {}): Figure {
   function surf(dt: number, pose: RiderPose, time: number): void {
     if (mode === "foot") {
       surfing.begin();
+      // If he has been taken to a wave from somewhere else, there is no way between the two: he stands on it.
+      cross.left = shown.hips.distanceTo(group.position) < 3 ? 0.6 : 0;
+    }
+    if (mode === "foot" && cross.left > 0) {
       // Every joint goes on from where it was: the first want is a change of mind.
       own.forEach((i, k) => {
         const up = rig.parent[i];
@@ -274,7 +278,6 @@ export function createFigure(parts: Parts, opts: FigureOptions = {}): Figure {
       });
       v0.subVectors(shown.hips, shown.hipsWas).multiplyScalar(1 / Math.max(1e-3, shown.dt));
       cross.hips.from(shown.hips, shown.n > 1 ? v0 : null);
-      cross.left = 0.6;
     }
     leash.mesh.visible = true;
     mode = "surf";
