@@ -121,6 +121,8 @@ const words = <T extends readonly unknown[]>(table: ByLeft<T>, share: number): r
 const filled = (text: string, left: number, count: number): string => text.replace("{left}", String(left)).replace("{count}", String(count));
 const NONE: readonly Offer[] = [];
 const AROUND: readonly V3[] = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
+/** Sunrise, as a share of the day. */
+const DAWN = 0.25;
 /** Two different errands never roll the same dice. */
 const ORDER: readonly ErrandId[] = ["wax", "cones", "buns", "record", "parcel", "letter", "cap", "cat", "proof", "noon", "twins"];
 
@@ -279,7 +281,7 @@ export function createErrands(w: ErrandWorld): Errands {
     roam.gesture("pick", 0.5, 0.25, () => {
       if (book.finds.includes(f.id)) return;
       book.finds.push(f.id);
-      if (!book.now) book.now = { id: "cap", step: 0, left: 0, secs: 0, hurt: 0 };
+      if (!book.now) book.now = { id: "cap", step: 0, left: 0, secs: 0, hurt: 0, found: true };
       if (f.id === finds[0].id) book.now.step = 1;
       book.now.left = book.finds.length;
       change();
@@ -350,9 +352,8 @@ export function createErrands(w: ErrandWorld): Errands {
   function lift(): void {
     roam.gesture("pick", 1.5, 0.95, () => {
       if (inBag() || (book.now && book.now.id !== "cat")) return;
-      const hurt = book.now?.hurt ?? 0;
-      const secs = book.now?.secs ?? 0;
-      book.now = { id: "cat", step: 1, left: 1, secs, hurt };
+      book.now ??= { id: "cat", step: 0, left: 1, secs: 0, hurt: 0, found: true };
+      book.now.step = 1;
       book.cat = null;
       foothold();
       change();
@@ -722,25 +723,27 @@ export function createErrands(w: ErrandWorld): Errands {
 
   function told(): ErrandLine | null {
     const { now } = book;
+    // What was said this time, and where they said that it is. Whoever has found it by himself has been told nothing.
+    const quoted = (x: { id: ErrandId; ask: readonly [string, string] }, where = ""): string => (now?.found ? "" : `${x.ask[again(x.id)]} ${where}`.trim());
     const make = (x: { voice: string; dye: string }, line: string, more: string, to: V3 | null, told: string, hurry: number | null = null): ErrandLine => ({ line, more, at: to, dye: x.dye, hurry, who: x.voice, told });
     if (now) {
       const e = CARRIES.find((c) => c.id === now.id);
       if (e) {
         const m = e.melts;
-        return make(e, e.line, e.stands(now.left), at(e.to), `${e.ask[0]} ${e.where}`, m && now.left > 0 ? Math.max(0, Math.min(1, now.secs / (m.after + m.each * (e.count - 1)))) : null);
+        return make(e, e.line, e.stands(now.left), at(e.to), quoted(e, e.where), m && now.left > 0 ? Math.max(0, Math.min(1, now.secs / (m.after + m.each * (e.count - 1)))) : null);
       }
-      if (now.id === "cap") return now.step === 0 ? make(CAP, CAP.line, "", finds[0]?.at ?? null, `${CAP.ask[0]} ${CAP.where}`) : make(CAP, CAP.home, now.left > 1 ? `and ${now.left - 1} more` : "", at(CAP.from), CAP.ask[0]);
+      if (now.id === "cap") return now.step === 0 ? make(CAP, CAP.line, "", finds[0]?.at ?? null, quoted(CAP, CAP.where)) : make(CAP, CAP.home, now.left > 1 ? `and ${now.left - 1} more` : "", at(CAP.from), quoted(CAP));
       if (now.id === "cat") {
-        return now.step === 0 ? make(CAT, book.cat ? CAT.left : CAT.line, "", whereCat()?.p ?? null, `${CAT.ask[0]} ${book.cat ? CAT.waits : seenAt()}`.trim()) : make(CAT, CAT.home, "", at(CAT.from), CAT.ask[0]);
+        return now.step === 0 ? make(CAT, book.cat ? CAT.left : CAT.line, "", whereCat()?.p ?? null, quoted(CAT, book.cat ? CAT.waits : seenAt())) : make(CAT, CAT.home, "", at(CAT.from), quoted(CAT));
       }
     }
-    if (book.noon && hour() < NOON.shut) {
+    if (book.noon && hour() >= DAWN && hour() < NOON.shut) {
       const h = hour() * 24;
-      return make(NOON, NOON.line, `it is ${Math.floor(h)}.${String(Math.floor((h % 1) * 60)).padStart(2, "0")}`, at(NOON.bell), `${NOON.ask[0]} ${NOON.where}`, Math.max(0, Math.min(1, (hour() - NOON.asks) / (NOON.noon - NOON.asks))));
+      return make(NOON, NOON.line, `it is ${Math.floor(h)}.${String(Math.floor((h % 1) * 60)).padStart(2, "0")}`, at(NOON.bell), quoted(NOON, NOON.where), Math.max(0, Math.min(1, (hour() - NOON.asks) / (NOON.noon - NOON.asks))));
     }
     if (book.posing) {
       const p = DENNIS.proofs[book.proofs % DENNIS.proofs.length];
-      return make(DENNIS, p.line, "", null, `${DENNIS.ask[0]} ${p.want}`);
+      return make(DENNIS, p.line, "", null, quoted(DENNIS, p.want));
     }
     return null;
   }
@@ -760,9 +763,15 @@ export function createErrands(w: ErrandWorld): Errands {
     const d = w.day();
     const went = (((d - dayWas) % 1) + 1) % 1;
     // Over sunrise: by the clock, or asleep. A step backwards is no night.
-    const dawn = went > 0 && went < 0.75 && (((0.25 - dayWas) % 1) + 1) % 1 < went;
+    const dawn = went > 0 && went < 0.75 && (((DAWN - dayWas) % 1) + 1) % 1 < went;
     dayWas = d;
     if (dawn && book.since >= ERRANDS.rested) morning();
+    // Noon has been, and nobody rang. Somebody writes that it was, while it is still today.
+    if (book.noon && (hour() < DAWN || hour() >= NOON.shut)) {
+      book.noon = false;
+      if (hour() >= NOON.shut) later(...NOON.forgot);
+      change();
+    }
 
     // ---------- what he has just done
     for (const e of own) {

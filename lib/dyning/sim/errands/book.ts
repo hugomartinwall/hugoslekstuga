@@ -11,8 +11,11 @@ import type { ErrandId } from "../../content/errands";
 import { CAST, type Who } from "../../content/feed";
 import type { V3 } from "../../types";
 
-/** What he is on: how much of it is left, how long it has been going on, s, and how often he has fallen with it. `step`: 0 on the way there, 1 when what was to be fetched is in the bag. */
-export type Now = { id: ErrandId; step: number; left: number; secs: number; hurt: number };
+/**
+ * What he is on: how much of it is left, how long it has been going on, s, and how often he has fallen with it.
+ * `step`: 0 on the way there, 1 when what was to be fetched is in the bag. `found`: by himself, before anybody had asked.
+ */
+export type Now = { id: ErrandId; step: number; left: number; secs: number; hurt: number; found?: true };
 
 export type Book = {
   /** The day it is, counted from his first, and how many seconds of it have been played. */
@@ -74,7 +77,7 @@ export function parseBook(raw: string | null): Book {
   b.day = Math.max(1, whole(o.day, 1e6));
   b.since = num(o.since, 1e6);
   const n = obj(o.now);
-  if (n && isId(n.id) && BEGUN.includes(n.id)) b.now = { id: n.id, step: whole(n.step, 1), left: whole(n.left, 99), secs: num(n.secs, 1e6), hurt: whole(n.hurt, 99) };
+  if (n && isId(n.id) && BEGUN.includes(n.id)) b.now = { id: n.id, step: whole(n.step, 1), left: whole(n.left, 99), secs: num(n.secs, 1e6), hurt: whole(n.hurt, 99), ...(n.found === true ? { found: true } : {}) };
   b.times = counts(o.times);
   b.last = counts(o.last);
   b.proofs = whole(o.proofs, 1e6);

@@ -322,6 +322,18 @@ describe("something for the bag", () => {
     expect(w.errands.bag?.left).toBe(1);
   });
 
+  it("one of them is one: a bun, and a second", () => {
+    const v = visit({ local: known(1) });
+    v.talk("prata-bageri");
+    for (let i = 0; i < 12; i++) v.wait(1, [{ k: "tumble", hard: 12 }]);
+    v.go("tree_library_talk");
+    v.use("give:buns");
+    v.wait(ERRANDS.later + 5, [], true);
+    const all = [...v.said(), ...v.wrote.map((w) => w.text)];
+    expect(all.filter((s) => /\b1 [a-z]+s\b/.test(s))).toEqual([]);
+    expect(v.wrote.map((w) => w.text).some((s) => /\bone bun\b/.test(s))).toBe(true);
+  });
+
   it("cones: they melt one after the other, and what is left of them decides", () => {
     const c = carry("cones");
     const { after, each } = c.melts!;
@@ -395,6 +407,56 @@ describe("something for the bag", () => {
     v.wait(ERRANDS.rested, [], true);
     v.sleep();
     expect(v.errands.book.day).toBe(day + 1);
+  });
+});
+
+/** Klockar-Anders, on the bench where he always sits. */
+const askedAtNoon = (v: Visit): void => {
+  v.go("torn-murare");
+  v.use("noon");
+  v.go("prata-barbro", 60, 60);
+};
+
+describe("what the phone quotes", () => {
+  it.each([0, 1])("is what was said this time: %i times done before", (n) => {
+    const times = Object.fromEntries(["wax", "cones", "buns", "record", "parcel", "letter", "cap", "cat", "proof", "noon", "twins"].map((id) => [id, n]).filter(([, k]) => k));
+    // On some day each of them wants it again.
+    const asked = (from: string, id: ErrandId, more: Record<string, unknown> = {}, day = 0.4): { text: string; told: string } => {
+      for (let d = 5; d < 30; d++) {
+        const v = visit({ day, local: known(3, { day: d, times: { twins: 3, ...times }, last: { twins: 1 }, ...more }) });
+        const text = v.talk(from);
+        if (text && (v.errands.book.now?.id === id || v.errands.book.posing || v.errands.book.noon)) return { text, told: v.errands.line!.told };
+      }
+      throw new Error(`nobody wants ${id}`);
+    };
+    for (const c of CARRIES) {
+      const { text, told } = asked(c.from, c.id);
+      expect(text).toBe(c.ask[n]);
+      expect(told).toBe(`${text} ${c.where}`);
+    }
+    for (const x of [CAP, CAT, DENNIS]) {
+      const { text, told } = asked(x.from, x.id, x === DENNIS ? { proofs: n } : {});
+      expect(text).toBe(x.ask[n]);
+      expect(told.startsWith(`${text} `), told).toBe(true);
+    }
+    const v = visit({ day: 0.45, local: known(1, n ? { times: { noon: 1 }, last: { noon: 1 } } : {}) });
+    askedAtNoon(v);
+    expect(v.said()).toContain(NOON.ask[n]);
+    expect(v.errands.line!.told).toBe(`${NOON.ask[n]} ${NOON.where}`);
+  });
+
+  it("is nothing when nobody has asked him for it", () => {
+    const v = visit();
+    v.him.p = [CAP.finds[0].p[0], CAP.finds[0].p[1] - 1, CAP.finds[0].p[2] + 0.6];
+    v.use("find:cap");
+    expect(v.errands.line).toMatchObject({ line: CAP.home, told: "" });
+    v.errands.keep();
+    expect(visit({ local: v.local }).errands.line).toMatchObject({ line: CAP.home, told: "" });
+    const w = visit();
+    const c = w.errands.cat!;
+    w.him.p = [c.p[0] + 1, c.p[1], c.p[2]];
+    w.use("cat");
+    expect(w.errands.line).toMatchObject({ line: CAT.home, told: "" });
   });
 });
 
@@ -727,6 +789,45 @@ describe("noon", () => {
     expect(v.money()).toBe(NOON.pay);
   });
 
+  it("is over when it is over: somebody writes that it was, once, and at midnight there is none", () => {
+    const v = visit({ day: 0.45 });
+    askedAtNoon(v);
+    expect(v.errands.line?.line).toBe(NOON.line);
+    v.wait((NOON.shut - 0.45) * 1320 - 5, [], true);
+    expect(v.errands.line?.line).toBe(NOON.line);
+    v.wait(10, [], true);
+    expect(v.errands.line).toBeNull();
+    // All the way round to the next morning, an hour at a time.
+    for (let h = 0; h < 17; h++) {
+      v.wait(55, [], true);
+      expect(v.errands.line, `at ${(v.hour * 24).toFixed(1)}`).toBeNull();
+    }
+    expect(v.wrote.map((w) => w.text).filter((t) => t === NOON.forgot[1])).toHaveLength(1);
+    expect(v.wrote.find((w) => w.text === NOON.forgot[1])!.who).toBe(NOON.who);
+    expect(v.money()).toBe(0);
+  });
+
+  it("slept through it: the same; loaded again before it: it is still to come", () => {
+    const v = visit({ day: 0.45 });
+    askedAtNoon(v);
+    v.errands.keep();
+    // The page has its own morning: out of his door it is half past eight.
+    const w = visit({ local: v.local, day: 0.69 });
+    w.hour = 0.36;
+    w.wait(1);
+    expect(w.errands.line?.line).toBe(NOON.line);
+    v.hour = 0.74;
+    v.wait(ERRANDS.later + 5, [], true);
+    expect(v.errands.line).toBeNull();
+    expect(v.wrote.map((w) => w.text)).toContain(NOON.forgot[1]);
+    // And a book in which it was never over, opened at night.
+    const x = visit({ local: known(1, { noon: true }), day: 0.02 });
+    expect(x.errands.line).toBeNull();
+    x.wait(ERRANDS.later + 5, [], true);
+    expect(x.errands.line).toBeNull();
+    expect(x.wrote).toEqual([]);
+  });
+
   it("whoever is asked last still gets up there in time", () => {
     // All of Klocktornet, from the street to the rope, takes the robot 35.3 s (scripts/dyning/run-routes.ts). The bench stands halfway up.
     expect((NOON.shut - NOON.last) * 1320).toBeGreaterThan(35.3 * 1.3);
@@ -870,6 +971,25 @@ describe("Pelle at a flag", () => {
     expect(met).toBe(true);
     expect(v.book.pelle.trapporna).toMatchObject({ won: 1, lost: 1 });
     expect(v.paid).toEqual([PELLE.pay]);
+  });
+
+  it("by a second is by a second, and never by 1 seconds", () => {
+    const his = FLAG.seconds * PELLE.slow[0];
+    const all: string[] = [];
+    // Every line he has: which one it is depends on the day and on how often they have run.
+    for (let day = 1; day < 60; day++) {
+      for (const by of [-1.2, -0.4, 0.4, 1.2, 1.6]) {
+        const v = atTheFlag({ ...newBook(), pelle: { trapporna: { won: 0, lost: day % 3, day: 0 } } });
+        v.now.day = day;
+        v.him[0] = 27.6;
+        v.race(his + by);
+        v.wait(8);
+        all.push(...v.said, ...v.later);
+      }
+    }
+    expect(all.filter((s) => /by a second\b/.test(s)).length).toBeGreaterThan(4);
+    expect(all.filter((s) => /by 2 seconds\b/.test(s)).length).toBeGreaterThan(0);
+    expect([...new Set(all.filter((s) => /\b1 seconds/.test(s)))]).toEqual([]);
   });
 
   it("not beaten, or never seen again: he has won, and says so to everybody", () => {

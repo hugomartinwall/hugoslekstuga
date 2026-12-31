@@ -138,7 +138,8 @@ export const CARRIES: readonly Carry[] = [
     ],
     later: [
       [1, "bjorn", "Forty buns came up here, and all of them round. I have never seen that before."],
-      [0, "bjorn", "The birds down here are fat today. The library got {left} buns."],
+      [0.04, "bjorn", "The birds down here are fat today. The library got {left} buns."],
+      [0, "bjorn", "The birds down here are fat today. The library got one bun. It is on display."],
     ],
     forgot: ["bjorn", "The library had toast. Nobody complained. It is a library."],
   },
