@@ -442,6 +442,7 @@ export async function createDyning(root: HTMLElement, canvas: HTMLCanvasElement,
       const run = (c: { steer: number; lean: number; crouch: boolean }, n: number, photos = false): void => {
         for (let i = 0; i < n; i++) {
           state.step(c, pulse(1 / 60));
+          flash = Math.max(0, flash - 1.8 / 60);
           frame.wave = state.frameWave();
           happen();
           look(1 / 60);
