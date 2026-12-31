@@ -633,6 +633,13 @@ class Module:
             tr = nt.nodes.new("ShaderNodeBsdfTransparent")
             tr.inputs[0].default_value = (0.92, 0.97, 0.98, 1)
             nt.links.new(tr.outputs[0], out.inputs[0])
+            if spec["kind"] == "ice":
+                # clear to light on its way, but the page asks how much falls on it (clear.ts): to the bake it is solid
+                mx = nt.nodes.new("ShaderNodeMixShader")
+                nt.links.new(nt.nodes.new("ShaderNodeLightPath").outputs["Is Camera Ray"], mx.inputs[0])
+                nt.links.new(tr.outputs[0], mx.inputs[1])
+                nt.links.new(bsdf.outputs[0], mx.inputs[2])
+                nt.links.new(mx.outputs[0], out.inputs[0])
         return m
 
     def build(self):
@@ -812,7 +819,7 @@ class Module:
             b = bpy.context.scene.render.bake
             b.use_pass_direct = b.use_pass_indirect = True
             b.use_pass_color = False
-            b.margin, b.margin_type = 3 if draft else 6, "EXTEND"
+            b.margin = 0      # Blender paints the margin of one part over the pieces of the next: _spread lays one for all
             t = time.time()
 
             def shoot(some):
@@ -823,7 +830,7 @@ class Module:
                 bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}, uv_layer="Light")
                 px = np.empty(res * res * 4, np.float32)
                 img.pixels.foreach_get(px)
-                return px.reshape(res, res, 4)[::-1, :, :3].copy()
+                return px.reshape(res, res, 4)[::-1].copy()      # alpha: the dots that are really theirs
 
             goes = [o for o in obs if o["moves"]]
             stays = [o for o in obs if not o["moves"]]
@@ -833,26 +840,30 @@ class Module:
             for o in goes:
                 o.hide_render = False
             if goes and stays:
-                own = self._covered(goes, res) | (a.max(axis=2) <= 0)      # and the margin round it
-                a = np.where(own[..., None], shoot(goes), a)
-            a = denoise(np.nan_to_num(np.clip(a, 0, 1e3)))
+                gone = shoot(goes)
+                a = np.where(gone[..., 3:] > 0, gone, a)
+            a = denoise(np.nan_to_num(np.clip(self._spread(a, 3 if draft else 6), 0, 1e3)))
             self._save_map(group, a)
             print(f"[{self.name}] {group} {res} @{spp} in {time.time() - t:.0f}s, peak {self.maps[group]:.2f}")
             for m, n in nodes:
                 m.node_tree.nodes.remove(n)
             bpy.data.images.remove(img)
 
-    def _covered(self, obs, res):
-        """Which texels of the light map belong to these parts."""
-        from PIL import Image, ImageDraw
-
-        im = Image.new("L", (res, res), 0)
-        d = ImageDraw.Draw(im)
-        for o in obs:
-            uv = o.data.uv_layers["Light"].data
-            for f in o.data.polygons:
-                d.polygon([(uv[i].uv[0] * res - 0.5, (1 - uv[i].uv[1]) * res - 0.5) for i in f.loop_indices], fill=255, outline=255)
-        return np.asarray(im) > 0
+    def _spread(self, a, dots):
+        """The margin round the pieces of the light map, laid for all parts at
+        once, so that nobody's light ends up on somebody else."""
+        have = a[..., 3] > 0
+        light = a[..., :3] * have[..., None]
+        for _ in range(dots):
+            n, sum_ = np.zeros(have.shape, np.float32), np.zeros_like(light)
+            for by, ax in ((1, 0), (-1, 0), (1, 1), (-1, 1)):
+                k = np.roll(have, by, ax)
+                n += k
+                sum_ += np.roll(light, by, ax) * k[..., None]
+            new = ~have & (n > 0)
+            light[new] = sum_[new] / n[new][:, None]
+            have = have | new
+        return light
 
     def _save_map(self, group, a):
         from PIL import Image
