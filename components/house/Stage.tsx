@@ -125,7 +125,9 @@ function House({ start, leave, stayed, visit }: HouseProps) {
     let tagW = 0;
     let tagH = 0;
 
-    // the sound is fetched and made the first time somebody asks for it
+    // The sound is fetched and made the first time somebody asks for it. What
+    // plays it is made at once: an iPhone lets it begin only inside the press,
+    // and by the time the rest has arrived the press is over.
     let sound: Sound | null = null;
     let asked = false;
     let ear = 0;
@@ -135,9 +137,11 @@ function House({ start, leave, stayed, visit }: HouseProps) {
       if (sound) return sound.set(true);
       if (asked) return;
       asked = true;
+      const speaker = new AudioContext({ latencyHint: "interactive" });
+      speaker.resume().catch(() => {});
       const { createSound } = await import("@/lib/house/engine/sound");
-      if (gone) return;
-      sound = createSound();
+      if (gone) return void speaker.close();
+      sound = createSound(speaker);
       sound.set(listening.get());
     };
     const deaf = listening.subscribe(() => {
