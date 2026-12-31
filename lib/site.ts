@@ -45,6 +45,12 @@ function fullTitle(name: string): string {
  *  that only set a `title` (the 404, the lab). */
 export const TITLE_TEMPLATE = fullTitle("%s");
 
+/** The name under the icon when a page is put on a phone's home screen,
+ *  where a full title is cut short. It still opens in the browser. */
+function homeScreen(name: string) {
+  return { title: name, capable: false };
+}
+
 /** The share fields that are the same on every page. */
 const OPEN_GRAPH = {
   siteName: SITE_NAME,
@@ -100,6 +106,7 @@ export const SITE_HEAD: Metadata = {
   publisher: "Hugo",
   openGraph: SITE_OPEN_GRAPH,
   twitter: SITE_TWITTER,
+  appleWebApp: homeScreen(SITE_NAME),
 };
 
 /**
@@ -160,6 +167,7 @@ export function pageMetadata({ title, description, path }: PageHead): Metadata {
     alternates: { canonical: url },
     openGraph: { ...OPEN_GRAPH, title: full, description, url },
     twitter: { ...TWITTER, title: full, description },
+    appleWebApp: homeScreen(title),
   };
 }
 

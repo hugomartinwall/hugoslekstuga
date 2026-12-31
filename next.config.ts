@@ -92,6 +92,12 @@ const nextConfig: NextConfig = {
         destination: "/opengraph-image.jpg",
         permanent: false,
       },
+      // So was its home screen icon.
+      {
+        source: "/apple-icon",
+        destination: "/apple-icon.png",
+        permanent: false,
+      },
     ];
   },
 };

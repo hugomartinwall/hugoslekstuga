@@ -90,6 +90,9 @@ describe("what a page says about itself", () => {
         title: "About — Hugos Lekstuga",
         description: "Words.",
       },
+      // Under the icon on a home screen there is room for one word, and it
+      // opens in the browser: it is no app of its own.
+      appleWebApp: { title: "About", capable: false },
     });
   });
 
@@ -254,6 +257,7 @@ describe("what a page says about itself", () => {
     });
     // No page's address in it: only what names the site as a whole.
     expect(Object.keys(SITE_HEAD).sort()).toEqual([
+      "appleWebApp",
       "authors",
       "creator",
       "description",
