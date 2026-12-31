@@ -906,6 +906,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
       kronor: life.money,
       landed: roam.landed,
       watched: seen() > 0,
+      shod: life.wears.feet !== null,
       has(what) {
         if (!there) return false;
         const [k, id] = what.split(":");

@@ -11,6 +11,7 @@ import { SOLIDS } from "../../lib/dyning/content/places";
 import { WALLS } from "../../lib/dyning/content/prints";
 import { MEDALS, medalFor, medalsOf } from "../../lib/dyning/content/routes";
 import { AGAIN, garmentOf, kr, PAY, RESTED, ridePay, routePay, STOKE } from "../../lib/dyning/content/shop";
+import { FIRST_LOOK } from "../../lib/dyning/content/wardrobe";
 import { FABRICS, joinLand, unpackLand, type DistrictFile, type Fabric, type Land, type Route, type Spot } from "../../lib/dyning/land/format";
 import { createSolid, groundFabric, makeTouch, type Solid } from "../../lib/dyning/land/solid";
 import { surveyOf, type Survey } from "../../lib/dyning/land/survey";
@@ -1499,7 +1500,7 @@ describe("the way of a run", () => {
 // ---------------------------------------------------------------- the words
 
 const FACTS: Facts = {
-  board: "Tvillingarna", money: "19,990", hour: 14, rides: 40, level: 5, kronor: 19990, landed: true, watched: true, has: () => true, did: () => false,
+  board: "Tvillingarna", money: "19,990", hour: 14, rides: 40, level: 5, kronor: 19990, landed: true, watched: true, shod: true, has: () => true, did: () => false,
   wave: "Långdans", score: "10.0", less: "9.6", seconds: "104", inside: "11.4", height: "14.2", kmh: "88", route: "Trädtopparna", time: "2 min 48.8 s", dive: "9.8", high: "42", count: "14",
   price: "19,000", thing: "Jeans, avklippta", found: "23", left: "14", minutes: "three minutes", where: FLOATS.map((f) => f.where).sort((a, b) => b.length - a.length)[0],
 };
@@ -1601,6 +1602,33 @@ describe("what the island says", () => {
       for (let t = 0; t < 30; t += 0.25) g.step(0.25);
       expect(g.feed.map((p) => p.text).join("\n"), `${seed}`).toContain("Guldfisken is sold.");
     }
+  });
+
+  it("asks him to take his shoes off in the trees when he has some on, and is pleased with him when he has none", () => {
+    // The boxes again, and this time they are Björn's.
+    const plain = toyLand(survey.groundAt);
+    const trees = createSolid({ ...plain, routes: [{ ...plain.routes[0], id: "tradtopparna", name: "Trädtopparna" }] }, survey.groundAt, groundFabric(survey));
+    const written = (feet: string | null): string => {
+      const all: string[] = [];
+      for (let rides = 0; rides < 8; rides++) {
+        const local = new Memory();
+        // Who writes is a roll of the dice, and those go by what he has done.
+        local.setItem("hugoslekstuga:dyning:save", JSON.stringify({ v: 1, breaks: {}, floats: [], places: [], rides, taught: [] }));
+        const g = play({ local, land: trees, life: { done: ["ashore"], owns: ["shorts", "linne", "sneakers"], wears: { ...FIRST_LOOK, feet } } });
+        g.ashore();
+        g.lift([28, survey.groundAt(28, -44), -44]);
+        for (const [x, z] of [[30, -44], [36, -44], [40, -46], [44, -49]]) g.walk(x, z);
+        expect(g.all("route").at(-1)!.did).toBe("end");
+        g.wait(25);
+        all.push(...g.s.feed.map((q) => q.text));
+      }
+      return all.join("\n");
+    };
+    const [bare, shod] = [written(null), written("sneakers")];
+    expect(shod).toContain("Shoes off next time.");
+    expect(bare).not.toContain("Shoes off");
+    expect(bare).toContain("Visitor in the trees.");
+    expect(shod.match(/Visitor in the trees\..*/)![0]).not.toBe(bare.match(/Visitor in the trees\..*/)![0]);
   });
 
   it("says times the way one says them", () => {
