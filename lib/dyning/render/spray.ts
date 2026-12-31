@@ -650,8 +650,10 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
   const off = f(), lift = f(), sun = f(), next = f();
   /** Which way that water faces, and how fast it comes, m/s: between two looks the distance is carried on by these. */
   const nX = f(), nY = f(), nZ = f(), comes = f();
-  /** A look brings news, and news must not make it blink: how much of the old distance is still shown, m, and the sun it is on its way to. */
-  const ease = f(), shade = f();
+  /** How long until the look after the next one, s. */
+  const soon = f();
+  /** The sun and the climbing air it is on its way to: neither jumps from one look to the next. */
+  const shade = f(), loft = f();
   const open = f(), glow = f();
   /** Which way a long one lies that does not lie along its flight, and how many times its size longer it is. */
   const lieX = f(), lieZ = f();
@@ -663,7 +665,7 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
   const eddy = new Uint8Array(MOST);
   /** 1: it flies outside the curtain of a falling lip, where nobody under the lip can see it. */
   const outer = new Uint8Array(MOST);
-  const fields = [px, py, pz, vx, vy, vz, age, life, size, much, turn, spin, rx, rz, off, lift, sun, next, nX, nY, nZ, comes, ease, shade, open, glow, lieX, lieZ, thins, kind, cell, eddy, outer];
+  const fields = [px, py, pz, vx, vy, vz, age, life, size, much, turn, spin, rx, rz, off, lift, sun, next, nX, nY, nZ, comes, soon, shade, loft, open, glow, lieX, lieZ, thins, kind, cell, eddy, outer];
   let n = 0;
   let tier = TIER[quality];
   let cap = SPRAY_BUDGET[quality];
@@ -740,13 +742,13 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
     rx[i] = refX;
     rz[i] = refZ;
     off[i] = half;
-    lift[i] = 0;
+    lift[i] = loft[i] = 0;
     nX[i] = nZ[i] = comes[i] = 0;
     nY[i] = 1;
-    ease[i] = 0;
     lieX[i] = lieZ[i] = 0;
     sun[i] = shade[i] = 1;
     next[i] = q.look * (0.4 + 0.6 * roll());
+    soon[i] = q.look;
     open[i] = 1;
     // Sparks are drops: a lump of foam only shimmers.
     glow[i] = q.body < 0.2 ? 0.1 : q.body > 0.9 ? 0.12 + 0.24 * roll() : 0.15 + 1.1 * roll() ** 2;
@@ -814,25 +816,30 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
     nZ[i] = bed.nz;
     comes[i] = bed.comes;
     sun[i] = shade[i] = bed.sun;
-    if (KINDS[kind[i]].fall < 0.5) next[i] = 0.06 + 0.1 * roll();
+    if (KINDS[kind[i]].fall < 0.5) next[i] = 0;
   };
 
+  // Sigma of nine points of it, close together where it bends the most: the
+  // edge of the lip is at 0. Straight lines between them stray 0.09 H from the
+  // real thing at the worst place of a usual wave (measured on 800 of them).
+  const ROUND = [-0.2, -0.08, 0, 0.18, 0.46, 0.92, 1.48, 2.24, 2.7] as const;
   /**
-   * The nearest piece of a hollow wave's outline, roof and lip and all, to a
-   * sprite that flies in front of it. (a, b) is where the crest rests.
+   * How far a place in front of a hollow wave is from the nearest piece of its
+   * outline, roof and lip and all. (a, b) is where the crest rests.
    */
-  const outline = (i: number, a: number, b: number, nx: number, nz: number, W: number, c: number, t: number): void => {
+  const outline = (i: number, x: number, y: number, z: number, a: number, b: number, nx: number, nz: number, W: number, c: number, t: number): number => {
     let best = Infinity;
+    let far = 0;
     let x0 = 0;
     let y0 = 0;
-    for (let q = 0; q <= 8; q++) {
-      const sig = (-0.2 + 0.36 * q) * W;
+    for (let q = 0; q < ROUND.length; q++) {
+      const sig = ROUND[q] * W;
       const p = sea.at(a + nx * sig, b + nz * sig, t, w0);
-      const x = (p.x - px[i]) * nx + (p.z - pz[i]) * nz;
-      const y = p.y - py[i];
+      const x1 = (p.x - x) * nx + (p.z - z) * nz;
+      const y1 = p.y - y;
       if (q > 0) {
-        const tx = x - x0;
-        const ty = y - y0;
+        const tx = x1 - x0;
+        const ty = y1 - y0;
         const l = Math.sqrt(tx * tx + ty * ty) + 1e-6;
         const u = Math.min(1, Math.max(0, -(x0 * tx + y0 * ty) / (l * l)));
         const dx = x0 + tx * u;
@@ -843,70 +850,76 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
           // Going the way the wave runs, over the lip and back under it, the air is always to the left.
           const fx = -ty / l;
           const fy = tx / l;
-          off[i] = dx * fx + dy * fy > 0 ? -Math.sqrt(d) : Math.sqrt(d);
+          far = dx * fx + dy * fy > 0 ? -Math.sqrt(d) : Math.sqrt(d);
           nX[i] = fx * nx;
           nY[i] = fy;
           nZ[i] = fx * nz;
           comes[i] = fx * c;
         }
       }
-      x0 = x;
-      y0 = y;
+      x0 = x1;
+      y0 = y1;
     }
+    return far;
+  };
+
+  /** The air is run over by the wave: it climbs ahead of the crest and sinks behind, m/s. `ahead` of the crest and `above` the water, m. */
+  const climb = (ahead: number, above: number, H: number, B: number, c: number, nx: number, nz: number): number => {
+    const meet = c - (WIND[0] * nx + WIND[2] * nz);
+    const steep = smooth01(-0.9, -0.1, B) * (1 - 0.6 * smooth01(2, 4, B));
+    // It leaves the top still climbing, and comes down well behind.
+    const over = ahead / (H + 0.01) + 0.5;
+    const hill = over > 0 ? (over / 0.95) * Math.exp(1 - over / 0.95) : -0.4 * (-over / 1.5) * Math.exp(1 + over / 1.5);
+    return meet * 0.34 * steep * hill * Math.exp(-Math.max(0, above) / (1.1 * H + 0.5));
   };
 
   /**
-   * Look at the water next to a sprite: how far, which way it faces, the air
-   * it pushes up, the sun it hides. Says how soon to look again, s.
+   * Look at the water next to a place, and give how far off it is. What else
+   * there is to see is kept for sprite `i`: which way that water faces, how
+   * fast it comes, the air it pushes up, the sun it hides, how soon to look again.
    */
-  const lookAt = (i: number, t: number): number => {
-    const w = sea.at(px[i], pz[i], t, w1);
-    const { nx, nz, s, c, B } = w;
+  const look = (i: number, x: number, y: number, z: number, t: number): number => {
+    const w = sea.at(x, z, t, w1);
+    const { nx, nz, s, c, B, H } = w;
     const light = KINDS[kind[i]].fall < 0.5;
-    const shown = off[i] + ease[i];
-    if (light && w.K > 0.25 && B > 0.05 && B < 2.6 && s > 0.05 * w.H && s < 1.7 * w.H && py[i] < 1.2 * w.H) outline(i, px[i] - nx * s, pz[i] - nz * s, nx, nz, w.W, c, t);
-    else if (B > -0.95 && Math.abs(s) < 3.2 * w.H && py[i] - w.y < 3 + 4 * size[i] + 0.5 * w.H) {
+    let far: number;
+    if (light && w.K > 0.25 && B > 0.05 && B < 2.6 && s > 0.05 * H && s < 1.7 * H && y < 1.2 * H) far = outline(i, x, y, z, x - nx * s, z - nz * s, nx, nz, w.W, c, t);
+    else if (B > -0.95 && Math.abs(s) < 3.2 * H && y - w.y < 3 + 4 * size[i] + 0.5 * H) {
       // Near a wave it takes two looks. Water is named by where it rests, and here it has been carried
       // off: ask as well for the water that has come here instead. Between the two lies the slope.
-      const gone = (w.x - px[i]) * nx + (w.z - pz[i]) * nz;
+      const gone = (w.x - x) * nx + (w.z - z) * nz;
       // The wave runs away from under whatever flies, so what matters is the slope behind.
-      const h = Math.abs(gone) > 0.25 ? -gone : -0.12 - 0.06 * w.H;
-      const q = sea.at(px[i] + nx * h, pz[i] + nz * h, t, w0);
-      const far = (q.x - w.x) * nx + (q.z - w.z) * nz;
-      let tip = Math.max(-2.5, Math.min(2.5, Math.abs(far) > 0.02 ? (q.y - w.y) / far : 0));
+      const h = Math.abs(gone) > 0.25 ? -gone : -0.12 - 0.06 * H;
+      const q = sea.at(x + nx * h, z + nz * h, t, w0);
+      const run0 = (q.x - w.x) * nx + (q.z - w.z) * nz;
+      const tip = Math.max(-2.5, Math.min(2.5, Math.abs(run0) > 0.02 ? (q.y - w.y) / run0 : 0));
       // On from the nearer of the two.
-      const past = (px[i] - q.x) * nx + (pz[i] - q.z) * nz;
-      const y = Math.abs(past) < Math.abs(gone) ? q.y + tip * past : w.y - tip * gone;
-      // It must not be carried on up past the crest.
-      const climb = tip * (vx[i] * nx + vz[i] * nz - c);
-      const left = Math.max(0, 0.8 * w.H - y) / KINDS[kind[i]].look;
-      if (climb > left) tip *= left / climb;
+      const past = (x - q.x) * nx + (z - q.z) * nz;
+      const here = Math.abs(past) < Math.abs(gone) ? q.y + tip * past : w.y - tip * gone;
       const flat = 1 / Math.sqrt(1 + tip * tip);
-      off[i] = (py[i] - y) * flat;
+      far = (y - here) * flat;
       nX[i] = -tip * flat * nx;
       nY[i] = flat;
       nZ[i] = -tip * flat * nz;
       comes[i] = -tip * flat * c;
     } else {
-      off[i] = py[i] - w.y;
+      far = y - w.y;
       nX[i] = nZ[i] = comes[i] = 0;
       nY[i] = 1;
     }
-    const H = w.H + 0.01;
-    // The air is run over by the wave: it climbs ahead of the crest and sinks behind.
-    const meet = c - (WIND[0] * nx + WIND[2] * nz);
-    const x = s / H;
-    const steep = smooth01(-0.9, -0.1, B) * (1 - 0.6 * smooth01(2, 4, B));
-    // It leaves the top still climbing, and comes down well behind.
-    const over = x + 0.5;
-    const hill = over > 0 ? (over / 0.95) * Math.exp(1 - over / 0.95) : -0.4 * (-over / 1.5) * Math.exp(1 + over / 1.5);
-    lift[i] = meet * 0.34 * steep * hill * Math.exp(-Math.max(0, off[i]) / (1.1 * H + 0.5));
-    shade[i] = sunAt(py[i], s, w.H, B, nx, nz);
-    if (age[i] > 0) ease[i] = shown - off[i];
-    else sun[i] = shade[i];
-    // A standing wave runs at the haze before it, and it is no plane: that news is soon old.
-    const wall = light && B > -0.6 && B < 2.8 && x > -0.1 && x < 1.6 && off[i] < 2 * size[i] + 0.15 * H;
-    return wall ? Math.min(0.15, KINDS[kind[i]].look) : KINDS[kind[i]].look;
+    loft[i] = climb(s, far, H, B, c, nx, nz);
+    shade[i] = sunAt(y, s, H, B, nx, nz);
+    // Right before a standing wave there is more to see.
+    const wall = light && B > -0.6 && B < 2.8 && s > -0.1 * H && s < 1.6 * H && far < 2 * size[i] + 0.15 * H;
+    soon[i] = wall ? Math.min(0.15, KINDS[kind[i]].look) : KINDS[kind[i]].look;
+    return far;
+  };
+  /** The first look, where it is born. Right before a wave the next one follows at once. */
+  const lookAt = (i: number, t: number): void => {
+    off[i] = look(i, px[i], py[i], pz[i], t);
+    sun[i] = shade[i];
+    lift[i] = loft[i];
+    if (soon[i] < KINDS[kind[i]].look) next[i] = 0;
   };
 
   // ---------- the wave's own ----------
@@ -1074,8 +1087,11 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
       const dz = pz[i] - eye[2];
       if (dx * dx + dz * dz < 80 * 80) lookAt(i, nowT);
       else {
-        off[i] = Math.max(0.02 * on.H, py[i] - hit[1]);
-        sun[i] = shade[i] = sunAt(py[i], (px[i] - on.a) * on.nx + (pz[i] - on.b) * on.nz - (nowT - on.mid) * on.c, on.H, on.B, on.nx, on.nz);
+        const { H, B, c, nx, nz } = on;
+        const ahead = (px[i] - on.a) * nx + (pz[i] - on.b) * nz - (nowT - on.mid) * c;
+        off[i] = Math.max(0.02 * H, py[i] - hit[1]);
+        sun[i] = shade[i] = sunAt(py[i], ahead, H, B, nx, nz);
+        lift[i] = loft[i] = climb(ahead, off[i], H, B, c, nx, nz);
       }
     }
     return i;
@@ -1312,13 +1328,15 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
       const back = 2.5 + 7 * roll();
       const a = roll() * 6.283;
       const wide = (0.2 + 0.4 * Math.sqrt(roll())) * h;
-      const out = Math.cos(a) * wide;
+      // More of it on the open side, and above him: the rest is wave.
+      const out = (0.35 + 0.65 * Math.cos(a)) * wide;
       const go = along + 7 + (8 + 10 * s.after) * roll();
       const mist = roll() < 0.6;
-      const i = spawn(mist ? BREATH : DROP, was[0] - ex * back + nx * out, was[1] + 0.4 + Math.sin(a) * wide * 0.85, was[2] - ez * back + nz * out, ex * go + nx * c * (1 + 0.12 * roll()), (roll() - 0.3) * 2.4, ez * go + nz * c * (1 + 0.12 * roll()),
-        mist ? 0.5 + 0.7 * roll() : 0.4 + 0.5 * roll(), (mist ? 0.2 + 0.22 * roll() : 0.2 + 0.25 * roll()) * tier.big ** 0.7, mist ? 0.3 : 0.7, going[0], going[2], cap);
+      const i = spawn(mist ? BREATH : DROP, was[0] - ex * back + nx * out, was[1] + 0.4 + (0.25 + 0.7 * Math.sin(a)) * wide, was[2] - ez * back + nz * out, ex * go + nx * c * (1 + 0.12 * roll()), (roll() - 0.3) * 2.4, ez * go + nz * c * (1 + 0.12 * roll()),
+        mist ? 0.5 + 0.7 * roll() : 0.4 + 0.5 * roll(), (mist ? 0.2 + 0.22 * roll() : 0.2 + 0.25 * roll()) * tier.big ** 0.7, mist ? 0.24 : 0.7, going[0], going[2], cap);
       if (i < 0) return;
       lookAt(i, t);
+      next[i] = 0;
       // On the side of the wall there is no room for it.
       if (off[i] < 0.1 + (mist ? size[i] : 0)) n--;
     }
@@ -1367,7 +1385,7 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
         if (i < 0) break;
         lookAt(i, t);
         sun[i] = shade[i] = Math.min(sun[i], 0.7);
-        next[i] = 0.05 + 0.2 * roll();
+        next[i] = 0;
       }
     }
   };
@@ -1490,18 +1508,29 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
       const k = kind[i];
       const q = KINDS[k];
       const heavy = q.fall > 0.5;
-      const due = next[i] - dt;
-      if (due <= 0) {
-        // What is far off is small: it can do with older news.
-        next[i] = lookAt(i, t) * (1 + Math.min(1.4, Math.hypot(px[i] - eye[0], pz[i] - eye[2]) / 80));
-      } else next[i] = due;
-      ease[i] *= glide;
-      sun[i] = shade[i] + (sun[i] - shade[i]) * glide;
       const h = keep[k];
       const e = eddy[i];
       const wx = WIND[0] * gust * q.wind;
       const wz = WIND[2] * gust * q.wind;
-      const wy = heavy ? lift[i] * 0.25 : lift[i];
+      next[i] -= dt;
+      let wy = lift[i] * (heavy ? 0.25 : 1);
+      if (next[i] <= 0) {
+        // It looks at the place where it will be by the next look, and until then
+        // its distance glides to the one it saw there. A wave is bent and changes
+        // as it goes: from what is under it now it could not tell, and it would jump.
+        // What is far off is small, and can do with fewer looks.
+        const T = Math.max(dt, soon[i] * (1 + Math.min(1.4, Math.hypot(px[i] - eye[0], pz[i] - eye[2]) / 80)));
+        const own = (1 - Math.exp(-q.drag * T)) / (q.drag * T);
+        const u = wx + (vx[i] - wx) * own;
+        const v = wy + (vy[i] - wy) * own - 0.5 * G * q.fall * T;
+        const w = wz + (vz[i] - wz) * own;
+        const then = look(i, px[i] + u * T, py[i] + v * T, pz[i] + w * T, t + T);
+        comes[i] = nX[i] * u + nY[i] * v + nZ[i] * w - (then - off[i]) / T;
+        next[i] = T;
+      }
+      sun[i] = shade[i] + (sun[i] - shade[i]) * glide;
+      lift[i] += (loft[i] - lift[i]) * Math.min(1, dt / next[i]);
+      wy = lift[i] * (heavy ? 0.25 : 1);
       const u = wx + (vx[i] - wx) * h + q.stir * stirX[e];
       let v = wy + (vy[i] - wy) * h - G * q.fall * dt + q.stir * stirY[e];
       const w = wz + (vz[i] - wz) * h + q.stir * stirZ[e];
@@ -1611,7 +1640,7 @@ export function createSpray(sea: Sea, quality: QualityTier): Spray {
         inst[o + 4] = inst[o + 5] = inst[o + 6] = 0;
         inst[o + 7] = turn[i];
       }
-      const dry = off[i] + ease[i];
+      const dry = off[i];
       const over = thins[i] > 0 ? Math.min(1, Math.max(0, dry / thins[i])) : 1;
       let fade = Math.min(1, age[i] / k.rise) * (1 - u * u) * tier.dense * over;
       if (tucked > 0) {

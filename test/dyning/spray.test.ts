@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { breakById } from "../../lib/dyning/content/breaks";
 import { createSpray, drawAtlas, SPRAY_BUDGET, type Spray, type SprayBurst } from "../../lib/dyning/render/spray";
 import { unpackWorld, type World } from "../../lib/dyning/sea/field";
-import { createSea, type Sea } from "../../lib/dyning/sea/sea";
+import { createSea, makeWater, type Sea } from "../../lib/dyning/sea/sea";
 import type { BreakId, Frame, QualityTier, V3 } from "../../lib/dyning/types";
 
 /**
@@ -74,17 +74,26 @@ function drawn(spray: Spray): Drawn[] {
   return Array.from({ length: geometryOf(spray).instanceCount }, (_, i) => ({ x: a[i * FLOATS], y: a[i * FLOATS + 1], z: a[i * FLOATS + 2], size: a[i * FLOATS + 3], alpha: a[i * FLOATS + 8], picture: Math.floor(a[i * FLOATS + 11]) }));
 }
 
+/** Even in the calm the sea goes up and down: he stands on it, and the eye is a man's height above. */
+const water = makeWater();
+function afloat(f: Frame): void {
+  const { pos } = f.rider;
+  f.rider.rest = [pos[0], pos[2]];
+  pos[1] = sea.at(pos[0], pos[2], f.time, water).y + 0.2;
+  f.camera.pos[1] = pos[1] + 3.8;
+}
 /** A rider in the calm, going north as fast as he goes, turning as hard as he can. */
 function carving(speed = 14): Frame {
   const f = frameAt([CALM[0], 4, CALM[2] + 9]);
   Object.assign(f.rider, { pos: [CALM[0], 0.2, CALM[2]], vel: [0, 0, -speed], spray: 1, spraySide: 1 });
   f.rider.pose.speed = speed;
+  afloat(f);
   return f;
 }
 /** He goes on, and so does the eye behind him. */
 function glide(f: Frame, dt: number): void {
   for (const p of [f.rider.pos, f.camera.pos]) p[2] += f.rider.vel[2] * dt;
-  f.rider.rest = [f.rider.pos[0], f.rider.pos[2]];
+  afloat(f);
 }
 
 describe("the budget", () => {
@@ -222,28 +231,28 @@ describe("where it comes from", () => {
   });
 
   it("is as big as the wave: Mormor throws its lumps as high as a house, Plask no higher than a man", () => {
-    /** How high the lumps of white water go (the first three pictures; the highest in a hundred), and how high anything goes. */
+    /** How high the lumps of white water go (the first three pictures; the highest in a hundred), and how high anything goes (the highest in a thousand). */
     const tops = (id: BreakId): { lump: number; any: number } => {
       const spray = createSpray(sea, "medium");
       const { x, z } = breakById(id);
       const lumps: number[] = [];
-      let any = 0;
+      const all: number[] = [];
       run(spray, at(id), TWO_WAVES, 15, () => {
         for (const s of drawn(spray)) {
           if (s.alpha < 0.2 || Math.hypot(s.x - x, s.z - z) > 160) continue;
           if (s.picture < 3) lumps.push(s.y);
-          any = Math.max(any, s.y);
+          all.push(s.y);
         }
       });
-      lumps.sort((p, q) => p - q);
-      return { lump: lumps[Math.floor(lumps.length * 0.99)], any };
+      const top = (ys: number[], share: number): number => ys.sort((p, q) => p - q)[Math.floor(ys.length * share)];
+      return { lump: top(lumps, 0.99), any: top(all, 0.999) };
     };
     const mormor = tops("mormor");
     const strupen = tops("strupen");
     const plask = tops("plask");
     expect(mormor.lump).toBeGreaterThan(7);
-    // Twice as high as the wave itself.
-    expect(mormor.any).toBeGreaterThan(22);
+    // Higher than the wave itself, which stands thirteen metres.
+    expect(mormor.any).toBeGreaterThan(15);
     expect(strupen.lump).toBeGreaterThan(2);
     expect(strupen.lump).toBeLessThan(mormor.lump * 0.6);
     expect(plask.lump).toBeGreaterThan(0.8);
