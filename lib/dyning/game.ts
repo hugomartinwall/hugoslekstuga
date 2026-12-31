@@ -325,6 +325,7 @@ export async function createDyning(root: HTMLElement, canvas: HTMLCanvasElement,
       happen();
       draw(dt);
       audio.update(frame);
+      for (const c of s.cues) audio.play(c);
       if (pace.curious && !asking) ask(performance.now() - from);
     }
 
