@@ -9,7 +9,7 @@
 
 import * as THREE from "three";
 import type { SharedUniforms } from "./baked";
-import { HEAD, NOISE } from "./glsl";
+import { HEAD, MIST, NOISE } from "./glsl";
 
 const VERT = /* glsl */ `precision highp float;
 in vec3 position; out vec2 vNdc;
@@ -21,8 +21,9 @@ const STRETCH = 4.2;
 const FRAG = /* glsl */ `${HEAD}
 in vec2 vNdc; layout(location = 0) out vec4 outColor;
 uniform mat4 uUnproject; uniform vec3 cameraPosition; uniform float uTime;
-uniform vec3 uZenith, uMid, uHorizon, uGlow, uFog; uniform float uStars, uAurora;
+uniform vec3 uZenith, uMid, uHorizon, uGlow; uniform float uStars, uAurora;
 ${NOISE}
+${MIST}
 /** The northern lights: two slow curtains, brightest along the hem. */
 vec3 aurora(float az, float e){
   vec3 sum = vec3(0.);
@@ -56,7 +57,7 @@ void main(){
   vec3 col = mix(uHorizon, uMid, smoothstep(-2., 7., e));
   col = mix(col, uZenith, smoothstep(4., 30., e));
   // the sun went down behind the hills, a little to the right
-  float s = exp(-pow((az - 10.) / 34., 2.));
+  float sun = (az - 10.) / 34., s = exp(-sun * sun);
   col += uGlow * s * (exp(-max(e + 1., 0.) * .36) + exp(-max(e, 0.) * .13) * .10);
   // long thin clouds, lit from below
   vec2 p = vec2(az * .045 + uTime * .0016, e * .26);
@@ -78,7 +79,7 @@ void main(){
     vec3 far = mix(uHorizon * .42 + uGlow * s * .035, uFog * .42, k);
     col = mix(col, mix(uFog, far, smoothstep(-1.5, top, up)), edge);
   }
-  col = mix(uFog, col, smoothstep(-1.4, -.6, up));
+  col = mix(mist(d, cameraPosition), col, smoothstep(-1.4, -.6, up));
   outColor = vec4(col, 1.);
 }
 `;

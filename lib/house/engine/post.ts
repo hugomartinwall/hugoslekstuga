@@ -131,8 +131,10 @@ in vec2 vUv; layout(location = 0) out vec4 outColor;
 uniform sampler2D uColor; uniform vec2 uTexel;
 void main(){
   vec4 m = texture(uColor, vUv);
-  float nw = texture(uColor, vUv + vec2(-1, -1) * uTexel).a, ne = texture(uColor, vUv + vec2(1, -1) * uTexel).a;
-  float sw = texture(uColor, vUv + vec2(-1, 1) * uTexel).a, se = texture(uColor, vUv + vec2(1, 1) * uTexel).a;
+  // (at the dot's own corners: a whole dot out, a lone snowflake becomes a cross)
+  vec2 h = uTexel * .5;
+  float nw = texture(uColor, vUv - h).a, ne = texture(uColor, vUv + vec2(h.x, -h.y)).a;
+  float sw = texture(uColor, vUv + vec2(-h.x, h.y)).a, se = texture(uColor, vUv + h).a;
   float lo = min(m.a, min(min(nw, ne), min(sw, se))), hi = max(m.a, max(max(nw, ne), max(sw, se)));
   if (hi - lo < max(.035, hi * .10)) { outColor = vec4(m.rgb, 1.); return; }
   vec2 d = vec2(-((nw + ne) - (sw + se)), (nw + sw) - (ne + se));

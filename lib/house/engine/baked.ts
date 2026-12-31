@@ -156,7 +156,9 @@ void main(){
   irr += vec3(.35, .95, .88) * caustic(cp * .6 + .2) * thrown * .10 * uSea.y * uLampGain;
   #endif
 
-  float NV = clamp(dot(N, V), 0., 1.);
+  // seen from along it a surface hides its own fine relief, and mirrors like a smooth one
+  vec3 Nm = normalize(mix(Ng, N, mix(.1, 1., smoothstep(.1, .5, dot(Ng, V)))));
+  float NV = clamp(dot(Nm, V), 0., 1.);
   float gl = 1. - rough;
   #ifdef METAL
   vec3 F0 = albedo; vec3 diff = albedo * .18;
@@ -166,7 +168,7 @@ void main(){
   vec3 F = F0 + (max(vec3(gl), F0) - F0) * pow(1. - NV, 5.);
   vec3 col = diff * irr;
 
-  vec3 R = reflect(-V, N);
+  vec3 R = reflect(-V, Nm);
   // the reflection belongs to a room of a known size: bend it to fit
   vec3 inv = 1. / (R + sign(R) * 1e-4 + 1e-6);
   vec3 a = (uBoxMax - vWorld) * inv, b = (uBoxMin - vWorld) * inv;

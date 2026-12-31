@@ -119,7 +119,7 @@ void main(){
   vec3 col = (px * 2.6 + vec3(.010, .012, .022)) * roll * uOn * inside;
   col *= smoothstep(1.25, .35, length(q * vec2(.8, .9)));
   vec3 N = normalize(vNormalW), V = normalize(cameraPosition - vWorld);
-  col += textureLod(uEnv, reflect(-V, N), 2.).rgb * uEnvGain * (.05 + .5 * pow(1. - max(dot(N, V), 0.), 5.));
+  col += textureLod(uEnv, reflect(-V, N), 2.).rgb * uEnvGain * (.05 + .5 * pow(1. - clamp(dot(N, V), 0., 1.), 5.));
   outColor = vec4(col, 1.);
 }
 `;

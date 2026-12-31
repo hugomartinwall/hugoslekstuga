@@ -748,7 +748,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     yaw.speed = pointer.down ? 3 : 1.5;
     if (reduced) yaw.set(yaw.target);
     else yaw.step(dt);
-    const inside = clamp(limit / 62, 0.35, 1);
+    const inside = clamp(limit / STOPS.house.turn, 0.35, 1);
     lean.x.target = pointer.on && !pointer.touch && !reduced ? (pointer.x / width) * 2 - 1 : 0;
     lean.y.target = pointer.on && !pointer.touch && !reduced ? (pointer.y / height) * 2 - 1 : 0;
     lean.x.step(dt);
@@ -873,7 +873,8 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     camera.position.copy(camP);
     camera.quaternion.copy(camQ);
     camera.aspect = width / height;
-    camera.near = flight ? 0.08 : Math.max(0.5, Math.exp(now.far.x) - 9);
+    // (the name hangs far to the side: when the house is turned it comes a long way nearer)
+    camera.near = flight ? 0.08 : Math.max(0.5, Math.exp(now.far.x) - 30);
     camera.far = Math.exp(now.far.x) + 90;
     camera.updateProjectionMatrix();
     camera.projectionMatrix.elements[8] -= camSx;

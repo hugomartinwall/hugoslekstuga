@@ -16,7 +16,7 @@ export const STOPS: Record<StopName, Stop> = {
     az: 0,
     el: 3.5,
     fov: 21,
-    turn: 62,
+    turn: 47,
     sharp: 4.5,
     soft: 0.045,
     tall: { box: [-4.3, 5.7, -4.4, 18.9], el: 2.5 },
