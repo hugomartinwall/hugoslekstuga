@@ -114,6 +114,44 @@ describe("the camera", () => {
     expect(see()).toBeLessThan(20);
   });
 
+  it("knows water from the air in a hollow wave while he tumbles in it", () => {
+    const sheets: Sheet[] = [];
+    const n = { falls: 0, seen: 0, hollow: 0, wrong: 0, turns: 0 };
+    for (let k = 0; k < 6; k++) {
+      const state = createGameState(sea, SOLIDS, createStore(null), { time: STATE.opening + k * 37, at: "mormor" });
+      const bot = beginner();
+      const sight = makeSight(state);
+      const rig = createRig();
+      let was: boolean | null = null;
+      for (let i = 0; i < 60 * 60; i++) {
+        for (let j = 0; j < TUNE.hz / 60; j++) state.step(bot.hands(sight.look()), 1 / TUNE.hz);
+        if (state.rider.mode !== "fall") {
+          // One is enough of each.
+          if (was !== null) break;
+          if (i % 6 === 0) rig.update({ rider: state.rider, p: state.look().pos, sea, time: state.time, dt: 0.1, aspect: 16 / 9, calm: false, rumble: 0 });
+          continue;
+        }
+        if (was === null) n.falls++;
+        rig.update({ rider: state.rider, p: state.look().pos, sea, time: state.time, dt: 1 / 60, aspect: 16 / 9, calm: false, rumble: 0 });
+        const wet = rig.under > 0.5;
+        if (was !== null && wet !== was) n.turns++;
+        was = wet;
+        sheetsAt(sea, rig.pos[0], rig.pos[2], state.time, sheets);
+        // Within a hand's breadth of the surface it may be either.
+        if (sheets.some((s) => Math.abs(s.y - rig.pos[1]) < 0.3)) continue;
+        const over = sheets.filter((s) => s.y > rig.pos[1]).length;
+        n.seen++;
+        if (over === 2) n.hollow++;
+        if (wet !== (over % 2 === 1)) n.wrong++;
+      }
+    }
+    expect(n.falls).toBeGreaterThan(4);
+    expect(n.hollow).toBeGreaterThan(100);
+    expect(n.wrong / n.seen, JSON.stringify(n)).toBeLessThan(0.02);
+    // In and out as the wave goes over him, and no flicker.
+    expect(n.turns / n.falls).toBeLessThan(6);
+  });
+
   it("sees as much of the wave on a phone held upright as on a wide screen", () => {
     expect(fovFor(60, 16 / 9)).toBeCloseTo(60, 6);
     expect(fovFor(60, 390 / 844)).toBeGreaterThan(80);

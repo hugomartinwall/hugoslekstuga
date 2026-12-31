@@ -318,8 +318,12 @@ function createSeaRig(): Rig {
         if (Math.abs(pos[1] - p[1] - off[1].x) > 1e-6) off[1].set(pos[1] - p[1]);
         rig.under = 0;
       } else {
-        const top = sheets[sheets.length - 1].y;
-        rig.under = Math.min(1, Math.max(0, (top - pos[1]) / 0.3 + 0.5));
+        // A hollow wave has air under its lip. What counts is the nearest sheet of water, and on which side of it the eye is.
+        const over = below + 1 < sheets.length ? sheets[below + 1].y - pos[1] : Infinity;
+        const beneath = below < 0 ? Infinity : pos[1] - sheets[below].y;
+        const deep = ((wet ? 1 : -1) * Math.min(over, beneath)) / 0.3 + 0.5;
+        // Water runs off a lens in a moment, and a splash that is gone in two pictures is none.
+        rig.under = ease(rig.under, Math.min(1, Math.max(0, deep)), 25, dt);
       }
       const foot = sheets[Math.max(0, Math.min(sheets.length - 1, below))];
       eye[0] = foot.a;
