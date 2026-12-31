@@ -19,7 +19,7 @@ export const TAGLINE = "Big waves. Warm water. Nowhere to be.";
 
 /** The root's label for a screen reader: what this is and how to play it, in a breath. */
 export const ROOT_LABEL =
-  "Surferdude, a surfing game on a small island with four waves and a town. On the board: left and right turn, up goes faster, down slows, Space crouches and springs, R takes you back to the line-up. Ride up on a beach and you walk: W, A, S and D, Shift to run, Space to jump, E for the thing in front of you, B for the board. M opens the map and pauses.";
+  "Surferdude, a surfing game on a small island with four waves and a town. On the board: left and right turn, up goes faster, down slows, Space crouches and springs, R takes you back to the line-up. Ride up on a beach and you walk: W, A, S and D, Shift to run, Space to jump, E for the thing in front of you, B for the board, R for a route once more. M opens the map and pauses.";
 
 // ---------------------------------------------------------------- the front door
 
@@ -402,6 +402,11 @@ export const ROUTE = {
   /** How far it was to the next one. */
   from: (medal: Medal): string => `from ${medal}`,
   lost: "The clock has stopped. The flag is still there.",
+  /** Under both, at the bell and where the clock has stopped: the key that sets him down at the flag again. */
+  again: { keys: "[R] once more", touch: "[again] once more", pad: "[R3] once more" } satisfies Hint,
+  againSpoken: { keys: "Once more: R.", touch: "Once more: the key in the upper left corner.", pad: "Once more: the right stick, pressed in." } satisfies Hint,
+  /** For a screen reader, on the thumbs' key for it. */
+  againKey: (name: string): string => `${name} once more, from the flag`,
   spoken: (name: string, seconds: number, medal: Medal | null, best: boolean): string => `${name}, ${clockText(seconds)} seconds. ${medal ? `${MEDAL_WORD[medal]}.` : ""}${best ? " Your best yet." : ""}`,
 } as const;
 
@@ -564,6 +569,7 @@ export const LEGEND: Readonly<Record<HintHands, { title: string; rows: readonly 
       { on: "sea", keys: ["down"], does: "Slow down, lean back" },
       { on: "sea", keys: ["Space"], does: "Hold to crouch, let go to spring" },
       { on: "sea", keys: ["E"], does: "Off the board, when it is slow" },
+      { on: "sea", keys: ["R"], does: "Back to the line-up" },
       { on: "land", keys: ["W", "A", "S", "D"], does: "Walk" },
       { on: "land", keys: ["Shift"], does: "Run" },
       { on: "land", keys: ["Space"], does: "Jump, and hold on" },
@@ -573,7 +579,7 @@ export const LEGEND: Readonly<Record<HintHands, { title: string; rows: readonly 
       { on: "land", keys: ["mouse"], does: "Look around" },
       { on: "land", keys: ["W", "S"], does: "On a moped: gas, brake" },
       { on: "land", keys: ["E"], does: "On a moped: get off" },
-      { on: "both", keys: ["R"], does: "Back to the line-up" },
+      { on: "land", keys: ["R"], does: "A route once more. Swimming: the line-up" },
       { on: "both", keys: ["M", "Esc"], does: "Map and pause" },
       { on: "both", keys: ["N"], does: "Sound" },
     ],
@@ -592,6 +598,7 @@ export const LEGEND: Readonly<Record<HintHands, { title: string; rows: readonly 
       { on: "land", keys: ["board"], does: "The board: down, up, or whistle" },
       { on: "land", keys: ["walk"], does: "On a moped: ahead is gas, back is brake" },
       { on: "land", keys: ["act"], does: "On a moped: get off" },
+      { on: "land", keys: ["again"], does: "A route once more, from its flag" },
     ],
   },
   pad: {
@@ -610,6 +617,7 @@ export const LEGEND: Readonly<Record<HintHands, { title: string; rows: readonly 
       { on: "land", keys: ["Y"], does: "The board: down, up, or whistle" },
       { on: "land", keys: ["stick"], does: "On a moped: gas, brake and turn" },
       { on: "land", keys: ["X"], does: "On a moped: get off" },
+      { on: "land", keys: ["R3"], does: "A route once more. Swimming: the line-up" },
       { on: "sea", keys: ["Y"], does: "Back to the line-up" },
       { on: "both", keys: ["View"], does: "Map and pause" },
     ],

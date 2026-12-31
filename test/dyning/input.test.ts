@@ -1066,6 +1066,35 @@ describe("a gamepad, on foot", () => {
     h.detach();
   });
 
+  it("asks for once more with the right stick pressed in, once for a press, and not by a thumb that looks round and leans on it", async () => {
+    const h = await hands();
+    pads = [pad([0, -1, 0, 0])];
+    foot(h);
+    pads = [pad([0, -1, 0, 0], { 11: 1 })];
+    expect(foot(h)).toEqual({ ...noSteps(), y: 1 });
+    foot(h);
+    expect(asked).toEqual(["back"]);
+    // Pushed over to look behind him, and in as well: that happens to everybody who is in a hurry.
+    pads = [pad([0, -1, 0.95, 0])];
+    foot(h);
+    pads = [pad([0, -1, 0.95, 0], { 11: 1 })];
+    foot(h);
+    pads = [pad([0, -1, 0, 0], { 11: 1 })];
+    foot(h);
+    expect(asked).toEqual(["back"]);
+    // At sea it is nothing: Y is the way back there. And what was pressed there is not pressed here.
+    pads = [pad([0, 0, 0, 0])];
+    mode = "surf";
+    foot(h);
+    pads = [pad([0, 0, 0, 0], { 11: 1 })];
+    foot(h);
+    mode = "foot";
+    foot(h);
+    foot(h);
+    expect(asked).toEqual(["back"]);
+    h.detach();
+  });
+
   it("runs from a press on the stick until he stops, and forgets what was held at sea", async () => {
     const h = await hands();
     pads = [pad([0, -1, 0, 0])];
@@ -1116,7 +1145,7 @@ describe("the names of the keys", () => {
         if (hands === "touch") for (const n of names) expect(isMark(n), n).toBe(true);
       }
     }
-    for (const k of ["jump", "down", "act", "board", "walk", "run", "look", "mouse"]) expect(mark(k)).toMatch(/^<svg class="dy-tap-mark"[^>]*>.*(path|rect|circle).*<\/svg>$/);
+    for (const k of ["jump", "down", "act", "board", "again", "walk", "run", "look", "mouse"]) expect(mark(k)).toMatch(/^<svg class="dy-tap-mark"[^>]*>.*(path|rect|circle).*<\/svg>$/);
     expect(keyFor("down", "keys")).toBe("[C]");
     expect(keyFor("jump", "touch")).toBe("[jump]");
     // Nobody is taught to hold Ctrl beside W.
@@ -1175,6 +1204,23 @@ describe("the words", () => {
       expect(copy.HINTS.moped[hands], hands).toMatch(new RegExp(`\\[${key}\\] gets off`));
       expect(copy.LEGEND[hands].rows.filter((r) => r.keys.length === 1 && r.keys[0] === key).map((r) => r.does), hands).toContain("On a moped: get off");
     }
+  });
+
+  it("name the key for once more wherever a clock has stopped, to every pair of hands, and the lists say what it does where", () => {
+    const does = (hands: copy.HintHands, on: string, key: string): string[] => copy.LEGEND[hands].rows.filter((r) => r.on === on && r.keys.join() === key).map((r) => r.does);
+    for (const hands of ["keys", "touch", "pad"] as const) {
+      const [key] = KEY_NAMES[hands].again!;
+      expect(copy.ROUTE.again[hands], hands).toBe(`[${key}] once more`);
+      expect(does(hands, "land", key).join(), hands).toMatch(/^A route once more/);
+      // For somebody who hears it: no drawing, and the same two words.
+      expect(copy.ROUTE.againSpoken[hands], hands).toMatch(/^Once more: [^[]+\.$/);
+    }
+    // It is one key with two uses, and neither list tells of the other's.
+    expect(does("keys", "sea", "R")).toEqual(["Back to the line-up"]);
+    expect(does("keys", "both", "R")).toEqual([]);
+    expect(does("pad", "sea", "Y")).toEqual(["Back to the line-up"]);
+    for (const [hands, key] of [["keys", "R"], ["pad", "R3"]] as const) expect(does(hands, "land", key)[0], hands).toMatch(/Swimming: the line-up$/);
+    expect(copy.ROOT_LABEL).toMatch(/On the board:[^.]*R takes you back to the line-up\..*you walk:[^.]*R for a route once more\./);
   });
 
   it("cannot be made into something else on the way to the page", () => {

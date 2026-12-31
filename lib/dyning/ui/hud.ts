@@ -21,9 +21,10 @@
  * The top left is one place for one number: how big the next wave is and
  * when, or, once somebody is on it, what the ride is worth. The lower left
  * is where a film puts its titles. The top right is the small map
- * (minimap.ts), which is also the one button there is, and under it is what
- * he has in his pocket (pocket.ts). The middle belongs to the surfer, and
- * when he walks, to whatever he stands before (afoot.ts).
+ * (minimap.ts), which is also the one button there is (thumbs have one more
+ * while they run a route), and under it is what he has in his pocket
+ * (pocket.ts). The middle belongs to the surfer, and when he walks, to
+ * whatever he stands before (afoot.ts).
  */
 import { BREAKS } from "../content/breaks";
 import { boardOf } from "../content/boards";
@@ -44,6 +45,8 @@ import type { Town } from "./town";
 
 export type HudHooks = {
   onMap(): void;
+  /** The thumbs' key for a route once more. */
+  onAgain?(): void;
   /** Where the thing is that `HudState.prompt` is about, in the world (`DyningHandle.promptAt`). */
   at?(): V3 | null;
 };
@@ -62,7 +65,7 @@ export type Hud = {
 };
 
 /** How long each stands there, s. */
-const STAY = { trick: 2.7, card: 6.4, best: 8, photo: 8.5, first: 5, again: 2.8, float: 3.6, wait: 12, leave: 0.55, read: 3.2, bell: 8.5, note: 3.6 } as const;
+const STAY = { trick: 2.7, card: 6.4, best: 8, photo: 8.5, first: 5, again: 2.8, float: 3.6, wait: 12, leave: 0.55, read: 3.2, bell: 8.5, note: 5 } as const;
 /** The most tricks that hang in the air at once. */
 const ROWS = 4;
 /** The tallest wave the scale has room for, m. */
@@ -83,6 +86,8 @@ type Low = {
 };
 /** News comes before names. */
 const NEWS: ReadonlySet<Low["kind"]> = new Set(["result", "bell", "snap"]);
+/** These are about a run that is over. */
+const ROUTES: ReadonlySet<Low["kind"]> = new Set(["bell", "note"]);
 
 const escape = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 
@@ -141,18 +146,28 @@ function resultCard(e: Extract<RideEvent, { k: "ride-over" }>): Low {
   };
 }
 
-/** At the bell: the time, what it is worth, and one dry line. */
-function bellCard(e: Extract<RideEvent, { k: "route" }>, r: Route, first: boolean): Low {
+/** Whose key for once more stands on the two that follow. Null: nobody's, for it would do something else. */
+type Once = HintHands | null;
+const once = (hands: HintHands): string => spell(ROUTE.again[hands], hands === "pad");
+const onceSpoken = (hands: Once): string => (hands ? ` ${ROUTE.againSpoken[hands]}` : "");
+
+/** At the bell: the time, what it is worth, one dry line, and how to have it once more. */
+export function bellCard(e: Extract<RideEvent, { k: "route" }>, r: Route, first: boolean, hands: Once): Low {
   const m = medalsOf(r);
   const better: Medal | null = e.medal === "gold" ? null : e.medal === "silver" ? "gold" : e.medal === "bronze" ? "silver" : "bronze";
-  const facts = [e.medal ? `<li><b>${MEDAL_WORD[e.medal]}</b></li>` : "", better ? `<li><b>${clockText(Math.max(0.1, e.seconds - m[better]))} s</b> ${ROUTE.from(better)}</li>` : ""].join("");
+  const facts = [e.medal ? `<li><b>${MEDAL_WORD[e.medal]}</b></li>` : "", better ? `<li><b>${clockText(Math.max(0.1, e.seconds - m[better]))} s</b> ${ROUTE.from(better)}</li>` : "", hands ? `<li class="dy-once">${once(hands)}</li>` : ""].join("");
   return {
     kind: "bell",
     html: `<div class="dy-bell">${e.medal ? `<div class="dy-medal" data-of="${e.medal}"></div>` : ""}<div>${e.best && !first ? `<p class="dy-best">${ROUTE.newBest}</p>` : ""}<p class="dy-result"><span>${clockText(e.seconds)}</span></p></div></div><p class="dy-result-line">${escape(routeLine(r.name, e.medal, first))}</p><ul class="dy-facts">${facts}</ul>`,
-    spoken: ROUTE.spoken(r.name, e.seconds, e.medal, e.best && !first),
+    spoken: `${ROUTE.spoken(r.name, e.seconds, e.medal, e.best && !first)}${onceSpoken(hands)}`,
     stay: STAY.bell,
     medal: e.medal ?? undefined,
   };
+}
+
+/** The clock has stopped somewhere on the way. */
+export function lostCard(hands: Once): Low {
+  return { kind: "note", html: `<p class="dy-name-line">${ROUTE.lost}</p>${hands ? `<p class="dy-name-line dy-once">${once(hands)}</p>` : ""}`, spoken: `${ROUTE.lost}${onceSpoken(hands)}`, stay: STAY.note };
 }
 
 /** A board has a name, and it is his now: that is a title. */
@@ -208,6 +223,7 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
 
   // ---------- the corner ----------
   const calm = (): boolean => root.closest("[data-calm]") !== null;
+  const whose = (): HintHands => (root.dataset.hands as HintHands | undefined) ?? "keys";
   const map = get<HTMLButtonElement>(".dy-mini");
   const mini = createMiniMap(map, calm);
   const press = (): void => hooks.onMap();
@@ -234,7 +250,8 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
   const afoot = createAfoot(home, {
     calm,
     tell,
-    hands: () => (root.dataset.hands as HintHands | undefined) ?? "keys",
+    hands: whose,
+    again: () => hooks.onAgain?.(),
     act(words) {
       if (words === null) delete root.dataset.act;
       else root.dataset.act = words;
@@ -351,7 +368,7 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
   let wide: boolean | null = null;
   let mode = "";
 
-  function happen(events: RideEvent[], f: Frame): void {
+  function happen(events: RideEvent[], f: Frame, again: boolean): void {
     // The list is a new one whenever something is in it, and is handed over again while nothing moves: each thing once.
     const from = events === list ? read : 0;
     list = events;
@@ -381,8 +398,13 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
       else if (e.k === "route") {
         const r = afoot.route(e.id);
         if (e.did === "start") runs = life?.routes ?? {};
-        else if (e.did === "end" && r) offer(bellCard(e, r, !(runs[e.id]?.runs ?? 0)));
-        else if (e.did === "lost" && e.gate > 0) offer({ kind: "note", html: `<p class="dy-name-line">${ROUTE.lost}</p>`, spoken: ROUTE.lost, stay: STAY.note });
+        else if (e.did === "end" && r) offer(bellCard(e, r, !(runs[e.id]?.runs ?? 0), again ? whose() : null));
+        else if (e.did === "lost" && e.gate > 0) offer(lostCard(again ? whose() : null));
+        else if (e.did === "again") {
+          // He is at the flag, and what was written about the last time is about the last time.
+          if (next && ROUTES.has(next.kind)) next = null;
+          if (card && ROUTES.has(card.kind)) leave();
+        }
       } else if (e.k === "bought") {
         const c = boughtCard(e.what);
         if (c) offer(c);
@@ -410,7 +432,7 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
       const dt = f.dt;
       eye.from(f.camera);
       if (s.mode !== mode) home.dataset.mode = mode = s.mode;
-      happen(f.events, f);
+      happen(f.events, f, s.again !== null);
       mini.frame(s, f);
       pocket.frame(s, dt);
       afoot.frame(s, f, eye, card !== null || next !== null, s.ware ? (hooks.at?.() ?? null) : null);

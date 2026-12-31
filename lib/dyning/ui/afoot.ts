@@ -20,7 +20,7 @@ import { FLOW, FLOW_WORD, MEDAL_WORD, ROUTE, TAG, clockText, kronor, promptWords
 import { CAST } from "../content/feed";
 import { medalsOf } from "../content/routes";
 import { itemById } from "../content/wardrobe";
-import { keyFor } from "../input/marks";
+import { keyFor, mark } from "../input/marks";
 import type { Land, Route } from "../land/format";
 import type { Frame, HudState, Life, Medal, Move, RideEvent, V3, Ware } from "../types";
 import { COIN, spell } from "./glyphs";
@@ -32,6 +32,8 @@ export type AfootHooks = {
   hands(): HintHands;
   /** What stands on the thumb's own key, or nothing. */
   act(words: string | null): void;
+  /** The thumbs' key for a route once more was pressed. */
+  again(): void;
   /** For somebody who hears the screen. */
   tell(words: string): void;
 };
@@ -70,6 +72,7 @@ const MEDALS: readonly Medal[] = ["gold", "silver", "bronze"];
 
 const PAGE = `
 <div class="dy-run" aria-hidden="true"><b></b><p><span class="dy-run-gate"></span><span class="dy-run-coins">${COIN}<i></i></span></p></div>
+<button type="button" class="dy-again">${mark("again")}</button>
 <div class="dy-gate" aria-hidden="true"><i></i><svg viewBox="0 0 24 24"><path d="M8 4.500 16.500 12 8 19.500"/></svg><span></span></div>
 <ol class="dy-flow" aria-hidden="true"><li></li><li></li><li></li><li class="dy-flow-count"></li></ol>
 <div class="dy-post" aria-hidden="true"></div>
@@ -93,6 +96,7 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
   const gateWord = get(".dy-run-gate");
   const coinBox = get(".dy-run-coins");
   const coinWord = get(".dy-run-coins i");
+  const again = get<HTMLButtonElement>(".dy-again");
   const gate = get(".dy-gate");
   const ring = get(".dy-gate > i");
   const arrow = get<SVGSVGElement>(".dy-gate > svg");
@@ -359,6 +363,22 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
     if (m !== farWas) gateFar.textContent = farWas = m;
   }
 
+  // ---------------------------------------------------------------- once more
+  let againWas = "";
+  // While the other thumb is on its stick a phone sends no click: so the finger that comes down is the press. The click
+  // that may follow it finds nothing left to do.
+  const touched = (e: PointerEvent): void => {
+    if (e.pointerType !== "mouse") hooks.again();
+  };
+  const pressed = (): void => hooks.again();
+  again.addEventListener("pointerdown", touched);
+  again.addEventListener("click", pressed);
+  /** There for as long as it would do something. Only thumbs have it on the glass (dyning.css): the others have a key for it. */
+  function once(s: HudState): void {
+    if (s.again !== null && s.again !== againWas) again.setAttribute("aria-label", ROUTE.againKey((againWas = s.again)));
+    light(again, s.again !== null);
+  }
+
   // ---------------------------------------------------------------- one move into the next
   let moveWas: Move | null = null;
   let newest = 0;
@@ -491,6 +511,7 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
       ware(s, f, eye, dt, at);
       posts(s, f, busy);
       running(s, f, eye);
+      once(s);
       flows(s, f, dt);
       talking(f, eye, dt);
       holder.toggleAttribute("data-line", lineFor > 0);
