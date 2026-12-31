@@ -240,14 +240,17 @@ function workshop(r: Room): void {
       ),
     );
   });
-  r.give("maker_arm", (o, rest) => {
-    const up = new THREE.Quaternion().setFromUnitVectors(pointing(o), new THREE.Vector3(0.42, 0.86, 0.3).normalize());
+  r.give("maker_arm", (o, rest, a) => {
+    // how far a stroke of the brush goes, and where the arm points when it waves: the room knows what is in the way
+    const [tx, ty, tz] = (a?.turn as number[]) ?? [0.12, 0.142, 0];
+    const wave = new THREE.Vector3().fromArray((a?.wave as number[]) ?? [0.62, 0.73, 0.28]).normalize();
+    const up = new THREE.Quaternion().setFromUnitVectors(pointing(o), wave);
     r.each((c) => {
       greeting = Math.max(0, greeting - c.dt);
       greet.target = greeting > 0.4 ? 1 : 0;
       const g = clamp(greet.step(c.dt), -0.1, 1.15);
       const stroke = c.still ? 0 : Math.sin(c.t * 2.3) * smooth(-0.2, 0.5, Math.sin(c.t * 0.42)) * (1 - g);
-      o.rotation.set(rest.r.x + 0.1 * stroke, rest.r.y + (c.still ? 0 : 0.06 * Math.sin(c.t * 1.1)) * (1 - g), rest.r.z + 0.12 * stroke);
+      o.rotation.set(rest.r.x + tx * stroke, rest.r.y + ty * stroke, rest.r.z + tz * stroke);
       if (g < 0.001 && g > -0.001) return;
       o.quaternion.premultiply(q1.identity().slerp(up, g));
       o.quaternion.premultiply(q1.setFromAxisAngle(FRONT, g * 0.2 * Math.sin(c.t * 9)));
