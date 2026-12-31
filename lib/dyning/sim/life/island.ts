@@ -10,7 +10,7 @@ import { CHATS, HOME_AT, KEEPER, KNOCKS, personOf, SHORT, SOLD, SOLD_LAST, topic
 import { NAMED } from "../../content/people";
 import { garmentOf, kr, needed, PAY, routePay, STOKE } from "../../content/shop";
 import { PLACES } from "../../content/places";
-import type { Spot } from "../../land/format";
+import type { Route, Spot } from "../../land/format";
 import type { BoardId, HudState, Look, Medal, RideEvent, V3, Ware } from "../../types";
 import type { Roam } from "../roam";
 import { createCoins, type Coins } from "./coins";
@@ -92,6 +92,8 @@ export type Island = {
   after(from: number, dt: number, out: RideEvent[]): void;
   /** He is on the water, or was carried away. */
   gone(out: RideEvent[]): void;
+  /** He stands at the flag of this route again, to run it once more. */
+  back(r: Route, out: RideEvent[]): void;
   /** He has been set down here, out of the dark: out of his own door, or by the map. */
   arrived(p: V3): void;
   /** What he owns or has on was changed from somewhere else. */
@@ -429,6 +431,13 @@ export function createIsland(w: IslandWorld): Island {
     nights++;
     coins.morning(nights);
   }
+  /** What he stood before is somewhere else now. */
+  function leaves(): void {
+    here.clear();
+    ware = null;
+    flow = 0;
+    read();
+  }
 
   fill();
   return {
@@ -567,10 +576,11 @@ export function createIsland(w: IslandWorld): Island {
     },
     gone(out) {
       runs.stop(out);
-      here.clear();
-      ware = null;
-      flow = 0;
-      read();
+      leaves();
+    },
+    back(r, out) {
+      runs.back(r, roam.p, out);
+      leaves();
     },
     changed() {
       fill();

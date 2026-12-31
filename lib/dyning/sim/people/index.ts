@@ -1019,7 +1019,7 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
         case "route": {
           const i = lanes.ids.indexOf(e.id);
           if (e.did === "start") running = i;
-          else if (e.did === "end" || e.did === "lost") running = -1;
+          else if (e.did === "end" || e.did === "lost" || e.did === "again") running = -1;
           if (e.did === "start") witness(n.man, 16, false, STARTS, 0.25, 2.5);
           else if (e.did === "end" && e.medal) witness(n.man, PEOPLE.sees.land, false, e.medal === "gold" ? GOLD : NICE, e.medal === "gold" ? 0.95 : e.medal === "silver" ? 0.6 : 0.35, 4);
           else if (e.did === "lost") witness(n.man, 14, false, OUCH, 0.25, 1.5);

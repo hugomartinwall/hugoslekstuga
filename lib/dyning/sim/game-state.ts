@@ -23,7 +23,7 @@ import { FLOATS } from "../content/floats";
 import type { Solid as Round } from "../content/places";
 import { garmentOf, kr, needed, NEWS, PAY, RESTED, ridePay, STOKE } from "../content/shop";
 import { TUNE } from "../content/tune";
-import type { Spot } from "../land/format";
+import type { Route, Spot } from "../land/format";
 import type { Store } from "../save";
 import { makeWater, setSize, smooth01, type Sea } from "../sea/sea";
 import type { BoardId, BreakId, Controls, DyningSave, Frame, Hands, HudState, Life, Look, LooseBoard, Mode, Post, RideEvent, RiderPose, RideResult, Steps, V3 } from "../types";
@@ -31,7 +31,7 @@ import { aboard } from "./afoot";
 import type { MakeWalker, Solid } from "./life/contract";
 import type { Offer } from "./life/here";
 import type { Coin } from "./life/coins";
-import { doorOf, yardOf, type Stand } from "./life/doors";
+import { doorOf, postOf, yardOf, type Stand } from "./life/doors";
 import { createGossip, type Forecast } from "./life/gossip";
 import { createIsland, homeRacks, type Island, type Racked } from "./life/island";
 import { createPurse, type Purse } from "./life/purse";
@@ -93,6 +93,8 @@ export type Guest = {
   talk?(spot: string, who: string): string | null;
   /** Every step, at sea as well, last of all: `out` is what has happened in it, to read and to add to. */
   step(dt: number, out: RideEvent[]): void;
+  /** He has been put back to the post of a route for wheels: whoever has carried him there carries him again, from here. */
+  again?(p: V3, yaw: number): void;
 };
 /** What a guest may use. */
 export type Ways = {
@@ -192,6 +194,8 @@ export type GameState = {
   here(): { x: number; z: number; heading: number };
   /** Carry him to a break's line-up, or to one of two places on land: before his own shack, and before the door of the board shop. With none: back to the wave he is at, or was at last. */
   goTo(id: BreakId | "home" | "shop" | null): void;
+  /** One key, and what it means where he is: on a route, or just after one, its flag again (`hud().again` says so before); on the board and swimming, `goTo(null)`. On dry feet with nothing behind him, nothing, and false. */
+  back(): boolean;
   /** Stand him somewhere on land, on his feet, with the board where it is: for benches. Nothing before there is an island. */
   put(p: V3, yaw: number): void;
   /** Something the game can teach has been done outside the water (the map was opened, the view was turned). */
@@ -254,7 +258,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
   let home: BreakId = opts.at ?? STATE.opensAt;
 
   // Being carried: the dark comes, he is put down, it goes.
-  let carry: { time: number; search: Search; best: Start | null; done: boolean; /** Not to a wave: here. */ land: Stand | null } | null = null;
+  let carry: { time: number; search: Search; best: Start | null; done: boolean; /** Not to a wave: here. */ land: Stand | null; /** To run this once more. */ again: Route | null } | null = null;
   let veil = 0;
   let downAt: [number, number] = [0, 0];
   let stranded = 0;
@@ -283,7 +287,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
   /** Begin to carry him, to be put down `wait` seconds from now. The place is looked for on the way there. */
   function lift(to: BreakId | null, wait: number): void {
     const then = clock() + wait;
-    carry = { time: wait, best: null, done: false, search: to ? rules.seek(to, then) : rules.seekAfter(downAt[0], downAt[1], then, rider.f[0], rider.f[2]), land: null };
+    carry = { time: wait, best: null, done: false, search: to ? rules.seek(to, then) : rules.seekAfter(downAt[0], downAt[1], then, rider.f[0], rider.f[2]), land: null, again: null };
   }
 
   function putDown(s: Start, fresh: RideEvent[]): void {
@@ -575,7 +579,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
       if (carry.time <= 1e-9) {
         scorer.stop(fresh);
         if (r.mode === "fall") fresh.push({ k: "up" });
-        if (carry.land) setAshore(carry.land, fresh);
+        if (carry.land) setAshore(carry.land, carry.again, fresh);
         else putDown(carry.best ?? finish(carry.search), fresh);
         carry = null;
       }
@@ -651,11 +655,13 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     return true;
   }
 
-  /** Put down on land, out of the dark: on his feet, with the board under his arm. */
-  function setAshore(to: Stand, fresh: RideEvent[]): void {
+  /** Put down on land, out of the dark: on his feet, with the board under his arm. To run a route once more it stays where it is. */
+  function setAshore(to: Stand, again: Route | null, fresh: RideEvent[]): void {
     roam.settle(fresh);
-    if (roam.mode === "foot") island?.gone(fresh);
-    roam.arrive(to.p, to.yaw, fresh);
+    if (roam.mode === "foot" && !again) island?.gone(fresh);
+    roam.arrive(to.p, to.yaw, fresh, again !== null);
+    if (again) island?.back(again, fresh);
+    if (again?.wheels) for (const g of guests) g.again?.(to.p, to.yaw);
     island?.arrived(to.p);
     keys.act = keys.board = true;
     exit = null;
@@ -1023,7 +1029,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
   sea.state(rider.a, rider.b, start, w);
   listen(start);
 
-  return {
+  const state: GameState = {
     rider,
     rules,
     scorer,
@@ -1205,6 +1211,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
           : roam.seated ? { key: "off", name: "seat", quiet: stood < STATE.seatTold } : (island?.prompt ?? null),
         ware: island?.ware ?? null,
         route: island?.runs.hud() ?? null,
+        again: roam.mode === "foot" && !carry ? (island?.runs.again?.name ?? null) : null,
         flow: roam.mode === "foot" ? (island?.flow ?? 0) : 0,
         board: roam.mode === "foot" && roam.plank.at !== "arm" && roam.plank.at !== "feet" ? { x: roam.plank.p[0], z: roam.plank.p[2] } : null,
         veil: Math.max(veil, roam.dark),
@@ -1229,6 +1236,20 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
       if (!BREAKS.some((b) => b.id === to)) return;
       lift(to, soon);
     },
+    back() {
+      const r = roam.mode === "foot" ? island?.runs.again : null;
+      if (r && there) {
+        // Somebody who presses twice in a hurry does not wait twice.
+        if (carry?.again === r) return false;
+        lift(null, STATE.veilUp + STATE.veilDark);
+        carry!.land = postOf(there, r);
+        carry!.again = r;
+        return true;
+      }
+      if (roam.mode === "foot" && roam.move !== "swim" && roam.move !== "under") return false;
+      state.goTo(null);
+      return true;
+    },
     put(p, yaw) {
       if (roam.landed) roam.stand(p, yaw);
     },
@@ -1238,4 +1259,5 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
       if (there) welcome(make, there);
     },
   };
+  return state;
 }

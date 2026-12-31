@@ -469,7 +469,7 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
     const hands = createControls(root, {
       onPause: () => handle.pause(),
       onMap: () => handle.openMap(),
-      onBack: () => handle.goTo(null),
+      onBack: () => handle.back(),
       onMute: () => handle.setMuted(!view.muted),
       playing: () => view.phase === "play",
       mode: () => state.mode,
@@ -602,6 +602,10 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
         to("play");
         audio.play({ k: "press" });
         entered = true;
+      },
+      back() {
+        // Only while it is played: from the pause and the map one goes somewhere by its name.
+        if (view.phase === "play" && state.back()) audio.play({ k: "press" });
       },
       async begin(id) {
         state.goTo(id);

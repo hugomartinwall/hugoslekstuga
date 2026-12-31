@@ -338,6 +338,197 @@ describe("a whole little life", () => {
   });
 });
 
+// ---------------------------------------------------------------- once more
+
+describe("a route once more", () => {
+  /** On his way, with the first gate behind him. */
+  const onTheWay = (o: Opening = {}, before: (g: ReturnType<typeof play>) => void = () => {}): ReturnType<typeof play> => {
+    const g = play({ ...o, life: { done: ["ashore"], ...o.life } });
+    g.ashore();
+    before(g);
+    g.walk(30, -44);
+    g.walk(36, -44);
+    expect(g.s.hud().route).toMatchObject({ gate: 1 });
+    return g;
+  };
+  const did = (g: ReturnType<typeof play>, from = 0): string[] => g.all("route").slice(from).map((e) => e.did);
+  /** He stands behind the post, on the ground, and looks along the way. */
+  const atTheFlag = (g: ReturnType<typeof play>): void => {
+    const { pos: [x, y, z], yaw } = g.s.man();
+    expect(Math.hypot(x - 30, z + 44)).toBeLessThan(3.8);
+    expect(x).toBeLessThan(30);
+    expect(Math.abs(y - toy.ground(x, z))).toBeLessThan(0.1);
+    expect(Math.abs(wrap(yaw - Math.PI / 2))).toBeLessThan(0.5);
+  };
+
+  it("in the middle of it: dark for a moment, he stands behind its flag, and the clock waits until he goes", () => {
+    const g = onTheWay();
+    const n = did(g).length;
+    const had = g.all("coin").length;
+    expect(had).toBeGreaterThan(0);
+    expect(g.s.hud().again).toBe("Taken");
+    expect(g.s.back()).toBe(true);
+    // Pressed twice in a hurry it is one wish, and one wait.
+    g.wait(0.1);
+    expect(g.s.back()).toBe(false);
+    let dark = 0;
+    for (let i = 0; i < 80; i++) {
+      g.step();
+      dark = Math.max(dark, g.s.hud().veil);
+    }
+    expect(dark).toBeGreaterThan(0.95);
+    expect(g.s.hud().veil).toBeLessThan(0.05);
+    atTheFlag(g);
+    expect(g.s.hud().route).toBeNull();
+    // He looks about for as long as he wants to. And nobody says that it was lost.
+    g.wait(8);
+    expect(did(g, n)).toEqual(["again"]);
+    g.walk(36, -44);
+    g.walk(40, -46);
+    g.walk(44, -49);
+    expect(did(g, n)).toEqual(["again", "start", "gate", "gate", "end"]);
+    // All of its coins lie there again.
+    expect(g.all("coin").length - had).toBe(5);
+  });
+
+  it("after the bell: the medal and the money are his, and his best time runs with him", () => {
+    const g = onTheWay();
+    g.walk(40, -46);
+    g.walk(44, -49);
+    expect(did(g).at(-1)).toBe("end");
+    const { life } = g.s;
+    expect(life.routes.taken?.medal).not.toBeNull();
+    g.s.back();
+    g.wait(1.5);
+    atTheFlag(g);
+    expect(g.s.life.routes).toEqual(life.routes);
+    expect(g.s.life.money).toBe(life.money);
+    g.walk(33, -44);
+    expect(g.s.hud().route).toMatchObject({ gate: 0 });
+    expect(g.s.ghost).not.toBeNull();
+    adds(g, 0);
+  });
+
+  it("and a bell that rings while it gets dark has rung", () => {
+    const g = onTheWay();
+    g.walk(40, -46);
+    g.walk(43, -48.3, 0.5, {}, () => Math.hypot(g.pos()[0] - 44, g.pos()[2] + 49) < 2.2);
+    expect(did(g).at(-1)).toBe("gate");
+    // His legs stop with the key, but not at once.
+    for (let i = 0; i < 12; i++) g.step({}, { y: 1, run: true }, Math.atan2(44 - g.pos()[0], -49 - g.pos()[2]));
+    g.s.back();
+    g.wait(1.5);
+    atTheFlag(g);
+    const last = did(g);
+    if (last.includes("end")) expect(g.s.life.routes.taken).toMatchObject({ runs: 1 });
+    expect(last.at(-1)).toBe("again");
+    expect(last).not.toContain("lost");
+  });
+
+  it("with the board where it was: in the sand it stays, and under his arm it stays", () => {
+    const g = onTheWay({}, (q) => {
+      q.walk(24, -40);
+      q.press("board");
+      expect(q.s.board().at).toBe("ground");
+    });
+    const [x, , z] = g.s.board().pos;
+    g.s.back();
+    g.wait(1.5);
+    atTheFlag(g);
+    expect(g.s.board()).toMatchObject({ at: "ground" });
+    expect(Math.hypot(g.s.board().pos[0] - x, g.s.board().pos[2] - z)).toBeLessThan(0.05);
+    expect(g.s.man().pose.carry).toBe(false);
+
+    const h = onTheWay();
+    expect(h.s.board().at).toBe("arm");
+    h.s.back();
+    h.wait(1.5);
+    atTheFlag(h);
+    expect(h.s.board()).toMatchObject({ at: "arm" });
+    expect(Math.hypot(h.s.board().pos[0] - h.pos()[0], h.s.board().pos[2] - h.pos()[2])).toBeLessThan(1);
+    expect(h.s.man().pose.carry).toBe(true);
+  });
+
+  it("for twenty seconds after the clock has stopped, and by its bell for as long as he stands there", () => {
+    const g = onTheWay();
+    g.walk(0, -44, 1, { run: true });
+    for (let i = 0; i < 30 * 60 && did(g).at(-1) !== "lost"; i++) g.step();
+    expect(did(g).at(-1)).toBe("lost");
+    expect(g.s.hud().again).toBe("Taken");
+    g.wait(18);
+    expect(g.s.hud().again).toBe("Taken");
+    g.wait(4);
+    expect(g.s.hud().again).toBeNull();
+    // Dry, and nothing behind him: the key does nothing at all, and he is not thrown out to sea.
+    const at = g.pos();
+    const { cuts } = g.s;
+    expect(g.s.back()).toBe(false);
+    g.wait(2);
+    expect(g.s.mode).toBe("foot");
+    expect(g.s.cuts).toBe(cuts);
+    expect(Math.hypot(g.pos()[0] - at[0], g.pos()[2] - at[2])).toBeLessThan(0.05);
+
+    const h = onTheWay();
+    h.walk(40, -46);
+    h.walk(44, -49);
+    expect(did(h).at(-1)).toBe("end");
+    h.wait(60);
+    expect(h.s.hud().again).toBe("Taken");
+    h.walk(46, -34);
+    h.wait(0.1);
+    expect(h.s.hud().again).toBeNull();
+    // And once he has gone from it, it does not come back by itself.
+    h.walk(43, -48);
+    expect(h.s.hud().again).toBeNull();
+  });
+
+  it("from the water it is the way to the flag while he is on a route, and otherwise back to the line-up, as from the board", () => {
+    const g = play({ life: { done: ["ashore"] } });
+    g.step();
+    const out = (): void => {
+      const { cuts } = g.s;
+      expect(g.s.back()).toBe(true);
+      g.wait(1.5);
+      expect(g.s.cuts).toBe(cuts + 1);
+      expect(g.s.mode).toBe("surf");
+      expect(sea.depth(g.pos()[0], g.pos()[2])).toBeGreaterThan(1.5);
+      expect(g.s.board().at).toBe("feet");
+    };
+    out();
+    g.ashore();
+    // Without the board: with it he would be up on it.
+    g.walk(52, -42);
+    g.press("board");
+    g.lift([60, 0, 90]);
+    g.wait(1);
+    expect(g.s.man().pose.move).toBe("swim");
+    out();
+
+    const h = onTheWay();
+    h.press("board");
+    h.lift([60, 0, 90]);
+    h.wait(1);
+    expect(h.s.man().pose.move).toBe("swim");
+    expect(h.s.hud().again).toBe("Taken");
+    h.s.back();
+    h.wait(1.5);
+    expect(h.s.mode).toBe("foot");
+    atTheFlag(h);
+  });
+
+  it("when he has fallen so that he does not get up: it is the flag he wakes at, and nothing comes after him", () => {
+    const g = onTheWay();
+    g.lift([-30, TOWER, -52.2]);
+    for (let i = 0; i < 8 * 60 && !(g.s.hud().veil > 0.2); i++) g.step({}, { y: 1 }, Math.PI);
+    expect(g.all("tumble").length).toBeGreaterThan(0);
+    g.s.back();
+    g.wait(3);
+    atTheFlag(g);
+    expect(g.s.hud().veil).toBeLessThan(0.05);
+    expect(g.s.man().pose.move).toBe("ground");
+  });
+});
+
 // ---------------------------------------------------------------- without the land
 
 describe("until the land is there", () => {
@@ -1763,6 +1954,36 @@ describe.runIf(existsSync(LAND))("the real island", () => {
     // Behind the boards is the street, behind those in the window the yard; the others stand about the room.
     const about = ["guldfisken", "flipflops", "sneakers", "solglasogon", "runda", "glasogon_sport"];
     for (const s of wares) if (!about.includes(s.note!)) expect(at(s.p[0] - Math.sin(s.yaw) * 0.95, s.p[2] - Math.cos(s.yaw) * 0.95, s.p), `${s.note}, from outside`).toBeNull();
+  });
+
+  it("every route can be had once more from where its flag is: he stands there, sees the way before him, and has only to go", () => {
+    for (const r of land.routes) {
+      if (r.wheels) continue;
+      const g = play({ land: solid });
+      g.s.goTo("home");
+      g.wait(2);
+      const [x, y, z, yaw] = r.start;
+      g.s.put([x, y + 0.05, z], yaw);
+      g.wait(0.2);
+      expect(g.all("route").at(-1), r.id).toMatchObject({ id: r.id, did: "start" });
+      g.s.back();
+      g.wait(1.2);
+      const at = g.pos();
+      expect(g.all("route").at(-1), r.id).toMatchObject({ id: r.id, did: "again" });
+      expect(Math.hypot(at[0] - x, at[2] - z), r.id).toBeLessThan(3.3);
+      expect(Math.abs(at[1] - y), r.id).toBeLessThan(1);
+      // On something, and with room round him: nothing pushes him, and the clock waits.
+      g.wait(3);
+      const now = g.pos();
+      expect(Math.hypot(now[0] - at[0], now[1] - at[1], now[2] - at[2]), r.id).toBeLessThan(0.02);
+      expect(g.s.man().pose.move, r.id).toBe("ground");
+      expect(g.all("route").at(-1)!.did, r.id).toBe("again");
+      expect(Math.abs(wrap(g.s.man().yaw - yaw)), r.id).toBeLessThan(1);
+      // Straight on, as he looks.
+      const view = g.s.man().yaw;
+      for (let i = 0; i < 60 && g.all("route").at(-1)!.did === "again"; i++) g.step({}, { y: 1, run: true }, view);
+      expect(g.all("route").at(-1), r.id).toMatchObject({ id: r.id, did: "start" });
+    }
   });
 
   it("he comes out of his door, nobody asks him anything, and the first word is how one walks", () => {

@@ -5,7 +5,7 @@ import { ROAD } from "../../lib/dyning/content/grading";
 import { HOME, JUMP, JUMP_POSTS, jumpPay, jumpWords, MACHINE, MOPEDS, mountainRace, RACE, RIDE, SUNK, WORDS } from "../../lib/dyning/content/moped";
 import { SOLIDS } from "../../lib/dyning/content/places";
 import { medalsOf } from "../../lib/dyning/content/routes";
-import { FABRICS, joinLand, noLand, type DistrictFile, type Fabric } from "../../lib/dyning/land/format";
+import { FABRICS, joinLand, noLand, type DistrictFile, type Fabric, type Route } from "../../lib/dyning/land/format";
 import { createSolid, groundFabric, makeTouch, type Solid } from "../../lib/dyning/land/solid";
 import { surveyOf, type Survey } from "../../lib/dyning/land/survey";
 import { createStore, type StorageLike } from "../../lib/dyning/save";
@@ -519,10 +519,11 @@ const STILL: Steps = { x: 0, y: 0, lookX: 0, lookY: 0, run: false, jump: false, 
 
 describe("in the game", () => {
   /** On the real beach: a long quay one can drive off at one end and not at the other, a pier, and a hammock, which makes it his home. */
-  function play() {
+  function play(routes: Route[] = []) {
     const g = survey.groundAt;
     const yard = new Yard().box(-60, -4, 0, 5, -52, -47).box(-61, -60, 0, 9, -54, -45).box(28, 34, -6, 1.6, -44, 14, "wood").file();
     yard.spots.push({ id: "bed", k: "hammock", p: [-68, g(-68, -41) + 0.6, -41], yaw: 0, note: "hemma" });
+    yard.routes.push(...routes);
     const land = createSolid(joinLand([yard]), g, groundFabric(survey));
     const s = createGameState(sea, SOLIDS, createStore(new Memory()), land, { time: 88, at: "plask", walker: createWalker });
     let mopeds: Mopeds | null = null;
@@ -650,6 +651,56 @@ describe("in the game", () => {
     g.press("act", 1.6);
     expect(it_.look(1).state).toBe("stand");
     expect(s.hud().prompt?.key).toBe("borrow");
+  }, 60_000);
+
+  it("runs its own route once more with the same key: he sits on it again behind the flag, also when it has thrown him, and the board hangs where it hung", () => {
+    // Along the quay to the west, with a wall across it before the bell.
+    const g = play([{
+      id: "kajen", name: "Kajen", about: "A quay.", grade: 1, wheels: true, start: [-20, 5, -49.5, -Math.PI / 2],
+      gates: [[-32, 6, -49.5, 2], [-44, 6, -49.5, 2], [-70, 6, -49.5, 2]], coins: [], line: [{ p: [-20, 5, -49.5] }, { p: [-70, 5, -49.5] }],
+    }]);
+    const { s, mopeds } = g;
+    beside(g, [-7, 5, -49.5], -Math.PI / 2);
+    g.press("act", 0.8);
+    const runs = (): string[] => g.all("route").map((e) => e.did);
+    const atTheFlag = (): void => {
+      expect(mopeds.his?.id).toBe("fyren");
+      const { pos: [x, , z], pose } = s.man();
+      expect(pose.move).toBe("moped");
+      expect(x).toBeGreaterThan(-20);
+      expect(Math.hypot(x + 20, z + 49.5)).toBeLessThan(3);
+      expect(mopeds.his!.look(1).state).toBe("ride");
+      expect(s.board().at).toBe("rack");
+      expect(Math.hypot(s.board().pos[0] - x, s.board().pos[2] - z)).toBeLessThan(0.8);
+      expect(s.hud().veil).toBeLessThan(0.05);
+    };
+    for (let i = 0; i < 60 * 6 && s.man().pos[0] > -36; i++) g.step({ y: 1 });
+    expect(runs()).toEqual(["start", "gate"]);
+    expect(s.hud().again).toBe("Kajen");
+    s.back();
+    g.wait(1.6);
+    atTheFlag();
+    // The clock waits until he drives.
+    g.wait(4);
+    expect(runs()).toEqual(["start", "gate", "again"]);
+    for (let i = 0; i < 60 * 9 && !g.all("moped").some((e) => e.did === "crash"); i++) g.step({ y: 1 });
+    expect(mopeds.his).toBeNull();
+    g.wait(3);
+    expect(runs()).toEqual(["start", "gate", "again", "start", "gate", "gate", "lost"]);
+    expect(s.hud().again).toBe("Kajen");
+    s.back();
+    g.wait(1.6);
+    atTheFlag();
+    g.wait(1, { y: 1 });
+    expect(runs().at(-1)).toBe("start");
+    // Off it, dry, and with nothing behind him: the key does nothing.
+    g.press("act", 3);
+    g.wait(21);
+    const at = s.man().pos;
+    s.back();
+    g.wait(1);
+    expect(s.mode).toBe("foot");
+    expect(Math.hypot(s.man().pos[0] - at[0], s.man().pos[2] - at[2])).toBeLessThan(0.05);
   }, 60_000);
 
   it("is home again in the morning, whether he has watched the sun come up or slept", () => {

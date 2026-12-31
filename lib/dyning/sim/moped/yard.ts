@@ -116,6 +116,8 @@ export function createMopeds(w: Ways, o: { drawn?: boolean } = {}): Mopeds {
   /** This step's own, before they are passed on. */
   const mine: MopedEvent[] = [];
   let his: One | null = null;
+  /** The one he sat on last. */
+  let had: One | null = null;
   /** Which one the board hangs on. */
   let holds: One | null = null;
   let driven = 0;
@@ -223,7 +225,7 @@ export function createMopeds(w: Ways, o: { drawn?: boolean } = {}): Mopeds {
     const carries = w.roam.plank.at === "arm";
     if (!w.roam.sit(one.seat)) return;
     if (carries && w.roam.plank.at === "rack") holds = one;
-    his = one;
+    his = had = one;
     one.side = x > 0.12 ? -1 : 1;
     one.wants = false;
     one.turn = 0;
@@ -422,6 +424,12 @@ export function createMopeds(w: Ways, o: { drawn?: boolean } = {}): Mopeds {
       const until = turn1(DAWN - hour);
       if (until > 0 && until <= went && went < 0.75) morning();
       hour = day;
+    },
+    // Wherever it lies: it was dark for a moment, and nobody has seen how it got there.
+    again(p, yaw) {
+      if (!had) return;
+      had.moped.place(p, yaw);
+      mount(had);
     },
     between: w.between,
     floor: (x, z, h) => (w.solid.floor(x, h, z, 6, touch) ? touch.p[1] : NaN),

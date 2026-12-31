@@ -165,8 +165,8 @@ export type Roam = {
   aboard(): void;
   /** Stands him somewhere, with the board where it is. */
   stand(p: V3, yaw: number): void;
-  /** Stands him somewhere with the board under his arm, wherever the two of them were: at sea as well. */
-  arrive(p: V3, yaw: number, out: RideEvent[]): void;
+  /** Stands him somewhere with the board under his arm, wherever the two of them were: at sea as well. `leave`: unless he has put it down somewhere, then it stays there. */
+  arrive(p: V3, yaw: number, out: RideEvent[], leave?: boolean): void;
   /** Another of his boards, in his arm, from this moment. The one he had is at home. */
   take(id: BoardId): void;
   /** He gets on. A board under his arm is hung on it, and stays there until he takes it. False when he cannot just now. */
@@ -933,19 +933,21 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
       hold();
       cut();
     },
-    arrive(q, facing, out) {
+    arrive(q, facing, out, leave = false) {
       if (!man) return;
       if (mode === "surf") out.push({ k: "mode", mode: "foot" });
       mode = "foot";
       going = null;
       night = null;
       unseat();
-      hangs = null;
       stopDoing();
       lies = under = 0;
       place(q, facing);
-      underArm();
-      man.carry = true;
+      if (!leave || plank.at === "arm" || plank.at === "feet") {
+        hangs = null;
+        underArm();
+        man.carry = true;
+      }
       hold();
       cut();
     },

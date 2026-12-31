@@ -2,7 +2,8 @@
  * Running a route: from the post with the flag, through its gates in their
  * order, to the bell. The clock starts when he passes the post, and nobody
  * has to press anything. Whoever wanders off is not told so for a good
- * while, and then only once.
+ * while, and then only once. Whoever wants it once more can have it, with
+ * one key, for as long as he may still be thinking of it.
  */
 import { medalFor } from "../../content/routes";
 import type { Route } from "../../land/format";
@@ -21,6 +22,11 @@ const RUN = {
   away: 12,
   /** Passing the post again within this is still the same start, s. */
   again: 2.5,
+  /** So long after its end he can have it once more, s, and by its bell, m, for as long as he stands there. */
+  more: 20,
+  bell: 10,
+  /** Put back to its post he has all the time he wants: the clock waits until he has gone so far, m. */
+  goes: 0.4,
 } as const;
 
 export type Finish = { route: Route; seconds: number; medal: Medal | null; best: boolean; had: Medal | null };
@@ -28,6 +34,10 @@ export type Finish = { route: Route; seconds: number; medal: Medal | null; best:
 export type Runs = {
   readonly on: Route | null;
   readonly seconds: number;
+  /** The one he can have once more: the one he is on, or has just been on. */
+  readonly again: Route | null;
+  /** He has been set down at its post, at p. What was on is over, and nobody says that it was lost. */
+  back(r: Route, p: V3, out: RideEvent[]): void;
   step(p: V3, move: Track[number]["move"], yaw: number, speed: number, swims: boolean, life: Life, dt: number, out: RideEvent[]): Finish | null;
   /** One of its coins was taken. */
   coin(): void;
@@ -54,9 +64,27 @@ export function createRuns(solid: Solid, book: GhostBook, lay: (route: string) =
   let play: ((s: number) => Ghost | null) | null = null;
   /** The posts he stands at: one has to leave it to start again. */
   let at: Route | null = null;
+  /** The one that is over, for how long, s, and whether its bell has rung. */
+  let last: Route | null = null;
+  let over = 0;
+  let rang = false;
+  /** Where he was set down at a post, until he goes. */
+  let waits: V3 | null = null;
 
   const tell = (did: "start" | "gate" | "end" | "lost", out: RideEvent[], medal: Medal | null = null, best = false): void => {
     if (on) out.push({ k: "route", id: on.id, did, seconds, medal, best, gate });
+  };
+  const ends = (r: Route, bell: boolean): void => {
+    on = null;
+    play = null;
+    track = [];
+    last = r;
+    over = 0;
+    rang = bell;
+  };
+  const byBell = (r: Route, p: V3): boolean => {
+    const g = r.gates[r.gates.length - 1];
+    return g !== undefined && Math.hypot(p[0] - g[0], p[2] - g[2]) < RUN.bell && Math.abs(p[1] - g[1]) < RUN.bell / 2;
   };
 
   function begin(r: Route, out: RideEvent[]): void {
@@ -97,9 +125,7 @@ export function createRuns(solid: Solid, book: GhostBook, lay: (route: string) =
 
   const drop = (out: RideEvent[]): void => {
     tell("lost", out);
-    on = null;
-    play = null;
-    track = [];
+    if (on) ends(on, false);
   };
 
   return {
@@ -108,6 +134,16 @@ export function createRuns(solid: Solid, book: GhostBook, lay: (route: string) =
     },
     get seconds() {
       return seconds;
+    },
+    get again() {
+      return on ?? last;
+    },
+    back(r, p, out) {
+      out.push({ k: "route", id: r.id, did: "again", seconds: 0, medal: null, best: false, gate: 0 });
+      ends(r, false);
+      // He is there: once more is not possible before he has begun.
+      last = null;
+      waits = [p[0], p[1], p[2]];
     },
     step(p, move, yaw, speed, swims, life, dt, out) {
       // One of them is for wheels and the others are for his own legs: whoever gets on or off has left the one he was on.
@@ -121,12 +157,22 @@ export function createRuns(solid: Solid, book: GhostBook, lay: (route: string) =
         const near = rides ? RUN.wide : RUN.post;
         if (dx * dx + dz * dz < near * near && Math.abs(p[1] - r.start[1]) < 1.8) here = r;
       }
+      if (waits) {
+        // He stands where he was set down: at the post, and has not passed it.
+        const goes = Math.hypot(p[0] - waits[0], p[2] - waits[2]) > RUN.goes;
+        at = goes ? null : here;
+        if (goes) waits = null;
+      }
       if (here && here !== at) {
         // Another route's post on the way is not an invitation while he is busy with this one.
         if (!on || (on === here ? seconds > RUN.again : gate === 0)) begin(here, out);
       }
       at = here;
-      if (!on) return null;
+      if (!on) {
+        over += dt;
+        if (last && over > RUN.more && (!rang || swims || !byBell(last, p))) last = null;
+        return null;
+      }
       const r = on;
       seconds += dt;
       // A moped by itself would be no company, and longer than ten minutes nobody reads (track.ts).
@@ -154,8 +200,7 @@ export function createRuns(solid: Solid, book: GhostBook, lay: (route: string) =
           track.push({ p: [p[0], p[1], p[2]], yaw, move, speed });
           book.write(r.id, packTrack(track));
         }
-        on = null;
-        play = null;
+        ends(r, true);
         return { route: r, seconds, medal, best, had: was?.medal ?? null };
       }
       look -= dt;
@@ -174,7 +219,7 @@ export function createRuns(solid: Solid, book: GhostBook, lay: (route: string) =
     },
     stop(out) {
       if (on) drop(out);
-      at = null;
+      at = last = waits = null;
     },
     hud() {
       if (!on) return null;
