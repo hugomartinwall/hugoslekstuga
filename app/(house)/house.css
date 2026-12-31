@@ -1,7 +1,46 @@
 /* The house: a night sky, cream paint, red planks. Everything that shines is
    in the picture; the words stay plain and out of its way. */
 
+/* Two voices. Gasoek One, letters like sawn blocks, for names and nothing else
+   (the same letters hang in the sky over the house), and Familjen Grotesk, a
+   Swedish grotesque, for everything that is said. The two "until" are what is
+   there before them: Arial, made as wide and as high, so that no line moves.
+   (The addresses are in lib/house/type.ts too.) */
+@font-face {
+  font-family: "House block";
+  font-weight: 400;
+  font-display: swap;
+  src: url("/house/type/gasoek.woff2?v=a20eecc8") format("woff2");
+}
+
+@font-face {
+  font-family: "House text";
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/house/type/familjen.woff2?v=5c2a8221") format("woff2");
+}
+
+@font-face {
+  font-family: "House block until";
+  src: local("Arial");
+  ascent-override: 93.18%;
+  descent-override: 23.13%;
+  line-gap-override: 0%;
+  size-adjust: 124.5%;
+}
+
+@font-face {
+  font-family: "House text until";
+  src: local("Arial");
+  ascent-override: 108.37%;
+  descent-override: 23.79%;
+  line-gap-override: 0%;
+  size-adjust: 94.59%;
+}
+
 :root {
+  --font-block: "House block", "House block until";
+  --font-text: "House text", "House text until";
   --night: #0b1226;
   --cream: #fff3da;
   --soft: rgb(255 243 218 / 0.78);
@@ -66,6 +105,11 @@ a {
   border-radius: 2px;
 }
 
+/* a name the page has walked somebody to: it is read out, and there is nothing to press */
+.scene :is(h1, h2):focus-visible {
+  outline: none;
+}
+
 ::selection {
   background: var(--red);
   color: var(--cream);
@@ -120,6 +164,19 @@ a {
 .stage .poster {
   object-fit: cover;
   transition: opacity 0.9s ease;
+}
+
+/* it is cut where nobody misses anything: the name is in the corner */
+@media (max-aspect-ratio: 8/5) {
+  .stage .poster {
+    object-position: 18% 50%;
+  }
+}
+
+@media (min-aspect-ratio: 9/4) {
+  .stage .poster {
+    object-position: 50% 0;
+  }
 }
 
 .stage canvas {
@@ -223,6 +280,18 @@ html:not([data-live]) .lighting {
   background: #fff8ec;
 }
 
+/* on the way in there is nothing to read: the words step aside */
+.page,
+.bar,
+.lift {
+  transition: opacity 0.35s ease;
+}
+
+[data-going] :is(.page, .bar, .lift) {
+  opacity: 0;
+  transition-duration: 0.6s;
+}
+
 /* ---------------------------------------------------------------- words */
 
 .page {
@@ -240,10 +309,11 @@ html:not([data-live]) .lighting {
   text-shadow: 0 1px 2px rgb(5 9 22 / 0.75), 0 0 22px rgb(5 9 22 / 0.8);
 }
 
+/* (never wider than the window: somebody may have made the letters twice as big) */
 .name {
   font-family: var(--font-block), sans-serif;
   font-weight: 400;
-  font-size: clamp(3.4rem, 1.6rem + 6.6vw, 8.6rem);
+  font-size: min(17vw, clamp(3.4rem, 1.6rem + 6.6vw, 8.6rem));
   line-height: 0.92;
   letter-spacing: -0.005em;
   text-shadow: 0 2px 0 #b59a74, 0 4px 0 #8a7150, 0 10px 26px rgb(5 9 22 / 0.7);
@@ -287,6 +357,14 @@ html:not([data-live]) .lighting {
   mask-image: linear-gradient(90deg, #000 38%, transparent 72%);
 }
 
+/* in a small window the words go all the way across */
+@media (max-width: 54rem) and (orientation: landscape) {
+  .bar[data-ground="list"]::before {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
 .bar .home {
   margin-right: auto;
   font-family: var(--font-block), sans-serif;
@@ -307,6 +385,7 @@ html:not([data-live]) .lighting {
 .bar .sound {
   display: grid;
   place-items: center;
+  flex-shrink: 0;
   width: 44px;
   height: 44px;
   margin-right: -11px;
@@ -453,8 +532,11 @@ html:not([data-live]) .lighting {
   padding: 6rem var(--edge) clamp(2rem, 7svh, 5rem);
 }
 
+/* where the words stand beside the picture, the camera leaves them two fifths
+   of the window at the most (padsOf in Stage.tsx). In a window that is very
+   small, or looked at from very near, they need more than that. */
 .hold .caption {
-  max-width: 27rem;
+  max-width: min(27rem, 100%, max(42vw, 18rem));
 }
 
 /* Once the stage reads the page the words come and go with the camera. Until
@@ -495,6 +577,8 @@ html[data-live] .scene:not([data-here]) .caption {
   place-items: center;
   width: 44px;
   height: 34px;
+  /* a dark edge, for when a bright room is behind it */
+  filter: drop-shadow(0 0 1px rgb(5 9 22 / 0.95)) drop-shadow(0 1px 4px rgb(5 9 22 / 0.7));
 }
 
 .lift a::before {
@@ -505,6 +589,17 @@ html[data-live] .scene:not([data-here]) .caption {
   clip-path: var(--cut, none);
   border-radius: 1px;
   transition: background 0.25s ease, transform 0.25s ease;
+}
+
+/* a finger is wider than a mouse */
+@media (pointer: coarse) {
+  .lift a {
+    height: 44px;
+  }
+
+  .lift a::before {
+    height: 30px;
+  }
 }
 
 .lift a:hover::before {
@@ -550,7 +645,7 @@ html[data-live] .scene:not([data-here]) .caption {
 }
 
 .about .caption {
-  width: min(29rem, 100%);
+  width: min(29rem, 100%, max(42vw, 18rem));
 }
 
 .about p {
@@ -558,15 +653,19 @@ html[data-live] .scene:not([data-here]) .caption {
 }
 
 .about .name {
-  font-size: clamp(3.4rem, 1.4rem + 6vw, 7.4rem);
+  font-size: min(17vw, clamp(3.4rem, 1.4rem + 6vw, 7.4rem));
 }
 
 .hall .caption {
-  width: min(33rem, 100%);
+  width: min(33rem, 100%, max(50vw, 18rem));
+}
+
+.hall .over {
+  display: none;
 }
 
 .hall .name {
-  font-size: clamp(2.7rem, 1.3rem + 3.9vw, 5.2rem);
+  font-size: min(17vw, clamp(2.7rem, 1.3rem + 3.9vw, 5.2rem));
 }
 
 .hall .name + p {
@@ -628,7 +727,7 @@ html[data-live] .scene:not([data-here]) .caption {
 
 /* ------------------------------------------------------- taller than wide */
 
-@media (max-aspect-ratio: 1/1) {
+@media (orientation: portrait) {
   .hold {
     padding-bottom: max(1.6rem, calc(env(safe-area-inset-bottom) + 1rem));
   }
@@ -644,6 +743,12 @@ html[data-live] .scene:not([data-here]) .caption {
     position: absolute;
     inset: 60% 0 0;
     background: linear-gradient(transparent, rgb(7 11 26 / 0.86));
+    transition: opacity 0.35s ease;
+  }
+
+  /* (but the light one flies into fills the whole window) */
+  [data-going] .stage::after {
+    opacity: 0;
   }
 
   /* The dark behind the words is at its deepest where the window ends once the
@@ -680,8 +785,17 @@ html[data-live] .scene:not([data-here]) .caption {
     display: none;
   }
 
+  /* on the way between two rooms a lamp goes by behind the links */
+  .bar:not([data-ground])::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 -1.4rem;
+    z-index: -1;
+    background: linear-gradient(rgb(7 11 26 / 0.5), rgb(7 11 26 / 0.34) 55%, transparent);
+  }
+
   .plank {
-    width: 100%;
+    width: min(100%, 27rem);
   }
 
   .keys {
@@ -691,6 +805,10 @@ html[data-live] .scene:not([data-here]) .caption {
   .about {
     justify-content: flex-start;
     padding-top: 56svh;
+  }
+
+  .about .caption {
+    width: auto;
   }
 
   .about::before,
@@ -719,14 +837,30 @@ html[data-live] .scene:not([data-here]) .caption {
   }
 
   .hall .caption {
+    --top: 46svh;
     position: absolute;
-    inset: 46svh 0 0;
+    inset: 0;
     width: auto;
-    padding: 1.4rem var(--edge) max(3rem, env(safe-area-inset-bottom));
+    padding: 0 var(--edge) max(3rem, env(safe-area-inset-bottom));
     overflow-y: auto;
     overscroll-behavior: contain;
-    -webkit-mask-image: linear-gradient(transparent, #000 1.6rem);
-    mask-image: linear-gradient(transparent, #000 1.6rem);
+    scroll-padding-top: calc(var(--top) + 1.6rem);
+    touch-action: pan-y pinch-zoom;
+    -webkit-mask-image: linear-gradient(transparent var(--top), #000 calc(var(--top) + 1.6rem));
+    mask-image: linear-gradient(transparent var(--top), #000 calc(var(--top) + 1.6rem));
+  }
+
+  /* what has gone by is under this: out of sight, and out of reach of a finger */
+  .hall .over {
+    display: block;
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    height: var(--top);
+    margin: 0 calc(-1 * var(--edge)) 1.4rem;
+    /* a finger that rests on the picture marks no words */
+    -webkit-user-select: none;
+    user-select: none;
   }
 }
 
@@ -734,6 +868,12 @@ html[data-live] .scene:not([data-here]) .caption {
 @media (max-width: 18rem) {
   .bar {
     flex-wrap: wrap;
+  }
+
+  /* room for the nails beside a long word */
+  .plank {
+    padding-inline: 1.5rem;
+    font-size: 1.05rem;
   }
 }
 
@@ -757,7 +897,7 @@ html[data-live] .scene:not([data-here]) .caption {
 }
 
 /* low, wide windows: a phone on its side */
-@media (max-height: 32rem) and (min-aspect-ratio: 1/1) {
+@media (max-height: 32rem) and (orientation: landscape) {
   .hold,
   .about,
   .hall {
@@ -770,6 +910,11 @@ html[data-live] .scene:not([data-here]) .caption {
   .about .name,
   .hall .name {
     font-size: 2.6rem;
+  }
+
+  /* the name begins right under the bar */
+  .bar[data-ground]::before {
+    bottom: -0.35rem;
   }
 
   .keys {
@@ -795,9 +940,27 @@ html[data-live] .scene:not([data-here]) .caption {
   }
 }
 
+/* the browser's own colours, for whoever needs more contrast. The picture stays
+   as dark as it is, so what lies on it gets a plate, and so does the focus. */
 @media (forced-colors: active) {
   .plank {
     border: 2px solid ButtonText;
+  }
+
+  .lift,
+  .plank,
+  .bar .sound,
+  :is(.bar, .lift, .caption) a:focus-visible {
+    background: Canvas;
+  }
+
+  .bar .sound {
+    opacity: 1;
+  }
+
+  :is(.bar, .lift, .caption) :focus-visible {
+    outline-color: Highlight;
+    outline-offset: 0;
   }
 
   .lift a::before {

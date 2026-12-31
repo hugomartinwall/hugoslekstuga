@@ -1,4 +1,3 @@
-import Link from "next/link";
 import Bar from "@/components/house/Bar";
 import { MEMORY_HALL, OLD_ABOUT, OLD_HOME } from "@/lib/archive";
 import { isGameSlug, pathFor } from "@/lib/clusters";
@@ -16,15 +15,18 @@ export const generateMetadata = withSiteImage(
 const games = tools.filter((t) => isGameSlug(t.slug));
 const small = tools.filter((t) => !isGameSlug(t.slug));
 
+// The old things are another site with a layout of its own, so the way there is a
+// whole new page whatever one does. Plain links, then: Next's would ask for the page
+// twice, and after a load that was called off it does not ask for that page again.
 function Shelf({ list }: { list: typeof tools }) {
   return (
     <ul className="shelf">
       {list.map((t) => (
         <li key={t.slug}>
-          <Link href={pathFor(t.slug)} prefetch={false} data-wake={`exhibit:${t.slug}`} data-enter={`exhibit:${t.slug}`}>
+          <a href={pathFor(t.slug)} data-wake={`exhibit:${t.slug}`} data-enter={`exhibit:${t.slug}`}>
             <b>{t.title}</b>
             <small>{t.tagline}</small>
-          </Link>
+          </a>
         </li>
       ))}
     </ul>
@@ -39,6 +41,7 @@ export default function MemoryHall() {
       <main className="page">
         <section className="hall" data-stop="hall">
           <div className="caption" data-caption="left" data-follow>
+            <div className="over" data-through aria-hidden="true" />
             <h1 className="name">Memory hall</h1>
             <p>Everything from before the house was built. It all still works.</p>
             <h2>Games</h2>
@@ -48,16 +51,16 @@ export default function MemoryHall() {
             <h2>The old site</h2>
             <ul className="shelf">
               <li>
-                <Link href={OLD_HOME} prefetch={false}>
+                <a href={OLD_HOME}>
                   <b>The old playhouse</b>
                   <small>The front page, as it was.</small>
-                </Link>
+                </a>
               </li>
               <li>
-                <Link href={OLD_ABOUT} prefetch={false}>
+                <a href={OLD_ABOUT}>
                   <b>The old About page</b>
                   <small>With everything that was not there.</small>
-                </Link>
+                </a>
               </li>
             </ul>
           </div>

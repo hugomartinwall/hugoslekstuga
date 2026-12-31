@@ -237,7 +237,7 @@ function workshop(r: Room): void {
     const y = new Spring(0, 0.8, 0.8);
     const x = new Spring(0, 0.8, 0.8);
     r.each((c) => {
-      const looks = (c.wake.workshop ?? 0) > 0.8 && c.pointer;
+      const looks = !c.still && (c.wake.workshop ?? 0) > 0.8 && c.pointer;
       y.target = greeting > 0 ? 0.62 : looks && c.pointer ? clamp((c.pointer.x - rest.p.x) * 0.5, -0.7, 0.7) : c.still ? 0 : 0.12 * drift(c.t * 0.4, 0.9);
       x.target = greeting > 0 ? -0.05 : looks && c.pointer ? clamp(-(c.pointer.y - rest.p.y) * 0.4, -0.35, 0.35) : c.still ? 0 : 0.06 * Math.sin(c.t * 2.3) * smooth(-0.2, 0.5, Math.sin(c.t * 0.42));
       o.rotation.set(rest.r.x + x.step(c.dt), rest.r.y + y.step(c.dt), rest.r.z);
@@ -322,7 +322,7 @@ function workshop(r: Room): void {
     let flaps = 0;
     let beat = 0;
     r.each((c) => {
-      if (c.still) return;
+      if (c.still && flaps < 0.01) return;
       flaps *= Math.exp(-c.dt * 0.42);
       const k = clamp(flaps, 0, 1);
       beat += c.dt * (1.1 + 5.4 * k);
@@ -475,7 +475,6 @@ function train(r: Room): void {
       r.hooks.puff(stack, 0.07);
     };
     r.each((c) => {
-      if (c.still) return;
       const left = goal - angle;
       if (left > 1e-3) {
         const brake = 0.35;
@@ -492,7 +491,7 @@ function train(r: Room): void {
           v = 0;
           wait = 7;
         }
-      } else if (c.here.workshop > 0.4 && (wait -= c.dt) < 0) leave(3, 0.8, 0.4);
+      } else if (!c.still && c.here.workshop > 0.4 && (wait -= c.dt) < 0) leave(3, 0.8, 0.4);
       o.quaternion.setFromAxisAngle(UP, angle).multiply(rest.q);
       stack.copy(from).applyAxisAngle(UP, angle).add(rest.p);
     });
@@ -864,7 +863,7 @@ function land(r: Room): void {
     let keen = 0;
     let beat = 0;
     r.each((c) => {
-      if (c.still) return;
+      if (c.still && keen <= 0) return;
       keen = Math.max(0, keen - c.dt);
       beat += c.dt * (keen > 0 ? 17 : 7);
       const k = keen > 0 ? 1.4 : smooth(-0.3, 0.2, Math.sin(c.t * 0.5));
@@ -1242,7 +1241,7 @@ function surf(r: Room): void {
     let hurry = 0;
     let a = 0;
     r.each((c) => {
-      if (c.still) return;
+      if (c.still && hurry < 0.01) return;
       hurry *= Math.exp(-c.dt * 0.8);
       a += c.dt * (0.55 + 0.5 * Math.max(0, drift(c.t * 0.5, 0.33)) + 5 * hurry);
       o.rotation.y = rest.r.y - a;
@@ -1264,8 +1263,8 @@ function surf(r: Room): void {
       const start = a;
       const from = faces * RAD;
       r.each((c) => {
-        if (c.still) return;
-        if (c.pointer && fright < 0.3 && (c.here.surf ?? 0) > 0.6 && Math.hypot(c.pointer.x - o.position.x, c.pointer.y - o.position.y) < 0.24) fright = 1;
+        if (c.still && fright < 0.01) return;
+        if (!c.still && c.pointer && fright < 0.3 && (c.here.surf ?? 0) > 0.6 && Math.hypot(c.pointer.x - o.position.x, c.pointer.y - o.position.y) < 0.24) fright = 1;
         fright *= Math.exp(-c.dt * 0.9);
         a += c.dt * ((i < 2 ? 0.34 : 0.3) * (1 + 0.4 * Math.sin(c.t * 0.8 + i)) + 2.2 * fright);
         // a long, flat oval, nose first
@@ -1296,10 +1295,10 @@ function surf(r: Room): void {
   // gulls on a wire, over the crest: they turn with the wind the wave makes
   r.give("gulls", (o, rest) => {
     let a = 0;
-    let v = 0.2;
+    let v = 0;
     r.each((c) => {
-      if (c.still) return;
-      const wind = 0.12 + 0.16 * clamp(c.sea, 0, 1) + 0.1 * drift(c.t * 0.3, 0.9);
+      if (c.still && v < 0.001) return;
+      const wind = c.still ? 0 : 0.12 + 0.16 * clamp(c.sea, 0, 1) + 0.1 * drift(c.t * 0.3, 0.9);
       v += (wind - v) * (1 - Math.exp(-c.dt * 0.5));
       a += v * c.dt;
       o.rotation.set(rest.r.x + 0.02 * Math.sin(c.t * 1.2), rest.r.y - a, rest.r.z + 0.02 * Math.cos(c.t * 0.9));
@@ -1452,15 +1451,25 @@ export type Life = {
   step(c: LifeContext): void;
 };
 
-/** `hung` finds something that swings (toys.ts), `ring` sets it going. */
+/**
+ * `hung` finds something that swings (toys.ts). This is called again when more
+ * rooms have arrived: a room that was here already goes on with its life, so
+ * it is kept with its model. Nobody lands, and no lamp comes on, because the
+ * neighbours moved in.
+ */
 export function createLife(models: Map<string, LoadedModel>, hooks: Hooks, hung: (model: string, part: string) => { ax: number; push(x: number, z: number): void } | null): Life {
-  const mood: Mood = { cellarLamp: 1, cellarAux: 1 };
+  const down = models.get("cellar")?.root.userData;
+  const mood: Mood = down?.mood ?? { cellarLamp: 1, cellarAux: 1 };
+  if (down) down.mood = mood;
   const rooms: Room[] = [];
   const make = (model: string, name: string, fn: (r: Room) => void) => {
     const m = models.get(model);
     if (!m) return;
-    const r = new Room(name, m, hooks);
-    fn(r);
+    let r = m.root.userData.life as Room | undefined;
+    if (!r) {
+      r = m.root.userData.life = new Room(name, m, hooks);
+      fn(r);
+    }
     rooms.push(r);
   };
   make("workshop", "workshop", workshop);

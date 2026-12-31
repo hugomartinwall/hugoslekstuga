@@ -258,9 +258,10 @@ class Module:
 
     # ------------------------------------------------------ shapes
 
-    def box(self, size, at, mat, rot=(0, 0, 0), bevel=0.004, seg=1, tint=None, grain=None, skip="", vary=0.0):
+    def box(self, size, at, mat, rot=(0, 0, 0), bevel=0.004, seg=1, tint=None, grain=None, skip="", vary=0.0, sawn=None):
         """A block. skip: faces nobody sees, letters of l r b t k f
-        (left right bottom top bacK front). vary: random lightness per block."""
+        (left right bottom top bacK front). vary: random lightness per block.
+        sawn: the tint of the front, where a painted beam is sawn off."""
         w, h, d = size
         x, y, z = w / 2, h / 2, d / 2
         if grain is None:
@@ -292,6 +293,8 @@ class Module:
                     faces.append([vv.index for vv in q.verts])
                 verts = [vv.co.copy() for vv in bm.verts]
                 bm.free()
+                if sawn:
+                    tint = [sawn if q.z > z - bevel * 0.6 else tint for q in verts]
                 self.mesh(verts, faces, mat, tint=tint, grain=grain, smooth=seg > 1)
             else:
                 self.mesh(v, [q for k, q in f.items() if k not in skip], mat, tint=tint, grain=grain)

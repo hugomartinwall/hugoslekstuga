@@ -1,7 +1,6 @@
 import type { Viewport } from "next";
 import Stage from "@/components/house/Stage";
 import { SITE_HEAD, SITE_JSON_LD, withSiteImage } from "@/lib/site";
-import { fonts } from "./fonts";
 import "./house.css";
 
 /**
@@ -23,7 +22,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={fonts}>
+    <html lang="en">
       <body>
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(SITE_JSON_LD) }} />
         <Stage />

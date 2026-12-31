@@ -137,16 +137,77 @@ describe("the small things", () => {
       each(models, (o, n) => out.set(n, [...o.position.toArray(), ...o.quaternion.toArray(), ...o.scale.toArray()]));
       return out;
     };
-    // settle first: some of them lean as they please
     let t = 0;
-    for (let i = 0; i < 60 * 12; i++, t += DT) toys.step(context(t, "surf", { still: true, quiet: t }));
-    const before = pose();
-    for (let i = 0; i < 60 * 14; i++, t += DT) toys.step(context(t, "surf", { still: true, quiet: t }));
-    const after = pose();
-    // time does not stand still for anybody: the clock may go on
-    const moved = [...before].filter(([name, was]) => !/clock_/.test(name) && was.some((x, i) => Math.abs(after.get(name)![i] - x) > 2e-3));
-    expect(moved.map(([name]) => name)).toEqual([]);
+    for (const room of ROOMS) {
+      const things = [...models.get(room)!.parts.values()];
+      const watch = (seconds: number, pointing: boolean) => {
+        for (let i = 0; i < 60 * seconds; i++, t += DT) {
+          const pointer = pointing ? things[Math.floor(i / 8) % things.length].getWorldPosition(new THREE.Vector3()) : null;
+          toys.step(context(t, room, { still: true, quiet: t, pointer }));
+        }
+      };
+      // settle first: some of them lean as they please
+      watch(12, false);
+      const before = pose();
+      watch(14, true); // and somebody points at one after another
+      const after = pose();
+      // time does not stand still for anybody: the clock may go on
+      const moved = [...before].filter(([name, was]) => !/clock_/.test(name) && was.some((x, i) => Math.abs(after.get(name)![i] - x) > 2e-3));
+      expect(moved.map(([name]) => name), room).toEqual([]);
+    }
   }, 20_000);
+
+  it("still answer in a house that holds still", () => {
+    // two houses, and in one of them somebody presses something
+    const house = () => {
+      const models = build();
+      let seen = 0; // a glint is an answer, and so is the radio. (Steam is not: the train whistles, and has to go too.)
+      const toys = createToys(models, { knock() {}, puff() {}, glint: () => seen++, radio: () => seen++ });
+      return {
+        toys: toys.toys,
+        /** A tenth of a second later. */
+        later() {
+          for (let i = 0; i < 6; i++) toys.step(context(0, "surf", { still: true }));
+          const out: number[] = [seen, toys.mood.cellarLamp, toys.mood.cellarAux];
+          each(models, (o) => out.push(...o.position.toArray(), ...o.quaternion.toArray(), ...o.scale.toArray()));
+          return out;
+        },
+      };
+    };
+    const left = house();
+    left.later();
+    const poses = Array.from({ length: 8 }, () => left.later());
+    const mute = left.toys.filter((_, i) => {
+      const touched = house();
+      touched.later();
+      touched.toys[i].press(1);
+      return !poses.some((pose) => touched.later().some((x, k) => Math.abs(x - pose[k]) > 2e-3));
+    });
+    // these are only heard (the mouse in the wall has not come out)
+    expect(mute.map((t) => `${t.room}/${t.name}`).sort()).toEqual(["out/tide", "surf/clock", "workshop/fire", "workshop/mouse"]);
+  }, 20_000);
+
+  it("go on with what they are doing when more rooms arrive", () => {
+    const models = build();
+    const toys = createToys(models);
+    const press = (name: string) => toys.toys.find((x) => x.name === name)?.press(1);
+    let t = 20;
+    const run = (seconds: number, now = toys) => {
+      for (let i = 0; i < seconds / DT; i++, t += DT) now.step(context(t, "cellar"));
+    };
+    press("switch"); // off
+    press("jumper"); // and off he goes
+    run(1.4);
+    const dark = toys.mood.cellarAux;
+    const jumper = models.get("surf")!.parts.get("jumper")!;
+    const air = jumper.position.clone();
+    expect(dark).toBeLessThan(0.1);
+    const more = createToys(models);
+    run(DT, more);
+    expect(more.mood.cellarAux).toBeCloseTo(dark, 1);
+    expect(jumper.position.distanceTo(air)).toBeLessThan(0.2);
+    expect(more.toys.map((x) => x.name)).toEqual(toys.toys.map((x) => x.name));
+  });
 
   it("know what they are called when they are found in the ground", () => {
     const finds = Object.keys(MODELS.land?.anchors ?? {}).filter((a) => a.startsWith("find:")).map((a) => a.slice(5));

@@ -16,7 +16,7 @@ export const STOPS: Record<StopName, Stop> = {
     az: 0,
     el: 3.5,
     fov: 21,
-    turn: 62,
+    turn: 47,
     sharp: 4.5,
     soft: 0.045,
     tall: { box: [-4.3, 5.7, -4.4, 18.9], el: 2.5 },
@@ -44,7 +44,8 @@ export const STOPS: Record<StopName, Stop> = {
     tall: { box: [-1.6, 2.6, 0.18, 2.82] },
   },
   cellar: {
-    box: [-4.75, 4.75, -3.5, -0.4],
+    // (wider to the right than the room is: the keys of the lift are there)
+    box: [-4.75, 5.3, -3.5, -0.4],
     z: 0.4,
     az: 0,
     el: 2,
@@ -55,7 +56,7 @@ export const STOPS: Record<StopName, Stop> = {
     tall: { box: [-0.9, 4.0, -3.5, -0.4] },
   },
   attic: {
-    box: [-3.4, 5.9, 6.6, 11.2],
+    box: [-3.4, 6.8, 6.6, 11.2],
     z: 0.8,
     az: 12,
     el: 5,
@@ -108,6 +109,9 @@ export const INSIDES: Record<RoomName, { min: [number, number, number]; max: [nu
   attic: { min: [-2.7, 6.85, -2.2], max: [2.7, 10.1, 2.2], at: [0, 8.1, 0.6] },
   cellar: { min: [-4.6, -3.3, -2.6], max: [4.6, -0.5, 2.2], at: [0, -1.9, 0.6] },
 };
+
+/** What stands behind a column in the cellar, or behind the guest book, is seen (and flown to) a little from the right. Degrees. */
+export const ASIDE: Partial<Record<string, number>> = { focus: 7, lorem: 7, roll: 7, sudoku: 7, sjokort: 12 };
 
 /** The hollow of the wave: where the camera flies through. */
 export const TUBE = { x: 1.0, y: 4.32 } as const;

@@ -26,7 +26,7 @@ in vec2 position; in vec4 seed; in float kind;
 uniform mat4 viewMatrix, projectionMatrix; uniform float uTime, uPixel, uSurfOn, uSnowOn; uniform vec2 uWind;
 uniform vec3 uSmoke, uSteam, uFire, uSplash, uDrip; uniform vec3 uLampAt; uniform float uLampGain, uAuxGain;
 uniform vec3 uSkyLight, uKeyLight; uniform vec2 uLens;   // where the lens is sharp, how fast it blurs
-uniform vec4 uPuff, uGlint; uniform float uPuffSize;    // where, and when it began
+uniform vec4 uPuff, uGlint; uniform float uPuffSize, uNow;   // where, and when it began, by a clock that never stands still
 out vec2 vP; out vec4 vCol; out float vDist; out float vSolid; out vec2 vSeed; out float vShape;
 ${NOISE}
 float ease(float a, float b, float x){ float t = clamp((x - a) / (b - a), 0., 1.); return t * t * (3. - 2. * t); }
@@ -114,7 +114,7 @@ void main(){
     a = step(-3.1, p.y) * ease(0., .4, age); col = vec3(.8, .75, .6) * uAuxGain;
   } else if (k == 11) {
     // a small cloud, once: steam from the whistle, snow under the hare
-    float age = (t - uPuff.w) / mix(.7, 1.3, s.w);
+    float age = (uNow - uPuff.w) / mix(.7, 1.3, s.w);
     if (age > 0. && age < 1.) {
       float go = 1. - exp(-3.4 * age); vec3 d = normalize(vec3(s.x - .5, .25 + s.y * .6, s.z - .5));
       p = uPuff.xyz + d * go * uPuffSize * 1.5 + vec3(.02, .55, 0.) * age * uPuffSize * 2.;
@@ -123,7 +123,7 @@ void main(){
     } else a = 0.;
   } else if (k == 12) {
     // something in the ground has caught the light
-    float age = (t - uGlint.w) / .85;
+    float age = (uNow - uGlint.w) / .85;
     if (age > 0. && age < 1.) {
       float g = sin(age * 3.14159); p = uGlint.xyz; r = .17 * g; spin = .35 + age * .7; a = g; shape = 4.; solid = 0.;
       col = vec3(1., .88, .62) * 2.6;
@@ -229,6 +229,7 @@ export function createParticles(shared: SharedUniforms, look: Record<string, THR
     uDrip: v3(spots.drip),
     uPuff: { value: new THREE.Vector4(0, -50, 0, -100) },
     uPuffSize: { value: 0.1 },
+    uNow: { value: 0 },
     uGlint: { value: new THREE.Vector4(0, -50, 0, -100) },
     uLampAt: { value: new THREE.Vector3(2.45, 5.55, -0.75) },
     uLampGain: { value: 1 },

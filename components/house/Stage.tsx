@@ -2,13 +2,15 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { preload } from "react-dom";
 import { pathFor } from "@/lib/clusters";
 import type { HouseHandle, Thing } from "@/lib/house/engine/house";
 import type { Sound } from "@/lib/house/engine/sound";
-import type { Pads } from "@/lib/house/engine/camera";
+import type { Pads, Still } from "@/lib/house/engine/camera";
 import { listening } from "@/lib/house/listening";
 import { FIND_NAMES, ROOM_NAMES } from "@/lib/house/names";
 import type { RoomName, StopName } from "@/lib/house/places";
+import { TYPE } from "@/lib/house/type";
 import { findTool, tools } from "@/lib/tools";
 import { isGameSlug } from "@/lib/clusters";
 
@@ -27,6 +29,12 @@ import { isGameSlug } from "@/lib/clusters";
  *   data-go="surf"              this one only goes to that section
  *   data-follow                 a list that scrolls by itself (the memory hall
  *                               on a phone): the item being read leads the camera
+ *   data-through                an empty part of it, over the picture: a thumb
+ *                               there scrolls the list, and presses go to the house
+ *
+ * What it says in return is on <html>, for the stylesheet: data-live (the page
+ * is being read), data-over (there is something to press under the pointer),
+ * data-going (the camera is on its way in, and the words step aside).
  */
 
 const START: Record<string, StopName> = { "/": "house", "/about": "about", "/memory-hall": "hall" };
@@ -54,6 +62,15 @@ function heights(): { h: number; under: number } {
   return { h, under: stage ? Math.max(0, 1 - h / stage.offsetHeight) : 0 };
 }
 
+/** The still picture that is shown, and which part of it (house.css) is in the window. */
+function shown(stills: Record<string, Still>): (Still & { at: [number, number] }) | null {
+  const img = document.querySelector<HTMLImageElement>(".stage .poster");
+  const still = stills[img?.currentSrc.match(/([\w-]+)\.webp/)?.[1] ?? ""];
+  if (!img || !still) return null;
+  const [x, y] = getComputedStyle(img).objectPosition.split(" ").map((v) => parseFloat(v) / 100);
+  return { ...still, at: [x, y] };
+}
+
 /** Room for the words: which side of the window they cover, and how much. */
 function padsOf(section: HTMLElement): Pads {
   const box = section.querySelector<HTMLElement>("[data-caption]");
@@ -78,6 +95,8 @@ export default function Stage({ lost = false }: { lost?: boolean }) {
   const [cover, setCover] = useState<"" | "white" | "dark">("");
   const [built, setBuilt] = useState(1); // so many times
   const start = lost ? "attic" : START[path];
+  // the words are in the page's first picture (a game has letters of its own)
+  if (start) for (const font of TYPE) preload(font, { as: "font", type: "font/woff2", crossOrigin: "anonymous" });
 
   // the light we flew into stays until the next page is there
   useEffect(() => {
@@ -101,7 +120,9 @@ export default function Stage({ lost = false }: { lost?: boolean }) {
           rebuild={() => setBuilt((n) => n + 1)}
           leave={(thing, href) => {
             setCover(thing.kind === "room" ? "white" : "dark");
-            router.push(href);
+            // the old things are another site: the browser goes there itself (memory-hall/page.tsx says why)
+            if (thing.kind === "exhibit") window.location.assign(href);
+            else router.push(href);
           }}
           stayed={() => setCover("")}
           visit={(href) => router.push(href)}
@@ -177,7 +198,11 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
     // room, or another page, while the camera is still flying does not end up
     // where it was going.
     let going = "";
+    let arrive: (() => void) | null = null;
     let late = 0;
+    let halted = false;
+    /** The words step aside for as long as the camera is on its way in (house.css). */
+    const aside = (on: boolean) => document.documentElement.toggleAttribute("data-going", on);
     const enter = (thing: Thing, href: string) => {
       if (going === href) return;
       const flying = going !== "";
@@ -187,20 +212,27 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
         if (gone || going !== href) return;
         window.clearTimeout(late);
         going = "";
+        arrive = null;
+        // a page without the house has files of its own to fetch, and has the line to itself
+        if (!(href in START)) halted = !house || house.leave();
         go.current(thing, href);
-        // it was called off on the way (Esc, or no line): nobody is left in the dark
-        late = window.setTimeout(() => stay.current?.(), 12_000);
+        late = window.setTimeout(() => stay.current?.(), 12_000); // no line: nobody is left in the dark
       };
+      arrive = out;
       if (!house || flying) return out();
       late = window.setTimeout(out, 4000);
+      aside(true);
       house.enter(thing, out);
     };
     // Back out again, from wherever on the way we were.
     stay.current = () => {
       window.clearTimeout(late);
       going = "";
+      arrive = null;
+      aside(false);
       house?.home();
       back.current();
+      if (halted) anew.current(); // half a house is no house
     };
 
     // A phone takes the graphics card from a page that is out of sight, and
@@ -252,9 +284,13 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
     const goTo = (section: HTMLElement) => section.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
 
     (async () => {
-      const [{ createHouse }, { MODELS, STAMPS }] = await Promise.all([import("@/lib/house/engine/house"), import("@/lib/house/models")]);
-      if (gone || !canvas.current) return;
       try {
+        const [{ createHouse }, { MODELS, STAMPS }, { default: stills }] = await Promise.all([
+          import("@/lib/house/engine/house"),
+          import("@/lib/house/models"),
+          import("@/lib/house/stills.json"),
+        ]);
+        if (gone || halted || !canvas.current) return;
         house = createHouse(canvas.current, {
           base: "/house/",
           models: MODELS,
@@ -265,9 +301,12 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
           start: at.current,
           again: old.current,
           games: GAMES,
+          still: () => shown(stills),
           onProgress: (d) => setDone((was) => Math.max(was, d)),
           onReady: () => setPhase("here"),
+          onWait: (coming) => (coming ? setPhase("loading") : anew.current()),
           onLost: (taken) => {
+            arrive?.(); // whoever was on the way in goes in
             setPhase("still");
             if (taken) onTaken();
           },
@@ -285,8 +324,10 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
           onKnock: (what, pitch, force, side) => sound?.knock(what, pitch, force, side),
           onRadio: () => listening.set(!listening.get()),
         });
-      } catch {
-        setPhase("still"); // no WebGL here: the picture stays
+      } catch (e) {
+        // no WebGL here, or the engine never came: the picture stays
+        if (process.env.NODE_ENV !== "production") console.error(e);
+        if (!gone) setPhase("still");
         return;
       }
       handle.current = house;
@@ -297,14 +338,35 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
 
     // ------------------------------------------------ what the page says
     let queued = 0;
-    const onScroll = () => {
+    let noted = 0;
+    let led = false; // by the list
+    const onScroll = (e: Event) => {
+      const own = e.target;
+      if (own instanceof HTMLElement && own.matches("[data-follow]")) {
+        // a list that scrolls by itself: the browser forgets where it was, so the page's place in the history keeps it
+        window.clearTimeout(noted);
+        noted = window.setTimeout(() => history.replaceState({ ...history.state, list: own.scrollTop }, ""), 150);
+      }
       if (queued) return;
       queued = requestAnimationFrame(() => {
         queued = 0;
         sync(house, false);
         const list = document.querySelector<HTMLElement>("[data-follow]");
-        if (list && list.scrollHeight > list.clientHeight + 8) house?.wake(reading(list));
+        const leads = !!list && list.scrollHeight > list.clientHeight + 8;
+        if (leads) house?.wake(reading(list));
+        else if (led) house?.wake(null);
+        led = leads;
       });
+    };
+    // A phone that is turned has a page of another height. Whoever was at a room is still at that room.
+    const upright = () => window.innerWidth < window.innerHeight;
+    let was = upright();
+    const onResize = (e: Event) => {
+      if (was !== upright()) {
+        was = !was;
+        document.querySelector(".scene[data-here]:not(.scene-first)")?.scrollIntoView({ block: "center" });
+      }
+      onScroll(e);
     };
     const onMove = (e: PointerEvent) => {
       mouse.tx = e.clientX;
@@ -335,26 +397,36 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
     };
     const onClick = (e: MouseEvent) => {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return;
+      const a = target(e, "data-enter") as HTMLAnchorElement | null;
+      if (going && !a && target(e, "href")) stay.current?.(); // somewhere else after all
       const section = document.getElementById(target(e, "data-go")?.dataset.go ?? "");
       if (section) {
         e.preventDefault();
-        return goTo(section);
+        goTo(section);
+        // whoever walks with the keyboard, or listens, comes along: the next step is into that room
+        const name = section.querySelector<HTMLElement>("h1, h2");
+        if (name) name.tabIndex = -1;
+        return name?.focus({ preventScroll: true });
       }
-      const a = target(e, "data-enter") as HTMLAnchorElement | null;
       if (!a) return;
       const thing = parse(a.dataset.enter);
       if (!thing) return;
       e.preventDefault();
       enter(thing, a.getAttribute("href") ?? "/");
     };
+    // Esc: the browser stops where it is, and we come out of the light
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") stay.current?.();
+    };
     // the browser may keep this page and show it again on Back: come out
     const onShow = (e: PageTransitionEvent) => {
       if (e.persisted) stay.current?.();
     };
     window.addEventListener("scroll", onScroll, { passive: true, capture: true });
-    window.addEventListener("resize", onScroll);
+    window.addEventListener("resize", onResize);
     window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("click", onClick, true);
+    window.addEventListener("keydown", onKey);
     window.addEventListener("pageshow", onShow);
     window.addEventListener("blur", onBlur);
     document.addEventListener("pointerover", onOver);
@@ -366,12 +438,14 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
       stay.current = null;
       window.clearTimeout(late);
       window.clearTimeout(soon);
+      window.clearTimeout(noted);
       document.removeEventListener("visibilitychange", mend);
       cancelAnimationFrame(queued);
       window.removeEventListener("scroll", onScroll, { capture: true });
-      window.removeEventListener("resize", onScroll);
+      window.removeEventListener("resize", onResize);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("click", onClick, true);
+      window.removeEventListener("keydown", onKey);
       window.removeEventListener("pageshow", onShow);
       window.removeEventListener("blur", onBlur);
       document.removeEventListener("pointerover", onOver);
@@ -380,6 +454,7 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
       document.removeEventListener("focusout", onOut);
       document.documentElement.removeAttribute("data-over");
       document.documentElement.removeAttribute("data-live");
+      aside(false);
       deaf();
       sound?.destroy();
       house?.destroy();
@@ -391,6 +466,8 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
   useEffect(() => {
     stay.current?.();
     handle.current?.wake(null); // the link that was pointed at is gone
+    const list = document.querySelector<HTMLElement>("[data-follow]");
+    if (list && history.state?.list) list.scrollTop = history.state.list;
     const id = requestAnimationFrame(() => sync(handle.current, true));
     return () => cancelAnimationFrame(id);
   }, [start]);
@@ -401,8 +478,11 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
   return (
     <div className="stage" data-phase={phase} aria-hidden="true">
       <picture>
+        {/* a photograph for every common shape of window: the house takes over from it in the same place */}
         <source media="(max-aspect-ratio: 1/1)" srcSet={`${poster}-tall.webp`} />
-        <img className="poster" src={`${poster}-wide.webp`} alt="" fetchPriority="high" />
+        <source media="(max-aspect-ratio: 17/10)" srcSet={`${poster}-wide.webp`} />
+        <source media="(max-aspect-ratio: 193/100)" srcSet={`${poster}-wider.webp`} />
+        <img className="poster" src={`${poster}-widest.webp`} alt="" fetchPriority="high" />
       </picture>
       <canvas ref={canvas} />
       <div className="low" />
@@ -426,10 +506,11 @@ function nameOf(thing: Thing): [string, string] | null {
   return (thing.kind === "find" ? FIND_NAMES : ROOM_NAMES)[thing.name] ?? null;
 }
 
-/** The item of a list that is being read: a third of the way down. */
+/** The item of a list that is being read: a third of the way down what one sees of it. */
 function reading(list: HTMLElement): Thing | null {
   const box = list.getBoundingClientRect();
-  const line = box.top + box.height * 0.34;
+  const over = list.querySelector<HTMLElement>("[data-through]")?.offsetHeight ?? 0;
+  const line = box.top + over + (box.height - over) * 0.34;
   let best: HTMLElement | null = null;
   let bestD = Infinity;
   for (const a of list.querySelectorAll<HTMLElement>("[data-wake]")) {
@@ -449,6 +530,7 @@ function sync(house: HouseHandle | null, flying: boolean): void {
   if (!sections.length) return;
   document.documentElement.toggleAttribute("data-live", true);
   const { h } = heights();
+  if (!h || !window.innerWidth) return; // folded away: there is nothing to look at, and nothing to divide by
   const line = window.scrollY + h / 2;
   const mids = sections.map((s) => {
     const r = s.getBoundingClientRect();

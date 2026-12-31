@@ -13,9 +13,9 @@
  */
 
 import { execSync } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 
@@ -34,29 +34,49 @@ function playwright() {
   throw new Error("Playwright is not installed: npx playwright install chromium");
 }
 
+/** The shapes most windows have: a tablet on its side, a MacBook, and a laptop
+ *  with a lower screen. Stage.tsx picks the nearest, and the engine is told how
+ *  it was taken (lib/house/stills.json), so that it can begin where it ends. */
 const WIDE = [1600, 1000];
+const WIDER = [1512, 840];
+const WIDEST = [1536, 742];
 /** A phone: the picture is as high as the window is when the browser's bars have
  *  slid away, and the words stand where it ends while they are in view. */
 const TALL = [393, 745];
 const LOW = 659;
+/** On the front page the house is asleep at first. On a page further in it is lit,
+ *  but only the room the page is in has come: the others are behind their doors. */
 const asleep = { lit: 0.16, open: 0, rise: 0 };
+const lit = { lit: 1, open: 0, rise: 0 };
 const awake = { lit: 1, open: 1, rise: 1 };
+/** The house turns a little to and fro by itself. At this second it is where it
+ *  is when somebody first sees it (`yaw.target` in the engine). */
+const MIDDLE = Math.PI / 0.17;
 
-/** name, page, window, how the house is, the size and format it is kept in */
+const SHAPES = [
+  { name: "wide", window: WIDE, size: [1600, 1000] },
+  { name: "wider", window: WIDER, size: [1800, 1000] },
+  { name: "widest", window: WIDEST, size: [1904, 920] },
+  { name: "tall", window: TALL, size: [860, 1630] },
+];
+/** what each still picture is of, and how the house is in it */
+const STILLS = [
+  { name: "house", page: "/", state: asleep },
+  { name: "open", page: "/", state: awake },
+  { name: "about", page: "/about", state: { ...lit, room: "workshop" } },
+  { name: "hall", page: "/memory-hall", state: lit },
+  { name: "attic", page: "/nowhere", state: lit },
+];
+/** file, page, window, how the house is, the size and format it is kept in */
 const PICTURES = [
-  { file: "public/house/poster/house-wide.webp", page: "/", window: WIDE, state: asleep, size: [1600, 1000] },
-  { file: "public/house/poster/house-tall.webp", page: "/", window: TALL, state: asleep, size: [860, 1630] },
-  { file: "public/house/poster/open-wide.webp", page: "/", window: WIDE, state: awake, size: [1600, 1000] },
-  { file: "public/house/poster/open-tall.webp", page: "/", window: TALL, state: awake, size: [860, 1630] },
-  { file: "public/house/poster/about-wide.webp", page: "/about", window: WIDE, state: awake, size: [1600, 1000] },
-  { file: "public/house/poster/about-tall.webp", page: "/about", window: TALL, state: awake, size: [860, 1630] },
-  { file: "public/house/poster/hall-wide.webp", page: "/memory-hall", window: WIDE, state: awake, size: [1600, 1000] },
-  { file: "public/house/poster/hall-tall.webp", page: "/memory-hall", window: TALL, state: awake, size: [860, 1630] },
-  { file: "public/house/poster/attic-wide.webp", page: "/nowhere", window: WIDE, state: awake, size: [1600, 1000] },
-  { file: "public/house/poster/attic-tall.webp", page: "/nowhere", window: TALL, state: awake, size: [860, 1630] },
+  ...STILLS.flatMap((s) => SHAPES.map((k) => ({ file: `public/house/poster/${s.name}-${k.name}.webp`, page: s.page, window: k.window, state: s.state, size: k.size }))),
   { file: "app/opengraph-image.jpg", page: "/", window: [1200, 630], state: awake, size: [1200, 630] },
   { file: "app/apple-icon.png", page: "/", window: [512, 512], state: awake, size: [180, 180], look: "surf" },
 ];
+
+/** How each of them was taken: the stop, the window's shape, and the room for the words. */
+const notes = resolve(root, "lib/house/stills.json");
+const taken = await readFile(notes, "utf8").then(JSON.parse, () => ({}));
 
 const browser = await playwright().chromium.launch({
   args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
@@ -79,25 +99,35 @@ for (const p of PICTURES) {
   await page.waitForFunction(() => window.__house, null, { timeout: 60_000, polling: 200 });
   await page.evaluate(() => window.__house.dev.hold()); // the clock stands still while the rooms arrive: drawing them takes seconds here
   await page.waitForFunction(() => window.__house.dev.stats().all, null, { timeout: 170_000, polling: 500 });
-  const png = await page.evaluate(
-    ({ state, look }) => {
+  const { png, asked } = await page.evaluate(
+    ({ state, look, middle }) => {
       const { dev, view } = window.__house;
+      const pose = () => {
+        dev.set(state);
+        if (state.room) dev.opened[state.room].set(1);
+      };
       if (look) view(look, look, 0, { l: 0, r: 0, t: 0, b: 0 }, { l: 0, r: 0, t: 0, b: 0 }, true);
-      dev.at(21);
-      dev.set(state);
-      dev.settle(look ? 9 : 4);
-      dev.set(state);
+      const wait = look ? 9 : 4;
+      dev.at(middle - wait);
+      pose();
+      dev.settle(wait);
+      pose();
       dev.settle(0.05);
       dev.draw();
-      return document.querySelector(".stage canvas").toDataURL("image/png");
+      return { png: document.querySelector(".stage canvas").toDataURL("image/png"), asked: dev.asked() };
     },
-    { state: p.state, look: p.look },
+    { state: p.state, look: p.look, middle: MIDDLE },
   );
   const out = resolve(root, p.file);
   await mkdir(dirname(out), { recursive: true });
   const img = sharp(Buffer.from(png.split(",")[1], "base64")).resize(p.size[0], p.size[1], { fit: "cover", kernel: "lanczos3" });
   const data = await (p.file.endsWith(".webp") ? img.webp({ quality: 82, effort: 6 }) : p.file.endsWith(".jpg") ? img.jpeg({ quality: 88, mozjpeg: true }) : img.png({ compressionLevel: 9 })).toBuffer();
   await writeFile(out, data);
+  if (p.file.endsWith(".webp")) {
+    taken[basename(p.file, ".webp")] = JSON.parse(JSON.stringify(asked, (_, v) => (typeof v === "number" ? Number(v.toFixed(5)) : v)));
+    const lines = STILLS.flatMap((s) => SHAPES.map((k) => `${s.name}-${k.name}`)).filter((n) => taken[n]).map((n) => `  "${n}": ${JSON.stringify(taken[n])}`);
+    await writeFile(notes, `{\n${lines.join(",\n")}\n}\n`);
+  }
   console.log(`${p.file}  ${(data.length / 1024).toFixed(0)} KB  ${((Date.now() - started) / 1000).toFixed(0)} s`);
   await page.close();
 }

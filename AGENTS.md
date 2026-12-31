@@ -76,14 +76,15 @@ and phosphor, exists in one place: down in the cellar, on the old machines.
 | `lib/house/rooms.ts` | the registry: what is in the house. The front page makes a scene of every entry, the sitemap lists it. `ready: false` until its page is there |
 | `lib/house/places.ts` | where each room is and how the camera looks at it (stops, openings) |
 | `components/house/Stage.tsx` | the house behind the pages. It lives in the layout, so changing page is a camera move. It reads the page's attributes, never the other way round |
-| `app/(house)/*` | the pages: plain HTML with `data-stop`, `data-caption`, `data-wake`, `data-enter`, `data-go`, `data-follow` (explained at the top of `Stage.tsx`) |
+| `app/(house)/*` | the pages: plain HTML with `data-stop`, `data-caption`, `data-wake`, `data-enter`, `data-go`, `data-follow`, `data-through` (explained at the top of `Stage.tsx`) |
 | `lib/house/engine/house.ts` | `createHouse(canvas, options)`: loads, lights, moves, draws, and `destroy()`s |
 | `lib/house/engine/life.ts`, `toys.ts` | the small things: what each does by itself, and what it answers when it is pressed. `toys.ts` has what hangs, and finds what is under the pointer |
 | `lib/house/names.ts` | what the small tag at the pointer says |
 | `lib/house/engine/wave*.ts` | the wave. Its shape is a table made in `wave-shape.ts`, read by the shader and by whoever rides it |
 | `lib/house/engine/sound.ts`, `tune.ts` | the sound, made in the browser. Off until somebody presses the key, and never remembered |
 | `scripts/house/` | the workshop: `kit.py`, one module for each part of the house, the bake, the index and the photographer |
-| `public/house/` | what the workshop delivers: models, light maps, surfaces, posters. Written by scripts, never by hand |
+| `public/house/` | what the workshop delivers: models, light maps, surfaces, posters. Made by scripts, never touched up by hand. Do not empty it: nothing here makes the two fonts in `type/` again, nor `leaves_*` and `cellar_atlas` in `tex/` |
+| `lib/house/stills.json` | how each still picture was taken, so that the real one can begin where it ends. Written by `poster.mjs` |
 
 ## Rules
 
@@ -92,9 +93,10 @@ and phosphor, exists in one place: down in the cellar, on the old machines.
    page, and nothing is missing but the show. (A phone takes the graphics card
    from a page that is out of sight: the house is built again when the page is
    looked at, `mend` in `Stage.tsx`.)
-2. **The words stay plain.** Two fonts (`app/(house)/fonts.ts`): Gasoek One for
-   names, Familjen Grotesk for everything that is said. Short sentences. Hugo
-   does this for fun, and the About page says that and stops.
+2. **The words stay plain.** Two fonts, small files of our own
+   (`lib/house/type.ts`): Gasoek One for names, Familjen Grotesk for everything that
+   is said. Short sentences. Hugo does this for fun, and the About page says that
+   and stops.
 3. **The picture keeps clear of the words.** Mark them with `data-caption` and the
    camera shifts its lens; never lay a panel over the house.
 4. **It has to run on a phone.** `light` is the phone's version: half-size light

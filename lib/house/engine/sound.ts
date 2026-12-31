@@ -492,7 +492,12 @@ type Room = { gain: GainNode; wall: BiquadFilterNode; pan: StereoPannerNode; lou
  */
 export async function buildMix(ctx: Ctx, to: AudioNode) {
   const rate = ctx.sampleRate;
-  const [wind, sea, fire, radio, cellar] = await Promise.all([makeWind(rate), makeSea(rate), makeFire(rate), makeRadio(), makeCellar(rate)]);
+  // one after the other: each keeps a processor busy, and the house is being drawn meanwhile
+  const wind = await makeWind(rate);
+  const sea = await makeSea(rate);
+  const fire = await makeFire(rate);
+  const radio = await makeRadio();
+  const cellar = await makeCellar(rate);
   const loops: AudioBufferSourceNode[] = [];
   const play = (buf: AudioBuffer, at = 0): AudioBufferSourceNode => {
     const s = ctx.createBufferSource();

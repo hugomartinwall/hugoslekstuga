@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import Keycap from "@/components/ui/Keycap";
 import { MEMORY_HALL } from "@/lib/archive";
 import { resolveGameFonts } from "@/lib/greyrot/fonts";
 import { leaveGame } from "@/lib/leave-game";
@@ -24,6 +25,8 @@ export default function Client() {
   const router = useRouter();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const uiRef = useRef<HTMLDivElement>(null);
+  /** There is no game to show: no graphics card, or its files never came. */
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -49,18 +52,24 @@ export default function Client() {
     let handle: { destroy(): void } | null = null;
     const destroy = () => handle?.destroy();
 
-    void import("@/lib/greyrot/main").then(({ createGreyrot }) =>
-      createGreyrot(canvas, uiRoot, {
-        onExit: () => {
-          leaveGame(destroy);
-          router.push(MEMORY_HALL);
-        },
-        fonts: resolveGameFonts(),
-      }).then((h) => {
+    import("@/lib/greyrot/main")
+      .then(({ createGreyrot }) =>
+        createGreyrot(canvas, uiRoot, {
+          onExit: () => {
+            leaveGame(destroy);
+            router.push(MEMORY_HALL);
+          },
+          fonts: resolveGameFonts(),
+        }),
+      )
+      .then((h) => {
         if (cancelled) h.destroy();
         else handle = h;
-      }),
-    );
+      })
+      .catch((error: unknown) => {
+        console.error(error);
+        if (!cancelled) setFailed(true);
+      });
 
     return () => {
       cancelled = true;
@@ -118,6 +127,12 @@ export default function Client() {
           paddingLeft: "env(safe-area-inset-left, 0px)",
         }}
       />
+      {failed && (
+        <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-5 p-6 text-center">
+          <p className="font-display text-4xl leading-none">Unable to start</p>
+          <Keycap href={MEMORY_HALL}>BACK TO THE MEMORY HALL</Keycap>
+        </div>
+      )}
     </div>
   );
 }

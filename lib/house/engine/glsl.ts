@@ -16,12 +16,25 @@ float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f)
 float fbm(vec2 p){ float a = .5, s = 0.; for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = p * 2.03 + 17.; a *= .5; } return s; }
 `;
 
+/**
+ * What the world ends in, to the sides and behind: mist. Where the ground is
+ * cut (z = 2.2) it grows dark on the way down, as the ground does, so that
+ * the evening does not begin once more under the house.
+ */
+export const MIST = /* glsl */ `
+uniform vec3 uFog;
+vec3 mist(vec3 dir, vec3 eye){
+  float cut = eye.y + dir.y * (eye.z - 2.2) / max(-dir.z, .05);
+  return uFog * mix(.28, 1., smoothstep(-5.5, -1.5, cut));
+}
+`;
+
 /** What the time of day and the rooms' lamps are doing. */
 export const LIGHTS = /* glsl */ `
 uniform vec3 uSkyLight;   // open sky, from everywhere
 uniform vec3 uKeyLight;   // the moon
 uniform vec3 uKeyDir;     // toward it
-uniform vec3 uFog;
+${MIST}
 uniform vec3 uFogWarm;
 uniform float uTime;
 vec3 fogged(vec3 col, vec3 world, vec3 eye){
@@ -33,7 +46,7 @@ vec3 fogged(vec3 col, vec3 world, vec3 eye){
   // the sun went down behind the hills, a little to the right
   float warm = smoothstep(.34, 0., abs(dir.x - .10)) * exp(-max(world.y, 0.) * .16);
   col = mix(col, mix(uFog, uFogWarm, warm * .5), back);
-  return mix(col, uFog, side);
+  return mix(col, mist(dir, eye), side);
 }
 `;
 

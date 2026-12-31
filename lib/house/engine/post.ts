@@ -118,7 +118,11 @@ void main(){
   c = mix(c, texture(uBloom, vUv).rgb, uBloomMix);
   vec2 q = vUv * 2. - 1.; q.x *= mix(1., uRes.x / uRes.y, .35);
   c *= mix(1., .52, smoothstep(.55, 1.85, length(q)));
-  c = mix(c, uWhiteColor, uWhite * uWhite * uWhite) * (1. - uDark);
+  // the light at the end of the tube comes from its middle, and the dark from the edges
+  vec2 far = vUv * 2. - 1.; far.x *= uRes.x / uRes.y;
+  float out1 = length(far) / length(vec2(uRes.x / uRes.y, 1.));
+  float white = clamp(uWhite * 2.2 - out1 * 1.2, 0., 1.);
+  c = mix(c, uWhiteColor, white * white * white) * (1. - clamp(uDark * 1.8 - (1. - out1) * .8, 0., 1.));
   c = agx(c * uExposure);
   c = mix(12.92 * c, 1.055 * pow(max(c, 1e-5), vec3(1. / 2.4)) - .055, step(.0031308, c));
   float g = hash(gl_FragCoord.xy + fract(uTime * 7.) * 311.) + hash(gl_FragCoord.yx + fract(uTime * 5.) * 173.) - 1.;
@@ -131,8 +135,10 @@ in vec2 vUv; layout(location = 0) out vec4 outColor;
 uniform sampler2D uColor; uniform vec2 uTexel;
 void main(){
   vec4 m = texture(uColor, vUv);
-  float nw = texture(uColor, vUv + vec2(-1, -1) * uTexel).a, ne = texture(uColor, vUv + vec2(1, -1) * uTexel).a;
-  float sw = texture(uColor, vUv + vec2(-1, 1) * uTexel).a, se = texture(uColor, vUv + vec2(1, 1) * uTexel).a;
+  // (at the dot's own corners: a whole dot out, a lone snowflake becomes a cross)
+  vec2 h = uTexel * .5;
+  float nw = texture(uColor, vUv - h).a, ne = texture(uColor, vUv + vec2(h.x, -h.y)).a;
+  float sw = texture(uColor, vUv + vec2(-h.x, h.y)).a, se = texture(uColor, vUv + h).a;
   float lo = min(m.a, min(min(nw, ne), min(sw, se))), hi = max(m.a, max(max(nw, ne), max(sw, se)));
   if (hi - lo < max(.035, hi * .10)) { outColor = vec4(m.rgb, 1.); return; }
   vec2 d = vec2(-((nw + ne) - (sw + se)), (nw + sw) - (ne + se));

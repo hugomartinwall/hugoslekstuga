@@ -172,6 +172,10 @@ void main(){
   vec3 body = through + scatter * milk + glow * (1. - exp(-T * 3.4)) * mix(.35, 1., high);
 
   // what it mirrors
+  // (a ripple that leans away from the eye is hidden behind the one before it.
+  // Left in, every one of them would be a bright dot of wallpaper)
+  float edgeOn = dot(Nd, V);
+  if (edgeOn < .22) Nd = normalize(Nd + V * (.22 - edgeOn));
   float NV = clamp(dot(Nd, V), 0., 1.);
   float F = .02 + .98 * pow(1. - NV, 5.);
   vec3 R = reflect(-V, Nd);
@@ -190,7 +194,7 @@ void main(){
   float amount = 0.;
   amount += exp(-abs(arc) * 4.2) * 1.15;                                   // the lip's edge
   amount += (1. - inside) * ease(-1.35, -.1, arc) * .50;                   // the outside of the lip
-  float hit = exp(-pow((vWorld.x - 2.28) / .42, 2.)) * (1. - high) * ease(2.6, 3.1, st);
+  float from = (vWorld.x - 2.28) / .42, hit = exp(-from * from) * (1. - high) * ease(2.6, 3.1, st);
   amount += hit * 1.25;                                                     // where it lands
   amount += (1. - high) * .16 + back * .55 * high + back * (1. - high) * .5;
   amount += inside * high * ease(.52, .78, streak) * .60;                  // lines drawn up the face

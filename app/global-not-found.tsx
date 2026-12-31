@@ -3,7 +3,6 @@ import Bar from "@/components/house/Bar";
 import Stage from "@/components/house/Stage";
 import { MEMORY_HALL } from "@/lib/archive";
 import { SITE_HEAD, SITE_NAME } from "@/lib/site";
-import { fonts } from "./(house)/fonts";
 import "./(house)/house.css";
 
 /**
@@ -22,7 +21,7 @@ export const viewport: Viewport = { themeColor: "#0b1226", colorScheme: "dark", 
 
 export default function GlobalNotFound() {
   return (
-    <html lang="en" className={fonts}>
+    <html lang="en">
       <body>
         <Stage lost />
         <Bar at="lost" />

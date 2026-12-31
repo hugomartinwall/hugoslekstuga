@@ -9,7 +9,7 @@
 
 import * as THREE from "three";
 import { bakedMaterial, blackCubeTexture, roomUniforms, type RoomUniforms, type SharedUniforms } from "./baked";
-import { between, dwell, eye, frame, NO_PADS, POSE_KEYS, resist, type Pads, type Pose } from "./camera";
+import { between, cut, dwell, eye, frame, NO_PADS, POSE_KEYS, resist, type Pads, type Pose, type Still } from "./camera";
 import { createSpill, glassMaterial, glowMaterial, iceMaterial, lookUniforms, screenMaterial } from "./clear";
 import { createLoader, type LoadedModel, type ModelInfo } from "./assets";
 import { createGovernor } from "./govern";
@@ -22,7 +22,7 @@ import { createSky } from "./sky";
 import type { Ears, Knock } from "./sound";
 import { createToys, type Hooks, type Toy, type Toys } from "./toys";
 import { createWave, type Wave } from "./wave";
-import { INSIDES, OPENINGS, SPOUT, STOPS, TUBE, type RoomName, type StopName } from "../places";
+import { ASIDE, INSIDES, OPENINGS, SPOUT, STOPS, TUBE, type RoomName, type StopName } from "../places";
 
 export type Thing =
   | { kind: "room"; name: RoomName }
@@ -49,9 +49,15 @@ export type HouseOptions = {
   /** It was here a moment ago: the lamps are lit, and nobody has to arrive. */
   again?: boolean;
   games: readonly string[];
+  /** The still picture that is shown now, and where the window cuts it. */
+  still?: () => (Still & { at: [number, number] }) | null;
   onProgress?: (done: number) => void;
   /** The first real picture is on the canvas. */
   onReady?: () => void;
+  /** Somebody went on to a page whose rooms have not come yet: the still
+   *  picture has them. `onReady` again when they are here. Not `coming`: one
+   *  of them never came, and only another house will ask for it again. */
+  onWait?: (coming: boolean) => void;
   /** There will be no picture, or no more of them. `taken`: the browser took
    *  the graphics card away, and another house may well get it back. */
   onLost?: (taken: boolean) => void;
@@ -65,6 +71,8 @@ export type HouseOptions = {
 };
 
 const RAD = Math.PI / 180;
+/** How much quicker a flight begins than it ends (a logarithm). */
+const HASTE = 2.1;
 /** How much closer the camera comes to an exhibit the list is at (a logarithm). */
 const STEP_UP = Math.log(0.66);
 /** How far up the name goes, metres. */
@@ -187,10 +195,10 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   const hooks: Hooks = {
     knock,
     puff(at, size) {
-      particles?.puff(at, size, time);
+      particles?.puff(at, size, ran);
     },
     glint(at) {
-      particles?.glint(at, time);
+      particles?.glint(at, ran);
     },
     radio: () => opts.onRadio?.(),
   };
@@ -327,17 +335,17 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
    * above it in a tall one.
    */
   let homePads: Pads = NO_PADS;
-  let nameAt = 0;
+  const hung = { s: 1, x: 0, y: 0, z: 0 };
+  // in the still picture it hung where there was sky in that one: it goes from there
+  const hungThere = { ...hung };
+  const slide = new Spring(0, 0.34, 1);
   // and is hoisted out of the picture when the page goes on to a room
   const hoist = new Spring(opts.start === "house" ? 0 : 1, 0.5, 0.86);
-  function hangName(): void {
-    const m = models.get("letters");
-    const a = m?.info.anchors.block;
-    if (!m || !a) return;
+  function findSky(aspect: number, high: number, pads: Pads, out: typeof hung): void {
+    const a = models.get("letters")?.info.anchors.block;
+    if (!a) return;
     const [w, h] = a.size as number[];
-    const aspect = width / height;
-    if (want.a === "house") homePads = want.pa;
-    const p = frame(STOPS.house, aspect, homePads);
+    const p = frame(STOPS.house, aspect, pads);
     const tall = aspect < 1;
     // beside the house it hangs in front of the trees, so a little nearer than the middle of the picture
     const z = tall ? 1.2 : 2.7;
@@ -345,16 +353,22 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     const W = H * aspect;
     const left = p.x - (p.sx * W) / 2 - W / 2;
     const topY = p.y + Math.tan(p.el * RAD) * (z - p.z) - (p.sy * H) / 2 + H / 2;
-    const head = topY - H * (tall ? Math.max(0.075, 62 / height) : 0.08); // under the row of links, which is as high in a low window
+    const head = topY - H * (tall ? Math.max(0.075, 62 / high) : 0.08); // under the row of links, which is as high in a low window
     // in a tall window it hangs over the house, and stops short of the ridge
     const s = tall ? Math.min((W * 0.8) / w, Math.max(head - RIDGE, 2) / h) : Math.min((W * 0.322) / w, (H * 0.335) / h);
     const x = tall ? left + W / 2 : left + W * 0.06 + (w * s) / 2;
     const y = head - (h * s) / 2;
-    m.root.scale.setScalar(s);
-    nameAt = y - a.at[1] * s;
-    m.root.position.set(x - a.at[0] * s, nameAt + hoist.x * NAME_UP, z);
-    m.root.updateMatrixWorld(true);
-    bounds.set("letters", new THREE.Box3(new THREE.Vector3(x - w * s, y - h * s, -3), new THREE.Vector3(x + w * s, y + 14, 5)));
+    Object.assign(out, { s, x: x - a.at[0] * s, y: y - a.at[1] * s, z });
+  }
+  function hangName(): void {
+    const a = models.get("letters")?.info.anchors.block;
+    if (!a) return;
+    if (want.a === "house") homePads = want.pa;
+    findSky(width / height, height, homePads, hung);
+    const [w, h] = (a.size as number[]).map((v) => v * hung.s);
+    const x = hung.x + a.at[0] * hung.s;
+    const y = hung.y + a.at[1] * hung.s;
+    bounds.set("letters", new THREE.Box3(new THREE.Vector3(x - w, y - h, -3), new THREE.Vector3(x + w, y + 14, 5)));
   }
 
   // --------------------------------------------------- what rooms mirror
@@ -393,13 +407,15 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     wave?.uniforms.uThickRes.value.set(post.thick.width, post.thick.height);
   }
   const top = light ? 1.5 : 1.75;
+  let screen = 0; // how fine the dots are on the one the window is on
   function resize(): void {
     const w = Math.max(1, canvas.clientWidth);
     const h = Math.max(1, canvas.clientHeight);
     width = w;
     height = h;
+    screen = window.devicePixelRatio;
     // enough dots to look sharp, never more than the machine can fill
-    const dpr = Math.min(window.devicePixelRatio || 1, top);
+    const dpr = Math.min(screen || 1, top);
     const most = light ? 1.5e6 : 3.4e6;
     const fit = Math.min(1, Math.sqrt(most / (w * h * dpr * dpr)));
     const k = dpr * fit * governor.scale;
@@ -471,28 +487,33 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   /** Metres per CSS pixel, where the camera is focused. */
   const grain = () => (2 * Math.exp(now.far.x) * Math.tan((camera.fov * RAD) / 2)) / height;
   let toy: Toy | null = null;
-  function find(): Thing | null {
+  /** The nearest of the old things that the ray goes through. */
+  function exhibit(): string | null {
     const p = new THREE.Vector3();
-    // from outside, the ground is only seen where it is cut: not through the house
-    toy = toys.find(ray, grain(), pointer.touch, open);
+    let best: string | null = null;
+    let bestD = Infinity;
+    for (const b of boxes) {
+      const at = ray.intersectBox(b.box, p);
+      if (!at) continue;
+      const d = at.distanceTo(ray.origin);
+      if (d < bestD) {
+        bestD = d;
+        best = b.slug;
+      }
+    }
+    return best;
+  }
+  function find(): Thing | null {
+    const machine = inCellar() ? exhibit() : null;
+    // A finger finds a small thing from a little way off, but not from on top
+    // of a machine: on a phone the switch beside it is as wide as the machine.
+    toy = toys.find(ray, machine ? 0 : grain(), pointer.touch, open);
     if (toy?.find) return { kind: "find", name: toy.find };
     if (toy) return { kind: "toy", name: toy.name, room: toy.room };
-    if (inCellar()) {
-      let best: string | null = null;
-      let bestD = Infinity;
-      for (const b of boxes) {
-        const at = ray.intersectBox(b.box, p);
-        if (!at) continue;
-        const d = at.distanceTo(ray.origin);
-        if (d < bestD) {
-          bestD = d;
-          best = b.slug;
-        }
-      }
-      if (best) return { kind: "exhibit", name: best };
-    }
+    if (machine) return { kind: "exhibit", name: machine };
+    // from outside, the ground is only seen where it is cut: not through the house
     if (Math.abs(now.az.x + yaw.x) > 68) return null;
-    const at = onPlane(2.2, p);
+    const at = onPlane(2.2, new THREE.Vector3());
     if (!at) return null;
     for (const o of OPENINGS) {
       const [x0, x1, y0, y1] = o.box;
@@ -502,7 +523,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   }
   const same = (a: Thing | null, b: Thing | null) => a === b || (!!a && !!b && a.kind === b.kind && a.name === b.name);
   function point(): void {
-    const next = pointer.on && !pointer.down ? find() : pointer.down ? pointed : null;
+    const next = !ready || flight ? null : pointer.on && !pointer.down ? find() : pointer.down ? pointed : null;
     if (!same(next, pointed)) {
       pointed = next;
       opts.onPoint?.(next);
@@ -511,7 +532,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   /** Is this press for the house, or for something lying on top of it? */
   const mine = (e: Event) => !(e.target as Element | null)?.closest?.("a,button,input,textarea,select,dialog,[data-solid]");
   /** The words are read and marked: a press on them is not one on the room behind the letters. */
-  const onWords = (e: Event) => !!(e.target as Element | null)?.closest?.("[data-caption]");
+  const onWords = (e: Event) => !!(e.target as Element | null)?.closest?.("[data-caption], [data-through]")?.matches("[data-caption]");
 
   function onMove(e: PointerEvent): void {
     if (pointer.down && e.pointerId !== pointer.id) return; // a second finger is not a very fast first one
@@ -569,7 +590,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     idle = 0;
     // let go of, it turns on; taken over by the browser (a scroll, a pinch), it does not
     yawSpeed = e.type === "pointerup" ? clamp(pointer.vx, -6, 6) * 60 : 0;
-    if (e.type === "pointerup" && pointer.moved < 8 && !pointer.idle) {
+    if (e.type === "pointerup" && pointer.moved < 8 && !pointer.idle && ready) {
       aimRay(pointer.x, pointer.y);
       const pushed = toys.brush(ray, 0, 0, true, (room) => room !== "out" && open(room));
       const t = find();
@@ -611,6 +632,10 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     if (lost) return;
     lost = true;
     cancelAnimationFrame(raf);
+    // and nobody points at a house that is not there
+    pointed = null;
+    opts.onPoint?.(null);
+    for (const c of cleanups.splice(0)) c();
     opts.onLost?.(taken);
   }
   const onLost = (e: Event) => {
@@ -625,15 +650,21 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     t: number;
     length: number;
     from: { p: THREE.Vector3; q: THREE.Quaternion; fov: number; sx: number; sy: number };
-    mid: { p: THREE.Vector3; q: THREE.Quaternion; fov: number };
-    to: { p: THREE.Vector3; q: THREE.Quaternion; fov: number };
-    turnAt: number;
+    /** Right in front of what it goes into: the way there bends round to come straight in. */
+    bend: THREE.Vector3;
+    to: THREE.Vector3;
+    /** What the camera keeps its eye on. */
+    at: THREE.Vector3;
+    /** The lens at the very end, and how much of the way is left when it begins to open. */
+    fov: number;
+    wide: number;
     white: boolean;
     done: () => void;
     told: boolean;
   };
   let flight: Flight | null = null;
   const camQ = new THREE.Quaternion();
+  const ahead = new THREE.Quaternion();
   const camP = new THREE.Vector3();
   const camOne = new THREE.Vector3(1, 1, 1);
   const aimed = new THREE.Matrix4();
@@ -642,9 +673,12 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   let camSy = 0;
 
   // ------------------------------------------------------------- time
-  let time = 0;
+  let time = 0; // for all that moves by itself: in a house that holds still it does not pass
+  let ran = 0; // and for what is over in a second: this one does
   let last = 0;
-  let ready = false;
+  let ready = false; // there is a picture, and nothing is missing in it
+  let begun = false; // there has been one
+  let left = false; // somebody went on to a page without the house before it was all here
   let allHere = false;
   const governor = createGovernor();
   let settled = 0; // seconds since the last room arrived
@@ -708,6 +742,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
 
   function tick(dt: number): void {
     if (!reduced) time += dt;
+    ran += dt;
     shared.uTime.value = time;
     if (refit) {
       aim();
@@ -728,6 +763,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
         if (k === "x") now[k].target = mix(goal.x, ledTo.x, 0.86);
         else if (k === "y") now[k].target = mix(goal.y, ledTo.y, 0.45);
         else if (k === "far") now[k].target = goal.far + STEP_UP;
+        else if (k === "az") now[k].target = goal.az + (ASIDE[nudged!.name] ?? 0);
       }
       now[k].speed = speed;
       if (reduced) now[k].set(now[k].target);
@@ -746,7 +782,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     yaw.speed = pointer.down ? 3 : 1.5;
     if (reduced) yaw.set(yaw.target);
     else yaw.step(dt);
-    const inside = clamp(limit / 62, 0.35, 1);
+    const inside = clamp(limit / STOPS.house.turn, 0.35, 1);
     lean.x.target = pointer.on && !pointer.touch && !reduced ? (pointer.x / width) * 2 - 1 : 0;
     lean.y.target = pointer.on && !pointer.touch && !reduced ? (pointer.y / height) * 2 - 1 : 0;
     lean.x.step(dt);
@@ -763,14 +799,21 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     hoist.target = want.a === "house" ? (want.b === "house" ? 0 : away) : want.b === "house" ? 1 - away : 1;
     if (reduced) hoist.set(hoist.target);
     else hoist.step(dt);
+    const back = slide.step(dt);
     const name = models.get("letters");
     if (name) {
-      name.root.position.y = nameAt + hoist.x * NAME_UP;
+      name.root.scale.setScalar(mix(hung.s, hungThere.s, back));
+      name.root.position.set(mix(hung.x, hungThere.x, back), mix(hung.y, hungThere.y, back) + hoist.x * NAME_UP, hung.z);
       name.root.updateMatrixWorld(true);
     }
 
     // rooms
     lamps(dt);
+    // the About page is in the workshop: that door does not wait for the rest of the house
+    if (want.a === "about" && models.has("workshop")) {
+      if (reduced) opened.workshop.set(1);
+      else opened.workshop.target = 1;
+    }
     opened.surf.step(dt);
     opened.workshop.step(dt);
     rise.step(dt);
@@ -788,6 +831,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       u.uLampGain.value = roomOf("surf").uLampGain.value;
       u.uAuxGain.value = roomOf("workshop").uAuxGain.value;
       u.uLens.value.set(Math.exp(now.far.x), light ? 0.05 : 0.11);
+      u.uNow.value = ran;
     }
     for (const [name, sign] of [["surf_l", -1], ["surf_r", 1], ["workshop_l", -1], ["workshop_r", 1]] as const) {
       const o = name.startsWith("surf") ? opened.surf.x : opened.workshop.x;
@@ -835,20 +879,19 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     if (flight) {
       flight.t += dt;
       const f = flight;
-      const a = clamp(f.t / f.turnAt, 0, 1);
-      const e = a * a * (3 - 2 * a);
-      const b = clamp((f.t - f.turnAt * 0.82) / (f.length - f.turnAt * 0.82), 0, 1);
-      const g = b * b * b * (0.4 + 0.6 * b);
-      camP.lerpVectors(f.from.p, f.mid.p, e);
-      camQ.slerpQuaternions(f.from.q, f.mid.q, e);
-      let fov = mix(f.from.fov, f.mid.fov, e);
-      camP.lerp(f.to.p, g);
-      camQ.slerp(f.to.q, g);
-      fov = mix(fov, f.to.fov, b * b);
-      camSx = f.from.sx * (1 - e);
-      camSy = f.from.sy * (1 - e);
-      camera.fov = fov;
-      const cover = smooth(0.62, 0.96, f.t / f.length);
+      const x = clamp(f.t / f.length, 0, 1);
+      // What is left of the way shrinks by the same share all the time, so that
+      // what it flies to grows evenly: fast from far away, slowly when it is inside.
+      const go = x * x * (2 - x);
+      const rest = (Math.exp(-HASTE * go) - Math.exp(-HASTE)) / (1 - Math.exp(-HASTE));
+      const s = 1 - rest;
+      camP.copy(f.from.p).multiplyScalar(rest * rest).addScaledVector(f.bend, 2 * s * rest).addScaledVector(f.to, s * s);
+      const turned = smooth(0, 0.5, x);
+      camQ.slerpQuaternions(f.from.q, ahead.setFromRotationMatrix(aimed.lookAt(camP, f.at, camera.up)), turned);
+      camSx = f.from.sx * (1 - turned);
+      camSy = f.from.sy * (1 - turned);
+      camera.fov = mix(mix(f.from.fov, 34, turned), f.fov, smooth(f.wide, 0, rest));
+      const cover = smooth(0.72, 1.05, x);
       post.film[f.white ? "uWhite" : "uDark"].value = cover;
       if (!f.told && f.t >= f.length) {
         f.told = true;
@@ -870,7 +913,8 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     camera.position.copy(camP);
     camera.quaternion.copy(camQ);
     camera.aspect = width / height;
-    camera.near = flight ? 0.08 : Math.max(0.5, Math.exp(now.far.x) - 9);
+    // (the name hangs far to the side: when the house is turned it comes a long way nearer)
+    camera.near = flight ? 0.08 : Math.max(0.5, Math.exp(now.far.x) - 30);
     camera.far = Math.exp(now.far.x) + 90;
     camera.updateProjectionMatrix();
     camera.projectionMatrix.elements[8] -= camSx;
@@ -946,9 +990,11 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     const real = last ? ms - last : 16;
     last = ms;
     if (!ready) return;
-    // a house that holds still is a photograph: once it has settled, one is enough
+    if (window.devicePixelRatio !== screen) resize();
+    // a house that holds still is a photograph: once it has settled, one is
+    // enough (the paper plane is in the air for a quarter of a minute)
     idle += dt;
-    if (reduced && idle > 10) return;
+    if (reduced && idle > 30) return;
     // while the rooms arrive, and in a flight, every machine is slow
     settled = allHere && !flight ? settled + real / 1000 : 0;
     if (settled > 2 && governor.frame(real)) resize();
@@ -959,6 +1005,56 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   }
 
   // ------------------------------------------------------------- loading
+  /** The page somebody is on. (Its scroll may be at a room: that is still the front page.) */
+  const page = (): StopName => (want.a === "about" || want.a === "hall" || want.a === opts.start ? want.a : "house");
+  /** What that page must not be without, and has not come yet. */
+  const missing = (): string[] => FIRST[page()].filter((n) => n in opts.models && !(n === "spruce" ? forest?.parent : models.has(n)));
+  /**
+   * How the house is when it is first seen. On the front page it is asleep and
+   * shut, like the still picture under it, and wakes while one walks up to it.
+   * Anywhere else, or when it was here a moment ago, one is there already.
+   */
+  function greet(): void {
+    const asleep = page() === "house" && !reduced && !opts.again;
+    lit.set(asleep ? ASLEEP : 1);
+    lit.target = 1;
+    arrive.set(asleep ? 1 : 0);
+    arrive.target = 0;
+    opened.workshop.set(!asleep && models.has("workshop") ? 1 : 0);
+    refit = true;
+    tick(0); // puts the camera where the page wants it, before anybody sees it
+    hoist.set(hoist.target);
+    if (!asleep) for (const room of Object.values(wake)) room.set(room.target);
+    // The still picture comes alive where it is, in a window of any shape. From
+    // there the camera goes to its own place.
+    const still = reduced ? null : opts.still?.();
+    if (still?.stop === page()) {
+      const from = cut(frame(STOPS[page()], still.aspect, still.pads), still.aspect, width / height, still.at);
+      for (const k of POSE_KEYS) now[k].set(from[k]);
+      hurry = 0; // (the page may be further down already: a flight, not a dash)
+      hoist.set(1);
+      if (page() === "house") {
+        findSky(still.aspect, still.height, still.pads, hungThere);
+        slide.set(1);
+        slide.target = 0;
+        hoist.set(0);
+      }
+    }
+    ready = true;
+    last = 0;
+    tick(0);
+    draw();
+    opts.onReady?.();
+  }
+  /** Whoever goes on to another page while the house is still arriving gets the still picture of it, until it is whole there too. */
+  function recount(): void {
+    if (!begun || dead || lost || ready === !missing().length) return;
+    if (!ready) return greet();
+    ready = false;
+    point();
+    opts.onWait?.(!allHere);
+  }
+
   /** Once somebody is looking, a picture between every two pieces of work: then nothing holds up the scrolling. */
   const breath = () =>
     new Promise<void>((go) => {
@@ -970,6 +1066,14 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       });
     });
   const sent = new Set<THREE.Texture>();
+  /** three asks every few milliseconds if a shader is done, and it may not be taken away before it has its answer. */
+  const asking = new Set<Promise<unknown>>();
+  async function compile(what: THREE.Object3D, among?: THREE.Scene): Promise<void> {
+    const p = renderer.compileAsync(what, camera, among);
+    asking.add(p);
+    await p;
+    asking.delete(p);
+  }
 
   async function bring(names: readonly string[]): Promise<void> {
     await Promise.all(
@@ -981,7 +1085,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
         const panes = dress(m);
         m.root.updateMatrixWorld(true);
         // everything it needs goes to the graphics card before it is shown, a piece at a time
-        await Promise.all([renderer.compileAsync(m.root, camera, world), renderer.compileAsync(panes, camera, clearThings)]);
+        await Promise.all([compile(m.root, world), compile(panes, clearThings)]);
         const pictures = [m.maps?.lamp, m.maps?.aux, m.maps?.sky, m.maps?.key, ...Object.values(info.materials).flatMap((s) => [s.c && loader.surfaces.get(s.c), s.n && loader.surfaces.get(s.n)])];
         for (const t of new Set(pictures)) {
           if (!t || sent.has(t)) continue;
@@ -1010,13 +1114,14 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     const spruce = models.get("spruce");
     if (land && spruce && !forest) {
       forest = plant(land, spruce);
-      await renderer.compileAsync(forest, camera, world);
+      await compile(forest, world);
       if (dead || lost) return;
       world.add(forest);
     }
     toys = createToys(models, hooks);
     refit = true;
     idle = 0;
+    recount();
   }
 
   async function start(): Promise<void> {
@@ -1048,26 +1153,17 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     capture("land", new THREE.Vector3(0.5, 6, 9), (n) => n === "land" || n === "forest", true);
     for (const n of ["shell", "leaves", "spruce", "letters"]) roomOf(n).uEnv.value = roomOf("land").uEnv.value;
     resize();
-    lit.target = 1;
-    const away = opts.start !== "house";
-    arrive.target = 0;
-    if (away || reduced || opts.again) {
-      lit.set(1);
-      if (models.has("workshop")) opened.workshop.set(1);
-    }
-    await renderer.compileAsync(world, camera);
+    await compile(world);
+    // somebody may have gone on to another page meanwhile, where one sees other rooms
+    for (let more = missing(); more.length && !dead && !lost; more = missing()) await bring(more);
     if (dead || lost) return;
-    tick(0); // puts the camera where the page wants it, before anybody sees it
-    ready = true;
-    last = 0;
-    tick(0);
-    draw();
-    opts.onReady?.();
+    begun = true;
+    greet();
 
     // then the rooms, behind closed doors. One that does not come stays shut.
     const rest = known.filter((n) => !models.has(n));
     await Promise.allSettled(rest.map((n) => bring([n])));
-    if (dead || lost) return;
+    if (dead || lost || left) return;
     const peg = models.get("rider");
     if (peg) rider = createRider(peg);
     if (models.has("surf")) {
@@ -1075,7 +1171,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       const sea = createWave(shared, roomOf("surf"), foam, ripple, !light);
       sea.uniforms.uAwake.value = 0;
       for (const [i, part] of [sea.thickness, sea.water].entries()) {
-        await renderer.compileAsync(part, camera);
+        await compile(part);
         if (dead || lost) return sea.dispose();
         if (i) clearThings.add(part);
       }
@@ -1088,9 +1184,10 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       if (dead || lost) return;
       capture(n, new THREE.Vector3().fromArray(INSIDES[n].at), (root) => root === n, false);
     }
-    await renderer.compileAsync(world, camera);
+    await compile(world);
     if (dead || lost) return;
     allHere = true;
+    if (!ready) return opts.onWait?.(false); // somebody stands before the one that did not come
     idle = 0;
     // and open them, one storey after the other
     const swing = (door: Spring) => (reduced ? door.set(1) : void (door.target = 1));
@@ -1106,7 +1203,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
 
   raf = requestAnimationFrame(loop);
   const started = start().catch((e) => {
-    if (dead || lost) return;
+    if (dead || lost || left) return;
     console.error("the house did not open:", e);
     // something that never came. What is there already goes on living; before
     // that the still picture has it all
@@ -1129,12 +1226,11 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       }
       want = { a, b, t, pa, pb };
       idle = 0;
-      if (moved && !flying) {
-        hurry = 1;
-        scrollRest = 0;
-      }
+      if (!flying) scrollRest = 0; // (in the memory hall only the list goes by, and the camera is asked for the same again)
+      if (moved && !flying) hurry = 1;
       if (moved && flying) yawRaw = 0;
       refit = true;
+      recount();
     },
     /** The page points at something: a link has focus. */
     wake(t: Thing | null): void {
@@ -1169,12 +1265,11 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
         return;
       }
       const from = { p: camP.clone(), q: camQ.clone(), fov: camera.fov, sx: camSx, sy: camSy };
-      const face = (p: THREE.Vector3, at: THREE.Vector3) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(p, at, new THREE.Vector3(0, 1, 0)));
       if (t.kind === "room" && t.name === "surf") {
         if (!wave) return done();
-        const a = new THREE.Vector3(TUBE.x + 0.02, TUBE.y - 0.04, 6.4);
-        const b = new THREE.Vector3(TUBE.x + 0.05, TUBE.y - 0.2, -1.5);
-        flight = { t: 0, length: 2.3, turnAt: 1.25, from, mid: { p: a, q: face(a, new THREE.Vector3(TUBE.x, TUBE.y, -2)), fov: 34 }, to: { p: b, q: face(b, new THREE.Vector3(TUBE.x - 0.1, TUBE.y - 0.1, -9)), fov: 92 }, white: true, done, told: false };
+        // along the middle of the tube, after the one who surfs in it
+        const at = (z: number) => new THREE.Vector3(TUBE.x + 0.04, TUBE.y - 0.12, z);
+        flight = { t: 0, length: 2.5, from, bend: at(8), to: at(-0.9), at: at(-9), fov: 78, wide: 0.17, white: true, done, told: false };
         return;
       }
       if (t.kind !== "exhibit") return done();
@@ -1182,7 +1277,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       const box = boxes.find((x) => x.slug === t.name)?.box;
       const screen = models.get("cellar")?.parts.get(`screen:${t.name}`);
       const at = box ? box.getCenter(new THREE.Vector3()) : new THREE.Vector3(0, -2, 0);
-      const n = new THREE.Vector3(0, 0, 1);
+      const n = new THREE.Vector3(0, 0, 1).applyAxisAngle(camera.up, (ASIDE[t.name] ?? 0) * RAD);
       if (screen) {
         const b = new THREE.Box3().setFromObject(screen);
         b.getCenter(at);
@@ -1192,9 +1287,19 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
         });
         if (n.dot(new THREE.Vector3().subVectors(camP, at)) < 0) n.negate();
       }
-      const mid = at.clone().addScaledVector(n, 2.0);
-      const to = at.clone().addScaledVector(n, screen ? 0.42 : 0.55);
-      flight = { t: 0, length: 1.7, turnAt: 1.0, from, mid: { p: mid, q: face(mid, at), fov: 34 }, to: { p: to, q: face(to, at), fov: 40 }, white: false, done, told: false };
+      flight = { t: 0, length: 1.8, from, bend: at.clone().addScaledVector(n, 2.6), to: at.clone().addScaledVector(n, screen ? 0.42 : 0.55), at, fov: 40, wide: 0.3, white: false, done, told: false };
+    },
+    /**
+     * Somebody goes on to a page without the house. What has not come yet is
+     * not fetched any more: that page has files of its own, and they would
+     * stand in line behind sixty of these. True if there was anything: then
+     * this house will never be finished, and whoever stays needs another.
+     */
+    leave(): boolean {
+      if (allHere || dead || lost) return false;
+      left = true;
+      loader.halt();
+      return true;
     },
     /** Back out again: the browser showed a page it had put away. */
     home(): void {
@@ -1217,21 +1322,26 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       dead = true;
       cancelAnimationFrame(raf);
       for (const c of cleanups) c();
-      for (const s of [world, clearThings])
-        s.traverse((o) => {
-          const m = o as THREE.Mesh;
-          if (!m.isMesh) return;
-          m.geometry.dispose();
-          (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => x.dispose());
-        });
-      for (const m of models.values()) for (const t of [m.maps?.lamp, m.maps?.aux, m.maps?.sky, m.maps?.key]) t?.dispose();
-      wave?.dispose();
-      sky.dispose();
-      post.dispose();
       loader.dispose();
-      screens.texture.dispose();
-      for (const c of cubes) c.dispose();
-      renderer.dispose();
+      const free = () => {
+        for (const s of [world, clearThings])
+          s.traverse((o) => {
+            const m = o as THREE.Mesh;
+            if (!m.isMesh) return;
+            m.geometry.dispose();
+            (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => x.dispose());
+          });
+        for (const m of models.values()) for (const t of [m.maps?.lamp, m.maps?.aux, m.maps?.sky, m.maps?.key]) t?.dispose();
+        wave?.dispose();
+        sky.dispose();
+        post.dispose();
+        screens.texture.dispose();
+        for (const c of cubes) c.dispose();
+        renderer.dispose();
+      };
+      if (asking.size) void Promise.race([Promise.allSettled([...asking]), new Promise((r) => setTimeout(r, 1000))]).then(free);
+      else free();
+      // the graphics card is given back at once, whoever is still asking
       renderer.forceContextLoss();
     },
     /** For the tests and the bench: stop the clock and turn it by hand. */
@@ -1256,10 +1366,12 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
         opened.surf.set(s.open);
         opened.workshop.set(s.open);
         rise.set(s.rise);
-        arrive.set(s.open ? 0 : 1);
+        arrive.set(s.open || page() !== "house" ? 0 : 1);
         arrive.target = 0;
       },
       draw,
+      /** What the camera is asked for: the photographer writes it beside each picture. */
+      asked: (): Still => ({ stop: want.a, aspect: width / height, height, pads: want.pa }),
       film: post.film,
       sky: sky.uniforms,
       shared,
