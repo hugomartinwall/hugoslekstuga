@@ -97,7 +97,8 @@ export function createTeacher(learn: (key: LandHint) => void): Lessons {
         can("look", been.ashore > 5) ??
         can("jump", been.walking > 5) ??
         can("run", been.walking > 14) ??
-        can("flag", now?.flag === true) ??
+        // How one walks is said first, and that takes a moment to find out.
+        can("flag", now?.flag === true && been.ashore > 2.5) ??
         can("dive", been.high > 0.8) ??
         can("whistle", been.apart > 14) ??
         can("water", been.shore > 1.2 && been.ashore > 25) ??

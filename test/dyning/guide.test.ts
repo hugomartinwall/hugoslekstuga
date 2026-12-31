@@ -1,0 +1,261 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { HINTS } from "../../lib/dyning/content/copy";
+import { PAY } from "../../lib/dyning/content/shop";
+import { unpackLand } from "../../lib/dyning/land/format";
+import { createSolid, groundFabric, type Solid } from "../../lib/dyning/land/solid";
+import { surveyOf } from "../../lib/dyning/land/survey";
+import { unpackWorld } from "../../lib/dyning/sea/field";
+import { createSea, type Sea } from "../../lib/dyning/sea/sea";
+import { sit, standIn, type Opening, type Shown, type Visit } from "./page";
+
+/**
+ * What somebody new is told, and when: the rules of the game with the words
+ * of the page over them (page.ts), on the island itself. It is not asked
+ * what the rules have in mind. It is asked what stood there to be read, for
+ * how long, and what he was doing just then.
+ */
+
+const FILES = join(__dirname, "../../public/dyning");
+const bytes = (name: string): ArrayBuffer => Uint8Array.from(readFileSync(join(FILES, name))).buffer;
+/** The words of a hint as they stand on the page: the keys in it are drawn. */
+const says = (words: string, hint: string): boolean => {
+  const plain = hint.replace(/\s*\[[^\]]*\]\s*/g, " ").trim().split(/\. |, /)[0];
+  return words.replace(/\s+/g, " ").includes(plain);
+};
+const long = (d: Shown): number => d.to - d.from;
+
+describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", () => {
+  let sea: Sea;
+  let solid: Solid;
+  beforeAll(async () => {
+    const world = await unpackWorld(bytes("world.v1.bin"));
+    const survey = surveyOf(world);
+    sea = createSea(world);
+    solid = createSolid(await unpackLand(bytes("land.v1.bin")), survey.groundAt, groundFabric(survey));
+  });
+  beforeEach(standIn);
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  const visit = (more: Partial<Opening> = {}): Visit => sit({ sea, solid, ...more });
+  /** He is carried there by the map, and it is light again. When that was. */
+  const carried = (v: Visit, to: Parameters<Visit["s"]["goTo"]>[0]): number => {
+    const { cuts } = v.s;
+    v.s.goTo(to);
+    expect(v.play(2, () => v.s.cuts > cuts && v.s.hud().veil === 0)).toBe(true);
+    return v.s.simTime;
+  };
+
+  // ---------------------------------------------------------------- through the door to the town
+
+  describe("who walks into town", () => {
+    it("has nothing booked, paid or told while the door is shut, and all of it where he can see it", () => {
+      const v = visit();
+      v.s.begin("home");
+      expect(v.s.mode).toBe("foot");
+      expect(v.s.hud()).toMatchObject({ money: 0, hint: null, veil: 0 });
+      expect(v.s.save).toMatchObject({ places: [], taught: [], rides: 0 });
+      const opens = v.s.simTime;
+      v.play(6);
+      const [place] = v.all("place");
+      expect(place).toMatchObject({ id: "hemma", first: true });
+      // The door takes a second and a half to be out of the way.
+      expect(place.t - opens).toBeGreaterThan(0.8);
+      expect(place.t - opens).toBeLessThan(2);
+      const [name] = v.read("card");
+      expect(name.words).toContain("Hemma");
+      expect(name.from).toBeCloseTo(place.t, 1);
+      expect(long(name)).toBeGreaterThan(2.8);
+      expect(v.all("money").map((e) => [e.sum, e.for])).toEqual([[PAY.place, "Hemma"]]);
+      expect(v.s.life.money).toBe(PAY.place);
+      expect(v.s.save.places).toEqual(["hemma"]);
+      expect(v.s.save.taught).not.toContain("map");
+    });
+
+    it("comes to Långdans for the first time when he comes there", () => {
+      const v = visit();
+      v.s.begin("home");
+      v.play(3);
+      const there = carried(v, "langdans");
+      v.play(3);
+      expect(v.all("place").find((e) => e.id === "langdans")).toMatchObject({ first: true });
+      const name = v.read("card", there).find((d) => d.words.includes("Långdans"))!;
+      expect(long(name)).toBeGreaterThan(2.4);
+      expect(v.all("money").filter((e) => e.for === "Långdans").map((e) => e.sum)).toEqual([PAY.place]);
+    });
+  });
+
+  // ---------------------------------------------------------------- at sea
+
+  describe("on his first waves", () => {
+    /** Hands off, for three rides: that is what somebody does who watches. */
+    let passive: Visit;
+    let rides: { on: number; off: number }[];
+    beforeAll(() => {
+      standIn();
+      passive = visit();
+      passive.play(100, () => passive.all("ride-over").length > 2);
+      passive.play(4);
+      const off = passive.all("ride-over");
+      rides = off.map((e) => ({ on: passive.all("wave-on").filter((w) => w.t < e.t).at(-1)!.t, off: e.t }));
+      vi.unstubAllGlobals();
+    });
+
+    it("he is never asked anywhere while he rides, also not while his board is in the air", () => {
+      expect(rides.length).toBeGreaterThan(2);
+      for (const key of ["map", "ashore", "shop"] as const) {
+        for (const d of passive.read("hint").filter((h) => says(h.words, HINTS[key].keys))) {
+          for (const r of rides) expect(d.to < r.on + 0.6 || d.from > r.off, `${key} at ${d.from.toFixed(1)}, a ride from ${r.on.toFixed(1)} to ${r.off.toFixed(1)}`).toBe(true);
+        }
+      }
+    });
+
+    it("he is told of the map after the first of them, with the result beside it, and long enough", () => {
+      const [first, second] = rides;
+      const map = passive.read("hint").filter((h) => says(h.words, HINTS.map.keys));
+      expect(map.length).toBeGreaterThan(0);
+      expect(map[0].from).toBeGreaterThan(first.off);
+      expect(map[0].to).toBeLessThan(second.on + 0.6);
+      expect(long(map[0])).toBeGreaterThan(2.4);
+      const card = passive.read("card").find((c) => c.kind === "result")!;
+      expect(card.from).toBeLessThan(map[0].from + 1.5);
+      expect(card.to).toBeGreaterThan(map[0].from);
+    });
+  });
+
+  // ---------------------------------------------------------------- by the map
+
+  describe("who goes somewhere by the map", () => {
+    /** The first ride is over, he is on the next one, and has had enough of it. */
+    function leaves(to: "shop" | "home" | "strupen", more: Partial<Opening> = {}): { v: Visit; light: number } {
+      const v = visit(more);
+      expect(v.play(60, () => v.all("ride-over").length > 0)).toBe(true);
+      expect(v.play(30, () => v.s.hud().ride !== null)).toBe(true);
+      v.play(5);
+      expect(v.s.hud().ride).not.toBeNull();
+      v.s.learn("map");
+      return { v, light: carried(v, to) };
+    }
+
+    it.each([["shop", "Brädgården"], ["home", "Hemma"]] as const)("the %s: first the name of the place, then how one walks", (to, name) => {
+      const { v, light } = leaves(to);
+      v.play(12);
+      const cards = v.read("card", light + 0.7);
+      expect(cards.length).toBeGreaterThan(0);
+      expect(cards[0].words).toContain(name);
+      expect(long(cards[0])).toBeGreaterThan(2.4);
+      // Nothing of the ride he broke off, nor its photograph.
+      expect(cards.filter((c) => c.kind === "result")).toEqual([]);
+      expect(v.read("print", light + 0.7)).toEqual([]);
+      const [first] = v.read("hint", light);
+      expect(says(first.words, HINTS.walk.keys)).toBe(true);
+      expect(first.from - light).toBeLessThan(4.2);
+      // And it stands there until he walks, for as long as a hint does.
+      expect(long(first)).toBeGreaterThan(6);
+    });
+
+    it("a result that lay there already is gone with the light", () => {
+      const v = visit();
+      expect(v.play(60, () => v.all("ride-over").length > 0)).toBe(true);
+      expect(v.play(4, () => v.card() !== "")).toBe(true);
+      const light = carried(v, "shop");
+      v.play(6);
+      for (const what of ["card", "print"] as const) for (const d of v.read(what, light + 1)) expect(d.kind, d.words).not.toBe("result");
+      expect(v.read("print", light + 1)).toEqual([]);
+    });
+
+    it("nor does it come along when he rides up on the beach himself: he has read how it went, and is told how one walks", () => {
+      const v = visit({ at: "plask" });
+      expect(v.play(60, () => v.s.hud().ride !== null)).toBe(true);
+      expect(v.sail(56, -30, 90)).toBe(true);
+      const off = v.s.simTime;
+      v.play(9);
+      const card = v.read("card").find((c) => c.kind === "result")!;
+      expect(long(card)).toBeGreaterThan(3);
+      // It lay there until he stepped off.
+      expect(card.to - off).toBeGreaterThan(-0.1);
+      for (const what of ["card", "print"] as const) for (const d of v.read(what, off).filter((e) => e.kind !== "name")) expect(d.to - off).toBeLessThan(1);
+      const [first] = v.read("hint", off);
+      expect(says(first.words, HINTS.walk.keys)).toBe(true);
+      expect(first.from - off).toBeLessThan(5);
+    });
+
+    it("who goes from one wave to another reads where he is before he reads how it went where he was", () => {
+      const { v, light } = leaves("strupen");
+      v.play(8);
+      const [first, second] = v.read("card", light);
+      expect(first.words).toContain("Strupen");
+      expect(long(first)).toBeGreaterThan(2.4);
+      expect(second.kind).toBe("result");
+      expect(v.all("ride-over").length).toBe(2);
+    });
+  });
+
+  // ---------------------------------------------------------------- what a place is called
+
+  describe("the name of a place", () => {
+    const names = (v: Visit, since = -Infinity): string[] => v.all("place").filter((e) => e.t > since).map((e) => e.name);
+
+    it("is told whenever he has picked it on the map, long enough to be read, and paid for once", () => {
+      const v = visit();
+      const went = [["shop", "Brädgården"], ["home", "Hemma"], ["shop", "Brädgården"], ["plask", "Plask"], ["plask", "Plask"], ["home", "Hemma"]] as const;
+      for (const [to, name] of went) {
+        const was = v.s.simTime;
+        const light = carried(v, to);
+        v.play(5);
+        const told = v.read("card", light).filter((d) => d.from > was);
+        expect(told.length, name).toBeGreaterThan(0);
+        expect(told[0].words, name).toContain(name);
+        expect(told[0].from - light, name).toBeLessThan(0.8);
+        expect(long(told[0]), name).toBeGreaterThan(2.4);
+      }
+      expect(v.all("money").map((e) => e.for)).toEqual(["Brädgården", "Hemma", "Plask"]);
+    });
+
+    it("comes to him where he stands and not one after the other: the quay is told when he walks out on it", () => {
+      const v = visit();
+      const light = carried(v, "shop");
+      v.play(16);
+      // In to the boards, and there he looks for a while.
+      v.walk(19, -84);
+      v.play(16);
+      expect(names(v, light - 0.6)).toEqual(["Brädgården"]);
+      v.walk(19, -77);
+      expect(names(v, light - 0.6)).toEqual(["Brädgården"]);
+      v.walk(19, -64);
+      v.play(12, () => names(v, light - 0.6).length > 1);
+      expect(names(v, light - 0.6)).toEqual(["Brädgården", "Kajen"]);
+      expect(v.card()).toContain("Kajen");
+    });
+
+    it("stands until it can have been read, whatever comes after it, and waits for a hint that is up", () => {
+      const v = visit();
+      v.s.begin("home");
+      v.play(2);
+      for (const [x, z] of [[-48.3, -54.3], [-43, -58], [-20, -57], [-6, -69], [18, -70], [19, -80], [19, -70], [19, -64], [40, -64]]) v.walk(x, z, 1);
+      v.play(6);
+      const cards = v.read("card").filter((d) => d.kind === "name" && d.to < v.s.simTime - 0.1);
+      expect(cards.length).toBeGreaterThan(2);
+      for (const c of cards) {
+        expect(long(c), c.words).toBeGreaterThan(2.4);
+        for (const h of v.read("hint")) expect(h.to <= c.from || h.from >= c.to, `${h.words} and ${c.words}`).toBe(true);
+      }
+      // Paid when it is told, and at no other time.
+      expect(v.all("money").filter((e) => e.sum === PAY.place).map((e) => e.t)).toEqual(v.all("place").filter((e) => e.first).map((e) => e.t));
+    });
+
+    it("of a wave he has only seen from the beach is still news when he comes out to it", () => {
+      const v = visit();
+      v.s.begin("home");
+      // In sight of Plask, on the sand, and out from there.
+      v.s.put([75, solid.ground(75, -34), -34], 0);
+      v.play(2);
+      expect(names(v)).not.toContain("Plask");
+      expect(v.play(40, () => v.s.mode === "surf", {}, { y: 1, run: true })).toBe(true);
+      v.play(12, () => names(v).includes("Plask"));
+      expect(v.all("place").find((e) => e.id === "plask")).toMatchObject({ first: true });
+    });
+  });
+});

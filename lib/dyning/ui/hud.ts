@@ -6,7 +6,7 @@
  *   hud.land(land)            the island with all that stands on it, once that is there
  *   hud.town(town)            the same from straight above, for the small map (town.ts), when it has been worked out
  *   hud.know(save, life)      what has been seen and found, and what is his: when it changes
- *   hud.frame(state, frame)   once a drawn frame
+ *   hud.frame(state, frame)   once a drawn frame; what there was room for in it is for the rules (`GameState.page`)
  *   hud.photo(print)          right after the frame that ended a ride, if somebody took a picture of it
  *   hud.snap(print, name)     he has had his picture taken before a view, and that is what the view is called
  *   hud.say(word)             a word in the corner: something was switched with a key that has no button here
@@ -33,7 +33,7 @@ import { PLACES } from "../content/places";
 import { medalsOf } from "../content/routes";
 import type { Land, Route } from "../land/format";
 import type { World } from "../sea/field";
-import type { BoardId, DyningSave, Frame, HudState, Life, Medal, RideEvent, V3 } from "../types";
+import type { BoardId, DyningSave, Frame, HudState, Life, Medal, Page, RideEvent, V3 } from "../types";
 import { createAfoot } from "./afoot";
 import { ICON, keyLegend, spell } from "./glyphs";
 import { medal } from "./medal";
@@ -53,7 +53,7 @@ export type Hud = {
   land(land: Land | null): void;
   town(town: Town | null): void;
   know(save: DyningSave, life?: Life): void;
-  frame(s: HudState, f: Frame): void;
+  frame(s: HudState, f: Frame): Page;
   photo(print: HTMLCanvasElement): void;
   snap(print: HTMLCanvasElement, name: string): void;
   say(word: string): void;
@@ -251,12 +251,18 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
   let leaving = 0;
   let next: Low | null = null;
   let nextFor = 0;
+  /** And after that. */
+  let last: Low | null = null;
   const offer = (c: Low): void => {
-    // A result is the news. A name can wait a little, and an old one is not said at all.
-    if (next && NEWS.has(next.kind) && !NEWS.has(c.kind)) return;
+    // A result is the news. A name can wait a little, and an old one is not said at all. The rules say one before the news
+    // has been read only when he has just come where he wanted to go: then that comes first.
+    if (next && NEWS.has(next.kind) && !NEWS.has(c.kind)) {
+      if (c.kind !== "name") return;
+      last = next;
+    }
     next = c;
     nextFor = 0;
-    if (card && (NEWS.has(c.kind) || !NEWS.has(card.kind))) leave();
+    if (card && NEWS.has(c.kind)) leave();
   };
   /** The result of the ride that has just ended: the picture that comes now is of that one. */
   let fresh: Low | null = null;
@@ -274,7 +280,15 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
     leaving = STAY.leave;
     low.dataset.at = "out";
   };
-  function lower(dt: number, riding: boolean, lesson: boolean): void {
+  /** `lesson`: a hint waits for its place. */
+  function lower(dt: number, s: HudState, riding: boolean, lesson: boolean): void {
+    const dark = s.veil > 0.5;
+    // Once he stands on his feet the ride is an old story, and through the dark nothing of it comes along to the land.
+    const stays = s.mode !== "foot" ? Infinity : dark ? 0 : STAY.read;
+    if (stays === 0) {
+      if (next?.kind === "result") next = null;
+      if (last?.kind === "result") last = null;
+    }
     if (card) {
       cardFor += dt;
       if (leaving > 0) {
@@ -285,14 +299,19 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
           low.innerHTML = "";
           paper.replaceChildren();
         }
-      } else if (cardFor > card.stay || (riding && NEWS.has(card.kind) && cardFor > 1) || (lesson && card.kind === "name" && cardFor > STAY.read)) leave();
+      } else if (cardFor > card.stay || (riding && NEWS.has(card.kind) && cardFor > 1) || (card.kind === "result" && cardFor > stays) || (lesson && card.kind === "name" && cardFor > STAY.read)) leave();
+      // What comes after it waits until it can have been read. Where he was before the dark he knows without it.
+      else if (next && (next.kind === "name" || !NEWS.has(card.kind)) && cardFor > STAY.read) leave();
+      else if (dark && card.kind === "name" && cardFor > 0.5) leave();
     }
     if (!next) return;
     nextFor += dt;
     if (nextFor > STAY.wait) next = null;
-    else if (!card && (next.kind !== "name" || !(riding || hintWas))) {
+    else if (!card && (next.kind !== "name" || !riding)) {
       card = next;
-      next = null;
+      next = last;
+      last = null;
+      nextFor = 0;
       cardFor = 0;
       low.innerHTML = card.html;
       if (card.medal) low.querySelector(".dy-medal")?.append(medal(card.medal));
@@ -479,11 +498,13 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
 
       // ---------- names, floats, results, and one thing to learn: one of them at a time ----------
       const lesson = s.hint && s.hint in HINTS && !covered ? (s.hint as HintKey) : null;
-      lower(dt, riding, lesson !== null);
+      lower(dt, s, riding, lesson !== null);
       // It lies there as long as the result does, and is out of the way the moment there is a wave to look at instead.
       light(print, !!card?.print && leaving <= 0 && !riding);
-      // What a key does here and now comes before what it could be taught to do.
-      const key = card || afoot.asks || afoot.post ? null : lesson;
+      // What a key does here and now comes before what it could be taught to do. Where he could go next is read beside how
+      // the ride went: between two waves there is no other quiet moment.
+      const beside = card?.kind === "result" && s.invite === true;
+      const key = (card && !beside) || afoot.asks || afoot.post ? null : lesson;
       const hands = (root.dataset.hands as HintHands | undefined) ?? "keys";
       const want = key ? `${key} ${hands}` : "";
       if (want !== hintWas) {
@@ -517,6 +538,9 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
       if (under !== underWas) shades.low.dataset.for = underWas = under;
       light(shades.low, (!!card?.html && leaving <= 0) || afoot.post);
       light(shades.hint, key !== null || covered || afoot.asks);
+      // On an upright page under two thumbs a lesson waits while somebody speaks: the style sheet hides it there.
+      const waits = afoot.talks && s.mode === "foot" && hands === "touch" && eye.h >= eye.w;
+      return { hint: key !== null && !waits, name: !card && !next && !lesson && !afoot.post };
     },
     photo(of) {
       if (!fresh) return;

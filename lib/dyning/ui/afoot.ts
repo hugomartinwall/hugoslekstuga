@@ -45,6 +45,8 @@ export type Afoot = {
   readonly asks: boolean;
   /** The post of a route has the lower left. */
   readonly post: boolean;
+  /** Somebody speaks. */
+  readonly talks: boolean;
   /** The route he is near or on, by its id: for the card at the bell. */
   route(id: string): Route | null;
   destroy(): void;
@@ -500,6 +502,9 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
     },
     get post() {
       return beside !== null;
+    },
+    get talks() {
+      return lineFor > 0;
     },
     route: byId,
     destroy() {

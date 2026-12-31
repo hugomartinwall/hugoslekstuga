@@ -126,7 +126,7 @@ export default function Client() {
             seen.current.time = frame.time;
             seen.current.stoke = state.stoke;
             seen.current.errand = state.errand ?? null;
-            words.frame(state, frame);
+            return words.frame(state, frame);
           },
           onPhoto: (print) => words.photo(print),
           onSnap: (print, name) => words.snap(print, name),
