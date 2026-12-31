@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import PixelIcon from "@/components/PixelIcon";
 import IconTile from "@/components/ui/IconTile";
@@ -14,6 +14,11 @@ import { tools } from "@/lib/tools";
 export const metadata: Metadata = {
   title: "Lost",
 };
+
+// A page that is not found is drawn in the browser (Next sends it as an
+// empty document), so for a moment there is nothing but the browser's own
+// background. This makes it a dark one.
+export const viewport: Viewport = { colorScheme: "dark" };
 
 // A small selection of tools to suggest as starting points.
 const SUGGESTED = ["advice", "sudoku", "roll", "focus", "breathe", "strip"];

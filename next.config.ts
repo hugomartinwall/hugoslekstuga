@@ -20,6 +20,11 @@ const RETIRED_TOOLS = [
 const RETIRED_GAMES = ["munch", "noodle"];
 
 const nextConfig: NextConfig = {
+  experimental: {
+    // The site has two root layouts, so an address nobody has belongs to
+    // neither: app/global-not-found.tsx answers it.
+    globalNotFound: true,
+  },
   async redirects() {
     return [
       // Picker was folded into Roll (which now has a "remove winners as
