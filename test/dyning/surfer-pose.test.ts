@@ -216,6 +216,31 @@ describe("the model", () => {
     expect(nose.v).toBeGreaterThan(0.98);
     expect(tail.v).toBeLessThan(0.02);
   });
+
+  it("moves a sleeve's end and the arm in it as one, and has no more than its triangles", () => {
+    const s = make();
+    const b = bones(s);
+    s.group.updateMatrixWorld(true);
+    const g = s.body.geometry;
+    const v = new THREE.Vector3();
+    for (const side of ["L", "R"]) {
+      const from = where(b.get(`upperarm_${side}`)!);
+      const along = where(b.get(`forearm_${side}`)!).sub(from).normalize();
+      const mine = s.body.skeleton.bones.findIndex((x) => x.name === `upperarm_${side}`);
+      let n = 0;
+      for (let i = 0; i < g.attributes.position.count; i++) {
+        v.fromBufferAttribute(g.attributes.position, i).sub(from);
+        const t = v.dot(along);
+        // The last two centimetres of the sleeve, skin and cloth: 0.168 m down the arm.
+        if (t < 0.15 || t > 0.171 || v.addScaledVector(along, -t).length() > 0.085) continue;
+        let w = 0;
+        for (let k = 0; k < 4; k++) if (g.attributes.skinIndex.getComponent(i, k) === mine) w += g.attributes.skinWeight.getComponent(i, k);
+        expect(w, `vertex ${i} at the end of sleeve ${side}`).toBeGreaterThan(0.97);
+        n++;
+      }
+      expect(n).toBeGreaterThan(30);
+    }
+  });
 });
 
 describe("the surface", () => {
@@ -270,6 +295,78 @@ describe("the stance", () => {
     const b = bones(s);
     const toe = where(b.get("toe_R")!).sub(where(b.get("foot_R")!));
     expect(toe.x).toBeLessThan(-0.08);
+  });
+
+  it("folds up when the face gets steep, whichever side the wave is on", () => {
+    for (const wall of [-1, 1] as const) {
+      const [level, down] = [0, 0.62].map((pitch) => {
+        const s = make({ bank: 0.5 });
+        s.group.rotation.x = pitch;
+        for (let i = 0; i < 120; i++) s.update(1 / 60, { ...STILL, wall }, i / 60);
+        s.group.updateMatrixWorld(true);
+        return s.board.worldToLocal(where(bones(s).get("hips")!)).y;
+      });
+      expect(level - down, `wall ${wall}`).toBeGreaterThan(0.04);
+    }
+  });
+
+  it("drops in along the board when his back is to the wall: one hand ahead of him, one behind", () => {
+    const s = make({ bank: 0.5 });
+    s.group.rotation.x = 0.62;
+    for (let i = 0; i < 120; i++) s.update(1 / 60, { ...STILL, wall: -1 }, i / 60);
+    s.group.updateMatrixWorld(true);
+    const at = (n: string): THREE.Vector3 => s.board.worldToLocal(where(bones(s).get(n)!));
+    expect(at("hand_L").z - at("upperarm_L").z).toBeGreaterThan(0.3);
+    expect(at("hand_R").z - at("upperarm_R").z).toBeLessThan(-0.25);
+  });
+
+  it("holds the rail from below: no finger comes up through the deck", () => {
+    for (const p of [{ mode: "air", grab: 1 }, { mode: "ride", barrel: 1, wall: -1, crouch: 0.4 }] as const) {
+      const s = make({ bank: 0.5 });
+      // Tipped the way it lies on a wall: that is where the hand sits highest on the rail.
+      s.group.rotation.set(-0.24, 0, 0.31);
+      for (let i = 0; i < 90; i++) s.update(1 / 60, { ...STILL, ...p, modeTime: i / 60 }, i / 60);
+      s.group.updateMatrixWorld(true);
+      s.body.skeleton.update();
+      const deck = deckMap(s.board);
+      const inv = new THREE.Matrix4().copy(s.board.matrixWorld).invert();
+      const mine = s.body.skeleton.bones.findIndex((b) => b.name === "fingers_R");
+      const { position, skinIndex, skinWeight } = s.body.geometry.attributes;
+      const b = s.board.geometry.attributes.position;
+      const v = new THREE.Vector3();
+      let under = 0;
+      for (let i = 0; i < position.count; i++) {
+        let w = 0;
+        for (let k = 0; k < 4; k++) if (skinIndex.getComponent(i, k) === mine) w += skinWeight.getComponent(i, k);
+        if (w < 0.9) continue;
+        s.body.getVertexPosition(i, v);
+        v.applyMatrix4(s.body.matrixWorld).applyMatrix4(inv);
+        let wide = 0;
+        for (let k = 0; k < b.count; k++) if (Math.abs(b.getZ(k) - v.z) < 0.04) wide = Math.max(wide, Math.abs(b.getX(k)));
+        // Beside the board they may be anywhere; over it they are under it.
+        if (Math.abs(v.x) > wide - 0.03) continue;
+        expect(v.y, `${p.mode}: a finger ${(wide - Math.abs(v.x)).toFixed(3)} m in from the rail`).toBeLessThan(deck(v.x, v.z) - 0.008);
+        under++;
+      }
+      expect(under, `${p.mode}: fingers round the rail`).toBeGreaterThan(20);
+    }
+  });
+
+  it("lays a knee on the deck, not in it", () => {
+    const r = dice(33);
+    const low = [{ barrel: 1, wall: 1, crouch: 0.4 }, { barrel: 1, wall: -1, crouch: 0.4 }, { rail: 1, turn: 0.75, wall: 1, speed: 14, crouch: 0.2 }] as const;
+    for (let n = 0; n < 40; n++) {
+      const s = make({ bank: 0.5 });
+      s.group.rotation.set((r() - 0.3) * 1.2, 0, (r() - 0.5) * 1.4);
+      const p = n < 12 ? { ...STILL, ...low[n % 3] } : anyPose(r, "ride");
+      for (let i = 0; i < 40; i++) s.update(1 / 30, p, i / 30);
+      s.group.updateMatrixWorld(true);
+      const deck = deckMap(s.board);
+      for (const side of ["L", "R"]) {
+        const knee = s.board.worldToLocal(where(bones(s).get(`shin_${side}`)!));
+        expect(knee.y - deck(0, knee.z), `knee ${side}, ${n}`).toBeGreaterThan(0.036);
+      }
+    }
   });
 
   it("never stretches a bone", () => {
