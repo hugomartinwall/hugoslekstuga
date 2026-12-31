@@ -1,19 +1,13 @@
-import type { Metadata, ResolvingMetadata } from "next";
 import Bar from "@/components/house/Bar";
-import { pageMetadata } from "@/lib/site";
+import { pageMetadata, withSiteImage } from "@/lib/site";
 
-const head = pageMetadata({
-  title: "About",
-  description: "I'm Hugo. I make games and other small things, for fun.",
-  path: "/about",
-});
-
-/** This page shows the site's share image; see lib/site.ts for why it has
- *  to hand it on. */
-export async function generateMetadata(_props: unknown, parent: ResolvingMetadata): Promise<Metadata> {
-  const images = (await parent).openGraph?.images;
-  return { ...head, openGraph: { ...head.openGraph, images } };
-}
+export const generateMetadata = withSiteImage(
+  pageMetadata({
+    title: "About",
+    description: "I'm Hugo. I make games and other small things, for fun.",
+    path: "/about",
+  }),
+);
 
 /** Short on purpose: who, and why. The room behind it says the rest. */
 export default function About() {

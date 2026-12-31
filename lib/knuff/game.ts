@@ -25,7 +25,7 @@
  * pause of a night in progress and when the page unmounts in the middle
  * of one; read when the game is made and left in place, so the Resume
  * panel can offer it; and deleted when the night goes on, when that panel
- * is answered, at BACK TO PLAYHOUSE and at the end of a night (§3.11).
+ * is answered, at BACK TO THE MEMORY HALL and at the end of a night (§3.11).
  */
 import { readAccent, subscribeAccent } from "@/lib/hugo/sprite";
 import { createAudio, type Cue } from "./audio/audio";
@@ -116,7 +116,7 @@ export type KnuffHandle = {
   restart(): void;
   /** RESUME 23:00: the night read when the game was made goes on, and its key is deleted. */
   resumeStored(): void;
-  /** BACK TO PLAYHOUSE: the night ends with no panel, and the stored night is deleted. */
+  /** BACK TO THE MEMORY HALL: the night ends with no panel, and the stored night is deleted. */
   abandon(): void;
   /** Sound on or off. M does the same from the keyboard. */
   setMuted(muted: boolean): void;
@@ -221,7 +221,7 @@ export function createKnuff(root: HTMLElement, canvas: HTMLCanvasElement, opts: 
   let autopause = true;
   /** A night in progress is stopped, and the pause panel is up (or would be, on a page too small). */
   let paused = false;
-  /** BACK TO PLAYHOUSE was pressed: nothing more happens here. */
+  /** BACK TO THE MEMORY HALL was pressed: nothing more happens here. */
   let left = false;
   /** The end panel is up: the night has been over for endPanelMs(). */
   let overShown = false;

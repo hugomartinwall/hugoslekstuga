@@ -1,28 +1,19 @@
-import type { Metadata, Viewport } from "next";
-import { Familjen_Grotesk, Gasoek_One } from "next/font/google";
+import type { Viewport } from "next";
 import Stage from "@/components/house/Stage";
-import { SITE_OPEN_GRAPH, SITE_TAGLINE, SITE_TITLE, SITE_TWITTER, SITE_URL, TITLE_TEMPLATE } from "@/lib/site";
+import { SITE_HEAD, SITE_JSON_LD, withSiteImage } from "@/lib/site";
+import { fonts } from "./fonts";
 import "./house.css";
 
-/*
- * The new site. It shares nothing with the archive's layout: other type,
- * other stylesheet, no corner mascot. Two voices: Gasoek One, letters like
- * sawn blocks, for names and nothing else (the same letters hang in the
- * sky over the house), and Familjen Grotesk, a Swedish grotesque, for
- * everything that is said.
+/**
+ * The new site's root layout. It shares nothing with the archive's
+ * (app/(archive)/layout.tsx): not its stylesheet, its fonts, its mascot,
+ * its search or its footer. Going from one to the other is a full page
+ * load, because each has an <html> of its own.
+ *
+ * The house itself stands here, behind the pages, so that going from one
+ * to another is a camera move and not a new picture.
  */
-const block = Gasoek_One({ variable: "--font-block", subsets: ["latin", "latin-ext"], weight: "400" });
-const text = Familjen_Grotesk({ variable: "--font-text", subsets: ["latin", "latin-ext"] });
-
-export const metadata: Metadata = {
-  title: { default: SITE_TITLE, template: TITLE_TEMPLATE },
-  description: SITE_TAGLINE,
-  metadataBase: new URL(SITE_URL),
-  authors: [{ name: "Hugo", url: "https://oogywawa.se" }],
-  creator: "Hugo",
-  openGraph: SITE_OPEN_GRAPH,
-  twitter: SITE_TWITTER,
-};
+export const generateMetadata = withSiteImage(SITE_HEAD);
 
 export const viewport: Viewport = {
   themeColor: "#0b1226",
@@ -30,10 +21,11 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-export default function HouseLayout({ children }: { children: React.ReactNode }) {
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${block.variable} ${text.variable}`}>
+    <html lang="en" className={fonts}>
       <body>
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(SITE_JSON_LD) }} />
         <Stage />
         {children}
       </body>

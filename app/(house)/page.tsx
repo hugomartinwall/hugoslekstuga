@@ -1,15 +1,11 @@
-import type { Metadata } from "next";
 import Link from "next/link";
 import Bar from "@/components/house/Bar";
 import Lift from "@/components/house/Lift";
 import { WORKS } from "@/lib/house/rooms";
-import { SITE_OPEN_GRAPH, SITE_URL } from "@/lib/site";
+import { homeMetadata, withSiteImage } from "@/lib/site";
 import { tools } from "@/lib/tools";
 
-export const metadata: Metadata = {
-  alternates: { canonical: SITE_URL },
-  openGraph: { ...SITE_OPEN_GRAPH, url: SITE_URL },
-};
+export const generateMetadata = withSiteImage(homeMetadata("/"));
 
 /**
  * The front page: one house, seen from the snow, then storey by storey on

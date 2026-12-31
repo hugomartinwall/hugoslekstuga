@@ -3,7 +3,7 @@ import type { ComponentPropsWithoutRef, ReactNode } from "react";
 
 /**
  * The keycap — every button on the site. A thin wrapper over
- * `btn-chunk` (see "The kit" in app/globals.css) that fixes the three
+ * `btn-chunk` (see "The kit" in app/(archive)/globals.css) that fixes the three
  * things call sites kept getting slightly different: the fill, the size
  * and the label face.
  *

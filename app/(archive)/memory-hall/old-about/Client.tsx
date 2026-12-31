@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import PixelIcon from "@/components/PixelIcon";
 import { keycapClass } from "@/components/ui/Keycap";
+import { OLD_HOME } from "@/lib/archive";
 import { COLOR_HEX, INK_HEX } from "@/lib/colors";
 import { withAlpha } from "@/lib/hugo/sprite";
 import type { ToolColor } from "@/lib/tools";
@@ -394,7 +395,7 @@ export default function AboutPage() {
           right. The words are this page's own and stay as they were. */}
       <div className="mb-10 flex min-h-11 items-center pl-14 sm:mb-14 lg:pl-0">
         <Link
-          href="/"
+          href={OLD_HOME}
           className={keycapClass({ tone: "quiet", size: "sm", className: "min-h-11" })}
         >
           <PixelIcon name="back" size={12} />
@@ -432,7 +433,7 @@ export default function AboutPage() {
               press to 46px and the same negative margin gives the space
               back, so nothing on the line moves. */}
           <Link
-            href="/"
+            href={OLD_HOME}
             className="-m-4 inline-block p-4 font-semibold text-ink underline decoration-line underline-offset-4 hover:text-tomato"
           >
             →

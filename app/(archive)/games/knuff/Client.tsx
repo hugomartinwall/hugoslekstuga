@@ -8,11 +8,13 @@ import Keycap from "@/components/ui/Keycap";
 import ScrollRegion from "@/components/ui/ScrollRegion";
 import Switch from "@/components/ui/Switch";
 import Tag from "@/components/ui/Tag";
+import { MEMORY_HALL } from "@/lib/archive";
 import { CREAM_HEX, accentVars } from "@/lib/colors";
 import { CHARMS_TAKEN, END, KEYS, PANEL_LABEL, ROOT_LABEL, SETTINGS, TOO_SMALL } from "@/lib/knuff/content/copy";
 import { resolveKnuffFonts } from "@/lib/knuff/fonts";
 import { FIRST_VIEW, createKnuff, type KnuffHandle, type KnuffView } from "@/lib/knuff/game";
 import type { MotionPref } from "@/lib/knuff/render/motion";
+import { leaveGame } from "@/lib/leave-game";
 
 /**
  * Knuff: full-screen from first paint. The whole game is imperative
@@ -96,7 +98,7 @@ function AgainKey({ onAgain }: { onAgain: () => void }) {
 }
 
 /**
- * `standalone` is the one-file build of this page: there is no playhouse
+ * `standalone` is the one-file build of this page: there is no memory hall
  * to go back to, so the panels leave that key out.
  */
 export default function Client({ standalone = false }: { standalone?: boolean }) {
@@ -163,12 +165,17 @@ export default function Client({ standalone = false }: { standalone?: boolean })
   const resume = () => {
     if (!searchOpen) gameRef.current?.resume();
   };
-  const leave = () => gameRef.current?.abandon();
+  const leave = () => {
+    const game = gameRef.current;
+    if (!game) return;
+    game.abandon();
+    leaveGame(game.destroy);
+  };
 
   const over = view.over;
   const endOpen = screen === "over" && over !== null && !searchOpen;
 
-  // The end panel opens with BACK TO PLAYHOUSE above the score. On a page
+  // The end panel opens with the way back above the score. On a page
   // that is short for the text (200% text, a zoomed window) the score fell
   // below the fold of the scrolling part: open it scrolled just far enough
   // to show the whole score, and never past its top, so BACK is still
@@ -285,7 +292,7 @@ export default function Client({ standalone = false }: { standalone?: boolean })
               </div>
             )}
             {!standalone && (
-              <Keycap href="/" tone="neutral" block onClick={leave}>
+              <Keycap href={MEMORY_HALL} tone="neutral" block onClick={leave}>
                 {KEYS.back}
               </Keycap>
             )}
@@ -315,7 +322,7 @@ export default function Client({ standalone = false }: { standalone?: boolean })
               </span>
               <div className="relative flex flex-col gap-3 px-5 pt-5">
                 {!standalone && (
-                  <Keycap href="/" tone="quiet" size="sm" className="self-start" onClick={leave}>
+                  <Keycap href={MEMORY_HALL} tone="quiet" size="sm" className="self-start" onClick={leave}>
                     {KEYS.back}
                   </Keycap>
                 )}
@@ -365,7 +372,7 @@ export default function Client({ standalone = false }: { standalone?: boolean })
       {/* A page too small to play: the line, and a way out. It closes by
           itself when the page is big enough, and the pause panel follows if
           a night was running. Escape and the scrim do nothing here. The line
-          takes the focus, not BACK TO PLAYHOUSE: Enter and Space are launch
+          takes the focus, not the way back: Enter and Space are launch
           keys, and a keyboard player's next one would have left the night
           (as 9.7 says of the end panel). BACK is a Tab away. */}
       <Dialog
@@ -385,7 +392,7 @@ export default function Client({ standalone = false }: { standalone?: boolean })
               {view.coarse ? TOO_SMALL.phone : TOO_SMALL.laptop}
             </p>
             {!standalone && (
-              <Keycap href="/" tone="quiet" size="sm" className="self-start" onClick={leave}>
+              <Keycap href={MEMORY_HALL} tone="quiet" size="sm" className="self-start" onClick={leave}>
                 {KEYS.back}
               </Keycap>
             )}

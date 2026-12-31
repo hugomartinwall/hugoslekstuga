@@ -5,6 +5,7 @@ import IconTile from "@/components/ui/IconTile";
 import Keycap from "@/components/ui/Keycap";
 import Panel from "@/components/ui/Panel";
 import Tag from "@/components/ui/Tag";
+import { OLD_HOME } from "@/lib/archive";
 import { isGameSlug, pathFor } from "@/lib/clusters";
 import { accentVars } from "@/lib/colors";
 import { iconForSlug } from "@/lib/pixel-icons";
@@ -48,7 +49,7 @@ export default function NotFound() {
       </header>
 
       <section className="mt-10 flex flex-wrap items-center gap-x-4 gap-y-3">
-        <Keycap href="/" tone="accent" size="lg">
+        <Keycap href={OLD_HOME} tone="accent" size="lg">
           <PixelIcon name="back" size={12} />
           Back home
         </Keycap>

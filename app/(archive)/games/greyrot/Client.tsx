@@ -2,7 +2,9 @@
 
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { MEMORY_HALL } from "@/lib/archive";
 import { resolveGameFonts } from "@/lib/greyrot/fonts";
+import { leaveGame } from "@/lib/leave-game";
 
 /**
  * Greyrot — fullscreen from first paint. The game is imperative three.js and
@@ -45,10 +47,14 @@ export default function Client() {
     // run before there is anything to clean.
     let cancelled = false;
     let handle: { destroy(): void } | null = null;
+    const destroy = () => handle?.destroy();
 
     void import("@/lib/greyrot/main").then(({ createGreyrot }) =>
       createGreyrot(canvas, uiRoot, {
-        onExit: () => router.push("/"),
+        onExit: () => {
+          leaveGame(destroy);
+          router.push(MEMORY_HALL);
+        },
         fonts: resolveGameFonts(),
       }).then((h) => {
         if (cancelled) h.destroy();
@@ -61,7 +67,7 @@ export default function Client() {
       document.documentElement.style.overflow = prevHtml;
       document.body.style.overflow = prevBody;
       document.documentElement.style.overscrollBehavior = prevOverscroll;
-      handle?.destroy();
+      destroy();
     };
   }, [router]);
 

@@ -4275,7 +4275,7 @@ export class Renderer {
       "PROGRESS",
       "HOW TO PLAY",
       "SETTINGS",
-      "BACK TO PLAYHOUSE", // site seam: the embedded game's way out
+      "BACK TO THE MEMORY HALL", // site seam: the embedded game's way out
     ];
     L.pauseMenu.rows.forEach((r, i) => {
       const arming = restartArmed && PAUSE_ACTIONS[i] === "restart";

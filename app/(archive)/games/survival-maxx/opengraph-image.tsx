@@ -2,6 +2,8 @@
 import { renderToolOG, OG_SIZE } from "@/lib/og";
 
 export const runtime = "nodejs";
+// Next prerenders an image file by itself when it knows its address for one, and in a route group it only knows those that end in six characters. It gives this one five, so it has to be told.
+export const dynamic = "force-static";
 export const size = OG_SIZE;
 export const contentType = "image/png";
 export const alt = "Survival Maxx — Hugos Lekstuga";

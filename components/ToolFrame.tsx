@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Tool } from "@/lib/tools";
+import { MEMORY_HALL } from "@/lib/archive";
 import { accentVars } from "@/lib/colors";
 import { isGameSlug } from "@/lib/clusters";
 import { iconForSlug } from "@/lib/pixel-icons";
@@ -115,8 +116,8 @@ export default function ToolFrame({
           }`}
         >
           <Link
-            href="/"
-            aria-label="Back to playhouse"
+            href={MEMORY_HALL}
+            aria-label="Back to the memory hall"
             className={keycapClass({
               tone: "quiet",
               size: "icon",
@@ -125,11 +126,11 @@ export default function ToolFrame({
           >
             <PixelIcon name="back" size={12} />
             <span className="label-pixel hidden text-ink-soft sm:inline">
-              playhouse
+              memory hall
             </span>
           </Link>
           <IconTile name={iconForSlug(tool.slug, isGameSlug(tool.slug))} />
-          <h1 className="font-display text-3xl leading-none text-ink sm:text-4xl">
+          <h1 className="font-display text-3xl leading-none text-ink sm:text-4xl md:shrink-0">
             {tool.title}
           </h1>
           <p className="ml-1 hidden min-w-0 truncate text-sm text-ink-muted md:block">

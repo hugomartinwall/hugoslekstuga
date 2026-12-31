@@ -7,6 +7,7 @@ import PixelWordmark from "@/components/PixelWordmark";
 import HomeList from "@/components/HomeList";
 import PixelIcon from "@/components/PixelIcon";
 import Keycap from "@/components/ui/Keycap";
+import { OLD_ABOUT } from "@/lib/archive";
 import { tools } from "@/lib/tools";
 import { isGameSlug } from "@/lib/clusters";
 import { cabinetRow, ROOM_MEDIA } from "@/lib/home-layout";
@@ -51,7 +52,7 @@ const HINT_ARROW = "inline-block align-middle";
  * it is only mounted when the room is what is on screen.
  *
  * Which of the two shows is one question asked in two places: the
- * stylesheet's `room:` and `list:` variants (app/globals.css) and
+ * stylesheet's `room:` and `list:` variants (app/(archive)/globals.css) and
  * ROOM_MEDIA (lib/home-layout.ts), which holds the same query.
  */
 export default function HomeShell() {
@@ -243,7 +244,7 @@ export default function HomeShell() {
           (`data-home` names the two layouts for DevTools and for tests.
           No script reads it, and one style does: in forced colours a
           key in the room draws its focus band inside itself, see the
-          kit's forced-colours block in app/globals.css.) */}
+          kit's forced-colours block in app/(archive)/globals.css.) */}
       <div
         data-home="list"
         className={`scanlines relative room:hidden ${powerOn ? "crt-on" : ""}`}
@@ -418,7 +419,7 @@ function HomeKeys() {
           search
         </span>
       </Keycap>
-      <Keycap href="/about" prefetch={false} size="sm" className="min-h-11">
+      <Keycap href={OLD_ABOUT} prefetch={false} size="sm" className="min-h-11">
         <PixelIcon name="about" size={12} />
         <span className="font-pixel text-[10px] tracking-[0.1em] uppercase">
           about

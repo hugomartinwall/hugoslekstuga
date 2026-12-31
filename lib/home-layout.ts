@@ -22,7 +22,7 @@ const ROW_HEADROOM = 30;
  * The smallest window that gets the room, in rem. Anything narrower or
  * shorter gets the list. These two numbers are the one place the size is
  * decided: ROOM_MEDIA below is built from them, and the stylesheet's
- * `room:` / `list:` variants (app/globals.css, which cannot import a
+ * `room:` / `list:` variants (app/(archive)/globals.css, which cannot import a
  * constant) carry a copy that test/home/room-media.test.ts holds to them.
  *
  * In rem, like every other breakpoint in the stylesheet: 48rem by 35rem

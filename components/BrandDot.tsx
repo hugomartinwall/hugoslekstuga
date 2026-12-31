@@ -14,6 +14,7 @@ import {
   hydrateFromStorage,
   useHugoState,
 } from "@/lib/hugo-state";
+import { MEMORY_HALL, OLD_HOME } from "@/lib/archive";
 import { COLOR_HEX } from "@/lib/colors";
 import { isPressable } from "@/lib/keyboard";
 import {
@@ -114,6 +115,20 @@ const KONAMI = [
   "a",
 ];
 const FLIP_DURATION_MS = 700;
+
+/**
+ * True when this page was opened from the memory hall. The hall is another
+ * document, so picking a toy there is a page load, not a route change. (A
+ * reload or Back is nobody picking anything, so those do not count.)
+ */
+function openedFromTheHall(): boolean {
+  const [load] = performance.getEntriesByType(
+    "navigation",
+  ) as PerformanceNavigationTiming[];
+  if (load?.type !== "navigate") return false;
+  const [from] = document.referrer.split("?");
+  return from === `${window.location.origin}${MEMORY_HALL}`;
+}
 
 /**
  * The brand dot. Internally we call him **Hugo** — a small coloured
@@ -702,15 +717,14 @@ export default function BrandDot({
   // Route-change → mood + memory. Excited mood spike on every
   // navigation; if the new path is a tool/game, also bump that
   // tool's open count in persistent memory so we can compute a
-  // favourite later.
+  // favourite later. The first page has nothing before it, unless it
+  // was opened from the memory hall.
   useEffect(() => {
     if (!interactive) return;
-    if (prevPathRef.current === null) {
-      prevPathRef.current = pathname;
-      return;
-    }
+    const first = prevPathRef.current === null;
     if (prevPathRef.current === pathname) return;
     prevPathRef.current = pathname;
+    if (first && !openedFromTheHall()) return;
     hugoMoodEvent("navigated");
     const m =
       pathname.match(/\/tools\/([^/]+)/) ||
@@ -921,7 +935,7 @@ export default function BrandDot({
   // The game itself lives in components/hugo/HugoParkour.tsx; it hides
   // this dot through the hugo-stage event while it owns the character.
   const startParkour = () => {
-    if (window.location.pathname !== "/") return;
+    if (window.location.pathname !== OLD_HOME) return;
     if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches)
       return;
     hugoInteraction();

@@ -1,21 +1,17 @@
-import type { Metadata, ResolvingMetadata } from "next";
 import Link from "next/link";
 import Bar from "@/components/house/Bar";
-import { OLD_ABOUT, OLD_HOME } from "@/lib/archive";
+import { MEMORY_HALL, OLD_ABOUT, OLD_HOME } from "@/lib/archive";
 import { isGameSlug, pathFor } from "@/lib/clusters";
-import { pageMetadata } from "@/lib/site";
+import { pageMetadata, withSiteImage } from "@/lib/site";
 import { tools } from "@/lib/tools";
 
-const head = pageMetadata({
-  title: "Memory hall",
-  description: "Every game and tool from before the house was built. They all still work.",
-  path: "/memory-hall",
-});
-
-export async function generateMetadata(_props: unknown, parent: ResolvingMetadata): Promise<Metadata> {
-  const images = (await parent).openGraph?.images;
-  return { ...head, openGraph: { ...head.openGraph, images } };
-}
+export const generateMetadata = withSiteImage(
+  pageMetadata({
+    title: "Memory hall",
+    description: "Every game and tool from before the house was built. They all still work.",
+    path: MEMORY_HALL,
+  }),
+);
 
 const games = tools.filter((t) => isGameSlug(t.slug));
 const small = tools.filter((t) => !isGameSlug(t.slug));

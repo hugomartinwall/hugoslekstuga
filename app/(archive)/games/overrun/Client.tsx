@@ -4,12 +4,14 @@ import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { createOverrun } from "@/lib/overrun/game";
 import { resolveGameFonts } from "@/lib/overrun/fonts";
+import { MEMORY_HALL } from "@/lib/archive";
 import { CREAM_HEX } from "@/lib/colors";
+import { leaveGame } from "@/lib/leave-game";
 
 /**
  * Overrun — fullscreen from first paint. The whole game is imperative
  * canvas code in lib/overrun/; this component only owns the mount/unmount
- * lifecycle and the "back to playhouse" navigation from the pause menu.
+ * lifecycle and the "back to the memory hall" navigation from the pause menu.
  */
 export default function Client() {
   const router = useRouter();
@@ -19,7 +21,10 @@ export default function Client() {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const game = createOverrun(canvas, {
-      onExit: () => router.push("/"),
+      onExit: () => {
+        leaveGame(game.destroy);
+        router.push(MEMORY_HALL);
+      },
       fonts: resolveGameFonts(),
     });
     const prevHtml = document.documentElement.style.overflow;
