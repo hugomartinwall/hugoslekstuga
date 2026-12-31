@@ -10,6 +10,7 @@ import { createStore } from "../../lib/dyning/save";
 import { unpackWorld } from "../../lib/dyning/sea/field";
 import { createSea, makeWater, type Sea } from "../../lib/dyning/sea/sea";
 import { createGameState, STATE } from "../../lib/dyning/sim/game-state";
+import { sheetsAt, type Sheet } from "../../lib/dyning/sim/surface";
 import type { BreakId } from "../../lib/dyning/types";
 
 /**
@@ -72,6 +73,40 @@ describe("the camera", () => {
     expect(at(jolt, 1)).toBeLessThan(0.4);
     // And with all its weight it is never left behind.
     expect(lost).toBeLessThan(20);
+  });
+
+  it.each(["langdans", "strupen", "plask", "mormor"] as const)("flies in over the wave at %s, and not through it", (place) => {
+    const sheets: Sheet[] = [];
+    for (let k = 0; k < 7; k++) {
+      const state = createGameState(sea, SOLIDS, createStore(null), { time: STATE.opening + k * 1.9, at: place });
+      const rig = createRig();
+      rig.arrive(3.4);
+      let deep = 0;
+      for (let i = 0; i < 3.6 * 60; i++) {
+        state.step({ steer: 0, lean: 0, crouch: false }, 1 / 60);
+        if (state.rider.mode === "fall") break;
+        rig.update({ rider: state.rider, p: state.look().pos, sea, time: state.time, dt: 1 / 60, aspect: 16 / 9, calm: false, rumble: 0 });
+        sheetsAt(sea, rig.pos[0], rig.pos[2], state.time, sheets);
+        let below = -1;
+        for (let j = 0; j < sheets.length; j++) if (sheets[j].y < rig.pos[1]) below = j;
+        if (below % 2 !== 0) deep++;
+      }
+      expect(deep).toBe(0);
+    }
+  });
+
+  it("forgets the flight it was on when he is carried somewhere else", () => {
+    const state = createGameState(sea, SOLIDS, createStore(null), { time: STATE.opening, at: "plask" });
+    const rig = createRig();
+    const see = (): number => {
+      const p = state.look().pos;
+      rig.update({ rider: state.rider, p, sea, time: state.time, dt: 1 / 60, aspect: 16 / 9, calm: false, rumble: 0 });
+      return Math.hypot(rig.pos[0] - p[0], rig.pos[1] - p[1], rig.pos[2] - p[2]);
+    };
+    rig.arrive(3.4);
+    expect(see()).toBeGreaterThan(50);
+    rig.cut();
+    expect(see()).toBeLessThan(20);
   });
 
   it("sees as much of the wave on a phone held upright as on a wide screen", () => {

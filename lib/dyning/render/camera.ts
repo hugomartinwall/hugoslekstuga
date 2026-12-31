@@ -127,6 +127,8 @@ export function createRig(): Rig {
     eye,
     cut() {
       fresh = true;
+      // Wherever he is now, the flight that was on its way was to somewhere else.
+      arriving = 0;
     },
     arrive(seconds) {
       fresh = true;
@@ -301,7 +303,8 @@ export function createRig(): Rig {
         const x = Math.min(1, arrived / arriving);
         const s = x * x * x * (x * (x * 6 - 15) + 10);
         const far = 1 - s;
-        const hy = 26 * far * far + 4 * far;
+        // Over the wave, however high it is: the last of the way down goes past its crest, and not through it.
+        const hy = 26 * far * far + 4 * far + 0.9 * H * (far / 0.2) * Math.exp(1 - far / 0.2);
         pos[0] = mix(pos[0], p[0] - hx * 62 - hz * 26, far);
         pos[2] = mix(pos[2], p[2] - hz * 62 + hx * 26, far);
         pos[1] += hy;
