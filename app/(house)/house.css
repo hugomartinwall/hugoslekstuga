@@ -105,6 +105,11 @@ a {
   border-radius: 2px;
 }
 
+/* a name the page has walked somebody to: it is read out, and there is nothing to press */
+.scene :is(h1, h2):focus-visible {
+  outline: none;
+}
+
 ::selection {
   background: var(--red);
   color: var(--cream);
@@ -291,10 +296,11 @@ html:not([data-live]) .lighting {
   text-shadow: 0 1px 2px rgb(5 9 22 / 0.75), 0 0 22px rgb(5 9 22 / 0.8);
 }
 
+/* (never wider than the window: somebody may have made the letters twice as big) */
 .name {
   font-family: var(--font-block), sans-serif;
   font-weight: 400;
-  font-size: clamp(3.4rem, 1.6rem + 6.6vw, 8.6rem);
+  font-size: min(17vw, clamp(3.4rem, 1.6rem + 6.6vw, 8.6rem));
   line-height: 0.92;
   letter-spacing: -0.005em;
   text-shadow: 0 2px 0 #b59a74, 0 4px 0 #8a7150, 0 10px 26px rgb(5 9 22 / 0.7);
@@ -338,6 +344,14 @@ html:not([data-live]) .lighting {
   mask-image: linear-gradient(90deg, #000 38%, transparent 72%);
 }
 
+/* in a small window the words go all the way across */
+@media (max-width: 54rem) and (min-aspect-ratio: 1/1) {
+  .bar[data-ground="list"]::before {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
 .bar .home {
   margin-right: auto;
   font-family: var(--font-block), sans-serif;
@@ -358,6 +372,7 @@ html:not([data-live]) .lighting {
 .bar .sound {
   display: grid;
   place-items: center;
+  flex-shrink: 0;
   width: 44px;
   height: 44px;
   margin-right: -11px;
@@ -504,8 +519,10 @@ html:not([data-live]) .lighting {
   padding: 6rem var(--edge) clamp(2rem, 7svh, 5rem);
 }
 
+/* where the words stand beside the picture, the camera leaves them two fifths
+   of the window at the most (padsOf in Stage.tsx) */
 .hold .caption {
-  max-width: 27rem;
+  max-width: min(27rem, 42vw);
 }
 
 /* Once the stage reads the page the words come and go with the camera. Until
@@ -546,6 +563,8 @@ html[data-live] .scene:not([data-here]) .caption {
   place-items: center;
   width: 44px;
   height: 34px;
+  /* a dark edge, for when a bright room is behind it */
+  filter: drop-shadow(0 0 1px rgb(5 9 22 / 0.95)) drop-shadow(0 1px 4px rgb(5 9 22 / 0.7));
 }
 
 .lift a::before {
@@ -556,6 +575,17 @@ html[data-live] .scene:not([data-here]) .caption {
   clip-path: var(--cut, none);
   border-radius: 1px;
   transition: background 0.25s ease, transform 0.25s ease;
+}
+
+/* a finger is wider than a mouse */
+@media (pointer: coarse) {
+  .lift a {
+    height: 44px;
+  }
+
+  .lift a::before {
+    height: 30px;
+  }
 }
 
 .lift a:hover::before {
@@ -601,7 +631,7 @@ html[data-live] .scene:not([data-here]) .caption {
 }
 
 .about .caption {
-  width: min(29rem, 100%);
+  width: min(29rem, 42vw);
 }
 
 .about p {
@@ -609,7 +639,7 @@ html[data-live] .scene:not([data-here]) .caption {
 }
 
 .about .name {
-  font-size: clamp(3.4rem, 1.4rem + 6vw, 7.4rem);
+  font-size: min(17vw, clamp(3.4rem, 1.4rem + 6vw, 7.4rem));
 }
 
 .hall .caption {
@@ -621,7 +651,7 @@ html[data-live] .scene:not([data-here]) .caption {
 }
 
 .hall .name {
-  font-size: clamp(2.7rem, 1.3rem + 3.9vw, 5.2rem);
+  font-size: min(17vw, clamp(2.7rem, 1.3rem + 3.9vw, 5.2rem));
 }
 
 .hall .name + p {
@@ -741,6 +771,15 @@ html[data-live] .scene:not([data-here]) .caption {
     display: none;
   }
 
+  /* on the way between two rooms a lamp goes by behind the links */
+  .bar:not([data-ground])::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 -1.4rem;
+    z-index: -1;
+    background: linear-gradient(rgb(7 11 26 / 0.5), rgb(7 11 26 / 0.34) 55%, transparent);
+  }
+
   .plank {
     width: 100%;
   }
@@ -752,6 +791,10 @@ html[data-live] .scene:not([data-here]) .caption {
   .about {
     justify-content: flex-start;
     padding-top: 56svh;
+  }
+
+  .about .caption {
+    width: auto;
   }
 
   .about::before,
@@ -809,6 +852,12 @@ html[data-live] .scene:not([data-here]) .caption {
   .bar {
     flex-wrap: wrap;
   }
+
+  /* room for the nails beside a long word */
+  .plank {
+    padding-inline: 1.5rem;
+    font-size: 1.05rem;
+  }
 }
 
 @media (max-width: 27rem) {
@@ -846,6 +895,11 @@ html[data-live] .scene:not([data-here]) .caption {
     font-size: 2.6rem;
   }
 
+  /* the name begins right under the bar */
+  .bar[data-ground]::before {
+    bottom: -0.35rem;
+  }
+
   .keys {
     margin-top: 0.8rem;
   }
@@ -869,9 +923,27 @@ html[data-live] .scene:not([data-here]) .caption {
   }
 }
 
+/* the browser's own colours, for whoever needs more contrast. The picture stays
+   as dark as it is, so what lies on it gets a plate, and so does the focus. */
 @media (forced-colors: active) {
   .plank {
     border: 2px solid ButtonText;
+  }
+
+  .lift,
+  .plank,
+  .bar .sound,
+  :is(.bar, .lift, .caption) a:focus-visible {
+    background: Canvas;
+  }
+
+  .bar .sound {
+    opacity: 1;
+  }
+
+  :is(.bar, .lift, .caption) :focus-visible {
+    outline-color: Highlight;
+    outline-offset: 0;
   }
 
   .lift a::before {

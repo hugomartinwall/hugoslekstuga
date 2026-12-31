@@ -398,13 +398,15 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     wave?.uniforms.uThickRes.value.set(post.thick.width, post.thick.height);
   }
   const top = light ? 1.5 : 1.75;
+  let screen = 0; // how fine the dots are on the one the window is on
   function resize(): void {
     const w = Math.max(1, canvas.clientWidth);
     const h = Math.max(1, canvas.clientHeight);
     width = w;
     height = h;
+    screen = window.devicePixelRatio;
     // enough dots to look sharp, never more than the machine can fill
-    const dpr = Math.min(window.devicePixelRatio || 1, top);
+    const dpr = Math.min(screen || 1, top);
     const most = light ? 1.5e6 : 3.4e6;
     const fit = Math.min(1, Math.sqrt(most / (w * h * dpr * dpr)));
     const k = dpr * fit * governor.scale;
@@ -977,7 +979,9 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     const real = last ? ms - last : 16;
     last = ms;
     if (!ready) return;
-    // a house that holds still is a photograph: once it has settled, one is enough
+    if (window.devicePixelRatio !== screen) resize();
+    // a house that holds still is a photograph: once it has settled, one is
+    // enough (the paper plane is in the air for a quarter of a minute)
     idle += dt;
     if (reduced && idle > 30) return;
     // while the rooms arrive, and in a flight, every machine is slow

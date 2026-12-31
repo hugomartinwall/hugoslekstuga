@@ -339,6 +339,16 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
         led = leads;
       });
     };
+    // A phone that is turned has a page of another height. Whoever was at a room is still at that room.
+    const upright = () => window.innerWidth < window.innerHeight;
+    let was = upright();
+    const onResize = (e: Event) => {
+      if (was !== upright()) {
+        was = !was;
+        document.querySelector(".scene[data-here]:not(.scene-first)")?.scrollIntoView({ block: "center" });
+      }
+      onScroll(e);
+    };
     const onMove = (e: PointerEvent) => {
       mouse.tx = e.clientX;
       mouse.ty = e.clientY;
@@ -373,7 +383,11 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
       const section = document.getElementById(target(e, "data-go")?.dataset.go ?? "");
       if (section) {
         e.preventDefault();
-        return goTo(section);
+        goTo(section);
+        // whoever walks with the keyboard, or listens, comes along: the next step is into that room
+        const name = section.querySelector<HTMLElement>("h1, h2");
+        if (name) name.tabIndex = -1;
+        return name?.focus({ preventScroll: true });
       }
       if (!a) return;
       const thing = parse(a.dataset.enter);
@@ -386,7 +400,7 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
       if (e.persisted) stay.current?.();
     };
     window.addEventListener("scroll", onScroll, { passive: true, capture: true });
-    window.addEventListener("resize", onScroll);
+    window.addEventListener("resize", onResize);
     window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("click", onClick, true);
     window.addEventListener("pageshow", onShow);
@@ -404,7 +418,7 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
       document.removeEventListener("visibilitychange", mend);
       cancelAnimationFrame(queued);
       window.removeEventListener("scroll", onScroll, { capture: true });
-      window.removeEventListener("resize", onScroll);
+      window.removeEventListener("resize", onResize);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("click", onClick, true);
       window.removeEventListener("pageshow", onShow);
