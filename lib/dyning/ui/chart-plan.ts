@@ -41,16 +41,34 @@ const NORTH = -1230;
 const SOUTH = 1250;
 
 export function shapeOf(w: number, h: number): Shape {
-  if (w >= 900 && h >= 560) return "wide";
+  // Under this the picture on the right would hang over the island.
+  if (w >= 1240 && h >= 560) return "wide";
   return w > h * 1.1 ? "low" : "tall";
 }
 
-/** What part of the sea is on the page. On a small page the four waves are a list as well, and the list has its own piece of water. */
-export function viewOf(shape: Shape, w: number, h: number, list: number): ChartView {
+/** From the outer edge of the one name to that of the other, m: what a big page must have on it from side to side, and what the names themselves add, px. */
+const WEST = -1120;
+const EAST = 1190;
+const LETTERS = 156;
+/** The last of the islets on the east side, m: what hangs on the wall hangs beyond it. */
+const COAST = 830;
+
+/**
+ * What part of the sea is on the page. `list`: how much of it is taken: by
+ * the column on the left of a big page, by the drawer below on an upright
+ * one, by the list on the right of a low one. `wall`: how much of a big page
+ * the picture takes, on the other side.
+ */
+export function viewOf(shape: Shape, w: number, h: number, list: number, wall = 0): ChartView {
   if (shape === "wide") {
-    const scale = Math.min((h - 58) / (SOUTH - NORTH), w / 3150);
-    // To the right of the middle: what is said about it stands to the left.
-    return { x: (-0.058 * w) / scale, z: (NORTH + SOUTH) / 2, scale };
+    const from = Math.max(16, list) + 12;
+    const room = w - from - 34;
+    const free = w - wall - 10;
+    const scale = Math.min((h - 58) / (SOUTH - NORTH), (room - LETTERS) / (EAST - WEST), (free - from - LETTERS / 2) / (COAST - WEST));
+    // In the middle of what is left, and a little towards the column where there is plenty: what is said about a wave hangs on the other side.
+    const spare = room - LETTERS - scale * (EAST - WEST);
+    const middle = Math.min(from + room / 2 - spare * 0.06, free - (COAST - (WEST + EAST) / 2) * scale);
+    return { x: (WEST + EAST) / 2 - (middle - w / 2) / scale, z: (NORTH + SOUTH) / 2, scale };
   }
   if (shape === "low") {
     const room = w - list;
@@ -142,15 +160,17 @@ export type PlanInput = {
   h: number;
   /** The room the page's own words take, px: nothing is printed under them. */
   keep: readonly Box[];
-  /** How much of the page the list of waves takes, where there is one, px. */
+  /** How much of the page the words beside or under the chart take, px (viewOf says of what). */
   list: number;
+  /** And the picture on the right of a big one. */
+  wall?: number;
   world: World | null;
   seen: readonly string[];
 };
 
-export function planChart({ w, h, keep, list, world, seen }: PlanInput): Plan {
+export function planChart({ w, h, keep, list, wall, world, seen }: PlanInput): Plan {
   const shape = shapeOf(w, h);
-  const view = viewOf(shape, w, h, list);
+  const view = viewOf(shape, w, h, list, wall);
   const at = (x: number, z: number) => toPage(view, w, h, x, z);
   const margin = shape === "wide" ? 16 : 0;
   const frame: Box = { x: margin, y: margin, w: w - margin * 2, h: h - margin * 2 };

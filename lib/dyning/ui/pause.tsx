@@ -1,35 +1,42 @@
 /**
- * Paused: the water stands still behind one soft veil, and there are four
- * ways to go. The hour of the day is under them, because it is the one
- * setting worth playing with; the plain ones stand beside.
+ * What stands beside the chart when the game is held: the way back to the
+ * water, the few things that can be set, and the way out. On a big page it
+ * is a column on the open sea; on a phone it is the drawer under the chart
+ * (chart.tsx has the page, dyning.css says which).
+ *
+ * The hour of the day is the one setting worth playing with, so it is not
+ * put away with the plain ones.
  */
 import Link from "next/link";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { CREDITS, LEGEND, HOUSE, PAUSE, SETTINGS, type HintHands } from "../content/copy";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { CREDITS, HOUSE, LEGEND, PAUSE, SETTINGS, type HintHands } from "../content/copy";
 import type { DyningView } from "../types";
 import { keyLegend } from "./glyphs";
 import { Choice, Hour } from "./settings";
-import { trap } from "./trap";
 
 /** As the panel says it. */
 export type MotionWord = "auto" | "full" | "calm";
 
-export type PauseProps = {
-  view: DyningView;
-  hands: HintHands;
-  /** The hour when it was paused, 0..1. */
-  day: number;
-  /** What the nearest break is called. */
-  near: string;
-  leaving: boolean;
+export type PauseActs = {
   onBack(): void;
-  onMap(): void;
-  onNear(): void;
   onQuality(q: DyningView["quality"]): void;
   onMotion(m: DyningView["motion"]): void;
   onSound(on: boolean): void;
   onMusic(on: boolean): void;
   onDay(day: number): void;
+};
+
+export type PauseProps = PauseActs & {
+  view: DyningView;
+  hands: HintHands;
+  /** The hour when it was paused, 0..1. */
+  day: number;
+  /** He holds the sun: everything else steps out of the way of the view. */
+  onLook(on: boolean): void;
+  /** The four waves as a list, where the chart is too small to be pressed. */
+  children?: ReactNode;
+  /** And what he has found, at the end of it. */
+  foot?: ReactNode;
 };
 
 const PICTURES = (["auto", "low", "medium", "high"] as const).map((k) => [k, SETTINGS.pictures[k]] as const);
@@ -45,100 +52,75 @@ const motionWord = (m: DyningView["motion"]): MotionWord => (m === "auto" ? "aut
 const motionPref = (w: MotionWord): DyningView["motion"] => (w === "auto" ? "auto" : w === "full" ? "on" : "off");
 
 export function Pause(p: PauseProps) {
-  const panel = useRef<HTMLDivElement>(null);
-  const acts = useRef<HTMLUListElement>(null);
-  const mark = useRef<HTMLElement>(null);
-  const [looking, setLooking] = useState(false);
   const [legend, setLegend] = useState<HintHands>(p.hands);
-  const [credits, setCredits] = useState(false);
-
-  const back = useEffectEvent(p.onBack);
-  const map = useEffectEvent(p.onMap);
-  const { leaving } = p;
+  const [open, setOpen] = useState<"controls" | "credits" | null>(null);
+  const id = useId();
+  // What is unfolded is looked at: it comes up into the page as far as there is room for it.
+  const side = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const el = panel.current;
-    if (!el || leaving) return;
-    return trap(el, { onClose: () => back(), keys: { p: () => back(), m: () => map() }, first: () => acts.current?.querySelector("button") ?? null });
-  }, [leaving]);
-
-  /** The little sun goes to the line that is meant. */
-  const point = (to: EventTarget | null): void => {
-    const line = to instanceof Element ? to.closest("li") : null;
-    if (line && mark.current) mark.current.style.transform = `translateY(${line.offsetTop + line.offsetHeight / 2}px)`;
-  };
-  const walk = (e: React.KeyboardEvent): void => {
-    const by = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
-    if (!by) return;
-    e.preventDefault();
-    const all = [...(acts.current?.querySelectorAll<HTMLElement>("button,a") ?? [])];
-    all[(all.indexOf(document.activeElement as HTMLElement) + by + all.length) % all.length]?.focus();
-  };
+    const el = side.current;
+    if (el && open) el.querySelector(".dy-fold")?.scrollIntoView({ block: "nearest", behavior: el.closest("[data-calm]") ? "auto" : "smooth" });
+  }, [open]);
+  const fold = (what: "controls" | "credits", word: string): ReactNode => (
+    <button type="button" aria-expanded={open === what} aria-controls={open === what ? id + what : undefined} onClick={() => setOpen((v) => (v === what ? null : what))}>
+      {word}
+    </button>
+  );
 
   return (
-    <div className="dy-pause" data-looking={looking || undefined} data-leaving={leaving || undefined} inert={leaving}>
-      <div className="dy-pause-veil" />
-      <div ref={panel} role="dialog" aria-modal="true" aria-label={PAUSE.label} tabIndex={-1} className="dy-panel">
-        <div className="dy-pause-grid">
-          <ul ref={acts} className="dy-acts" onFocus={(e) => point(e.target)} onPointerOver={(e) => point(e.target)} onKeyDown={walk}>
-            <i ref={mark} className="dy-mark" aria-hidden="true" />
-            <li>
-              <button type="button" onClick={p.onBack}>
-                {PAUSE.back}
-              </button>
-            </li>
-            <li>
-              <button type="button" onClick={p.onMap}>
-                {PAUSE.map}
-              </button>
-            </li>
-            <li>
-              <button type="button" onClick={p.onNear}>
-                {PAUSE.near}
-                <small>{p.near}</small>
-              </button>
-            </li>
-            <li>
-              <Link href={HOUSE}>{PAUSE.leave}</Link>
-            </li>
-          </ul>
+    <div ref={side} className="dy-side">
+      <button type="button" className="dy-go" onClick={p.onBack}>
+        <i className="dy-mark" aria-hidden="true" />
+        {PAUSE.back}
+      </button>
 
-          <Hour day={p.day} onChange={p.onDay} onLook={setLooking} />
+      {p.children}
 
-          <div className="dy-sets">
-            <Choice label={SETTINGS.picture} value={p.view.quality} options={PICTURES} onChange={p.onQuality} />
-            <Choice label={SETTINGS.motion} value={motionWord(p.view.motion)} options={MOTIONS} onChange={(w) => p.onMotion(motionPref(w))} />
-            <Choice label={SETTINGS.sound} value={p.view.muted ? "off" : "on"} options={SWITCH} onChange={(v) => p.onSound(v === "on")} />
-            <Choice label={SETTINGS.music} value={p.view.music ? "on" : "off"} options={SWITCH} onChange={(v) => p.onMusic(v === "on")} />
-            <Choice long label={SETTINGS.controls} value={legend} options={HANDS} onChange={(h) => setLegend(h)} />
-            <dl key={legend} className="dy-legend">
-              {LEGEND[legend].rows.map((r) => (
-                <div key={r.does}>
-                  <dt dangerouslySetInnerHTML={{ __html: r.keys.map((k) => keyLegend(k, legend === "pad")).join("") }} />
-                  <dd>{r.does}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-
-          <div className="dy-credits">
-            <button type="button" aria-expanded={credits} onClick={() => setCredits((v) => !v)}>
-              {credits ? CREDITS.close : CREDITS.open}
-            </button>
-            {credits && (
-              <div>
-                {CREDITS.lines.map((l) => (
-                  <p key={l}>{l}</p>
-                ))}
-                <p>
-                  <a href={CREDITS.href} target="_blank" rel="noreferrer">
-                    {CREDITS.all}
-                  </a>
-                </p>
-              </div>
-            )}
-          </div>
-        </div>
+      <div className="dy-sets">
+        <Choice label={SETTINGS.sound} value={p.view.muted ? "off" : "on"} options={SWITCH} onChange={(v) => p.onSound(v === "on")} />
+        <Choice label={SETTINGS.music} value={p.view.music ? "on" : "off"} options={SWITCH} onChange={(v) => p.onMusic(v === "on")} />
       </div>
+      <Hour day={p.day} onChange={p.onDay} onLook={p.onLook} />
+      <div className="dy-sets">
+        <Choice label={SETTINGS.picture} value={p.view.quality} options={PICTURES} onChange={p.onQuality} />
+        <Choice label={SETTINGS.motion} value={motionWord(p.view.motion)} options={MOTIONS} onChange={(w) => p.onMotion(motionPref(w))} />
+      </div>
+
+      <div className="dy-folds">
+        {fold("controls", SETTINGS.controls)}
+        {fold("credits", open === "credits" ? CREDITS.close : CREDITS.open)}
+      </div>
+      {open === "controls" && (
+        <div id={`${id}controls`} className="dy-fold">
+          <Choice long label={SETTINGS.whose} value={legend} options={HANDS} onChange={(h) => setLegend(h)} />
+          <dl key={legend} className="dy-legend">
+            {LEGEND[legend].rows.map((r) => (
+              <div key={r.does}>
+                <dt dangerouslySetInnerHTML={{ __html: r.keys.map((k) => keyLegend(k, legend === "pad")).join("") }} />
+                <dd>{r.does}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
+      {open === "credits" && (
+        <div id={`${id}credits`} className="dy-fold dy-credits">
+          {CREDITS.lines.map((l) => (
+            <p key={l}>{l}</p>
+          ))}
+          <p>
+            <a href={CREDITS.href} target="_blank" rel="noreferrer">
+              {CREDITS.all}
+            </a>
+          </p>
+        </div>
+      )}
+
+      {p.foot}
+
+      <Link className="dy-leave" href={HOUSE}>
+        {PAUSE.leave}
+      </Link>
     </div>
   );
 }
