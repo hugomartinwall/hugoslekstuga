@@ -46,12 +46,15 @@ export type HouseOptions = {
    *  the photographer draws without a card, and has all the time in the world.) */
   strict: boolean;
   start: StopName;
+  /** It was here a moment ago: the lamps are lit, and nobody has to arrive. */
+  again?: boolean;
   games: readonly string[];
   onProgress?: (done: number) => void;
   /** The first real picture is on the canvas. */
   onReady?: () => void;
-  /** There will be no picture, or no more of them. */
-  onLost?: () => void;
+  /** There will be no picture, or no more of them. `taken`: the browser took
+   *  the graphics card away, and another house may well get it back. */
+  onLost?: (taken: boolean) => void;
   onPoint?: (thing: Thing | null) => void;
   onPick?: (thing: Thing) => void;
   onFrame?: () => void;
@@ -105,6 +108,8 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   const cleanups: (() => void)[] = [];
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "high-performance", stencil: false, depth: false, failIfMajorPerformanceCaveat: opts.strict });
+  // asking whether a shader is at fault makes the graphics card stop and answer
+  renderer.debug.checkShaderErrors = !opts.strict;
   renderer.autoClear = false;
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   renderer.info.autoReset = false;
@@ -440,7 +445,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   let nudged: Thing | null = null; // from the page: a link has focus
   const lit = new Spring(ASLEEP, 0.5, 1); // the lamps come on once, at the start
   // and the camera walks up to the house while its doors open
-  const arrive = new Spring(opts.start === "house" && !reduced ? 1 : 0, 0.1, 1);
+  const arrive = new Spring(opts.start === "house" && !reduced && !opts.again ? 1 : 0, 0.1, 1);
 
   // ------------------------------------------------------------- pointer
   const pointer = { x: 0, y: 0, on: false, touch: false, down: false, moved: 0, id: -1, lx: 0, ly: 0, vx: 0, idle: false };
@@ -602,15 +607,15 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   cleanups.push(() => document.documentElement.removeEventListener("pointerleave", onLeave));
   // the graphics card was taken away: the still picture stays, and nothing is drawn over it
   let lost = false;
-  function giveUp(): void {
+  function giveUp(taken = false): void {
     if (lost) return;
     lost = true;
     cancelAnimationFrame(raf);
-    opts.onLost?.();
+    opts.onLost?.(taken);
   }
   const onLost = (e: Event) => {
     e.preventDefault();
-    giveUp();
+    giveUp(true);
   };
   canvas.addEventListener("webglcontextlost", onLost);
   cleanups.push(() => canvas.removeEventListener("webglcontextlost", onLost));
@@ -1046,7 +1051,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     lit.target = 1;
     const away = opts.start !== "house";
     arrive.target = 0;
-    if (away || reduced) {
+    if (away || reduced || opts.again) {
       lit.set(1);
       if (models.has("workshop")) opened.workshop.set(1);
     }

@@ -76,6 +76,7 @@ export default function Stage({ lost = false }: { lost?: boolean }) {
   const path = usePathname();
   const router = useRouter();
   const [cover, setCover] = useState<"" | "white" | "dark">("");
+  const [built, setBuilt] = useState(1); // so many times
   const start = lost ? "attic" : START[path];
 
   // the light we flew into stays until the next page is there
@@ -94,7 +95,10 @@ export default function Stage({ lost = false }: { lost?: boolean }) {
     <>
       {start ? (
         <House
+          key={built}
           start={start}
+          again={built > 1}
+          rebuild={() => setBuilt((n) => n + 1)}
           leave={(thing, href) => {
             setCover(thing.kind === "room" ? "white" : "dark");
             router.push(href);
@@ -108,20 +112,26 @@ export default function Stage({ lost = false }: { lost?: boolean }) {
   );
 }
 
-type HouseProps = { start: StopName; leave: (thing: Thing, href: string) => void; stayed: () => void; visit: (href: string) => void };
+type HouseProps = { start: StopName; again: boolean; rebuild: () => void; leave: (thing: Thing, href: string) => void; stayed: () => void; visit: (href: string) => void };
 
-function House({ start, leave, stayed, visit }: HouseProps) {
+/** How often the graphics card was taken away soon after it was given. */
+let losses = 0;
+
+function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const tag = useRef<HTMLDivElement>(null);
   const handle = useRef<HouseHandle | null>(null);
   const [phase, setPhase] = useState<"loading" | "here" | "still">("loading");
   const [done, setDone] = useState(0);
+  const old = useRef(again);
+  const anew = useRef(rebuild);
   const go = useRef(leave);
   const back = useRef(stayed);
   const walk = useRef(visit);
   const at = useRef(start);
   const stay = useRef<(() => void) | null>(null);
   useEffect(() => {
+    anew.current = rebuild;
     go.current = leave;
     back.current = stayed;
     walk.current = visit;
@@ -193,6 +203,23 @@ function House({ start, leave, stayed, visit }: HouseProps) {
       back.current();
     };
 
+    // A phone takes the graphics card from a page that is out of sight, and
+    // does not give it back. When the page is looked at again the house is built
+    // once more. But if it goes again at once, and again, it is too much for
+    // this machine, and the still picture stays.
+    const born = performance.now();
+    let soon = 0;
+    const mend = () => {
+      window.clearTimeout(soon);
+      if (!document.hidden) soon = window.setTimeout(() => anew.current(), 900);
+    };
+    const onTaken = () => {
+      losses = performance.now() - born > 20_000 ? 1 : losses + 1;
+      if (losses > 2) return;
+      document.addEventListener("visibilitychange", mend);
+      mend();
+    };
+
     const point = (what: Thing | null) => {
       const el = tag.current;
       const thing = what?.kind === "room" && what.name === HERE[at.current] ? null : what;
@@ -236,10 +263,14 @@ function House({ start, leave, stayed, visit }: HouseProps) {
           reduced,
           strict: process.env.NODE_ENV === "production",
           start: at.current,
+          again: old.current,
           games: GAMES,
           onProgress: (d) => setDone((was) => Math.max(was, d)),
           onReady: () => setPhase("here"),
-          onLost: () => setPhase("still"),
+          onLost: (taken) => {
+            setPhase("still");
+            if (taken) onTaken();
+          },
           onPoint: point,
           onPick: pick,
           onFrame: () => {
@@ -334,6 +365,8 @@ function House({ start, leave, stayed, visit }: HouseProps) {
       gone = true;
       stay.current = null;
       window.clearTimeout(late);
+      window.clearTimeout(soon);
+      document.removeEventListener("visibilitychange", mend);
       cancelAnimationFrame(queued);
       window.removeEventListener("scroll", onScroll, { capture: true });
       window.removeEventListener("resize", onScroll);
@@ -362,8 +395,8 @@ function House({ start, leave, stayed, visit }: HouseProps) {
     return () => cancelAnimationFrame(id);
   }, [start]);
 
-  // asleep while it loads; if it cannot be drawn at all, the picture has the lights on
-  const poster = `/house/poster/${phase === "still" && start === "house" ? "open" : POSTERS[start] ?? "open"}`;
+  // asleep while it loads; if it cannot be drawn at all, or was here a moment ago, the picture has the lights on
+  const poster = `/house/poster/${(again || phase === "still") && start === "house" ? "open" : POSTERS[start] ?? "open"}`;
 
   return (
     <div className="stage" data-phase={phase} aria-hidden="true">
