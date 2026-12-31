@@ -895,12 +895,12 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     const real = last ? ms - last : 16;
     last = ms;
     if (!ready) return;
-    tick(dt);
-    draw();
-    opts.onFrame?.();
     // while the rooms arrive, and in a flight, every machine is slow
     settled = allHere && !flight ? settled + dt : 0;
     if (settled > 2 && governor.frame(real)) resize();
+    tick(dt);
+    draw();
+    opts.onFrame?.();
   }
 
   // ------------------------------------------------------------- loading
@@ -936,7 +936,14 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
 
   async function start(): Promise<void> {
     resize();
-    const watch = new ResizeObserver(() => resize());
+    // a canvas that changes size is empty until it is drawn again: in the same breath
+    const watch = new ResizeObserver(() => {
+      if (canvas.clientWidth === width && canvas.clientHeight === height) return;
+      resize();
+      if (!ready || dead) return;
+      tick(0);
+      draw();
+    });
     watch.observe(canvas);
     cleanups.push(() => watch.disconnect());
     const [foam, ripple] = await Promise.all([loader.extra("foam", "data"), loader.extra("ripple", "data")]);

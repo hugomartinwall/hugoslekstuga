@@ -55,6 +55,13 @@ describe("the governor", () => {
     expect(changes.length).toBeLessThan(4);
   });
 
+  it("helps the slowest machines of all, and soon", () => {
+    const { scale, changes } = run((s) => 700 * s * s + 10, 60);
+    expect(scale).toBe(0.5);
+    expect(changes[0].at).toBeLessThan(6);
+    expect(changes.length).toBeLessThan(4);
+  });
+
   it("comes back when it was only busy for a while", () => {
     const { scale } = run((s, t) => beat(60)(t < 12 ? 40 * s * s : 9), 240);
     expect(scale).toBe(1);
@@ -63,5 +70,8 @@ describe("the governor", () => {
   it("does not mind a hiccup", () => {
     let n = 0;
     expect(run(() => (++n % 90 === 0 ? 120 : 16.7), 60).changes).toEqual([]);
+    expect(run(() => (++n % 70 === 0 ? 900 : 16.7), 60).changes).toEqual([]);
+    // an hour in another tab
+    expect(run(() => (++n % 50 === 0 ? 3.6e6 : 16.7), 3.6e4).changes).toEqual([]);
   });
 });

@@ -101,7 +101,7 @@ export function createToys(models: Models, hooks: Hooks = NOTHING) {
       // turning the house throws everything that hangs in it to the side
       const swing = clamp(-c.spinChange * 0.0011, -0.35, 0.35);
       for (const h of hanging) {
-        if (swing) h.p.push(swing * 0.9, 0);
+        if (swing) h.p.push(swing * 54 * Math.min(c.dt, 0.1), 0);
         h.p.step(c.dt, wind, windZ);
         h.part.rotation.set(h.rest.x - h.p.az, h.rest.y + h.twist * h.p.ax * 1.4 + h.twist * (c.still ? 0 : 0.25 * drift(c.t * 0.3, 0.2)), h.rest.z + h.p.ax);
       }

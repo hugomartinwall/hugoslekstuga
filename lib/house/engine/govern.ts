@@ -14,26 +14,33 @@ const STEPS = [1, 0.86, 0.73, 0.61, 0.5] as const;
 /** Milliseconds between two pictures: from here on it stutters, and below here all is well. */
 const SLOW = 22;
 const FINE = 18.5;
-/** Pictures to look at before anything is decided, and after a change those to forget. */
+/** What to look at before anything is decided: so many pictures, or so many
+ *  milliseconds of them if they are few. After a change, those to forget. */
 const LOOK = 40;
+const LONG = 1400;
 const FORGET = 6;
+/** One picture that took this long is a hiccup. Two in a row are a slow machine. */
+const HICCUP = 200;
+/** And this long means that the tab was away. */
+const AWAY = 2500;
 
 export function createGovernor() {
   let step = 0;
   let state: "free" | "asking" | "climbing" | "resting" | "trying" | "closed" = "free";
   let sum = 0;
-  let n = -FORGET;
+  let n = 0;
   let before = 0;
   let slowFor = 0;
   let fineFor = 0;
   let patience = 12;
+  let hiccup = false;
 
   const to = (s: number, next: typeof state): boolean => {
     const changed = s !== step;
     step = s;
     state = next;
     slowFor = fineFor = 0;
-    n = -FORGET;
+    n = before > HICCUP ? -1 : -FORGET;
     sum = 0;
     return changed;
   };
@@ -44,10 +51,13 @@ export function createGovernor() {
     },
     /** This picture came `ms` after the last one. True when the scale has changed. */
     frame(ms: number): boolean {
-      if (state === "closed" || ms > 200) return false; // nothing to do, or the tab was away
+      if (state === "closed" || ms > AWAY) return false;
+      const again = hiccup;
+      hiccup = ms > HICCUP;
+      if (hiccup && !again) return false;
       if (++n <= 0) return false;
       sum += ms;
-      if (n < LOOK) return false;
+      if (n < LOOK && sum < LONG) return false;
       const mean = sum / n;
       sum = n = 0;
       const slow = mean > SLOW;
