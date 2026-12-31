@@ -209,6 +209,15 @@ export const HINTS = {
 
 export type HintKey = keyof typeof HINTS;
 
+/** What is said in other words to somebody on land. It is one thing to learn, wherever he hears of it. */
+export const ASHORE: Partial<Record<HintKey, Hint>> = {
+  map: {
+    keys: "[M] is the map. Four waves, the shop and your bed are on it.",
+    touch: "Press the small map. Four waves, the shop and your bed are on it.",
+    pad: "[View] is the map. Four waves, the shop and your bed are on it.",
+  },
+};
+
 // ---------------------------------------------------------------- the ride
 
 export const TRICK_WORD: Readonly<Record<TrickName, string>> = {

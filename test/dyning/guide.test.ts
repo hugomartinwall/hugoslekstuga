@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { HINTS } from "../../lib/dyning/content/copy";
+import { ASHORE, HINTS } from "../../lib/dyning/content/copy";
 import { PAY } from "../../lib/dyning/content/shop";
 import { unpackLand } from "../../lib/dyning/land/format";
 import { createSolid, groundFabric, type Solid } from "../../lib/dyning/land/solid";
@@ -87,6 +87,111 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", () => {
     });
   });
 
+  // ---------------------------------------------------------------- the map
+
+  describe("the map", () => {
+    /** Somebody who does what he is told, and stays on land: he strolls to and fro before his door. */
+    function stroll(v: Visit, seconds: number): void {
+      const [x, , z] = v.pos();
+      const end = v.s.simTime + seconds;
+      for (let i = 0; v.s.simTime < end; i++) {
+        v.walk(x + (i % 2 ? 0 : 7), z + (i % 2 ? 0 : -3), 0.8, { run: i % 3 === 2, jump: i % 4 === 1 && v.s.ticks % 160 < 40 });
+        v.s.learn("look");
+        v.play(1.5);
+      }
+    }
+
+    it("is not known to somebody who was carried", () => {
+      const v = visit();
+      for (const to of ["home", "langdans", "shop"] as const) carried(v, to);
+      for (const key of ["map", "lost"]) expect(v.s.save.taught, key).not.toContain(key);
+    });
+
+    it("is told to whoever stays on land as well, late, in words for somebody on land", () => {
+      for (const hands of ["keys", "touch", "pad"] as const) {
+        const v = visit({ hands });
+        v.s.begin("home");
+        const from = v.s.simTime;
+        stroll(v, 100);
+        const map = v.read("hint").filter((d) => says(d.words, ASHORE.map![hands]));
+        expect(map.length, hands).toBeGreaterThan(0);
+        expect(map[0].from - from).toBeGreaterThan(38);
+        expect(map[0].from - from).toBeLessThan(75);
+        expect(long(map[0])).toBeGreaterThan(2.4);
+        // What the sea says about it is said at sea.
+        expect(v.read("hint").some((d) => says(d.words, HINTS.map[hands]))).toBe(false);
+      }
+    });
+
+    it("is told to somebody who stands by the water and does not go in, soon after that has been offered him", () => {
+      const v = visit();
+      v.s.begin("home");
+      v.play(3);
+      v.walk(-60, -28, 1.5);
+      v.play(60);
+      const at = (words: string): number => v.read("hint").find((d) => says(d.words, words))?.from ?? Infinity;
+      expect(at(HINTS.water.keys)).toBeLessThan(at(ASHORE.map!.keys));
+      expect(at(ASHORE.map!.keys)).toBeLessThan(88 + 60);
+    });
+
+    it("is one thing to learn, wherever he learned it", () => {
+      const v = visit();
+      v.s.begin("home");
+      v.s.learn("map");
+      stroll(v, 100);
+      expect(v.read("hint").filter((d) => says(d.words, ASHORE.map!.keys))).toEqual([]);
+      expect(v.s.save.taught).toContain("lost");
+    });
+  });
+
+  // ---------------------------------------------------------------- how long
+
+  describe("the time of a hint", () => {
+    it.each([[[390, 844], true], [[844, 390], false]] as const)("on a page of %j under two thumbs stands still while somebody speaks, if that hides it: %s", (size, waits) => {
+      const v = visit({ hands: "touch", size });
+      carried(v, "shop");
+      // Before the notice beside the shop, until he is told of the map there.
+      v.walk(27.6, -73.6, 0.4);
+      v.yaw = Math.PI;
+      expect(v.play(5, () => v.s.hud().prompt?.key === "read", {}, { y: 0.5 })).toBe(true);
+      expect(v.play(80, () => says(v.hint(), ASHORE.map!.touch))).toBe(true);
+      v.play(1);
+      const { act, line } = { act: { act: true }, line: v.root.querySelector(".dy-afoot")! };
+      v.play(0.1, undefined, {}, act);
+      let [spoken, stood] = [0, 1.1];
+      while (v.hint() !== "") {
+        v.step();
+        const speaks = "data-line" in line.at;
+        if (speaks) spoken += 1 / 60;
+        if (!speaks || !waits) stood += 1 / 60;
+        if (v.hint() !== "") expect(v.s.page?.hint).toBe(!speaks || !waits);
+      }
+      expect(spoken).toBeGreaterThan(1.5);
+      expect(stood).toBeGreaterThan(8.7);
+      expect(stood).toBeLessThan(9.3);
+    });
+
+    it("does not begin before it is there: one that something else has the place of is let go in the end, and comes when the place is free", () => {
+      const v = visit();
+      const map = (): Shown | undefined => v.read("hint").find((d) => says(d.words, ASHORE.map!.keys));
+      carried(v, "shop");
+      v.walk(27.6, -73.6, 0.4);
+      v.yaw = Math.PI;
+      // What the key does here stands where a hint would, for as long as he stands here.
+      expect(v.play(5, () => v.s.hud().prompt?.key === "read", {}, { y: 0.5 })).toBe(true);
+      expect(v.play(80, () => v.s.hud().hint === "map")).toBe(true);
+      const since = v.s.simTime;
+      expect(v.play(20, () => v.s.hud().hint !== "map")).toBe(true);
+      expect(v.s.simTime - since).toBeCloseTo(12, 0);
+      expect(map()).toBeUndefined();
+      // He goes back to the door, and there he can read it.
+      v.walk(19, -76, 0.4);
+      expect(v.play(60, () => map() !== undefined)).toBe(true);
+      v.play(10);
+      expect(long(map()!)).toBeGreaterThan(8.7);
+    });
+  });
+
   // ---------------------------------------------------------------- at sea
 
   describe("on his first waves", () => {
@@ -122,6 +227,21 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", () => {
       const card = passive.read("card").find((c) => c.kind === "result")!;
       expect(card.from).toBeLessThan(map[0].from + 1.5);
       expect(card.to).toBeGreaterThan(map[0].from);
+    });
+
+    it("what is up when a ride begins and nobody has read comes again after it, and what he has read does not come at once", () => {
+      const v = visit();
+      const over = (n: number) => () => v.all("ride-over").length >= n;
+      v.play(60, over(1));
+      // It is up, and he goes somewhere before he can have read it.
+      expect(v.play(6, () => says(v.hint(), HINTS.map.keys))).toBe(true);
+      expect(v.play(3, () => v.s.rider.mode === "ride")).toBe(true);
+      carried(v, "langdans");
+      const cut = v.read("hint").at(-1)!;
+      expect(says(cut.words, HINTS.map.keys)).toBe(true);
+      expect(long(cut)).toBeLessThan(2.4);
+      expect(v.play(60, over(2))).toBe(true);
+      expect(v.play(6, () => says(v.hint(), HINTS.map.keys))).toBe(true);
     });
 
     it("he is told to let go while he holds on, and not once he has let go", () => {

@@ -18,11 +18,12 @@
  *   dive     he stands high over deep water
  *   ashore   at sea: there is a town, and one can go there
  *   lost     washed up where nobody lives, a kilometre from the next door
+ *   map      he has been on land for a good while and never had it open (at sea as well: one thing to learn)
  */
 import type { LooseBoard, Move, RideEvent, V3 } from "../../types";
 import { makeTouch, type Solid } from "./contract";
 
-export type LandHint = "look" | "walk" | "jump" | "run" | "hands" | "put" | "whistle" | "water" | "flag" | "shop" | "dive" | "ashore" | "lost";
+export type LandHint = "look" | "walk" | "jump" | "run" | "hands" | "put" | "whistle" | "water" | "flag" | "shop" | "dive" | "ashore" | "lost" | "map";
 
 /** What there is to know at a step. */
 export type LandMoment = {
@@ -103,7 +104,9 @@ export function createTeacher(learn: (key: LandHint) => void): Lessons {
         can("whistle", been.apart > 14) ??
         can("water", been.shore > 1.2 && been.ashore > 25) ??
         can("shop", now?.rich === true && been.ashore > 18) ??
-        can("put", been.carrying > 32 && now?.shore === false)
+        can("put", been.carrying > 32 && now?.shore === false) ??
+        // Whoever stays on land would never hear of it otherwise.
+        can("map", been.ashore > 40)
       );
     },
     over(k) {

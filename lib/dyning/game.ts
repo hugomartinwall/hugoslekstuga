@@ -596,6 +596,8 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
         audio.play({ k: "open" });
       },
       goTo(id: BreakId | "home" | "shop" | null) {
+        // Whoever picks a place has found the map, also when he came to it by the key for a pause.
+        if (id) state.learn("map");
         state.goTo(id);
         wanting = view.mending;
         if (wanting) return;

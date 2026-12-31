@@ -1252,14 +1252,12 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
       if (id === "home" || id === "shop") {
         const to = doorTo(id);
         if (!to) return;
-        learn("map");
         lift(null, soon);
         carry!.land = to;
         return;
       }
       const to = id ?? (roam.mode === "surf" ? breakAt(rider.p[0], rider.p[2]) : null) ?? home;
-      if (id) learn("map");
-      else learn("back");
+      if (!id) learn("back");
       if (!BREAKS.some((b) => b.id === to)) return;
       lift(to, soon);
       carry!.to = id;

@@ -27,7 +27,7 @@
  */
 import { BREAKS } from "../content/breaks";
 import { boardOf } from "../content/boards";
-import { BOUGHT, CORNER, FLOATS, HINTS, INCOMING, INSIDE, MEDAL_WORD, PICTURE as PHOTO, ROUTE, SNAP, TRICK_WORD, bestWord, clockText, metresText, mirrored, rideFacts, rideLine, rideSpoken, routeLine, scoreText, type HintHands, type HintKey } from "../content/copy";
+import { ASHORE, BOUGHT, CORNER, FLOATS, HINTS, INCOMING, INSIDE, MEDAL_WORD, PICTURE as PHOTO, ROUTE, SNAP, TRICK_WORD, bestWord, clockText, metresText, mirrored, rideFacts, rideLine, rideSpoken, routeLine, scoreText, type HintHands, type HintKey } from "../content/copy";
 import { HOME_AT } from "../content/feed";
 import { PLACES } from "../content/places";
 import { medalsOf } from "../content/routes";
@@ -506,11 +506,12 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
       const beside = card?.kind === "result" && s.invite === true;
       const key = (card && !beside) || afoot.asks || afoot.post ? null : lesson;
       const hands = (root.dataset.hands as HintHands | undefined) ?? "keys";
-      const want = key ? `${key} ${hands}` : "";
+      const ashore = s.mode === "foot" && key ? ASHORE[key] : undefined;
+      const want = key ? `${key} ${hands} ${ashore ? "ashore" : ""}` : "";
       if (want !== hintWas) {
         // The old one leaves with its words on; a new one takes its place at once.
         if (key) {
-          const words = HINTS[key][hands];
+          const words = (ashore ?? HINTS[key])[hands];
           hint.innerHTML = `<span>${spell(root.dataset.lefty ? mirrored(words) : words, hands === "pad")}</span>`;
           hint.dataset.at = "";
           void hint.offsetWidth;

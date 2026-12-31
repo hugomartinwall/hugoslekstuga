@@ -787,7 +787,8 @@ describe("what he is told, and when", () => {
       g.lift(where);
       return hints(g, 60, { y: 0.02 });
     };
-    expect(told([19, FLOOR, -54])).toEqual([]);
+    // There it is the map that he is told of, after a while.
+    expect(told([19, FLOOR, -54])).toEqual(["map"]);
     expect(told([-20, survey.groundAt(-20, -46), -46])).toEqual(["shop"]);
   });
 
