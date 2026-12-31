@@ -390,6 +390,27 @@ describe("dyning: the people, on a square of boxes", () => {
     expect(p.at("prata-barbro")).toBe(true);
   });
 
+  it("what is only read, or happens to him, is said by nobody: not by the one he spoke to last either", () => {
+    const p = make();
+    const eye: V3 = [27, FLOOR + 1.7, -5];
+    const go = (events: RideEvent[], seconds = 0.5): void => {
+      for (let i = 0; i < seconds * 30; i++) p.step(1 / 30, still(0.6, eye, i ? {} : { events }));
+    };
+    const speaks = (): boolean => p.list.some((q) => q.id === "bradgarden-hon" && q.speaks > 0.3);
+    const at: V3 = [29, FLOOR, -5];
+    go([], 2);
+    // Whoever has no name says it when he is spoken to: one goes with the other.
+    go([{ k: "use", what: "talk", id: "prata-barbro", pos: at, note: null }, { k: "say", who: "", text: "Hm", seconds: 2 }]);
+    expect(speaks()).toBe(true);
+    go([], 6);
+    expect(speaks()).toBe(false);
+    go([{ k: "use", what: "sign", id: "prata-1", pos: at, note: null }, { k: "say", who: "", text: "Back soon", seconds: 2 }]);
+    expect(speaks()).toBe(false);
+    go([], 6);
+    go([{ k: "say", who: "", text: "One cone fewer", seconds: 2 }]);
+    expect(speaks()).toBe(false);
+  });
+
   it("whoever waits for something he brings is there, he alone, and is gone again unseen when nobody waits", () => {
     const eye: V3 = [14, FLOOR + 1.7, 22];
     const there = { camera: { p: eye, dir: [0, 0, -1] as V3 } };

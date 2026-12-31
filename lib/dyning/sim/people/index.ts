@@ -997,10 +997,13 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
   }
 
   function hear(n: Now): void {
+    /** He has spoken to somebody just now. Only then are words with no name to them somebody's: else it is a note, or what he makes of it himself. */
+    let asked = false;
     for (const e of n.events) {
       switch (e.k) {
         case "use": {
-          if (e.what !== "talk") break;
+          asked = e.what === "talk";
+          if (!asked) break;
           const i = answers.get(e.id);
           const b = i === undefined ? null : here[i];
           last = b;
@@ -1016,7 +1019,7 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
         case "say": {
           let b: Body | null = null;
           if (e.who) for (const o of active) if (o.who === e.who && (!b || o === last)) b = o;
-          b ??= e.who ? null : last;
+          b ??= e.who || !asked ? null : last;
           if (!b) break;
           b.speech = clamp(e.seconds, 0.6, 12);
           b.facing = b.speech + 2.4;
