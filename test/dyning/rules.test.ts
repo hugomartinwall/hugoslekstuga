@@ -1,15 +1,20 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { beginner, carver, hunter, idle, trimmer } from "../../lib/dyning/bots/bots";
+import { beginner, carver, flyer, hunter, idle, trimmer } from "../../lib/dyning/bots/bots";
 import { sendOut, stayOut } from "../../lib/dyning/bots/play";
-import type { Bot } from "../../lib/dyning/bots/see";
+import { makeSight, type Bot } from "../../lib/dyning/bots/see";
 import { BREAKS, breakAt } from "../../lib/dyning/content/breaks";
 import { FLOATS } from "../../lib/dyning/content/floats";
 import { PLACES, SOLIDS, type Solid } from "../../lib/dyning/content/places";
 import { TUNE } from "../../lib/dyning/content/tune";
+import { joinLand } from "../../lib/dyning/land/format";
+import { createSolid } from "../../lib/dyning/land/solid";
+import { surveyOf } from "../../lib/dyning/land/survey";
+import { createStore } from "../../lib/dyning/save";
 import { readPlane, unpackWorld } from "../../lib/dyning/sea/field";
 import { createSea, makeWater, type Sea, type Water } from "../../lib/dyning/sea/sea";
+import { createGameState } from "../../lib/dyning/sim/game-state";
 import { makeRider, putRider, stepRider, type Rider } from "../../lib/dyning/sim/rider";
 import { createScorer, headingOnFace, JUDGE, scoreOf } from "../../lib/dyning/sim/score";
 import { createWorldRules, placeRider, WORLD, type WorldRules } from "../../lib/dyning/sim/world";
@@ -910,5 +915,56 @@ describe("robots on the four waves", () => {
     expect(all.length).toBeGreaterThanOrEqual(2);
     expect(state.save.rides).toBe(all.length);
     expect(state.save.breaks.langdans!.score).toBe(Math.max(...all.filter((r) => r.break === "langdans").map((r) => r.score)));
+  });
+});
+
+/**
+ * On the board the state is these three and nothing else: the hands as the patience of the board leaves them, the
+ * rider's step, and the rules and the judge after it. That he can walk ashore as well must not move him by a bit.
+ */
+describe("the state on the board", () => {
+  const cases: readonly (readonly [BreakId, number, () => Bot])[] = [["langdans", 98, carver], ["plask", 40, idle], ["strupen", 60, hunter], ["mormor", 71, flyer]];
+
+  it.each(cases)("%s from %d s on: the same steps taken by hand give the same ride to the last bit, with an island behind him or none", (at, time, make) => {
+    const ground = surveyOf(sea.world).groundAt;
+    const [alone, landed] = [null, createSolid(joinLand([]), ground)].map((land) => createGameState(sea, SOLIDS, createStore(null), land, { time, at }));
+    const rules = createWorldRules(sea, SOLIDS);
+    const wait = rules.patience();
+    const judge = createScorer();
+    const w = makeWater();
+    const r = makeRider();
+    placeRider(r, sea, rules.placeAt(at, time), time);
+    const bot = make();
+    const sight = makeSight(alone);
+    let told = 0;
+    let steps = 0;
+    // Until he falls: from there on it is about where he is put down, and that is looked for a little at a time.
+    for (let i = 0; i < 45 * TUNE.hz && r.mode !== "fall"; i++) {
+      const hands = { ...bot.hands(sight.look()) };
+      const t = time + i * DT;
+      const fresh: RideEvent[] = [];
+      stepRider(r, wait(r, hands, t, DT), sea, t, DT, fresh);
+      const now = time + (i + 1) * DT;
+      rules.step(r, now, DT, judge.riding, fresh);
+      sea.state(r.a, r.b, now, w);
+      judge.step(r, w, DT, breakAt(r.p[0], r.p[2]), fresh);
+      told += fresh.length;
+      steps++;
+      for (const s of [alone, landed]) {
+        // Gliding on to the beach is getting off it, where there is a beach: from there on they are two stories.
+        if (s === landed && landed.mode !== "surf") continue;
+        s.step({ surf: hands, foot: { x: 1, y: 1, lookX: 0, lookY: 0, run: true, jump: true, down: false, act: false, board: false } }, 1.3, DT);
+        if (s === landed && landed.mode !== "surf") continue;
+        // Only what differs is worth writing out.
+        if (JSON.stringify(s.rider) !== JSON.stringify(r)) expect(s.rider).toEqual(r);
+        const own = s.events.filter((e) => e.k !== "money" && e.k !== "stoke" && e.k !== "party");
+        // Which records it broke is for the save to say.
+        const plain = (e: RideEvent): RideEvent => (e.k === "ride-over" ? { ...e, ride: { ...e.ride, best: [] } } : e);
+        if (own.length > 0 || fresh.length > 0) expect(own.map(plain)).toEqual(fresh.map(plain));
+      }
+    }
+    expect(alone.mode).toBe("surf");
+    expect(steps).toBeGreaterThan(8 * TUNE.hz);
+    expect(told).toBeGreaterThan(2);
   });
 });

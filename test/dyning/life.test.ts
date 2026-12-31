@@ -1,0 +1,1641 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeAll, describe, expect, it } from "vitest";
+import { BOARDS, boardOf } from "../../lib/dyning/content/boards";
+import { breakAt } from "../../lib/dyning/content/breaks";
+import { CAST, CHATS, CUES, KNOCKS, LINES, personOf, SHORT, SOLD, SOLD_LAST, topicOf, TOPICS, type Cue, type Facts } from "../../lib/dyning/content/feed";
+import { FLOATS } from "../../lib/dyning/content/floats";
+import { NAMED } from "../../lib/dyning/content/people";
+import { SOLIDS } from "../../lib/dyning/content/places";
+import { WALLS } from "../../lib/dyning/content/prints";
+import { medalFor, medalsOf } from "../../lib/dyning/content/routes";
+import { AGAIN, garmentOf, kr, PAY, RESTED, ridePay, routePay, STOKE } from "../../lib/dyning/content/shop";
+import { FABRICS, joinLand, unpackLand, type DistrictFile, type Fabric, type Land, type Route, type Spot } from "../../lib/dyning/land/format";
+import { createSolid, groundFabric, makeTouch, type Solid } from "../../lib/dyning/land/solid";
+import { surveyOf, type Survey } from "../../lib/dyning/land/survey";
+import { createStore, type StorageLike } from "../../lib/dyning/save";
+import { unpackWorld } from "../../lib/dyning/sea/field";
+import { createSea, type Sea } from "../../lib/dyning/sea/sea";
+import { createGameState, type Guest, type Ways } from "../../lib/dyning/sim/game-state";
+import { createPlank, PLANK } from "../../lib/dyning/sim/life/board";
+import { createChannels } from "../../lib/dyning/sim/life/channels";
+import { createCoins, hidingPlaces } from "../../lib/dyning/sim/life/coins";
+import { createGossip, fill, took } from "../../lib/dyning/sim/life/gossip";
+import { createHere, type Offer } from "../../lib/dyning/sim/life/here";
+import { doorOf, MORNING, yardOf } from "../../lib/dyning/sim/life/doors";
+import { homeRacks, whose } from "../../lib/dyning/sim/life/island";
+import { createPurse } from "../../lib/dyning/sim/life/purse";
+import { sees } from "../../lib/dyning/sim/life/teach";
+import { createGhost, packTrack, unpackTrack, type Track } from "../../lib/dyning/sim/life/track";
+import { ROAM, type Seat } from "../../lib/dyning/sim/roam";
+import { createWalker, type Walker } from "../../lib/dyning/sim/walker";
+import type { BreakId, Controls, Life, RideEvent, RideResult, Steps, V3 } from "../../lib/dyning/types";
+
+/**
+ * Life on land: a robot lives a whole little one on a small island of boxes
+ * on the real beach, by the keys a player has. He rides in, walks, finds
+ * coins, runs a route, buys a board with what he made and rides that one
+ * out again. After it each rule by itself: the board that cannot be lost,
+ * the money that adds up, the words that have to be so.
+ */
+
+// ---------------------------------------------------------------- a small island of boxes
+
+type Box = { at: V3; size: V3; fabric?: Fabric };
+
+/** Each stands with the middle of its foot at `at`. */
+function boxes(list: readonly Box[]): Pick<DistrictFile, "points" | "faces" | "fabric"> {
+  const points: number[] = [];
+  const faces: number[] = [];
+  const fabric: number[] = [];
+  for (const { at: [x, y, z], size: [w, h, d], fabric: f = "stone" } of list) {
+    const o = points.length / 3;
+    for (const [i, j, k] of [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1], [0, 1, 0], [1, 1, 0], [1, 1, 1], [0, 1, 1]]) points.push(x + (i - 0.5) * w, y + j * h, z + (k - 0.5) * d);
+    for (const [a, b, c, e] of [[4, 7, 6, 5], [0, 1, 2, 3], [0, 4, 5, 1], [1, 5, 6, 2], [2, 6, 7, 3], [3, 7, 4, 0]]) {
+      faces.push(o + a, o + b, o + c, o + a, o + c, o + e);
+      fabric.push(FABRICS.indexOf(f), FABRICS.indexOf(f));
+    }
+  }
+  return { points, faces, fabric };
+}
+
+const FLOOR = 2.6;
+/** The top of the tower: a fall nobody walks away from. */
+const TOWER = 26;
+
+function toyLand(g: (x: number, z: number) => number, more: readonly Box[] = []): Land {
+  const spots: Spot[] = [
+    { id: "s-bordet", k: "board", p: [18, FLOOR, -56], yaw: 0, note: "bordet" },
+    { id: "s-sillen", k: "board", p: [18.8, FLOOR, -56], yaw: 0, note: "sillen" },
+    { id: "s-guldfisken", k: "board", p: [16, FLOOR, -56], yaw: 0, note: "guldfisken" },
+    { id: "s-keps", k: "wear", p: [22, FLOOR + 1.4, -56], yaw: 0, note: "keps" },
+    { id: "bed", k: "hammock", p: [-68, g(-68, -41) + 0.6, -41], yaw: 0, note: "hemma" },
+    ...[0, 1, 2, 3, 4, 5].map((i): Spot => ({ id: `r${i}`, k: "rack", p: [-72 + i * 0.9, g(-72 + i * 0.9, -47), -47], yaw: 0 })),
+    { id: "edge-a", k: "rack", p: [60, g(60, -34), -34], yaw: 0 },
+    { id: "edge-b", k: "rack", p: [-10, g(-10, -34), -34], yaw: 0 },
+    { id: "bell-1", k: "bell", p: [44, g(44, -51) + 1.6, -51], yaw: 0 },
+    { id: "radio-1", k: "radio", p: [10, g(10, -48) + 1, -48], yaw: 0, note: "Radio Saltvik" },
+    { id: "sign-1", k: "sign", p: [5, g(5, -48) + 1.2, -48], yaw: 0, note: "No diving. It is a road." },
+    { id: "goran", k: "talk", p: [0, g(0, -48) + 1, -48], yaw: 0, note: "Glass-Göran" },
+    { id: "view", k: "photo", p: [-5, g(-5, -48), -48], yaw: 0 },
+    { id: "house", k: "door", p: [-14, g(-14, -48), -48], yaw: 0 },
+  ];
+  const route: Route = {
+    id: "taken", name: "Taken", about: "Boxes.", grade: 1,
+    start: [30, g(30, -44), -44, Math.PI / 2],
+    gates: [[36, g(36, -44) + 1, -44, 1.2], [40, g(40, -46) + 1, -46, 1.2], [44, g(44, -49) + 1, -49, 1.2]],
+    coins: [[33, g(33, -44) + 0.9, -44], [35, g(35, -44) + 0.9, -44], [37, g(37, -44.4) + 0.9, -44.4], [39, g(39, -45.6) + 0.9, -45.6], [42, g(42, -47.5) + 0.9, -47.5]],
+    line: [{ p: [30, g(30, -44), -44] }, { p: [36, g(36, -44), -44] }, { p: [40, g(40, -46), -46] }, { p: [44, g(44, -49), -49] }],
+  };
+  const file: DistrictFile = {
+    name: "toy",
+    ...boxes([
+      { at: [19, FLOOR - 1.5, -54.5], size: [10, 1.5, 5], fabric: "wood" },
+      // Two steps up to it, and the wall behind the shelf.
+      { at: [19, FLOOR - 1.6, -51], size: [10, 1, 0.8] },
+      { at: [19, FLOOR - 1.6, -51.7], size: [10, 1.3, 0.6] },
+      { at: [19, FLOOR, -57.1], size: [10, 3, 0.2], fabric: "wood" },
+      // A pier: its deck is 1.3 m over the sea.
+      { at: [100, 1, 0], size: [3, 0.3, 50], fabric: "wood" },
+      // Something to put a coin on, and to climb.
+      { at: [52, g(52, -46) - 0.5, -46], size: [3, 2.6, 3] },
+      { at: [-30, 0, -50], size: [3, TOWER, 3] },
+      ...more,
+    ]),
+    lines: [], routes: [route], spots,
+    walks: [[[0, g(0, -46), -46], [28, g(28, -46), -46], [60, g(60, -46), -46]]],
+    lamps: [], named: [{ id: "bradgarden", name: "Brädgården", x: 19, z: -55, r: 9, line: "Boards." }],
+  };
+  return joinLand([file]);
+}
+
+// ---------------------------------------------------------------- the robot's hands
+
+let sea: Sea;
+let survey: Survey;
+let toy: Solid;
+const WORLD = join(__dirname, "../../public/dyning/world.v1.bin");
+const LAND = join(__dirname, "../../public/dyning/land.v1.bin");
+const bytes = (file: string): ArrayBuffer => Uint8Array.from(readFileSync(file)).buffer;
+
+beforeAll(async () => {
+  sea = createSea(await unpackWorld(bytes(WORLD)));
+  survey = surveyOf(sea.world);
+  toy = createSolid(toyLand(survey.groundAt), survey.groundAt, groundFabric(survey));
+});
+
+class Memory implements StorageLike {
+  readonly map = new Map<string, string>();
+  getItem(key: string): string | null {
+    return this.map.get(key) ?? null;
+  }
+  setItem(key: string, value: string): void {
+    this.map.set(key, value);
+  }
+}
+
+const STILL: Steps = { x: 0, y: 0, lookX: 0, lookY: 0, run: false, jump: false, down: false, act: false, board: false };
+const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
+
+type Told = { t: number; e: RideEvent };
+type Opening = { life?: Partial<Life>; local?: Memory; land?: Solid | null; at?: BreakId; time?: number; day?: number };
+
+/** A game, and somebody to play it at sixty pictures a second. */
+function play({ life, local = new Memory(), land = toy, at = "plask", time = 88, day }: Opening = {}) {
+  const store = createStore(local);
+  if (life) store.keepLife({ ...store.readLife(), ...life });
+  let legs: Walker | null = null;
+  const s = createGameState(sea, SOLIDS, store, land, { time, at, walker: (w) => (legs = createWalker(w)) });
+  if (day !== undefined) s.day = day;
+  const told: Told[] = [];
+  /** What the prompt said, and for how long. */
+  const said: { word: string; from: number; to: number; acted: boolean }[] = [{ word: "", from: 0, to: 0, acted: true }];
+  let t = 0;
+
+  function step(surf: Partial<Controls> = {}, foot: Partial<Steps> = {}, view = 0): void {
+    s.step({ surf: { steer: 0, lean: 0, crouch: false, ...surf }, foot: { ...STILL, ...foot } }, view, 1 / 60);
+    t += 1 / 60;
+    for (const e of s.events) told.push({ t, e });
+    const h = s.hud();
+    const word = h.prompt ? `${h.prompt.key} ${h.prompt.name}`.trim() : "";
+    const last = said[said.length - 1];
+    last.to = t;
+    if (foot.act || foot.board || s.mode === "surf") last.acted = true;
+    if (word !== last.word) said.push({ word, from: t, to: t, acted: s.events.some((e) => e.k === "board" || e.k === "mode" || e.k === "bought" || e.k === "wore") });
+  }
+  const pos = (): V3 => (s.mode === "foot" ? s.man().pos : s.rider.p);
+  /** By board towards a place. */
+  function sail(x: number, z: number, most: number, stop: () => boolean = () => false, near = 4): boolean {
+    for (let i = 0; i < most * 60 && !stop(); i++) {
+      const r = s.rider;
+      const off = wrap(Math.atan2(x - r.p[0], z - r.p[2]) - Math.atan2(r.f[0], r.f[2]));
+      const far = Math.hypot(x - r.p[0], z - r.p[2]);
+      if (far < near) return true;
+      step({ steer: Math.max(-1, Math.min(1, -off * 1.6)), lean: far > 25 ? 1 : far > 6 ? 0.3 : 0 });
+    }
+    return stop();
+  }
+  /** On his feet towards a place: he looks where he goes, and pushes the stick away from him. */
+  function walk(x: number, z: number, near = 0.6, keys: Partial<Steps> = {}, stop: () => boolean = () => false): boolean {
+    for (let i = 0; i < 60 * 60 && !stop(); i++) {
+      const [px, , pz] = s.man().pos;
+      if (Math.hypot(x - px, z - pz) < near) return true;
+      step({}, { y: 1, ...keys }, Math.atan2(x - px, z - pz));
+    }
+    return stop();
+  }
+  const wait = (seconds: number, keys: Partial<Steps> = {}): void => {
+    for (let i = 0; i < seconds * 60; i++) step({}, keys);
+  };
+  /** One press of a key, and a moment for what comes of it. */
+  function press(key: "act" | "board", after = 1.2): void {
+    step({}, { [key]: true });
+    step({}, { [key]: true });
+    wait(after);
+  }
+  const ashore = (): void => {
+    expect(sail(56, -30, 90, () => s.mode === "foot")).toBe(true);
+    wait(0.8);
+  };
+  const all = <K extends RideEvent["k"]>(k: K): Extract<RideEvent, { k: K }>[] => told.flatMap(({ e }) => (e.k === k ? [e as Extract<RideEvent, { k: K }>] : []));
+  /** Stands him somewhere he could not get to on a toy. */
+  const lift = (p: V3, yaw = 0): void => {
+    legs!.place(p, yaw);
+    step();
+  };
+  return { s, store, local, told, said, step, sail, walk, wait, press, ashore, all, pos, lift };
+}
+
+/** What went in and out of his pocket by what he was told, against what is in it. */
+function adds(g: ReturnType<typeof play>, had: number): void {
+  let sum = had;
+  for (const { e } of g.told) {
+    if (e.k === "money") {
+      sum += e.sum;
+      expect(e.have).toBe(sum);
+    } else if (e.k === "coin") sum += e.worth;
+    else if (e.k === "bought") sum -= e.price;
+  }
+  expect(g.s.life.money).toBe(sum);
+}
+
+// ---------------------------------------------------------------- the whole of it
+
+describe("a whole little life", () => {
+  it("rides in, walks, finds coins, runs a route, buys a board and rides that one out again", () => {
+    const g = play({ life: { money: 700, earned: 700 } });
+    const { s } = g;
+    const { price } = boardOf("bordet");
+    expect(s.mode).toBe("surf");
+    expect(s.board()).toMatchObject({ id: "gamla", at: "feet" });
+
+    // ---------- up on the beach: one step, and he stands there with it under his arm ----------
+    g.ashore();
+    expect(s.mode).toBe("foot");
+    const beach = s.man();
+    expect(Math.abs(beach.pos[1] - toy.ground(beach.pos[0], beach.pos[2]))).toBeLessThan(0.1);
+    expect(s.board().at).toBe("arm");
+    expect(beach.pose.carry).toBe(true);
+    expect(g.all("mode").map((e) => e.mode)).toEqual(["foot"]);
+    expect(g.all("board").map((e) => e.did)).toEqual(["off"]);
+    expect(s.rider.mode).toBe("off");
+    expect(s.look().pose.mode).toBe("off");
+
+    // ---------- the route: from the post to the bell, and its coins in a row ----------
+    g.walk(30, -44);
+    expect(s.hud().route).toMatchObject({ id: "taken", name: "Taken", gate: 0, gates: 3, coins: 0, of: 5 });
+    g.walk(36, -44);
+    g.walk(40, -46);
+    g.walk(44, -49);
+    const did = g.all("route");
+    expect(did.map((e) => e.did)).toEqual(["start", "gate", "gate", "end"]);
+    const end = did[did.length - 1];
+    expect(end.medal).toBe(medalFor(toy.land.routes[0], end.seconds));
+    expect(end.best).toBe(true);
+    expect(g.all("coin").map((e) => e.run)).toEqual([1, 2, 3, 4, 5]);
+    expect(s.hud().route).toBeNull();
+    expect(s.life.routes.taken).toMatchObject({ runs: 1, medal: end.medal });
+    expect(g.all("money").some((e) => e.for === `Taken, ${end.medal}` && e.sum === PAY.first[end.medal!])).toBe(true);
+    const earned = s.life.money;
+    expect(earned).toBeGreaterThan(price);
+
+    // ---------- the shop: stand before one, see what it is, and take it home ----------
+    g.walk(19, -50);
+    g.walk(18, -54.9, 0.3);
+    g.wait(0.5);
+    expect(s.hud().prompt).toEqual({ key: "buy", name: boardOf("bordet").name });
+    expect(s.hud().ware).toEqual({ kind: "board", id: "bordet", price, owned: false, using: false, can: true });
+    expect(s.promptAt).toEqual([18, FLOOR, -56]);
+    g.press("act", 1.6);
+    expect(g.all("bought")).toEqual([{ k: "bought", what: "bordet", price }]);
+    expect(g.all("say").pop()?.who).toBe("Barbro");
+    expect(s.life).toMatchObject({ boards: ["gamla", "bordet"], board: "bordet" });
+    expect(s.board()).toMatchObject({ id: "bordet", at: "arm" });
+    // The old one has gone home.
+    expect(s.racked.map((r) => r.id)).toEqual(["gamla"]);
+    expect(Math.hypot(s.racked[0].p[0] + 70, s.racked[0].p[2] + 47)).toBeLessThan(4);
+
+    // ---------- and out: a run-up is a push ----------
+    g.walk(20, -36);
+    g.walk(20, 10, 0.6, { run: true }, () => s.mode === "surf");
+    expect(s.mode).toBe("surf");
+    expect(s.rider.mode).toBe("ride");
+    expect(s.rider.under).toBe("bordet");
+    expect(Math.hypot(s.rider.v[0], s.rider.v[2])).toBeGreaterThan(4);
+    for (let i = 0; i < 6 * 60; i++) g.step({ lean: 0.8 });
+    expect(s.mode).toBe("surf");
+    expect(sea.depth(s.rider.p[0], s.rider.p[2])).toBeGreaterThan(1.2);
+    expect(s.board()).toMatchObject({ id: "bordet", at: "feet" });
+
+    // ---------- money that adds up, and words that stand still ----------
+    adds(g, 700);
+    for (const w of g.said.slice(1, -1)) if (!w.acted) expect(w.to - w.from, w.word || "nothing").toBeGreaterThan(0.12);
+
+    // ---------- and tomorrow it is all still there ----------
+    s.keep();
+    const again = createGameState(sea, SOLIDS, createStore(g.local), toy, { time: 88 });
+    expect(again.life).toEqual(s.life);
+    expect(again.rider.under).toBe("bordet");
+    expect(again.racked.map((r) => r.id)).toEqual(["gamla"]);
+  });
+
+  it("the second time round the ghost of the first one runs with him, and a worse time is not a best", () => {
+    const g = play({ life: { done: ["ashore"] } });
+    g.ashore();
+    const run = (slow: number): number => {
+      const n = g.all("route").length;
+      g.walk(30, -44);
+      for (const [x, z] of [[36, -44], [40, -46], [44, -49]]) {
+        g.wait(slow);
+        g.walk(x, z);
+      }
+      const mine = g.all("route").slice(n);
+      expect(mine.at(-1)).toMatchObject({ did: "end" });
+      return mine.at(-1)!.seconds;
+    };
+    const first = run(0);
+    // Round the post, and not past it.
+    const back = (): void => {
+      g.walk(37, -38);
+      g.walk(26, -40);
+    };
+    back();
+    expect(g.s.ghost).toBeNull();
+    g.walk(30, -44);
+    g.wait(0.5);
+    const ghost = g.s.ghost!;
+    expect(ghost).not.toBeNull();
+    expect(Math.hypot(ghost.p[0] - 30, ghost.p[2] + 44)).toBeLessThan(4);
+    expect(ghost).toMatchObject({ move: ghost.pose.move, speed: ghost.pose.speed });
+    // He strolls: the ghost gets to the bell first, and then it is gone.
+    back();
+    const second = run(1.5);
+    expect(second).toBeGreaterThan(first);
+    expect(g.all("route").at(-1)!.best).toBe(false);
+    expect(g.s.life.routes.taken).toMatchObject({ best: first, runs: 2 });
+  });
+});
+
+// ---------------------------------------------------------------- without the land
+
+describe("until the land is there", () => {
+  it("he cannot get off: the beach is the end of the sea, and he is carried out again, as always", () => {
+    const g = play({ land: null });
+    const { s } = g;
+    expect(s.solid).toBeNull();
+    const cuts = s.cuts;
+    g.sail(56, -30, 90, () => s.cuts > cuts);
+    expect(s.cuts).toBeGreaterThan(cuts);
+    for (let i = 0; i < 120; i++) g.step({}, { act: i % 20 < 10, board: i % 14 < 7 });
+    expect(s.mode).toBe("surf");
+    expect(g.all("mode")).toEqual([]);
+    expect(s.hud()).toMatchObject({ mode: "surf", prompt: null, ware: null, route: null, board: null, flow: 0 });
+    expect([s.coins.length, s.racked.length, s.ghost, s.promptAt]).toEqual([0, 0, null, null]);
+    expect(s.man().pos).toEqual(s.look().pos);
+    expect(s.board()).toMatchObject({ at: "feet", pos: s.look().pos });
+  });
+
+  it("and when it comes, in the middle of a ride, nothing happens to the ride", () => {
+    const a = play({ land: null, at: "langdans" });
+    const b = play({ land: null, at: "langdans" });
+    for (let i = 0; i < 40 * 60; i++) {
+      if (i === 300) b.s.land(toy);
+      const hands = { steer: Math.sin(i / 50) * 0.7, lean: 0.5 };
+      a.step(hands);
+      b.step(hands);
+    }
+    expect(b.s.mode).toBe("surf");
+    expect(b.s.rider).toEqual(a.s.rider);
+    expect(b.s.coins.length).toBeGreaterThan(4);
+  });
+
+  it("the floats he found before there was anybody to sell them to are paid for the first time he stands there", () => {
+    const local = new Memory();
+    local.setItem("hugoslekstuga:dyning:save", '{"v":1,"breaks":{},"floats":[2,3,11],"places":[],"rides":9,"taught":[]}');
+    const g = play({ local });
+    expect(g.s.life.money).toBe(0);
+    g.ashore();
+    const old = g.all("money").filter((e) => /old/.test(e.for));
+    expect(old).toEqual([{ k: "money", sum: 3 * PAY.float * g.s.hud().times, for: "3 old glass floats", have: old[0].have }]);
+    adds(g, 0);
+    const { money } = g.s.life;
+    g.s.keep();
+    // Once, and not every time.
+    const again = play({ local });
+    again.ashore();
+    expect(again.all("money").filter((e) => /old/.test(e.for))).toEqual([]);
+    adds(again, money);
+  });
+});
+
+// ---------------------------------------------------------------- the board
+
+describe("his board when he is not on it", () => {
+  it("he puts it in the sand, where it stands, and takes it up again", () => {
+    const g = play();
+    g.ashore();
+    g.walk(50, -40);
+    g.press("board");
+    const down = g.s.board();
+    expect(down.at).toBe("ground");
+    expect(down.forward[1]).toBeGreaterThan(0.95);
+    // Before him, not in him, its tail in the ground.
+    const { pos } = g.s.man();
+    expect(Math.hypot(down.pos[0] - pos[0], down.pos[2] - pos[2])).toBeGreaterThan(0.6);
+    const tail = down.pos[1] - boardOf("gamla").size.tail * -1 * down.forward[1];
+    expect(Math.abs(tail - toy.ground(down.pos[0], down.pos[2]) + PLANK.dug)).toBeLessThan(0.25);
+    expect(g.s.man().pose.carry).toBe(false);
+    expect(g.s.hud().board).not.toBeNull();
+    // It stands still.
+    const at = [...down.pos];
+    g.wait(2);
+    expect(g.s.board().pos).toEqual(at);
+    g.press("board");
+    expect(g.s.board().at).toBe("arm");
+    expect(g.all("board").map((e) => e.did)).toEqual(["off", "put", "pick"]);
+  });
+
+  it("on a wooden floor it lies, and never in a wall", () => {
+    const g = play();
+    g.ashore();
+    g.walk(19, -50);
+    g.walk(19, -56.3, 0.3);
+    g.press("board");
+    const b = g.s.board();
+    expect(b.at).toBe("ground");
+    expect(Math.abs(b.forward[1])).toBeLessThan(0.2);
+    expect(b.pos[1]).toBeCloseTo(FLOOR + PLANK.fins, 1);
+    // From end to end on this side of the wall behind the shelf.
+    for (const k of [-0.8, 0, 0.8]) expect(b.pos[2] + b.forward[2] * k).toBeGreaterThan(-57);
+  });
+
+  it("is up on it when he wades out, standing, at a walk as well", () => {
+    const g = play();
+    g.ashore();
+    g.walk(56, 10, 0.6, {}, () => g.s.mode === "surf");
+    expect(g.s.mode).toBe("surf");
+    expect(g.all("board").map((e) => e.did)).toEqual(["off", "on"]);
+    const on = g.told.findIndex(({ e }) => e.k === "board" && e.did === "on");
+    // The way on to it is a move of its own, and short.
+    expect(on).toBeGreaterThan(0);
+    // And not off again at once, though it is shallow here.
+    for (let i = 0; i < 60; i++) g.step({ lean: 1 });
+    expect(g.s.mode).toBe("surf");
+  });
+
+  it("off it in deep water he swims beside it, and is up again with the same key", () => {
+    const g = play();
+    g.sail(56, 60, 90);
+    for (let i = 0; i < 90; i++) g.step({ lean: -1 });
+    expect(Math.hypot(g.s.rider.v[0], g.s.rider.v[2])).toBeLessThan(ROAM.slow);
+    g.press("act", 0.9);
+    expect(g.s.mode).toBe("foot");
+    expect(g.s.man().pose.move).toBe("swim");
+    expect(g.s.board().at).toBe("water");
+    expect(g.s.hud().prompt).toEqual({ key: "mount", name: "Gamla" });
+    g.press("act", 1.3);
+    expect(g.s.mode).toBe("surf");
+    expect(g.s.rider.mode).toBe("ride");
+    const { pos } = g.s.look();
+    expect(Number.isFinite(pos[0] + pos[1] + pos[2])).toBe(true);
+  });
+
+  it("from the board he gets up on a pier that is beside him, and it says so before", () => {
+    const g = play();
+    const says = (): boolean => g.s.hud().prompt !== null;
+    g.sail(97.2, 20, 90, says, 3);
+    // Along it, slowly, until it is in reach.
+    for (let i = 0; i < 40 && !says(); i++) {
+      g.sail(97.2, 20 - i, 4, says, 0.8);
+      for (let k = 0; k < 40 && !says(); k++) g.step({ lean: -1 });
+    }
+    expect(g.s.hud().prompt).toEqual({ key: "off", name: "up" });
+    expect(g.s.promptAt![1]).toBeCloseTo(1.3, 1);
+    g.press("act", 1.4);
+    expect(g.s.mode).toBe("foot");
+    expect(g.s.man().pos[1]).toBeCloseTo(1.3, 1);
+    expect(g.s.board().at).toBe("water");
+  });
+
+  it("comes when he whistles: over the water, at seven metres a second, and to his feet", () => {
+    const g = play();
+    g.sail(56, 60, 90);
+    for (let i = 0; i < 90; i++) g.step({ lean: -1 });
+    g.press("act", 0.9);
+    // He swims ashore without it.
+    g.walk(50, -30);
+    const from = g.s.board().pos;
+    const gap = Math.hypot(from[0] - g.pos()[0], from[2] - g.pos()[2]);
+    expect(gap).toBeGreaterThan(40);
+    g.press("board", 0.1);
+    expect(g.all("board").at(-1)!.did).toBe("whistle");
+    let fastest = 0;
+    let was = g.s.board().pos;
+    let took = 0;
+    while (g.all("board").at(-1)!.did !== "come" && took < 40) {
+      g.step();
+      took += 1 / 60;
+      const now = g.s.board().pos;
+      fastest = Math.max(fastest, Math.hypot(now[0] - was[0], now[2] - was[2]) * 60);
+      was = now;
+    }
+    expect(took).toBeLessThan(30);
+    expect(fastest).toBeGreaterThan(5);
+    expect(fastest).toBeLessThan(14);
+    expect(Math.hypot(was[0] - g.pos()[0], was[2] - g.pos()[2])).toBeLessThan(gap * 0.6);
+    expect(sea.depth(was[0], was[2])).toBeGreaterThan(-0.4);
+  });
+
+  it("on land it turns up in the nearest rack where he does not look", () => {
+    const g = play();
+    g.ashore();
+    g.walk(44, -44);
+    g.press("board");
+    g.walk(-14, -46);
+    g.press("board", 6);
+    const b = g.s.board();
+    expect(b.at).toBe("rack");
+    const near = toy.land.spots.filter((s) => s.k === "rack").map((s) => Math.hypot(s.p[0] - b.pos[0], s.p[2] - b.pos[2]));
+    expect(Math.min(...near)).toBeLessThan(0.6);
+    expect(Math.hypot(b.pos[0] - g.pos()[0], b.pos[2] - g.pos()[2])).toBeLessThan(65);
+  });
+
+  it("left alone on the water it goes home by itself, and ends up on a beach", () => {
+    const plank = createPlank(sea, createChannels(sea, SOLIDS), "gamla");
+    const dt = 1 / 15;
+    let t = 50;
+    plank.float(56, 90, t, 0, 0);
+    const man: V3 = [0, 40, -400];
+    let steps = 0;
+    while (plank.at === "water" && steps < 15 * 60 * 25) {
+      plank.step(t, dt, man, () => false, []);
+      t += dt;
+      steps++;
+      if (steps % 300 === 0) expect(Number.isFinite(plank.p[0] + plank.p[1] + plank.p[2])).toBe(true);
+    }
+    expect(plank.at).toBe("ground");
+    const h = -sea.depth(plank.p[0], plank.p[2]);
+    expect(h).toBeGreaterThan(0.5);
+    expect(h).toBeLessThan(2);
+  });
+
+  it("what takes two hands he does not do with it, and is told so once", () => {
+    const g = play();
+    g.ashore();
+    g.walk(49.8, -46, 0.3);
+    const hints: string[] = [];
+    for (let i = 0; i < 14; i++) {
+      for (let k = 0; k < 60; k++) {
+        g.step({}, { y: 1, jump: k < 20 }, Math.PI / 2);
+        const { hint } = g.s.hud();
+        if (hint && hints.at(-1) !== hint) hints.push(hint);
+      }
+    }
+    expect(g.s.board().at).toBe("arm");
+    expect(g.pos()[1]).toBeLessThan(toy.ground(49.8, -46) + 1.4);
+    expect(hints.filter((h) => h === "hands").length).toBeGreaterThan(0);
+  });
+});
+
+// ---------------------------------------------------------------- when it goes wrong
+
+describe("when it goes wrong on land", () => {
+  it("a fall nobody gets up from: it is dark for a moment, he stands on the beach again, and it cost no money", () => {
+    const g = play({ life: { money: 90, earned: 90 } });
+    g.ashore();
+    const { s } = g;
+    g.lift([-30, TOWER, -50]);
+    g.wait(0.5);
+    expect(g.pos()[1]).toBeGreaterThan(20);
+    const over = (): V3 => {
+      const cuts = s.cuts;
+      let dark = 0;
+      for (let i = 0; i < 12 * 60 && s.cuts === cuts; i++) {
+        g.step({}, { y: 1 }, Math.PI / 2);
+        dark = Math.max(dark, s.hud().veil);
+      }
+      expect(dark).toBeGreaterThan(0.99);
+      expect(s.cuts).toBe(cuts + 1);
+      g.wait(1.5);
+      expect(s.hud().veil).toBe(0);
+      expect(s.mode).toBe("foot");
+      expect(g.all("tumble").at(-1)!.hard).toBeGreaterThan(ROAM.tooHard);
+      return g.pos();
+    };
+    // The last good place he stood was the edge he fell from. Twice from there is once too often: then it is the beach.
+    expect(over()[1]).toBeCloseTo(TOWER, 1);
+    const at = over();
+    expect(Math.abs(at[1] - toy.ground(at[0], at[2]))).toBeLessThan(0.3);
+    expect(s.life.money).toBe(90 + g.all("money").reduce((n, e) => n + e.sum, 0) + g.all("coin").reduce((n, e) => n + e.worth, 0));
+  });
+
+  it("carried to a wave from land he is on his board there, and that is the one he had", () => {
+    const g = play({ life: { boards: ["gamla", "lagom"], board: "lagom" } });
+    g.ashore();
+    g.walk(44, -44);
+    g.press("board");
+    g.s.goTo("strupen");
+    g.wait(0.3);
+    expect(g.s.hud().veil).toBeGreaterThan(0.5);
+    g.wait(0.6);
+    expect(g.s.mode).toBe("surf");
+    expect(g.s.rider).toMatchObject({ mode: "ride", under: "lagom" });
+    // It is a long wave, and he is put down where the next one breaks: somewhere along it.
+    expect(breakAt(g.s.rider.p[0], g.s.rider.p[2]) ?? "strupen").toBe("strupen");
+    expect(Math.hypot(g.s.rider.p[0] + 95, g.s.rider.p[2] - 230)).toBeLessThan(600);
+    expect(g.all("mode").map((e) => e.mode)).toEqual(["foot", "surf"]);
+    // On the water the keys of the land do nothing, and the hands of the water do.
+    for (let i = 0; i < 120; i++) g.step({ lean: 0.5 });
+    expect(g.s.mode).toBe("surf");
+  });
+});
+
+describe("the two places of the map that are on land", () => {
+  const facing = (g: ReturnType<typeof play>, x: number, z: number): number => {
+    const { pos, yaw } = g.s.man();
+    return Math.abs(wrap(Math.atan2(x - pos[0], z - pos[2]) - yaw));
+  };
+
+  it("from the sea and from land: through the dark, on his feet, the board under his arm, looking at what he came for", () => {
+    const g = play({ life: { boards: ["gamla", "sillen"] } });
+    for (const [to, x, z] of [["shop", 17.6, -56], ["home", -69.8, -47], ["shop", 17.6, -56]] as const) {
+      g.s.goTo(to);
+      g.wait(0.4);
+      expect(g.s.hud().veil, to).toBeGreaterThan(0.5);
+      g.wait(0.6);
+      expect(g.s.mode).toBe("foot");
+      expect(g.s.board()).toMatchObject({ id: "gamla", at: "arm" });
+      const [px, py, pz] = g.pos();
+      expect(Math.hypot(px - x, pz - z), to).toBeLessThan(5);
+      expect(facing(g, x, z)).toBeLessThan(0.3);
+      g.wait(1.5);
+      expect(g.s.hud().veil).toBe(0);
+      expect(Math.hypot(g.pos()[0] - px, g.pos()[1] - py, g.pos()[2] - pz)).toBeLessThan(0.1);
+      // The board he left behind comes along as well.
+      g.press("board");
+      expect(g.s.board().at).not.toBe("arm");
+    }
+    expect(g.all("mode").map((e) => e.mode)).toEqual(["foot"]);
+    g.s.goTo("plask");
+    g.wait(1);
+    expect(g.s.mode).toBe("surf");
+    expect(g.s.board()).toMatchObject({ id: "gamla", at: "feet" });
+  });
+
+  it("a room has a door, and he is put down before it", () => {
+    // Three walls, a roof, and a wide way out to the east. There is a small one to the north as well.
+    const room = createSolid(
+      joinLand([{
+        name: "room",
+        ...boxes([
+          { at: [19, FLOOR - 0.2, -56], size: [30, 0.2, 24], fabric: "wood" },
+          { at: [16, FLOOR, -52], size: [10, 3, 0.2] },
+          { at: [13, FLOOR, -60], size: [4, 3, 0.2] },
+          { at: [18.6, FLOOR, -60], size: [4.8, 3, 0.2] },
+          { at: [11, FLOOR, -56], size: [0.2, 3, 8.2] },
+          { at: [16, FLOOR + 3, -56], size: [10.4, 0.2, 8.4], fabric: "tile" },
+          // The dearest one lies on a stone, in the middle.
+          { at: [15.5, FLOOR, -56], size: [1.4, 0.6, 1.4] },
+        ]),
+        lines: [], routes: [], walks: [], lamps: [], named: [],
+        spots: [[12, -53], [12, -59], [19, -53], [19, -59], [15.5, -56]].map(([x, z], i): Spot => ({ id: `w${i}`, k: "board", p: [x, FLOOR, z], yaw: 0, note: BOARDS[i + 1].id })),
+      }]),
+      () => 0,
+    );
+    const at = doorOf(room, room.land.spots)!;
+    expect(at.p[0]).toBeGreaterThan(21.5);
+    expect(at.p[0]).toBeLessThan(25);
+    expect(Math.abs(at.p[2] + 56)).toBeLessThan(4);
+    expect(at.p[1]).toBeCloseTo(FLOOR, 2);
+    expect(Math.sin(at.yaw)).toBeLessThan(-0.7);
+    expect(doorOf(room, [])).toBeNull();
+  });
+
+  it("home is where the island wants a morning to begin, when it says so", () => {
+    const { home, bed } = homeRacks(toy.land.spots);
+    const plain = yardOf(toy, home, bed)!;
+    const says = (p: V3): Solid => ({ ...toy, land: { ...toy.land, spots: [...toy.land.spots, { id: MORNING, k: "photo", p, yaw: 2.07 }] } });
+    const at: V3 = [plain.p[0] + 0.8, plain.p[1] + 0.05, plain.p[2] + 0.4];
+    const there = yardOf(says(at), home, bed)!;
+    expect([there.p[0], there.p[2], there.yaw]).toEqual([at[0], at[2], 2.07]);
+    expect(there.p[1]).toBeCloseTo(plain.p[1], 1);
+    // Written down a little too high it is the same place.
+    expect(yardOf(says([at[0], at[1] + 1.2, at[2]]), home, bed)!.p[1]).toBeCloseTo(plain.p[1], 0);
+  });
+
+  it("without an island there is nothing to be carried to", () => {
+    const g = play({ land: null });
+    g.s.goTo("home");
+    g.wait(1);
+    expect(g.s.mode).toBe("surf");
+    expect(g.s.hud().veil).toBe(0);
+  });
+});
+
+describe("what he is told, and when", () => {
+  /** Every hint that came up while he did something. */
+  function hints(g: ReturnType<typeof play>, seconds: number, keys: Partial<Steps> = {}, view = 0): string[] {
+    const seen: string[] = [];
+    for (let i = 0; i < seconds * 60; i++) {
+      g.step({}, keys, view);
+      const { hint } = g.s.hud();
+      if (hint && hint !== seen[seen.length - 1]) seen.push(hint);
+    }
+    return seen;
+  }
+
+  it("at his door how to walk, and nothing about a picture of himself before he has gone a few steps", () => {
+    const { home, bed } = homeRacks(toy.land.spots);
+    const { p } = yardOf(toy, home, bed)!;
+    // The place where a morning begins is a view as well: he stands on it.
+    const plain = toyLand(survey.groundAt);
+    const land = createSolid({ ...plain, spots: [...plain.spots, { id: MORNING, k: "photo", p, yaw: 2.07 }] }, survey.groundAt, groundFabric(survey));
+    const g = play({ land });
+    g.s.goTo("home");
+    g.wait(2.5);
+    expect(g.s.mode).toBe("foot");
+    expect(hints(g, 5)[0]).toBe("walk");
+    const views = (): number => g.said.filter((w) => w.word === "photo").length;
+    expect(views()).toBe(0);
+    // Whoever comes back to it has come for it.
+    g.walk(p[0] + 1, p[2] + 4.5);
+    g.walk(p[0] + 0.5, p[2] + 0.5, 0.4);
+    g.wait(1);
+    expect(views()).toBe(1);
+  });
+
+  it("where nobody lives that the map takes him home, and not once he has had the map open", () => {
+    const beach: V3 = [-300, survey.groundAt(-300, -45), -45];
+    for (const knows of [false, true]) {
+      const g = play();
+      g.ashore();
+      if (knows) g.s.learn("map");
+      g.lift(beach);
+      expect(hints(g, 40, { y: 0.02 }).includes("lost")).toBe(!knows);
+    }
+    // On his own beach nobody is lost.
+    const g = play();
+    g.ashore();
+    expect(hints(g, 40, { y: 0.02 })).not.toContain("lost");
+  });
+
+  it("at sea that he can pay for a board, as soon as he can, and never again when he has them all", () => {
+    const price = BOARDS.find((b) => b.price > 0)!.price;
+    const seen = (life: Partial<Life>): number => {
+      const g = play({ life, at: "langdans" });
+      // Whoever has made that much knows how to get on to a wave.
+      for (const key of ["steer", "go", "catch", "back", "line", "carve", "stall", "out", "spring"]) g.s.learn(key);
+      for (let i = 0; i < 90 * 60 && g.all("ride-over").length === 0; i++) g.step({ steer: Math.sin(i / 40) * 0.6, lean: 0.4 });
+      expect(g.all("ride-over").length).toBe(1);
+      return hints(g, 29).filter((k) => k === "shop").length;
+    };
+    expect(seen({ money: price, earned: price })).toBe(1);
+    expect(seen({})).toBe(0);
+    expect(seen({ money: 90_000, earned: 90_000, boards: BOARDS.map((b) => b.id) })).toBe(0);
+  });
+
+  it("on land where the shop is, but not while he stands in it, and never asked anywhere twice within a minute", () => {
+    const told = (where: V3): string[] => {
+      const g = play({ life: { money: 5000, earned: 5000 } });
+      g.ashore();
+      g.press("board");
+      for (const key of ["walk", "look", "jump", "run", "put", "water", "whistle", "flag"]) g.s.learn(key);
+      g.lift(where);
+      return hints(g, 60, { y: 0.02 });
+    };
+    expect(told([19, FLOOR, -54])).toEqual([]);
+    expect(told([-20, survey.groundAt(-20, -46), -46])).toEqual(["shop"]);
+  });
+
+  it("of a flag where he sees one, and not on the other side of a wall", () => {
+    const told = (more: readonly Box[]): string[] => {
+      const g = play({ land: createSolid(toyLand(survey.groundAt, more), survey.groundAt, groundFabric(survey)) });
+      g.ashore();
+      for (const key of ["walk", "look", "jump", "run", "put", "water", "whistle", "map"]) g.s.learn(key);
+      g.lift([22, survey.groundAt(22, -44), -44]);
+      return hints(g, 12, { y: 0.02 });
+    };
+    expect(told([])).toEqual(["flag"]);
+    expect(told([{ at: [26, survey.groundAt(26, -44) - 0.5, -44], size: [0.3, 4, 6] }])).toEqual([]);
+  });
+
+  it("while the clock runs only what helps him along, and the rest when it has stopped", () => {
+    const g = play();
+    g.ashore();
+    g.lift([30, survey.groundAt(30, -44), -44]);
+    const on = hints(g, 50, { y: 0.02 });
+    expect(g.s.hud().route).not.toBeNull();
+    expect(on).toContain("look");
+    expect(on.filter((k) => !["hands", "walk", "look", "jump", "run", "dive"].includes(k))).toEqual([]);
+    g.lift([-20, survey.groundAt(-20, -46), -46]);
+    expect(hints(g, 50, { y: 0.02 })).toContain("put");
+    expect(g.s.hud().route).toBeNull();
+  });
+
+  it("three times what he will not do, in however many visits, and as often as he needs it what he needs", () => {
+    const local = new Memory();
+    const seen = [1, 2, 3, 4].map(() => {
+      const g = play({ local });
+      g.ashore();
+      return hints(g, 42);
+    });
+    const times = (key: string): number[] => seen.map((v) => v.filter((k) => k === key).length);
+    expect(times("look")).toEqual([1, 1, 1, 0]);
+    // He stands there and does not know how to walk: today as well.
+    expect(times("walk")[3]).toBeGreaterThan(0);
+  });
+
+  it("by Barbro what a board costs while he cannot pay it, and that he can when he can", () => {
+    const tips = (kronor: number, own = false): string[] =>
+      LINES.filter((l) => l.on === "tip" && l.who === "barbro" && /Bordet is|in his shorts/.test(l.text) && (!l.if || l.if({ ...FACTS, kronor, has: () => true, did: () => own }))).map((l) => l.text.slice(0, 8));
+    const { price } = boardOf("bordet");
+    expect(tips(price - 1)).toEqual(["Bordet i"]);
+    expect(tips(price)).toEqual(["Somebody"]);
+    expect(tips(price, true)).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------- what there is to do
+
+describe("in the shop", () => {
+  const inside = (life: Partial<Life>): ReturnType<typeof play> => {
+    const g = play({ life: { done: ["ashore"], ...life } });
+    g.ashore();
+    g.walk(19, -50);
+    return g;
+  };
+
+  it("without enough money nothing is bought, and he is told how much there is to go", () => {
+    const { price } = boardOf("bordet");
+    const g = inside({ money: price - 400, earned: price - 400 });
+    const had = g.s.life.money;
+    g.walk(18, -54.9, 0.3);
+    g.wait(0.4);
+    expect(g.s.hud().ware).toMatchObject({ id: "bordet", owned: false, can: false });
+    g.press("act");
+    expect(g.all("bought")).toEqual([]);
+    expect(g.s.life).toMatchObject({ money: had, boards: ["gamla"] });
+    expect(had).toBeLessThan(price);
+    expect(g.all("say").at(-1)!.text).toContain(`${kr(price - had)} kr`);
+    expect(g.s.board()).toMatchObject({ id: "gamla", at: "arm" });
+  });
+
+  it("once he has paid, nothing there asks him for the money he no longer has", () => {
+    for (const [x, name, price] of [[18, boardOf("bordet").name, boardOf("bordet").price], [22, "Keps", garmentOf("keps")!.price]] as const) {
+      const g = inside({ money: price, earned: price });
+      g.walk(x, -54.9, 0.3);
+      g.wait(0.4);
+      expect(g.s.hud().prompt).toEqual({ key: "buy", name });
+      g.step({}, { act: true });
+      expect(g.all("bought").length).toBe(1);
+      let asked = 0;
+      for (let i = 0; i < 96; i++) {
+        const { prompt } = g.s.hud();
+        if (prompt?.key === "buy" && prompt.name === name) asked++;
+        g.step();
+      }
+      expect(asked, name).toBe(0);
+    }
+  });
+
+  it("clothes are on him while he stands before them, and stay on when he has paid", () => {
+    const g = inside({ money: 500, earned: 500 });
+    const { s } = g;
+    const plain = s.outfit;
+    const had = s.life.money;
+    g.walk(22, -54.9, 0.3);
+    g.wait(0.4);
+    expect(s.hud()).toMatchObject({ prompt: { key: "buy", name: "Keps" }, ware: { kind: "wear", id: "keps", owned: false, can: true } });
+    expect(s.outfit).toEqual({ ...plain, head: "keps" });
+    expect(s.life.wears.head).toBeNull();
+    // The same object as long as it is the same clothes: whoever dresses him looks at that.
+    const on = s.outfit;
+    g.wait(0.3);
+    expect(s.outfit).toBe(on);
+    g.walk(22, -51);
+    expect(s.outfit).toEqual(plain);
+    g.walk(22, -54.9, 0.3);
+    g.wait(0.4);
+    g.press("act");
+    expect(s.life).toMatchObject({ wears: { head: "keps" }, money: had - garmentOf("keps")!.price });
+    expect(s.hud().prompt).toEqual({ key: "wear", name: "Keps" });
+    // Again: off. And again: on, for nothing.
+    g.press("act");
+    expect(s.life.wears.head).toBeNull();
+    g.press("act");
+    expect(s.life.wears.head).toBe("keps");
+    expect(g.all("bought").length).toBe(1);
+    expect(g.all("wore").length).toBe(3);
+    adds(g, 500);
+  });
+
+  it("another board of his is taken for nothing, in the shop and at home, and the one he had goes to its rack", () => {
+    const g = inside({ boards: ["gamla", "bordet", "sillen"] });
+    const { s } = g;
+    expect(s.racked.map((r) => r.id)).toEqual(["bordet", "sillen"]);
+    g.walk(18.8, -54.9, 0.25);
+    g.wait(0.4);
+    expect(s.hud().prompt).toEqual({ key: "ride", name: "Sillen" });
+    g.press("act");
+    expect(s.board()).toMatchObject({ id: "sillen", at: "arm" });
+    expect(s.racked.map((r) => r.id)).toEqual(["gamla", "bordet"]);
+    expect(s.life.board).toBe("sillen");
+    // At home.
+    g.walk(-60, -46);
+    const { p } = s.racked[1];
+    g.walk(p[0], p[2] + 1.1, 0.3);
+    for (let i = 0; i < 40; i++) g.step({}, {}, Math.PI);
+    g.walk(p[0], p[2] + 0.5, 0.3);
+    g.wait(0.3);
+    expect(s.hud().prompt).toEqual({ key: "ride", name: "Bordet" });
+    g.press("act");
+    expect(s.board()).toMatchObject({ id: "bordet", at: "arm" });
+    expect(s.racked.map((r) => r.id)).toEqual(["gamla", "sillen"]);
+    expect(g.all("bought")).toEqual([]);
+  });
+
+  it("from the phone: only what is his, never without trousers, and a haircut has its price", () => {
+    const g = play({ life: { money: 200, earned: 200, owns: ["shorts", "linne", "keps"], boards: ["gamla", "lagom"] } });
+    const { s } = g;
+    expect(s.wear("head", "keps")).toBe(true);
+    expect(s.wear("head", "halmhatt")).toBe(false);
+    expect(s.wear("feet", "keps")).toBe(false);
+    expect(s.wear("legs", null)).toBe(false);
+    expect(s.wear("hair", null)).toBe(false);
+    expect(s.wear("top", null)).toBe(true);
+    expect(s.wear("dye", "#3f8f96")).toBe(true);
+    expect(s.wear("dye", "blue")).toBe(false);
+    expect(s.wear("hair", "knut")).toBe(true);
+    expect(s.wear("hair", "langt")).toBe(false);
+    expect(s.wear("hair", "surf")).toBe(true);
+    expect(s.life).toMatchObject({ money: 80, wears: { head: "keps", top: null, legs: "shorts", hair: "surf", dye: "#3f8f96" } });
+    expect(s.outfit).toBe(s.life.wears);
+    expect(s.ride("mormors")).toBe(false);
+    expect(s.ride("lagom")).toBe(true);
+    g.step();
+    expect(g.all("bought")).toEqual([{ k: "bought", what: "knut", price: 120 }]);
+    adds(g, 200);
+    // At sea he goes on on the one he stands on until he is put on the water again.
+    s.goTo("plask");
+    for (let i = 0; i < 60; i++) g.step();
+    expect(s.rider.under).toBe("lagom");
+  });
+});
+
+describe("small things", () => {
+  it("a hammock: dark, and it is evening; from there it is morning. The sea goes on, and what was news yesterday is news again, if there was a day between", () => {
+    const g = play({ day: 0.5, life: { done: ["ashore"] } });
+    g.ashore();
+    g.press("board");
+    const { s } = g;
+    const slept: number[] = [];
+    const sleep = (): void => {
+      g.walk(-68, -42.2, 0.3);
+      g.wait(0.3);
+      expect(s.hud().prompt).toEqual({ key: "sleep", name: "" });
+      const before = slept.length;
+      const t = s.simTime;
+      g.step({}, { act: true });
+      let dark = 0;
+      for (let i = 0; i < 240; i++) {
+        g.step();
+        dark = Math.max(dark, s.hud().veil);
+        if (s.slept !== null) {
+          slept.push(s.slept);
+          // The picture is dark when the sun jumps.
+          expect(s.hud().veil).toBeGreaterThan(0.95);
+          s.day = s.slept;
+        }
+      }
+      expect(slept.length).toBe(before + 1);
+      expect(dark).toBeGreaterThan(0.99);
+      expect(s.simTime - t).toBeCloseTo(241 / 60, 1);
+      expect(s.hud().veil).toBe(0);
+      expect(s.mode).toBe("foot");
+    };
+    g.walk(-60, -42);
+    const turn = s.coinsTurn;
+    sleep();
+    expect(slept[0]).toBeGreaterThan(0.72);
+    sleep();
+    expect(slept[1]).toBeLessThan(0.3);
+    // Two naps in a row are no new day: the light is another, and nothing else.
+    expect(s.coinsTurn).toBe(turn);
+    sleep();
+    g.wait(RESTED - s.simTime + 88);
+    sleep();
+    expect(slept[3]).toBeLessThan(0.3);
+    expect(s.coinsTurn).toBeGreaterThan(turn);
+    expect(g.all("use").filter((e) => e.what === "hammock").length).toBe(4);
+    // There is one word on it, and that is what the place is called.
+    expect(g.all("say").filter((e) => e.text === "hemma")).toEqual([]);
+  });
+
+  it("carried to a wave while he is falling asleep: he is awake there, and no morning comes after him", () => {
+    const g = play({ day: 0.5, life: { done: ["ashore"] } });
+    g.ashore();
+    g.press("board");
+    g.walk(-68, -42.2, 0.3);
+    g.wait(0.3);
+    const { s } = g;
+    g.step({}, { act: true });
+    g.wait(0.5);
+    s.goTo("plask");
+    let slept = 0;
+    const cuts = s.cuts;
+    for (let i = 0; i < 300; i++) {
+      g.step();
+      if (s.slept !== null) slept++;
+    }
+    expect(s.mode).toBe("surf");
+    expect(s.cuts).toBe(cuts + 1);
+    expect(s.board().at).toBe("feet");
+    expect(s.hud().veil).toBe(0);
+    // And not when he comes ashore again either.
+    s.goTo("home");
+    for (let i = 0; i < 200; i++) {
+      g.step();
+      if (s.slept !== null) slept++;
+    }
+    expect(s.mode).toBe("foot");
+    expect(slept).toBe(0);
+  });
+
+  it("a bell, a radio, a sign, a view, a door and somebody to talk to: each says what it was", () => {
+    const g = play();
+    g.ashore();
+    g.press("board");
+    const at = (x: number, z: number, word: string, name = ""): void => {
+      g.walk(x, z + 1.1, 0.3);
+      for (let i = 0; i < 20; i++) g.step({}, { y: 0.05 }, Math.PI);
+      g.wait(0.2);
+      expect(g.s.hud().prompt, word).toEqual({ key: word, name });
+      g.press("act", 0.8);
+    };
+    at(44, -51, "ring");
+    at(10, -48, "radio");
+    at(5, -48, "read");
+    // Nobody is offered a talk with nobody.
+    g.walk(0, -46.9, 0.3);
+    g.wait(0.3);
+    expect(g.s.hud().prompt).toBeNull();
+    g.s.somebody = (id) => id === "goran";
+    at(0, -48, "talk", "Glass-Göran");
+    at(-5, -48, "photo");
+    at(-14, -48, "knock");
+    expect(g.all("use").map((e) => [e.what, e.id])).toEqual([["bell", "bell-1"], ["radio", "radio-1"], ["sign", "sign-1"], ["talk", "goran"], ["photo", "view"], ["door", "house"]]);
+    const says = g.all("say");
+    expect(says[0]).toMatchObject({ who: "", text: "No diving. It is a road." });
+    expect(CHATS["Glass-Göran"]).toContain(says[1].text);
+    // Whoever has no name has something else to say each time he is asked, and at some places it is about the place.
+    expect([topicOf("library"), topicOf("bait, ice, advice"), topicOf("Vid baren"), topicOf("splicing a rope"), topicOf(undefined)]).toEqual(["library", "bait", "bar", "", ""]);
+    expect(says[1].seconds).toBeGreaterThan(2);
+    expect(KNOCKS).toContain(says[2].text);
+  });
+
+  it("nothing is offered to somebody who runs past", () => {
+    const g = play();
+    g.ashore();
+    g.walk(-12, -46.4);
+    const from = g.said.length;
+    g.walk(26, -46.4, 0.6, { run: true });
+    expect(g.said.slice(from).filter((w) => w.word !== "")).toEqual([]);
+  });
+
+  it("a coin is worth what the island thinks of him, and the loose ones are not all there every day", () => {
+    const coins = createCoins(toy);
+    const first = coins.list;
+    expect(first.length).toBeGreaterThan(0);
+    expect(first.every((c) => c.route === "taken" && !c.gone)).toBe(true);
+    // The loose ones are looked for while he does something else. When they are found it is another list, and what lay there lies there still.
+    for (let i = 0; i < 2000 && coins.list === first; i++) coins.look();
+    expect(coins.list.slice(0, first.length)).toEqual(first);
+    const places = hidingPlaces(toy);
+    expect(places).toEqual(hidingPlaces(toy));
+    expect(coins.list.filter((c) => c.route === null).map((c) => c.p)).toEqual(places);
+    const taken = coins.list[0];
+    const take = (): number[] => [...coins.gather([taken.p[0], taken.p[1] - 0.9, taken.p[2]])].map((c) => c.worth);
+    expect(take()).toEqual([PAY.coin]);
+    expect(take()).toEqual([]);
+    // Laid out again for another run it is worth less each time, and in the end that was all of it for today. In the morning it is worth what it was.
+    const worth: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      coins.lay("taken");
+      worth.push(...take());
+    }
+    expect(worth).toEqual([3, 2, 1]);
+    expect(taken.gone).toBe(true);
+    // The others of that route have only been taken so many times as they have been taken.
+    expect(coins.list[1]).toMatchObject({ gone: false, worth: PAY.coin });
+    coins.morning(1);
+    expect(take()).toEqual([PAY.coin]);
+  });
+
+  it("no loose coin hangs over the tip of a post, where nobody can stand", () => {
+    // Three metres high and as wide as a hand is long, all over the place but on the way itself.
+    const posts: Box[] = [];
+    for (let x = -2; x < 62; x += 0.65)
+      for (let z = -56; z < -36; z += 0.65) if (Math.abs(z + 46) > 2.5) posts.push({ at: [x, survey.groundAt(x, z), z], size: [0.24, 3, 0.24], fabric: "wood" });
+    const places = hidingPlaces(createSolid(toyLand(survey.groundAt, posts), survey.groundAt, groundFabric(survey)));
+    const tips = places.filter(([x, , z]) => posts.some(({ at }) => Math.abs(at[0] - x) <= 0.12 && Math.abs(at[2] - z) <= 0.12));
+    expect(tips).toEqual([]);
+    expect(places.length).toBeGreaterThan(0);
+  });
+});
+
+// ---------------------------------------------------------------- something with wheels
+
+/** A tea trolley: it goes where one pushes the stick, eight metres a second, and carries a board on its side. */
+function trolley(at: V3, ways: Ways) {
+  const p: V3 = [...at];
+  const v: V3 = [0, 0, 0];
+  let yaw = Math.PI / 2;
+  const told = { gone: 0, rides: 0, presses: 0 };
+  const seat: Seat = {
+    p, v,
+    get yaw() {
+      return yaw;
+    },
+    step(hands, act, dt, out) {
+      yaw -= hands.x * 1.5 * dt;
+      const speed = Math.max(0, hands.y) * 8;
+      v[0] = Math.sin(yaw) * speed;
+      v[2] = Math.cos(yaw) * speed;
+      p[0] += v[0] * dt;
+      p[2] += v[2] * dt;
+      p[1] = ways.solid.ground(p[0], p[2]);
+      // Into a lamp post: it stands, and he does not.
+      if (hands.jump) return { p: [p[0], p[1] + 0.7, p[2]], yaw, v: [v[0], 2, v[2]], hard: 14 };
+      if (!act) return null;
+      told.presses++;
+      ways.purse.earn(20, "Tea trolley, 9 m", out);
+      return { p: [p[0] + Math.cos(yaw) * 0.8, p[1], p[2] - Math.sin(yaw) * 0.8], yaw };
+    },
+    pose(q) {
+      q.crouch = 0.25;
+    },
+    board: () => ({ p: [p[0], p[1] + 0.6, p[2]], f: [Math.sin(yaw), 0, Math.cos(yaw)], n: [Math.cos(yaw), 0, -Math.sin(yaw)] }),
+    gone() {
+      told.gone++;
+    },
+  };
+  const guest: Guest = {
+    offers: () => [{
+      id: "trolley", key: "borrow", name: "the tea trolley", at: p, reach: 1.6, wide: Math.PI,
+      use() {
+        if (!ways.roam.sit(seat)) return;
+        told.rides++;
+        ways.hint("trolley");
+        ways.write("maja", "My tea trolley has gone past. There was tea on it.");
+      },
+    }],
+    step() {},
+  };
+  return { guest, told, p };
+}
+
+describe("something with wheels", () => {
+  it("carries him and his board, is no way to run a route, and is left where he gets off", () => {
+    const g = play({ life: { money: 0, done: ["ashore"] } });
+    const { s } = g;
+    let cart: ReturnType<typeof trolley> | null = null;
+    s.invite((ways) => (cart = trolley([20, toy.ground(20, -44), -44], ways)).guest);
+    // And somebody who wants something, who is there as well.
+    const heard = new Set<string>();
+    s.invite((ways) => ({
+      talk: (spot, who) => (spot === "goran" && who === "Glass-Göran" ? "Four cones to the bath house. They melt." : null),
+      step(_, out) {
+        for (const e of out) {
+          heard.add(e.k);
+          if (e.k === "mode" && e.mode === "surf") ways.purse.earn(60, "her wax", out);
+        }
+      },
+    }));
+    s.somebody = () => true;
+    const { told, p } = cart!;
+    g.ashore();
+    g.walk(19.4, -43, 0.4);
+    g.wait(0.5);
+    expect(s.board().at).toBe("arm");
+    expect(s.hud().prompt).toEqual({ key: "borrow", name: "the tea trolley" });
+    // He gets on, and his finger stays on the key for a while, and comes down again at once.
+    let leap = 0;
+    const step = (keys: Partial<Steps> = {}): void => {
+      const was = g.pos();
+      g.step({}, keys);
+      leap = Math.max(leap, Math.hypot(g.pos()[0] - was[0], g.pos()[1] - was[1], g.pos()[2] - was[2]));
+    };
+    for (let i = 0; i < 12; i++) step({ act: true });
+    step();
+    step({ act: true });
+    for (let i = 0; i < 36; i++) step();
+    expect([told.rides, told.presses]).toEqual([1, 0]);
+    // Into the seat and not on to it by magic.
+    expect(leap).toBeLessThan(0.09);
+    expect(leap).toBeGreaterThan(0.01);
+    expect(s.hud()).toMatchObject({ mode: "foot", prompt: null });
+    expect(s.man().pose.crouch).toBe(0.25);
+    const lost = g.all("route").length;
+    let far = 0;
+    let gap = 0;
+    // Along the promenade, past the post of the route: his board comes along, and no clock starts.
+    for (let i = 0; i < 60 * 3; i++) {
+      const was = [...g.pos()];
+      g.step({}, { y: 1 });
+      const q = g.pos();
+      far += Math.hypot(q[0] - was[0], q[2] - was[2]);
+      const b = s.board();
+      expect(b.at).toBe("rack");
+      gap = Math.max(gap, Math.hypot(b.pos[0] - q[0], b.pos[2] - q[2]));
+    }
+    expect(far).toBeGreaterThan(20);
+    expect(gap).toBeLessThan(0.05);
+    expect(g.all("route").length).toBe(lost);
+    expect(s.hud()).toMatchObject({ route: null, prompt: null, hint: "trolley" });
+    expect(g.all("coin").length).toBeGreaterThan(1);
+    // The board key does nothing up there.
+    g.press("board", 0.3);
+    expect(s.board().at).toBe("rack");
+    const had = s.life.money;
+    leap = 0;
+    step({ act: true });
+    for (let i = 0; i < 36; i++) step();
+    expect(leap).toBeLessThan(0.09);
+    expect([told.presses, s.life.money]).toEqual([1, had + 20]);
+    expect(Math.hypot(g.pos()[0] - p[0], g.pos()[2] - p[2])).toBeCloseTo(0.8, 1);
+    // It hangs there until he takes it.
+    expect(s.board().at).toBe("rack");
+    g.press("board", 1);
+    expect(s.board().at).toBe("arm");
+    expect(g.all("board").filter((e) => e.did === "pick").length).toBe(1);
+    adds(g, 0);
+    // Carried to a wave from there: it is told so, and he is on his board.
+    g.wait(0.3);
+    g.walk(p[0] - 1, p[2], 0.4);
+    g.wait(0.4);
+    g.press("act", 1);
+    expect(told.rides).toBe(2);
+    s.goTo("plask");
+    g.wait(2);
+    expect(told.gone).toBe(1);
+    expect([s.mode, s.board().at]).toEqual(["surf", "feet"]);
+    expect(g.all("money").filter((e) => e.for === "her wax").length).toBe(1);
+    expect([...heard]).toEqual(expect.arrayContaining(["mode", "board", "money", "coin"]));
+    adds(g, 0);
+    // Whoever wants something says so, and nobody else does.
+    s.goTo("home");
+    g.wait(2);
+    g.walk(0, -43.5);
+    g.walk(0, -46.9, 0.4);
+    g.wait(0.5);
+    g.press("act", 0.5);
+    expect(g.all("say").at(-1)).toMatchObject({ who: "Glass-Göran", text: "Four cones to the bath house. They melt." });
+    expect(s.feed.some((q) => q.text.startsWith("My tea trolley"))).toBe(true);
+  });
+
+  it("throws him: head over heels, up again, and it costs him nothing but the look of it", () => {
+    const g = play({ life: { money: 40, earned: 40, done: ["ashore"] } });
+    const { s } = g;
+    let cart: ReturnType<typeof trolley> | null = null;
+    s.invite((ways) => (cart = trolley([20, toy.ground(20, -44), -44], ways)).guest);
+    const { p } = cart!;
+    g.ashore();
+    g.walk(19.4, -43, 0.4);
+    g.wait(0.5);
+    g.press("act", 1);
+    for (let i = 0; i < 60; i++) g.step({}, { y: 1 });
+    const from = [...p];
+    g.step({}, { y: 1, jump: true });
+    const cuts = s.cuts;
+    let up = 0;
+    for (let i = 1; i <= 60 * 5 && !up; i++) {
+      g.step({}, {});
+      expect(s.hud().veil).toBe(0);
+      if (g.all("tumble").length && s.man().pose.move === "ground") up = i / 60;
+    }
+    expect(g.all("tumble").map((e) => e.hard)).toEqual([14]);
+    expect(up).toBeGreaterThan(1);
+    expect(up).toBeLessThan(4);
+    // Further on than the trolley, on his feet, where he fell and not on a beach.
+    expect(Math.hypot(g.pos()[0] - from[0], g.pos()[2] - from[2])).toBeGreaterThan(2);
+    expect([s.mode, s.cuts, s.board().at]).toEqual(["foot", cuts, "rack"]);
+    adds(g, 40);
+  });
+});
+
+// ---------------------------------------------------------------- money, and being talked about
+
+const ride = (part: Partial<RideResult> = {}): RideResult => ({
+  break: "langdans", score: 5.21, seconds: 30, height: 4.8, topSpeed: 15.2, barrel: 1.4, metres: 320, tricks: [], made: true, best: [], ...part,
+});
+
+describe("what things pay", () => {
+  it("better rides pay more, and more than in proportion; bigger waves too", () => {
+    let last = 0;
+    for (let s = 1; s <= 10; s += 0.5) {
+      const now = ridePay(s, 5);
+      expect(now).toBeGreaterThan(last);
+      last = now;
+    }
+    expect(ridePay(8, 5) / 8).toBeGreaterThan(ridePay(4, 5) / 4);
+    expect(ridePay(6, 12)).toBeGreaterThan(ridePay(6, 5));
+    expect(ridePay(0.8, 5)).toBe(0);
+    expect(ridePay(NaN, 5)).toBe(0);
+  });
+
+  it("three tries to a gold are worth as much as one", () => {
+    const steps = [routePay("bronze", null), routePay("silver", "bronze"), routePay("gold", "silver")];
+    expect(steps.reduce((n, s) => n + s.sum, 0)).toBe(PAY.first.gold);
+    expect(routePay("silver", "gold")).toEqual({ sum: PAY.after.silver, first: false });
+    expect(routePay(null, "gold")).toEqual({ sum: PAY.slow, first: false });
+  });
+
+  it("the same small thing again pays less, until the next morning", () => {
+    const purse = createPurse(createStore(null));
+    const shares = Array.from({ length: 12 }, () => purse.again("dive", "7,-3"));
+    for (let i = 1; i < shares.length; i++) expect(shares[i]).toBeLessThanOrEqual(shares[i - 1]);
+    expect(shares.at(-1)).toBe(AGAIN.dive.at(-1));
+    // Somewhere else it is news.
+    expect(purse.again("dive", "8,-3")).toBe(1);
+    purse.morning();
+    expect(purse.again("dive", "7,-3")).toBe(1);
+  });
+
+  it("stoke rises in steps, multiplies, and is slowly forgotten: a level in about four minutes", () => {
+    const purse = createPurse(createStore(null));
+    const out: RideEvent[] = [];
+    purse.stir(2.3, 0, out);
+    expect(purse.level).toBe(2);
+    expect(purse.earn(100, "x", out)).toBe(100 * STOKE.times[2]);
+    purse.stir(4, 0, out);
+    expect([purse.level, purse.party]).toEqual([5, true]);
+    let seconds = 0;
+    const levels = [purse.level];
+    while (purse.level > 0 && seconds < 4000) {
+      purse.step(1, out);
+      seconds++;
+      if (purse.level !== levels.at(-1)) levels.push(purse.level);
+    }
+    expect(levels).toEqual([5, 4, 3, 2, 1, 0]);
+    expect(seconds / 5).toBeGreaterThan(200);
+    expect(seconds / 5).toBeLessThan(320);
+    // One party, from five until three.
+    expect(out.filter((e) => e.k === "party")).toEqual([{ k: "party", on: true }, { k: "party", on: false }]);
+    const ups = out.flatMap((e) => (e.k === "stoke" ? [`${e.up ? "+" : "-"}${e.level}`] : []));
+    expect(ups).toEqual(["+2", "+5", "-4", "-3", "-2", "-1", "-0"]);
+  });
+
+  it("where people see it, it is worth more", () => {
+    const [alone, seen] = [createPurse(createStore(null)), createPurse(createStore(null))];
+    alone.stir(1, 0, []);
+    seen.stir(1, 20, []);
+    expect(seen.stoke).toBeCloseTo(alone.stoke * 2, 5);
+  });
+
+  it("a ride pays when it is over, times what they say about him, and says which it was", () => {
+    const g = play({ at: "langdans", land: toy });
+    const paid = () => g.all("money").find((e) => /^(Långdans|Open sea) /.test(e.for));
+    for (let i = 0; i < 90 * 60 && !paid(); i++) g.step({ steer: Math.sin(i / 40) * 0.6, lean: 0.4 });
+    const over = g.all("ride-over").find((e) => e.ride.score >= PAY.rideFrom)!;
+    expect(paid()!.for).toContain(over.ride.score.toFixed(1));
+    adds(g, 0);
+  });
+});
+
+// ---------------------------------------------------------------- the prompt
+
+describe("the word for the action key", () => {
+  const offer = (id: string, x: number, z: number, part: Partial<Offer> = {}): Offer => ({ id, key: "talk", name: id, at: [x, 0.9, z], reach: 1.5, wide: 1, use: () => {}, ...part });
+
+  it("does not flicker between two things that are as near, nor at the edge of its reach", () => {
+    const here = createHere();
+    const two = [offer("a", -0.5, 1), offer("b", 0.5, 1)];
+    const seen: (string | null)[] = [];
+    for (let i = 0; i < 300; i++) {
+      // He shifts his weight, and his nose goes to and fro.
+      here.step(two, [Math.sin(i * 1.7) * 0.06, 0, Math.cos(i * 2.3) * 0.06], [0, 0, 0], Math.sin(i * 0.9) * 0.25, 1 / 30);
+      const now = here.now?.id ?? null;
+      if (seen.at(-1) !== now) seen.push(now);
+    }
+    expect(seen.length).toBeLessThanOrEqual(2);
+    here.clear();
+    const one = [offer("a", 0, 1.5)];
+    seen.length = 0;
+    for (let i = 0; i < 300; i++) {
+      here.step(one, [0, 0, Math.sin(i * 1.3) * 0.12], [0, 0, 0], 0, 1 / 30);
+      const now = here.now?.id ?? null;
+      if (seen.at(-1) !== now) seen.push(now);
+    }
+    expect(seen.length).toBeLessThanOrEqual(2);
+  });
+
+  it("never blinks at somebody who runs past the edge of things", () => {
+    for (let side = 0; side < 1.6; side += 0.05) for (const speed of [1.7, 3.7, 7.3]) {
+      const here = createHere();
+      const list = [offer("view", side, 0, { reach: 1.4, wide: Math.PI }), offer("bell", side + 0.7, 1.1), offer("door", side, 2.3, { wide: 0.9 })];
+      let word: string | null = null;
+      let from = -9;
+      for (let t = 0; t < 12 / speed; t += 1 / 30) {
+        here.step(list, [0, 0, t * speed - 5], [0, 0, speed], 0, 1 / 30);
+        const now = here.now?.id ?? null;
+        if (now === word) continue;
+        if (word !== null) expect(t - from, `${word} at ${speed} m/s, ${side.toFixed(2)} m beside him`).toBeGreaterThan(0.33);
+        word = now;
+        from = t;
+      }
+      // And it is gone again when he is.
+      expect(word).toBeNull();
+    }
+  });
+
+  it("is about the one he faces, one at a time, and goes when he turns away", () => {
+    const here = createHere();
+    const list = [offer("before", 0, 1.2), offer("behind", 0, -0.8)];
+    for (let i = 0; i < 10; i++) here.step(list, [0, 0, 0], [0, 0, 0], 0, 1 / 30);
+    expect(here.now?.id).toBe("before");
+    for (let i = 0; i < 10; i++) here.step(list, [0, 0, 0], [0, 0, 0], Math.PI, 1 / 30);
+    expect(here.now?.id).toBe("behind");
+    for (let i = 0; i < 10; i++) here.step(list, [0, 0, 0], [0, 0, 0], Math.PI / 2, 1 / 30);
+    expect(here.now).toBeNull();
+    // At a run: only what he runs to.
+    for (let i = 0; i < 10; i++) here.step([offer("side", 1.2, 0.4)], [0, 0, 0], [0, 0, 6], 0.6, 1 / 30);
+    expect(here.now).toBeNull();
+    for (let i = 0; i < 10; i++) here.step([offer("ahead", 0, 1.4)], [0, 0, 0], [0, 0, 6], 0, 1 / 30);
+    expect(here.now?.id).toBe("ahead");
+  });
+});
+
+// ---------------------------------------------------------------- the way of a run
+
+describe("the way of a run", () => {
+  it("is as he went, to a few centimetres, and small", () => {
+    const track: Track = Array.from({ length: 600 }, (_, i) => ({
+      p: [Math.sin(i / 30) * 40 + i * 0.3, 3 + Math.abs(Math.sin(i / 9)) * 2, Math.cos(i / 25) * 30],
+      yaw: Math.sin(i / 20) * 7,
+      move: i % 50 < 10 ? "air" : i % 70 < 12 ? "wallrun" : "ground",
+      speed: 5,
+    }));
+    const text = packTrack(track);
+    // A minute of it.
+    expect(text.length).toBeLessThan(5200);
+    const back = unpackTrack(text)!;
+    expect(back.length).toBe(track.length);
+    back.forEach((q, i) => {
+      for (let k = 0; k < 3; k++) expect(Math.abs(q.p[k] - track[i].p[k])).toBeLessThan(0.03);
+      expect(Math.abs(wrap(q.yaw - track[i].yaw))).toBeLessThan(0.06);
+      expect(q.move).toBe(track[i].move);
+    });
+    const ghost = createGhost(back);
+    const g = ghost(12.34)!;
+    expect(Math.hypot(g.p[0] - (Math.sin(123.4 / 30) * 40 + 123.4 * 0.3), g.p[2] - Math.cos(123.4 / 25) * 30)).toBeLessThan(0.2);
+    expect(ghost(60)).toBeNull();
+    for (const bad of [null, "", "2AB", "1", "1!!", text.slice(0, 40).replace(/.$/, "é")]) expect(unpackTrack(bad)).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------- the words
+
+const FACTS: Facts = {
+  board: "Tvillingarna", money: "19,990", hour: 14, rides: 40, level: 5, kronor: 19990, landed: true, watched: true, has: () => true, did: () => false,
+  wave: "Långdans", score: "10.0", less: "9.6", seconds: "104", inside: "11.4", height: "14.2", kmh: "88", route: "Trädtopparna", time: "2 min 48.8 s", dive: "9.8", high: "42", count: "14",
+  price: "19,000", thing: "Jeans, avklippta", found: "23", left: "14", minutes: "three minutes", where: FLOATS.map((f) => f.where).sort((a, b) => b.length - a.length)[0],
+};
+
+describe("what the island says", () => {
+  const texts = LINES.flatMap((l) => [l.text, ...(l.then ? [l.then[1]] : [])]);
+
+  it("is short, dry, and never the same", () => {
+    expect(texts.length).toBeGreaterThanOrEqual(160);
+    for (const text of texts) {
+      const whole = fill(text, FACTS);
+      expect(whole, text).not.toBeNull();
+      expect(whole!.length, whole!).toBeLessThanOrEqual(110);
+      expect(text, text).not.toMatch(/!|—|–|  |\bcrime\b|\bpolice\b/);
+    }
+    for (const text of [...SHORT, ...SOLD, SOLD_LAST, ...KNOCKS, ...Object.values(CHATS).flat(), ...Object.values(TOPICS).flat()]) expect(text).not.toMatch(/!|—|–|  /);
+    // An answer may be short enough to come back; a post may not.
+    const own = LINES.map((l) => `${l.who} ${l.text} ${l.then?.[1] ?? ""}`);
+    expect(new Set(own).size).toBe(own.length);
+  });
+
+  it("everybody has something to say, and there is something to say about everything", () => {
+    const writes = new Set(LINES.flatMap((l) => [l.who, ...(l.then ? [l.then[0]] : [])]));
+    expect([...writes].sort()).toEqual(Object.keys(CAST).sort());
+    for (const cue of Object.keys(CUES) as Cue[]) expect(LINES.filter((l) => l.on === cue).length, cue).toBeGreaterThan(0);
+    for (const s of SHORT) expect(s).toContain("%");
+    for (const s of [...SOLD, SOLD_LAST]) expect(s).toContain("%");
+  });
+
+  it("calls whoever has his place somewhere by his name there as well", () => {
+    const at = (id: string, k: Spot["k"], x: number, note?: string): Spot => ({ id, k, p: [x, 0, 0], yaw: 0, note });
+    const all = [at("tree_square_talk", "talk", 0, "forest"), at("prata-glass", "talk", 9, "Glass-Göran"), at("glass-disk", "sell", 10), at("tg-prat-1", "talk", 40), at("kg-stand", "sell", 60, "fruit")];
+    expect(all.map((s) => whose(s, all))).toEqual(["Björn", "Glass-Göran", "Glass-Göran", "", ""]);
+    // Everybody the people's own table knows by name has something to say.
+    for (const n of NAMED) expect(CHATS[n.who], n.who).toBeDefined();
+  });
+
+  it("knows who somebody is by what is written where he stands, and does not take a price list for a name", () => {
+    expect([personOf("Glass-Göran"), personOf("Barbro, Brädgården"), personOf("fish, by weight, by mood"), personOf(undefined), personOf("")]).toEqual(["Glass-Göran", "Barbro", null, null, null]);
+  });
+
+  it("asks for nothing that is not known: every pair of braces is a fact", () => {
+    const known = new Set(Object.keys(FACTS));
+    for (const text of texts) for (const [, k, of] of text.matchAll(/\{(\w+)(?::(\w+))?\}/g)) expect(of ? BOARDS.some((b) => b.id === of) : known.has(k), `${k} in ${text}`).toBe(true);
+  });
+
+  it("talks of nothing that is not there: on an island without routes and shops nobody mentions one", () => {
+    const bare: Facts = { ...FACTS, landed: false, watched: false, has: () => false };
+    const names = /Klockgatan|Genvägen|aqueduct|Byn|Storgatan|Brädgården|wreck|mast|pool|Guldfisken|Bordet is|Sillen likes|hammock|roof/i;
+    for (const l of LINES) {
+      if (!["tip", "life", "sea", "set", "dawn", "morning", "noon", "afternoon", "golden", "sunset", "night"].includes(l.on)) continue;
+      if (l.if && !l.if(bare)) continue;
+      // The roof of a wave is a roof wherever one is.
+      if (/hollow one/.test(l.text)) continue;
+      expect(l.text).not.toMatch(names);
+    }
+  });
+
+  it("nothing twice in an hour, never two at once, and quiet in between", () => {
+    const posts: { t: number; text: string }[] = [];
+    let hour = 6;
+    const g = createGossip(() => ({ ...FACTS, hour: hour % 24, has: () => true }), () => ({ break: "mormor", seconds: 80, height: 11 }), 5);
+    let last = g.feed;
+    for (const p of last) posts.push({ t: 0, text: p.text });
+    let shown = 0;
+    for (let t = 0; t < 7200; t += 0.25) {
+      hour += (0.25 / 1320) * 24;
+      if (t % 45 === 0) g.hear({ k: "ride-over", ride: ride({ score: 1 + ((t * 7) % 83) / 10, made: t % 90 === 0, barrel: (t % 7) * 0.6 }) });
+      if (t % 170 === 0) g.hear({ k: "route", id: "taken", did: "end", seconds: 60, medal: "gold", best: true, gate: 9 });
+      if (t % 210 === 0) g.hear({ k: "plunge", height: 12, score: (t / 210) % 10, flips: 1 });
+      g.step(0.25);
+      if (g.feed !== last) {
+        const fresh = g.feed.slice(0, g.feed.findIndex((p) => p.id === last[0]?.id));
+        expect(fresh.length).toBe(1);
+        posts.push({ t, text: fresh[0].text });
+        last = g.feed;
+        shown++;
+      }
+      expect(g.feed.length).toBeLessThanOrEqual(30);
+    }
+    const seen = new Map<string, number>();
+    for (const p of posts) {
+      const before = seen.get(p.text);
+      if (before !== undefined) expect(p.t - before, p.text).toBeGreaterThanOrEqual(3595);
+      seen.set(p.text, p.t);
+    }
+    // Two or three a minute when a lot happens, not ten.
+    expect(shown / 120).toBeGreaterThan(0.6);
+    expect(shown / 120).toBeLessThan(3.2);
+    expect(g.feed.every((p, i) => i === 0 || p.id < g.feed[i - 1].id)).toBe(true);
+  });
+
+  it("when the last board there is has been sold it is on the radio, whatever else there is to talk about", () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const g = createGossip(() => ({ ...FACTS, has: () => true }), () => null, seed);
+      g.hear({ k: "bought", what: "guldfisken", price: boardOf("guldfisken").price });
+      g.hear({ k: "stoke", level: 5, up: true });
+      g.hear({ k: "party", on: true });
+      for (let t = 0; t < 30; t += 0.25) g.step(0.25);
+      expect(g.feed.map((p) => p.text).join("\n"), `${seed}`).toContain("Guldfisken is sold.");
+    }
+  });
+
+  it("says times the way one says them", () => {
+    expect([took(48.23), took(59.97), took(72.4), took(180)]).toEqual(["48.2 s", "1 min 0 s", "1 min 12 s", "3 min 0 s"]);
+  });
+});
+
+// ---------------------------------------------------------------- the island itself, when it is packed
+
+describe.runIf(existsSync(LAND))("the real island", () => {
+  let land: Land;
+  let solid: Solid;
+  beforeAll(async () => {
+    land = await unpackLand(bytes(LAND));
+    solid = createSolid(land, survey.groundAt, groundFabric(survey));
+  });
+
+  it("has racks at home for his boards, and others to whistle one to", () => {
+    const { home, others } = homeRacks(land.spots);
+    expect(home.length).toBeGreaterThanOrEqual(6);
+    expect(others.length).toBeGreaterThan(3);
+  });
+
+  it("sells every board but the old one, and only what there is", () => {
+    const sold = land.spots.flatMap((s) => (s.k === "board" ? [s.note] : []));
+    for (const b of BOARDS) if (b.price > 0) expect(sold, b.id).toContain(b.id);
+    for (const s of land.spots) if (s.k === "wear") expect(garmentOf(s.note ?? ""), s.note ?? "").not.toBeNull();
+  });
+
+  it("every route has its medals, in their order", () => {
+    for (const r of land.routes) {
+      const m = medalsOf(r);
+      expect(m.gold, r.id).toBeLessThan(m.silver);
+      expect(m.silver, r.id).toBeLessThan(m.bronze);
+    }
+  });
+
+  it("his photographs hang on a wall, a finger's breadth from it and not in it, and nothing stands before them", () => {
+    const hit = makeTouch();
+    for (const { p, yaw } of WALLS) {
+      const out: V3 = [Math.sin(yaw), 0, Math.cos(yaw)];
+      for (const [a, b] of [[0, 0], [-0.44, -0.29], [0.44, -0.29], [-0.44, 0.29], [0.44, 0.29]]) {
+        const eye: V3 = [p[0] + Math.cos(yaw) * a + out[0] * 0.5, p[1] + b, p[2] - Math.sin(yaw) * a + out[2] * 0.5];
+        expect(solid.ray(eye, [-out[0], 0, -out[2]], 1, hit), p.join()).toBe(true);
+        expect(hit.d - 0.5, p.join()).toBeGreaterThan(0.003);
+        expect(hit.d - 0.5, p.join()).toBeLessThan(0.025);
+        expect(solid.ray(eye, out, 0.8, hit), p.join()).toBe(false);
+      }
+    }
+  });
+
+  it("in the shop one sees none of the flags outside, though two of them are near, and in the street one does", () => {
+    const near = (p: V3): Route[] => land.routes.filter((r) => Math.hypot(p[0] - r.start[0], p[1] - r.start[1], p[2] - r.start[2]) < 14);
+    const shelves = land.spots.filter((s) => s.k === "board");
+    expect(shelves.flatMap((s) => near(s.p)).length).toBeGreaterThan(0);
+    for (const s of shelves) for (const r of near(s.p)) expect(sees(solid, s.p, r.start), `${s.id} ${r.id}`).toBe(false);
+    const { start } = land.routes.find((r) => r.id === "trapporna")!;
+    expect(sees(solid, [start[0] - 8, start[1], start[2] + 1], start)).toBe(true);
+  });
+
+  it("he comes out of his door, nobody asks him anything, and the first word is how one walks", () => {
+    const g = play({ land: solid });
+    g.s.goTo("home");
+    let first: string | null = null;
+    for (let i = 0; i < 600 && !first; i++) {
+      g.step();
+      first = g.s.mode === "foot" ? g.s.hud().hint : null;
+      expect(g.s.hud().prompt).toBeNull();
+    }
+    expect(first).toBe("walk");
+  });
+
+  it("somebody rides in, stands on the beach and walks up to the town", () => {
+    const g = play({ land: solid });
+    g.ashore();
+    expect(g.s.mode).toBe("foot");
+    expect(g.s.coins.length).toBeGreaterThan(20);
+    g.walk(20, -60, 2, {}, () => false);
+    expect(Number.isFinite(g.pos()[0] + g.pos()[1] + g.pos()[2])).toBe(true);
+  });
+});

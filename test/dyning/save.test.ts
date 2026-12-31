@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { better, createStore, KEY, noSave, parseSave, type StorageLike } from "../../lib/dyning/save";
-import type { DyningSave, RideResult } from "../../lib/dyning/types";
+import { WARDROBE } from "../../lib/dyning/content/wardrobe";
+import { better, createStore, KEY, meetLives, noSave, parseLife, parseSave, type StorageLike } from "../../lib/dyning/save";
+import { newLife } from "../../lib/dyning/sim/afoot";
+import { createPurse } from "../../lib/dyning/sim/life/purse";
+import type { DyningSave, Life, RideResult } from "../../lib/dyning/types";
 
 /**
- * What the game keeps on the device: five keys behind lib/dyning/save.ts,
+ * What the game keeps on the device: a few keys behind lib/dyning/save.ts,
  * over storages handed in here. Nothing in it may ever be lost by a second
  * tab, a storage that is blocked, or a record somebody has written in.
  */
@@ -36,10 +39,13 @@ describe("the keys", () => {
   it("are the game's own, under the site's namespace", () => {
     expect(KEY).toEqual({
       save: "hugoslekstuga:dyning:save",
+      life: "hugoslekstuga:dyning:life",
       muted: "hugoslekstuga:dyning:muted",
       music: "hugoslekstuga:dyning:music",
       motion: "hugoslekstuga:dyning:motion",
       quality: "hugoslekstuga:dyning:quality",
+      hands: "hugoslekstuga:dyning:hands",
+      errands: "hugoslekstuga:dyning:errands",
     });
   });
 
@@ -208,7 +214,165 @@ describe("a record somebody has been in", () => {
   });
 });
 
+// ---------------------------------------------------------------- the land's half
+
+const rich = (part: Partial<Life>): Life => ({ ...newLife(), ...part });
+
+describe("his life on land", () => {
+  it("is somebody who has just come, until there is something to keep", () => {
+    const s = createStore(new Memory());
+    expect(s.readLife()).toEqual({
+      money: 0, earned: 0, boards: ["gamla"], board: "gamla", owns: ["shorts", "linne"],
+      wears: { hair: "surf", dye: "#c79a5a", top: "linne", legs: "shorts", feet: null, head: null, eyes: null }, routes: {}, done: [],
+    });
+    // What he comes in is in the wardrobe, and costs nothing.
+    const { top, legs } = s.readLife().wears;
+    for (const id of [top, legs]) expect(WARDROBE.find((w) => w.id === id)?.price).toBe(0);
+  });
+
+  it("comes back as it was written", () => {
+    const local = new Memory();
+    const life = rich({
+      money: 412, earned: 2312, boards: ["gamla", "sillen"], board: "sillen", owns: ["shorts", "linne", "keps"],
+      wears: { hair: "kort", dye: "#3f8f96", top: null, legs: "shorts", feet: null, head: "keps", eyes: null },
+      routes: { taken: { best: 48.23, medal: "silver", runs: 3 } }, done: ["ashore", "float:3"],
+    });
+    expect(createStore(local).keepLife(life)).toEqual(life);
+    expect(createStore(local).readLife()).toEqual(life);
+    expect([...local.map.keys()]).toEqual([KEY.life]);
+  });
+
+  it("touches nothing of the record of the sea, and that nothing of it: no float and no best is lost on the way ashore", () => {
+    const local = new Memory();
+    // As the page wrote it before there was any land.
+    const old = '{"v":1,"breaks":{"langdans":{"score":7.31,"height":5.2,"speed":16,"barrel":2.1,"metres":410,"rides":19}},"floats":[0,4,17],"places":["fyren"],"rides":31,"taught":["steer","carve"]}';
+    local.setItem(KEY.save, old);
+    const s = createStore(local);
+    expect(s.readLife()).toEqual(newLife());
+    s.keepLife(rich({ money: 300, earned: 300, done: ["float:0", "float:4", "float:17"] }));
+    expect(local.getItem(KEY.save)).toBe(old);
+    expect(s.readSave()).toEqual(parseSave(old));
+    // And a page from before, still open in another tab, writes its own again without a word about money.
+    s.floatFound(5);
+    expect(createStore(local).readLife().money).toBe(300);
+    expect(createStore(local).readSave()).toMatchObject({ floats: [0, 4, 5, 17], rides: 31 });
+  });
+
+  it("two tabs that earn and spend at once end up with one honest sum", () => {
+    const local = new Memory();
+    createStore(local).keepLife(rich({ money: 1000, earned: 1000 }));
+    const a = createStore(local);
+    const b = createStore(local);
+    let la = a.readLife();
+    let lb = b.readLife();
+    // The one surfs, the other goes to the shop.
+    la = a.keepLife({ ...la, money: la.money + 400, earned: la.earned + 400, done: ["ashore"] });
+    lb = b.keepLife({ ...lb, money: lb.money - 900, boards: [...lb.boards, "bordet"], board: "bordet" });
+    expect(lb).toMatchObject({ money: 500, earned: 1400, boards: ["gamla", "bordet"], done: ["ashore"] });
+    la = a.keepLife({ ...la, money: la.money + 50, earned: la.earned + 50 });
+    expect(la).toMatchObject({ money: 550, earned: 1450, boards: ["gamla", "bordet"], board: "gamla" });
+    expect(createStore(local).readLife().money).toBe(550);
+  });
+
+  it("the best of each route is kept, whoever ran it, and every run counts once", () => {
+    const was = rich({ routes: { taken: { best: 60, medal: "bronze", runs: 2 } } });
+    const disk = rich({ routes: { taken: { best: 50, medal: "silver", runs: 3 }, bryggan: { best: 30, medal: null, runs: 1 } } });
+    const now = rich({ routes: { taken: { best: 44, medal: "gold", runs: 4 } } });
+    expect(meetLives(disk, was, now).routes).toEqual({ taken: { best: 44, medal: "gold", runs: 5 }, bryggan: { best: 30, medal: null, runs: 1 } });
+    // With itself it is itself.
+    expect(meetLives(now, now, now)).toEqual(now);
+  });
+
+  it("a storage that was emptied meanwhile does not empty his pockets", () => {
+    const local = new Memory();
+    const s = createStore(local);
+    let life = s.keepLife(rich({ money: 700, earned: 900, boards: ["gamla", "lagom"], done: ["ashore"] }));
+    local.map.clear();
+    life = s.keepLife({ ...life, money: life.money + 5, earned: life.earned + 5 });
+    expect(life).toMatchObject({ money: 705, earned: 905, boards: ["gamla", "lagom"], done: ["ashore"] });
+  });
+
+  it("anything that is not a life is none, and what can be read of a broken one is kept", () => {
+    for (const raw of [null, "", "{", "null", "7", "[]", "{}", '{"v":2,"money":9}']) expect(parseLife(raw)).toEqual(newLife());
+    const raw = JSON.stringify({
+      v: 1, money: 1e30, earned: "all of it", boards: ["lagom", "titanic", 4, "bordet", "lagom"], board: "guldfisken", owns: ["keps", 7, "keps"],
+      wears: { hair: 3, dye: "red", top: null, legs: null, feet: "sneakers", head: ["keps"] },
+      routes: { taken: { best: 41.234, medal: "platinum", runs: 0 }, "": { best: 3 }, broken: "yes" }, done: "everything",
+    });
+    expect(parseLife(raw)).toEqual({
+      money: 1e9, earned: 1e9, boards: ["gamla", "bordet", "lagom"], board: "gamla", owns: ["shorts", "linne", "keps"],
+      wears: { hair: "surf", dye: "#c79a5a", top: null, legs: "shorts", feet: "sneakers", head: null, eyes: null },
+      routes: { taken: { best: 41.23, medal: null, runs: 1 } }, done: [],
+    });
+  });
+
+  it("is written when it is worth keeping, and not every time he picks up a coin", () => {
+    const local = new Memory();
+    let writes = 0;
+    const purse = createPurse(createStore({ getItem: (k) => local.getItem(k), setItem: (k, v) => (writes++, local.setItem(k, v)) }));
+    for (let i = 0; i < 10 * 120; i++) {
+      if (i % 30 === 0) purse.pocket(5);
+      purse.step(1 / 120, []);
+      purse.keep();
+    }
+    // Forty coins in ten seconds: a write every other second.
+    expect(writes).toBeGreaterThan(3);
+    expect(writes).toBeLessThanOrEqual(5);
+    const before = writes;
+    for (let i = 0; i < 10 * 120; i++) {
+      purse.step(1 / 120, []);
+      purse.keep();
+    }
+    expect(writes - before).toBeLessThanOrEqual(1);
+    purse.pocket(5);
+    purse.keep(true);
+    expect(createStore(local).readLife().money).toBe(purse.life.money);
+    expect(purse.life.money).toBe(41 * 5);
+  });
+
+  it("keeps the way of his best run of each route, one key each, and nothing that is too big to be one", () => {
+    const local = new Memory();
+    const s = createStore(local);
+    expect(s.readGhost("taken")).toBeNull();
+    s.writeGhost("taken", "1ABC");
+    s.writeGhost("bryggan", "1" + "A".repeat(200_000));
+    expect(createStore(local).readGhost("taken")).toBe("1ABC");
+    expect(createStore(local).readGhost("bryggan")).toBeNull();
+    expect([...local.map.keys()]).toEqual(["hugoslekstuga:dyning:ghost:taken"]);
+  });
+});
+
+/** One with so much room in it, and no more. */
+class Small extends Memory {
+  constructor(readonly room: number) {
+    super();
+  }
+  override setItem(key: string, value: string): void {
+    let all = key.length + value.length;
+    for (const [k, v] of this.map) if (k !== key) all += k.length + v.length;
+    if (all > this.room) throw new Error("QuotaExceededError");
+    super.setItem(key, value);
+  }
+}
+
 describe("a storage that says no", () => {
+  it("when it is full has room for what he has and what he has done: a picture goes for it, and no more than are in the way", () => {
+    const picture = `data:image/jpeg;base64,${"x".repeat(50_000)}`;
+    const disk = new Small(100_600);
+    const store = createStore(disk);
+    store.writePhoto("plask", picture);
+    store.writePhoto("langdans", picture);
+    store.keepLife({ ...store.readLife(), money: 1200, earned: 1200, done: Array.from({ length: 40 }, (_, i) => `coins:somewhere-${i}`) });
+    store.floatFound(7);
+    store.writeErrands(JSON.stringify({ v: 1, day: 3 }));
+    expect(parseLife(disk.getItem(KEY.life)).money).toBe(1200);
+    expect(parseSave(disk.getItem(KEY.save)).floats).toEqual([7]);
+    expect(disk.getItem(KEY.errands)).toContain('"day":3');
+    // He sees both for as long as he plays, and one of them tomorrow.
+    expect(Object.keys(store.readPhotos()).sort()).toEqual(["langdans", "plask"]);
+    expect(Object.keys(createStore(disk).readPhotos())).toEqual(["langdans"]);
+  });
+
   it.each([["blocked", new Blocked()], ["none at all", null]])("%s: the game plays from memory and says nothing", (_, local) => {
     const s = createStore(local);
     expect(s.readSave()).toEqual(noSave());
@@ -219,7 +383,16 @@ describe("a storage that says no", () => {
     s.writeMusic(false);
     s.writeMotion("on");
     s.writeQuality("low");
+    s.writeHands({ latch: true, lefty: true, sense: 2, flip: false });
+    s.writeGhost("taken", "1ABC");
     expect([s.readMuted(), s.readMusic(), s.readMotion(), s.readQuality()]).toEqual([true, false, "on", "low"]);
+    expect(s.readHands()).toEqual({ latch: true, lefty: true, sense: 2, flip: false });
+    expect(s.readGhost("taken")).toBe("1ABC");
+    expect(s.readErrands()).toBeNull();
+    s.writeErrands('{"v":1}');
+    expect(s.readErrands()).toBe('{"v":1}');
+    const life = s.keepLife({ ...s.readLife(), money: 60, earned: 60 });
+    expect(s.keepLife({ ...life, money: 20 })).toMatchObject({ money: 20, earned: 60 });
   });
 });
 
@@ -236,9 +409,15 @@ describe("the settings", () => {
     a.writeMusic(false);
     a.writeMotion("off");
     a.writeQuality("high");
+    a.writeHands({ latch: true, lefty: false, sense: 9, flip: true });
+    a.writeErrands('{"v":1,"day":2}');
     const b = createStore(local);
+    // Who wants what from him is not a setting, but it is kept in the same way: as it was written.
+    expect(b.readErrands()).toBe('{"v":1,"day":2}');
     expect([b.readMuted(), b.readMusic(), b.readMotion(), b.readQuality()]).toEqual([true, false, "off", "high"]);
-    expect([...local.map.keys()].sort()).toEqual([KEY.motion, KEY.music, KEY.muted, KEY.quality].sort());
+    // As quick as it goes, and no quicker.
+    expect(b.readHands()).toEqual({ latch: true, lefty: false, sense: 2.5, flip: true });
+    expect([...local.map.keys()].sort()).toEqual([KEY.motion, KEY.music, KEY.muted, KEY.quality, KEY.hands, KEY.errands].sort());
   });
 
   it("and nonsense in them is as good as nothing", () => {
@@ -246,5 +425,9 @@ describe("the settings", () => {
     for (const k of Object.values(KEY)) local.setItem(k, "banana");
     const s = createStore(local);
     expect([s.readMuted(), s.readMusic(), s.readMotion(), s.readQuality()]).toEqual([false, true, "auto", "auto"]);
+    const plain = { latch: false, lefty: false, sense: 1, flip: false };
+    expect(s.readHands()).toEqual(plain);
+    local.setItem(KEY.hands, '{"latch":"yes","sense":null,"flip":true}');
+    expect(s.readHands()).toEqual({ ...plain, flip: true });
   });
 });
