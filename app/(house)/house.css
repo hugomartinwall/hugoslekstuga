@@ -633,6 +633,11 @@ html[data-live] .scene:not([data-here]) .caption {
     padding-bottom: max(1.6rem, calc(env(safe-area-inset-bottom) + 1rem));
   }
 
+  /* the links are above the name, whatever the shape of the window */
+  .stage .poster {
+    object-position: 50% 0;
+  }
+
   /* Under the ground it is night, wherever the camera is. */
   .stage::after {
     content: "";

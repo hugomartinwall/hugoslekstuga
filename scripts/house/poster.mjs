@@ -35,22 +35,25 @@ function playwright() {
 }
 
 const WIDE = [1600, 1000];
-const TALL = [430, 932];
+/** A phone: the picture is as high as the window is when the browser's bars have
+ *  slid away, and the words stand where it ends while they are in view. */
+const TALL = [393, 745];
+const LOW = 659;
 const asleep = { lit: 0.16, open: 0, rise: 0 };
 const awake = { lit: 1, open: 1, rise: 1 };
 
 /** name, page, window, how the house is, the size and format it is kept in */
 const PICTURES = [
   { file: "public/house/poster/house-wide.webp", page: "/", window: WIDE, state: asleep, size: [1600, 1000] },
-  { file: "public/house/poster/house-tall.webp", page: "/", window: TALL, state: asleep, size: [860, 1864] },
+  { file: "public/house/poster/house-tall.webp", page: "/", window: TALL, state: asleep, size: [860, 1630] },
   { file: "public/house/poster/open-wide.webp", page: "/", window: WIDE, state: awake, size: [1600, 1000] },
-  { file: "public/house/poster/open-tall.webp", page: "/", window: TALL, state: awake, size: [860, 1864] },
+  { file: "public/house/poster/open-tall.webp", page: "/", window: TALL, state: awake, size: [860, 1630] },
   { file: "public/house/poster/about-wide.webp", page: "/about", window: WIDE, state: awake, size: [1600, 1000] },
-  { file: "public/house/poster/about-tall.webp", page: "/about", window: TALL, state: awake, size: [860, 1864] },
+  { file: "public/house/poster/about-tall.webp", page: "/about", window: TALL, state: awake, size: [860, 1630] },
   { file: "public/house/poster/hall-wide.webp", page: "/memory-hall", window: WIDE, state: awake, size: [1600, 1000] },
-  { file: "public/house/poster/hall-tall.webp", page: "/memory-hall", window: TALL, state: awake, size: [860, 1864] },
+  { file: "public/house/poster/hall-tall.webp", page: "/memory-hall", window: TALL, state: awake, size: [860, 1630] },
   { file: "public/house/poster/attic-wide.webp", page: "/nowhere", window: WIDE, state: awake, size: [1600, 1000] },
-  { file: "public/house/poster/attic-tall.webp", page: "/nowhere", window: TALL, state: awake, size: [860, 1864] },
+  { file: "public/house/poster/attic-tall.webp", page: "/nowhere", window: TALL, state: awake, size: [860, 1630] },
   { file: "app/opengraph-image.jpg", page: "/", window: [1200, 630], state: awake, size: [1200, 630] },
   { file: "app/apple-icon.png", page: "/", window: [512, 512], state: awake, size: [180, 180], look: "surf" },
 ];
@@ -63,8 +66,15 @@ for (const p of PICTURES) {
   if (only && !only.some((o) => p.file.includes(o))) continue;
   const started = Date.now();
   const [width, height] = p.window;
-  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: Math.min(1.5, 2400 / Math.max(width, height)) });
+  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: p.window === TALL ? 2 : Math.min(1.5, 2400 / Math.max(width, height)) });
   page.on("pageerror", (e) => console.error(String(e)));
+  if (p.window === TALL) {
+    await page.addInitScript((low) => {
+      const bars = new CSSStyleSheet();
+      bars.replaceSync(`.stage .low { height: ${low}px }`);
+      document.adoptedStyleSheets.push(bars);
+    }, LOW);
+  }
   await page.goto(address + p.page, { waitUntil: "load" });
   await page.waitForFunction(() => window.__house, null, { timeout: 60_000, polling: 200 });
   await page.evaluate(() => window.__house.dev.hold()); // the clock stands still while the rooms arrive: drawing them takes seconds here
