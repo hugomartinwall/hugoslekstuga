@@ -466,7 +466,9 @@ void main() {
       amb += ceiling * exp(-body3 * 0.35) * (uKey * (0.10 + 0.30 * max(-NL, 0.0) + 0.22 * toward * toward) + skyUp * 0.55) * mix(0.72, 1.12, drawn);
       // Foam is thick with light: the sun behind a lip or a boiling front comes out of it, warm.
       float hot = behind * (0.25 + 0.75 * toward * toward) * exp(-body3 * 0.4);
-      vec3 fc = white * (uKey * (wrap * 0.92 * mix(0.16, 1.0, sunOn) + hot * 0.5) + amb * 1.05) * 0.95 * hole;
+      // On the side the sun is on, an evening gilds foam only a little: any more, and it is a beach.
+      vec3 plain = mix(uKey, vec3(dot(uKey, vec3(0.3, 0.5, 0.2))) * vec3(1.0, 0.985, 0.95), 0.6);
+      vec3 fc = white * (plain * (wrap * 0.92 * mix(0.16, 1.0, sunOn)) + uKey * hot * 0.5 + amb * 1.05) * 0.95 * hole;
       fc += body * 0.6;
       // Thin foam shows the water it lies on.
       col = mix(col, fc, foam * mix(0.72, 0.985, smoothstep(0.15, 0.8, cover)));
