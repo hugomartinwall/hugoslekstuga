@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
+import { OLD_HOME } from "./lib/archive";
 
-// Tools retired in the 2026 curation cull. Bookmarks land on the
+// Tools retired in the 2026 curation cull. Bookmarks land on the old
 // homepage with ?retired=<slug> so Hugo can acknowledge the loss.
 const RETIRED_TOOLS = [
   "case",
@@ -31,14 +32,30 @@ const nextConfig: NextConfig = {
       },
       ...RETIRED_TOOLS.map((slug) => ({
         source: `/tools/${slug}`,
-        destination: `/?retired=${slug}`,
+        destination: `${OLD_HOME}?retired=${slug}`,
         permanent: true,
       })),
       ...RETIRED_GAMES.map((slug) => ({
         source: `/games/${slug}`,
-        destination: `/?retired=${slug}`,
+        destination: `${OLD_HOME}?retired=${slug}`,
         permanent: true,
       })),
+      // These used to go to /?retired=<slug>, when the old homepage was at
+      // "/", and they were permanent then too: a browser that followed one
+      // remembers it, and asks for that address without asking for the
+      // toy's again. So it is sent on as well.
+      {
+        source: "/",
+        has: [
+          {
+            type: "query",
+            key: "retired",
+            value: `(?<slug>${[...RETIRED_TOOLS, ...RETIRED_GAMES].join("|")})`,
+          },
+        ],
+        destination: `${OLD_HOME}?retired=:slug`,
+        permanent: true,
+      },
     ];
   },
 };
