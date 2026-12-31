@@ -791,9 +791,14 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
         if (p) p.rotation.y = a;
       }
     }
-    // the front steps swing out with the leaf they stand before, as in any doll's house
+    // the front steps swing out with the leaf they stand before, and fold up on the way
     const steps = models.get("shell")?.parts.get("porch");
-    if (steps) steps.rotation.y = -opened.workshop.x * 132 * RAD;
+    if (steps) {
+      const left = 1 - smooth(0.1, 0.55, opened.workshop.x);
+      steps.rotation.y = -opened.workshop.x * 132 * RAD;
+      steps.scale.set(1, Math.max(left, 0.01), Math.max(left, 0.01));
+      steps.visible = left > 0.01;
+    }
     quiet = pointer.down || flight || scrollRest < 0.5 || !allHere ? 0 : quiet + dt;
     for (const name of Object.keys(wake) as RoomName[]) hereNow[name] = place(name);
     toys.step({
