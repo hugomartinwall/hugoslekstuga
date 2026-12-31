@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import AppleIcon, { contentType, size } from "../../app/apple-icon";
+import AppleIcon, { contentType, size } from "../../app/(archive)/apple-icon";
 import { COLOR_HEX, CREAM_HEX } from "../../lib/colors";
 import {
   DEFAULT_EYE_STATE,
@@ -14,8 +14,8 @@ import { parseSvg, rectCells } from "./svg";
 
 /**
  * The mascot is drawn by one module, lib/hugo/sprite.ts. Two files cannot
- * import it and carry a copy instead: app/apple-icon.tsx (kept import-free
- * after a build failure) and app/icon.svg (a static file). The share
+ * import it and carry a copy instead: app/(archive)/apple-icon.tsx (kept import-free
+ * after a build failure) and app/(archive)/icon.svg (a static file). The share
  * images (lib/og.tsx) import his rows and palette but place the boxes
  * themselves. Nothing else stops these drifting from the original, so
  * this does.
@@ -149,9 +149,9 @@ describe("the copies of the mascot", () => {
     expect(original[0].every((cell) => cell === null)).toBe(true);
   });
 
-  it("app/apple-icon.tsx draws the same cells, ten px each, in the middle of a room-dark tile", () => {
+  it("the old site's apple-icon.tsx draws the same cells, ten px each, in the middle of a room-dark tile", () => {
     // It stays self-contained (its comment says why): one import, next/og.
-    const src = read("app/apple-icon.tsx");
+    const src = read("app/(archive)/apple-icon.tsx");
     expect(src.match(/^import\b.*$/gm)).toEqual([
       'import { ImageResponse } from "next/og";',
     ]);
@@ -187,10 +187,10 @@ describe("the copies of the mascot", () => {
     expectSame(cells([tile, ...boxes], 10, 18), want);
   });
 
-  it("app/icon.svg draws the same cells, one row higher, on its stepped tile", () => {
+  it("the old site's icon.svg draws the same cells, one row higher, on its stepped tile", () => {
     // parseSvg takes only what an XML parser takes: a file a browser
     // refuses is no icon at all.
-    const [svg, ...others] = parseSvg(read("app/icon.svg"));
+    const [svg, ...others] = parseSvg(read("app/(archive)/icon.svg"));
     expect(others).toEqual([]);
     // One unit per cell and hard edges: nothing scales or softens him.
     expect({ name: svg.name, attrs: svg.attrs }).toEqual({

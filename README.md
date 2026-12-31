@@ -1,43 +1,40 @@
 # hugoslekstuga
 
-A small playhouse of useful, friendly browser tools.
-
-Each tool tries to do one thing well, without asking anything of you. No
-accounts. No uploads. No analytics.
+A little house on the web that keeps growing, made for fun.
 
 Live at https://hugoslekstuga.com
+
+It is a miniature playhouse on a winter evening, cut open like a doll's house.
+Every new thing gets a room of its own: walk up to it, and in. The first is
+**Surferdude**, a game about a wave in the sitting room. Everything from before the
+house was built is down in the cellar, in the **memory hall**: nine small tools
+and five games, all of them still working.
+
+No accounts, no tracking, no server. It all runs in your browser.
 
 ## Run locally
 
 ```sh
 npm install
-npm run dev          # Next dev on :3000
+npm run dev          # http://localhost:3000
+npm run test
 ```
 
-## Stack
+## How it is made
 
-- Next.js 16 + React 19 + Tailwind v4 + TypeScript
-- 9 single-purpose tools at `app/tools/<slug>/page.tsx` and five
-  single-player games at `app/games/<slug>/page.tsx` (overrun,
-  adventure, greyrot, survival-maxx, knuff) — everything runs in the
-  browser, no server
-- Source of truth for the catalogue: `lib/tools.ts` (registry) +
-  `lib/clusters.ts` (`pathFor()` / `GAME_SLUGS`)
-- Single source of truth for accent colours: `lib/colors.ts`
+- Next.js 16, React 19, TypeScript, three.js.
+- The rooms are modelled in Blender by scripts, and their light is baked with
+  Cycles: see [scripts/house/README.md](scripts/house/README.md), which also says
+  how a new room is added.
+- The wave, the snow, the smoke, the glass and the sound are made in the browser:
+  `lib/house/engine/`.
+- The house is `app/(house)`, and what is in it is listed in `lib/house/rooms.ts`.
+- The archive is `app/(archive)`, kept as it was. Its tools and games are listed in
+  `lib/tools.ts`.
 
-## Principles
-
-1. **One thing, well.** If a tool grows, it splits.
-2. **Your device, your data.** No uploads, no accounts, no analytics.
-3. **Open a tab, use it, close it.** No onboarding, no settings.
-4. **A bit of personality.** Phosphor colours, pixel corners, a small wink.
-
-(The multiplayer games Munch + Noodle — the one exception to (2), with
-their small WebSocket server — were retired 2026-08. The site is fully
-serverless again.)
+[AGENTS.md](AGENTS.md) is the longer orientation, for whoever is about to change
+something. [DEPLOY.md](DEPLOY.md) is how it gets online.
 
 ## Contributing
 
-This is a personal project. The bar for adding a tool is "(a) it beats the
-alternatives, (b) it's genuinely useful, (c) it feels cool." Most pitches
-don't clear it; that's the point.
+This is a personal project, and it is for fun.

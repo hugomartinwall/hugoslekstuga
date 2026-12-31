@@ -47,7 +47,7 @@ import { PointerNavigation } from "./controls";
  * old global `bootstrap.css` and only reach elements under `root`.
  */
 export interface SurvivalMaxxOptions {
-  /** Leave the game: the BACK TO PLAYHOUSE actions, or Escape on the home screen. */
+  /** Leave the game: the BACK TO THE MEMORY HALL actions, or Escape on the home screen. */
   onExit: () => void;
 }
 
@@ -1048,7 +1048,7 @@ export async function createSurvivalMaxx(
       loading.innerHTML = "<strong>Unable to start</strong>";
       const back = document.createElement("button");
       back.type = "button";
-      back.textContent = "BACK TO PLAYHOUSE";
+      back.textContent = "BACK TO THE MEMORY HALL";
       back.addEventListener("click", () => opts.onExit());
       loading.append(back);
     }

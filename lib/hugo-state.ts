@@ -18,6 +18,7 @@
  */
 
 import { useSyncExternalStore } from "react";
+import { OLD_HOME } from "@/lib/archive";
 
 export type HugoMood = "sleepy" | "calm" | "curious" | "excited" | "grumpy";
 
@@ -699,7 +700,7 @@ function fireIdleAction() {
     "deep-breath",
   ];
   const onTool =
-    typeof window !== "undefined" && window.location.pathname !== "/";
+    typeof window !== "undefined" && window.location.pathname !== OLD_HOME;
   if (onTool) {
     pool.push("cmd-k-hint", "cmd-k-hint");
   }

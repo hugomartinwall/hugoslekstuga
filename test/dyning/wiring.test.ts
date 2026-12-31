@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { BREAKS } from "../../lib/dyning/content/breaks";
 import { TAGLINE, TITLE } from "../../lib/dyning/content/copy";
 import { readPlane, unpackWorld } from "../../lib/dyning/sea/field";
+import { WORKS } from "../../lib/house/rooms";
 import { findTool } from "../../lib/tools";
 
 /**
@@ -13,8 +14,8 @@ import { findTool } from "../../lib/tools";
 
 const ROOT = join(__dirname, "..", "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
-/** The page's folder: in the new house once there is one, and the address is the same. */
-const PAGE = ["app/(house)/games/dyning", "app/games/dyning"].find((dir) => existsSync(join(ROOT, dir, "page.tsx")))!;
+/** The page's folder, in the house's half of the site. */
+const PAGE = "app/(house)/games/surferdude";
 /** Every source file of the game. */
 const sources = ["lib/dyning", PAGE].flatMap((dir) =>
   readdirSync(join(ROOT, dir), { recursive: true, encoding: "utf8" })
@@ -31,10 +32,22 @@ describe("the page", () => {
   it("says its own name and address", async () => {
     const { metadata } = await pageOf();
     expect(metadata.title).toEqual({ absolute: `${TITLE} — Hugos Lekstuga` });
-    expect(metadata.alternates).toEqual({ canonical: "https://hugoslekstuga.com/games/dyning" });
+    expect(metadata.alternates).toEqual({ canonical: "https://hugoslekstuga.com/games/surferdude" });
     // Its first name, for an afternoon. It lives on in the folders and in the keys of the saved games, where nobody sees it.
-    expect(JSON.stringify(metadata).replaceAll("/games/dyning", "")).not.toMatch(/dyning/i);
+    expect(JSON.stringify(metadata)).not.toMatch(/dyning/i);
     expect(TAGLINE.length).toBeGreaterThan(10);
+  });
+
+  it("is called the same in the house as at its own door", () => {
+    const work = WORKS.find((w) => w.room === "surf")!;
+    expect(work.title).toBe(TITLE);
+    expect(work.action).toBe(`Play ${TITLE}`);
+    expect(join(ROOT, `app/(house)${work.href}`)).toBe(join(ROOT, PAGE));
+  });
+
+  it("is still found where it was on its first day", async () => {
+    const { default: config } = await import("../../next.config");
+    expect(await config.redirects!()).toContainEqual({ source: "/games/dyning", destination: "/games/surferdude", permanent: true });
   });
 
   it("has a share picture beside it, taken from the game", () => {
@@ -43,6 +56,7 @@ describe("the page", () => {
 
   it("is not in the old catalogue", () => {
     expect(findTool("dyning")).toBeUndefined();
+    expect(findTool("surferdude")).toBeUndefined();
   });
 });
 

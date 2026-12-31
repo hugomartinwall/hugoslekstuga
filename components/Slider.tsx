@@ -14,7 +14,7 @@ import { accentVars } from "@/lib/colors";
  * a track that fills with the accent, and a keycap thumb.
  *
  * It is a native <input type="range"> underneath (`range-chunk`, see
- * "The kit" in app/globals.css), so the keyboard, the mouse and screen
+ * "The kit" in app/(archive)/globals.css), so the keyboard, the mouse and screen
  * readers behave exactly as they always did. The 44px of height is the
  * touch target; the visible track is 8px.
  *

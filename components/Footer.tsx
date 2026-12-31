@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { OLD_ABOUT } from "@/lib/archive";
 import { isGameSlug, pathFor } from "@/lib/clusters";
 import { tools } from "@/lib/tools";
 import type { Tool } from "@/lib/tools";
@@ -131,9 +132,9 @@ export default function Footer({
           <div className="flex items-baseline">
             <span className={LEAD}>
               <Link
-                href="/about"
+                href={OLD_ABOUT}
                 prefetch={false}
-                aria-current={pathname === "/about" ? "page" : undefined}
+                aria-current={pathname === OLD_ABOUT ? "page" : undefined}
                 className={`${LINK} -ml-2.5`}
               >
                 About

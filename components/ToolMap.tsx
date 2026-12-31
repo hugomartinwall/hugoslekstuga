@@ -172,16 +172,18 @@ function repelFor(count: number, radius: number): number {
   return (4 * CENTER_PULL * radius * radius * radius) / sum;
 }
 
-/** The corner mascot's box (top-left) — orbs keep out of it. */
+/** The corner mascot's box (top-left) and the way back beside him — orbs
+ *  keep out of it. */
 const HUGO_ZONE: Zone = {
   x: 0,
   y: 0,
-  w: 92,
+  w: 236,
   h: 92,
   open: { right: true, bottom: true },
 };
-/** The mascot himself, breathing included: what must never be covered. */
-const HUGO_KEEP: Keep = { id: "mascot", x: 0, y: 0, w: 68, h: 66 };
+/** The mascot himself, breathing included, and the key to the memory hall
+ *  that starts 76px in (HomeShell): what must never be covered. */
+const HUGO_KEEP: Keep = { id: "mascot", x: 0, y: 0, w: 216, h: 74 };
 /** The top-right keys (search, about, the forbidden button). Their box
  *  is measured from the page (`measureKeys`); these are the sizes used
  *  until the first measurement. */

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import SiteImage, { alt as siteImageAlt } from "../../app/opengraph-image";
+import SiteImage, { alt as siteImageAlt } from "../../app/(archive)/memory-hall/opengraph-image";
 import {
   GLYPH_RISE,
   GLYPHS,

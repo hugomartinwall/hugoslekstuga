@@ -10,9 +10,10 @@ import { findTool, type Tool } from "@/lib/tools";
  * The share images, drawn the way the site is drawn: out of cells.
  *
  * `renderToolOG("<slug>")` is the per-page card; each
- * `app/{tools,games}/<slug>/opengraph-image.tsx` is a thin wrapper around
- * it, so the card is drawn in this file and not in fourteen. The
- * site-wide image (`app/opengraph-image.tsx`) lays out the same parts
+ * `app/(archive)/{tools,games}/<slug>/opengraph-image.tsx` is a thin
+ * wrapper around it, so the card is drawn in this file and not in
+ * fourteen. The old site's own image
+ * (`app/(archive)/memory-hall/opengraph-image.tsx`) lays out the same parts
  * its own way, so both set their words in one pixel face.
  *
  * One thing does have to change in the fourteen. An image's address
@@ -21,7 +22,7 @@ import { findTool, type Tool } from "@/lib/tools";
  * So each wrapper's first line carries the fingerprint of the picture
  * it draws, and test/site/share-image-address.test.ts fails when a
  * picture and its line part ways: it says the fingerprint to write. The
- * site image (app/opengraph-image.tsx) is held the same way.
+ * old site's image is held the same way.
  *
  * Why everything is a box: ImageResponse has no canvas, and it can only
  * set type from a font file it is handed — the repo ships none (the
@@ -46,7 +47,7 @@ export const OG_SIZE = { width: 1200, height: 630 } as const;
 export const OG_INK = INK_HEX;
 /** Room dark: the page surface. */
 export const OG_ROOM = CREAM_HEX;
-/** Muted phosphor. Mirrors --color-ink-muted in app/globals.css. */
+/** Muted phosphor. Mirrors --color-ink-muted in app/(archive)/globals.css. */
 export const OG_MUTED = "#8e97a8";
 
 /** The hairline (--color-line, phosphor at 16%) flattened onto the room
@@ -55,7 +56,7 @@ const LINE = "#2e3136";
 /** Coral, the mascot's default. The live one cycles through the eight
  *  accents; an image that gets cached needs one stable choice. */
 const HUGO_ACCENT = COLOR_HEX.tomato;
-/** The site's Bayer dither tile (--dither in app/globals.css) at 2×. A
+/** The site's Bayer dither tile (--dither in app/(archive)/globals.css) at 2×. A
  *  share card is mostly shown at about half size, where this is the
  *  same whisper the pages wear. */
 const DITHER =

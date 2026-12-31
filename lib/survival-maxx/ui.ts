@@ -665,7 +665,7 @@ export class SurvivalUI {
   }
 
   private home(): string {
-    return `<div class="rz-home-gradient"></div><div class="rz-home-content">${this.brand()}<p class="rz-home-line">Survive. Upgrade. Repeat.</p>${this.homeRecord()}<nav class="rz-home-actions" aria-label="Main menu">${button("play", "Play", { className: "rz-button-primary rz-button-large", icon: "arrow" })}${button("settings", "Settings", { className: "rz-button-home-secondary", icon: "settings" })}${this.current.canExit ? button("exit", "Back to playhouse", { className: "rz-button-home-secondary", icon: "back" }) : ""}</nav></div>`;
+    return `<div class="rz-home-gradient"></div><div class="rz-home-content">${this.brand()}<p class="rz-home-line">Survive. Upgrade. Repeat.</p>${this.homeRecord()}<nav class="rz-home-actions" aria-label="Main menu">${button("play", "Play", { className: "rz-button-primary rz-button-large", icon: "arrow" })}${button("settings", "Settings", { className: "rz-button-home-secondary", icon: "settings" })}${this.current.canExit ? button("exit", "Back to the memory hall", { className: "rz-button-home-secondary", icon: "back" }) : ""}</nav></div>`;
   }
 
   private mapAccent(id: MapId): string {
@@ -1303,7 +1303,7 @@ export class SurvivalUI {
   }
 
   private pause(): string {
-    return `<div class="rz-modal-backdrop"></div><section class="rz-modal rz-pause-modal" role="dialog" aria-modal="true" aria-labelledby="rz-pause-title"><h1 id="rz-pause-title">Paused<span>.</span></h1><div class="rz-modal-actions">${button("resume", "Resume", { className: "rz-button-primary", icon: "play" })}${button("settings", "Settings", { className: "rz-button-secondary", icon: "settings" })}${button("home", "End run", { className: "rz-button-quiet" })}${this.current.canExit ? button("exit", "Back to playhouse", { className: "rz-button-quiet" }) : ""}</div><span class="rz-modal-footnote"><kbd>P</kbd> TO RESUME</span></section>`;
+    return `<div class="rz-modal-backdrop"></div><section class="rz-modal rz-pause-modal" role="dialog" aria-modal="true" aria-labelledby="rz-pause-title"><h1 id="rz-pause-title">Paused<span>.</span></h1><div class="rz-modal-actions">${button("resume", "Resume", { className: "rz-button-primary", icon: "play" })}${button("settings", "Settings", { className: "rz-button-secondary", icon: "settings" })}${button("home", "End run", { className: "rz-button-quiet" })}${this.current.canExit ? button("exit", "Back to the memory hall", { className: "rz-button-quiet" }) : ""}</div><span class="rz-modal-footnote"><kbd>P</kbd> TO RESUME</span></section>`;
   }
 
   private settings(): string {

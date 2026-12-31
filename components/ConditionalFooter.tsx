@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import Footer from "@/components/Footer";
+import { OLD_HOME } from "@/lib/archive";
 import { isGameSlug, pathFor } from "@/lib/clusters";
 import { tools } from "@/lib/tools";
 
@@ -24,8 +25,6 @@ import { tools } from "@/lib/tools";
  */
 const FULL_SCREEN_ROUTES = new Set([
   pathFor("sjokort"),
-  // Not in the registry: it belongs to the new house, not to this arcade.
-  "/games/dyning",
   ...tools.filter((t) => isGameSlug(t.slug)).map((t) => pathFor(t.slug)),
 ]);
 
@@ -56,7 +55,7 @@ export default function ConditionalFooter() {
   }, [pathname]);
 
   if (FULL_SCREEN_ROUTES.has(pathname)) return null;
-  const home = pathname === "/";
+  const home = pathname === OLD_HOME;
   return (
     // `contents`: the holder is only there to know what is inside the
     // footer; it has no box of its own.

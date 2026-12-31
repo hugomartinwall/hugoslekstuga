@@ -1,8 +1,9 @@
 # Surferdude, the big wave one
 
-`/games/dyning`. Its first name was Dyning, Swedish for *swell*, and the
-folders, the classes and the keys of the saved games keep that one: a
-saved game must not get lost over a name. A surfing game that is a place
+`/games/surferdude`. Its first name was Dyning, Swedish for *swell*, and the
+folders, the classes and the keys of the saved games keep that one: a saved
+game must not get lost over a name. `/games/dyning` leads to the new address
+for good. A surfing game that is a place
 first: one tropical island, four waves, no levels and no goal. A swell
 comes in from the south every 13 seconds, bends round the reefs, and
 breaks where the bottom makes it. You stand on a board with a small
@@ -11,9 +12,8 @@ Plask is soft, Långdans is long, Strupen is hollow and Mormor is
 thirteen metres high. Each ride is scored out of ten; 24 glass floats
 are hidden about.
 
-**Its place on the site.** The page is `games/dyning/` under `app/` (in the
-house's half once the house is live), and it is not one of the old arcade
-games: no entry in `lib/tools.ts`, no icon, no cabinet, no drawn share
+**Its place on the site.** The page is `app/(house)/games/surferdude/`, in the
+house's half of the site, and it is not one of the old arcade games: no entry in `lib/tools.ts`, no icon, no cabinet, no drawn share
 card. Its share picture is a frame of the game (`opengraph-image.jpg`
 beside its page). The visitor comes in through the tube of the wave in the
 house's sitting room, so the page begins white and the foam draws back

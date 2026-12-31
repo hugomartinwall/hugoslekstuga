@@ -1,0 +1,1274 @@
+/**
+ * The house, alive on a canvas.
+ *
+ * `createHouse(canvas, options)` loads the modules, builds the scene and runs
+ * it until `destroy()`. The page only ever says where to look (`view`), what
+ * is being pointed at (`wake`) and where to go (`enter`); everything else,
+ * from the lamps to the camera's weight, lives in here.
+ */
+
+import * as THREE from "three";
+import { bakedMaterial, blackCubeTexture, roomUniforms, type RoomUniforms, type SharedUniforms } from "./baked";
+import { between, dwell, eye, frame, NO_PADS, POSE_KEYS, resist, type Pads, type Pose } from "./camera";
+import { createSpill, glassMaterial, glowMaterial, iceMaterial, lookUniforms, screenMaterial } from "./clear";
+import { createLoader, type LoadedModel, type ModelInfo } from "./assets";
+import { createGovernor } from "./govern";
+import { clamp, gust, mix, smooth, Spring } from "./motion";
+import { createParticles, DRIP } from "./particles";
+import { createPost } from "./post";
+import { createRider } from "./rider";
+import { createScreens } from "./screens";
+import { createSky } from "./sky";
+import type { Ears, Knock } from "./sound";
+import { createToys, type Hooks, type Toy, type Toys } from "./toys";
+import { createWave, type Wave } from "./wave";
+import { INSIDES, OPENINGS, SPOUT, STOPS, TUBE, type RoomName, type StopName } from "../places";
+
+export type Thing =
+  | { kind: "room"; name: RoomName }
+  | { kind: "exhibit"; name: string }
+  /** Something small that does something when it is pressed. */
+  | { kind: "toy"; name: string; room: string }
+  /** Something small in the ground that has a name. */
+  | { kind: "find"; name: string };
+
+export type HouseOptions = {
+  /** Where the assets are served from. */
+  base: string;
+  stamps?: Record<string, string>;
+  models: Record<string, ModelInfo>;
+  /** A phone, or a machine that asks to be spared. */
+  light: boolean;
+  /** The visitor asked for less motion: the house holds still. */
+  reduced: boolean;
+  /** Give up where there is no graphics card, or far too little of one: the
+   *  still picture is better than one picture a second. (Off in development:
+   *  the photographer draws without a card, and has all the time in the world.) */
+  strict: boolean;
+  start: StopName;
+  games: readonly string[];
+  onProgress?: (done: number) => void;
+  /** The first real picture is on the canvas. */
+  onReady?: () => void;
+  /** There will be no picture, or no more of them. */
+  onLost?: () => void;
+  onPoint?: (thing: Thing | null) => void;
+  onPick?: (thing: Thing) => void;
+  onFrame?: () => void;
+  /** Something was touched: what, which note, how hard, where (-1..1). */
+  onKnock?: (what: Knock, pitch: number, force: number, side: number) => void;
+  /** Somebody pressed the radio in the workshop. */
+  onRadio?: () => void;
+};
+
+const RAD = Math.PI / 180;
+/** How much closer the camera comes to an exhibit the list is at (a logarithm). */
+const STEP_UP = Math.log(0.66);
+/** How far up the name goes, metres. */
+const NAME_UP = 15;
+/** The top of the roof, with a little air over it. */
+const RIDGE = 11.45;
+/** How far the lamps are on when the first picture comes. The poster under it
+ *  is a photograph of the same moment (scripts/house/poster.mjs). */
+const ASLEEP = 0.16;
+/** What has to be there for the first picture. The attic and the cellar have no
+ *  doors: without them one looks straight through the house. A room with doors
+ *  can come later, behind them. */
+const OUTSIDE = ["shell", "leaves", "land", "attic", "cellar"] as const;
+const FIRST: Record<StopName, readonly string[]> = {
+  house: [...OUTSIDE, "spruce", "letters"],
+  surf: [...OUTSIDE, "surf"],
+  workshop: [...OUTSIDE, "workshop"],
+  attic: [...OUTSIDE, "spruce"],
+  cellar: OUTSIDE,
+  about: [...OUTSIDE, "workshop"],
+  hall: ["shell", "leaves", "land", "cellar"],
+};
+/** What a module needs to know about the room it is. */
+const LAMPS: Record<string, { rest: number; full: number; tint?: [number, number, number]; aux: [number, number, number]; auxGain: number }> = {
+  surf: { rest: 0.78, full: 1.12, aux: [0.16, 0.82, 0.74], auxGain: 0.9 },
+  workshop: { rest: 0.72, full: 1.12, tint: [0.88, 1.03, 1.5], aux: [1.0, 0.5, 0.2], auxGain: 1.0 },
+  attic: { rest: 0.66, full: 1.1, aux: [1.0, 0.7, 0.4], auxGain: 0.9 },
+  cellar: { rest: 1.45, full: 1.95, aux: [1.0, 0.72, 0.42], auxGain: 2.1 },
+  shell: { rest: 0.85, full: 1.0, aux: [0.16, 0.82, 0.74], auxGain: 1 },
+  letters: { rest: 7, full: 8, aux: [1, 1, 1], auxGain: 0 },
+  leaves: { rest: 0.85, full: 1.0, aux: [0.16, 0.82, 0.74], auxGain: 1 },
+  land: { rest: 0.85, full: 1.0, aux: [0.2, 0.8, 0.74], auxGain: 1 },
+};
+
+export type HouseHandle = ReturnType<typeof createHouse>;
+
+export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
+  const { light, reduced } = opts;
+  let dead = false;
+  let raf = 0;
+  const cleanups: (() => void)[] = [];
+
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "high-performance", stencil: false, depth: false, failIfMajorPerformanceCaveat: opts.strict });
+  renderer.autoClear = false;
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+  renderer.info.autoReset = false;
+
+  // ------------------------------------------------------------- light
+  const shared: SharedUniforms = {
+    uTime: { value: 0 },
+    uSkyLight: { value: new THREE.Color(0.052, 0.1, 0.235) },
+    uKeyLight: { value: new THREE.Color(0.075, 0.11, 0.21) },
+    uKeyDir: { value: new THREE.Vector3(-0.52, 0.62, 0.59).normalize() },
+    uFog: { value: new THREE.Color(0.03, 0.055, 0.135) },
+    uFogWarm: { value: new THREE.Color(0.34, 0.17, 0.12) },
+    uTorch: { value: new THREE.Vector4(0, 0, 0, 0) },
+    uTorchColor: { value: new THREE.Color(1, 0.66, 0.36) },
+    uFoam: { value: null },
+    uSea: { value: new THREE.Vector4(3.37, 1, 0, 1) },
+  };
+  const rooms: Record<string, RoomUniforms> = {};
+  const roomOf = (name: string): RoomUniforms => {
+    if (name === "rider") return roomOf("surf");
+    let r = rooms[name];
+    if (!r) {
+      r = rooms[name] = roomUniforms();
+      const inside = INSIDES[name as RoomName];
+      if (inside) {
+        r.uBoxMin.value.fromArray(inside.min);
+        r.uBoxMax.value.fromArray(inside.max);
+        r.uBoxAt.value.fromArray(inside.at);
+      }
+      const l = LAMPS[name];
+      if (l) {
+        r.uAuxColor.value.setRGB(...l.aux);
+        r.uAuxGain.value = l.auxGain;
+        if (l.tint) r.uLampTint.value.setRGB(...l.tint);
+      }
+    }
+    return r;
+  };
+  const look = lookUniforms();
+
+  // ------------------------------------------------------------- scene
+  const world = new THREE.Scene();
+  // what one sees through, drawn over a copy of the world: the water first,
+  // then the glass, then the snow and the smoke. One scene, because every
+  // render() copies the whole picture out of its many samples.
+  const clearThings = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(22, 1, 0.6, 160);
+  camera.matrixAutoUpdate = false;
+  const sky = createSky(shared);
+  sky.uniforms.uZenith.value.setRGB(0.004, 0.013, 0.055);
+  sky.uniforms.uMid.value.setRGB(0.018, 0.055, 0.19);
+  sky.uniforms.uHorizon.value.setRGB(0.1, 0.11, 0.24);
+  sky.uniforms.uGlow.value.setRGB(1.0, 0.34, 0.1);
+  world.add(sky.mesh);
+
+  const post = createPost(renderer, { lens: !light, levels: light ? 4 : 6, samples: Math.min(4, renderer.capabilities.maxSamples) });
+  const loader = createLoader({
+    base: opts.base,
+    stamps: opts.stamps,
+    small: light,
+    anisotropy: Math.min(renderer.capabilities.getMaxAnisotropy(), light ? 2 : 8),
+    onStep: (d, n) => opts.onProgress?.(n ? d / n : 0),
+  });
+  const screens = createScreens(opts.games);
+
+  const models = new Map<string, LoadedModel>();
+  const bounds = new Map<string, THREE.Box3>();
+  const clones: { from: THREE.Object3D; to: THREE.Object3D }[] = [];
+  let wave: Wave | null = null;
+  let particles: ReturnType<typeof createParticles> | null = null;
+  const from = new THREE.Vector3();
+  const knock = (what: Knock, pitch: number, force: number, at: THREE.Vector3) => {
+    if (opts.onKnock) opts.onKnock(what, pitch, force, clamp(from.copy(at).applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix).x, -1, 1));
+  };
+  const hooks: Hooks = {
+    knock,
+    puff(at, size) {
+      particles?.puff(at, size, time);
+    },
+    glint(at) {
+      particles?.glint(at, time);
+    },
+    radio: () => opts.onRadio?.(),
+  };
+  let toys: Toys = createToys(models, hooks);
+  let rider: ReturnType<typeof createRider> = null;
+  const boxes: { slug: string; box: THREE.Box3 }[] = [];
+
+  /** Gives a room its materials. What comes back is its glass, for the other scene. */
+  function dress(m: LoadedModel): THREE.Group {
+    const name = m.info.name;
+    const room = roomOf(name);
+    const lamp = m.info.anchors.lamp?.at ?? m.info.anchors.lantern?.at;
+    if (lamp) room.uLampPos.value.fromArray(lamp);
+    const common = { shared, room, look };
+    const clear: THREE.Mesh[] = [];
+    m.root.updateMatrixWorld(true);
+    const made = new Map<string, THREE.Material>();
+    m.root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const key = (mesh.material as THREE.Material).name;
+      const spec = m.info.materials[key] ?? { color: [0.6, 0.6, 0.6] };
+      const baked = mesh.geometry.getAttribute("uv1") !== undefined;
+      if (!mesh.geometry.getAttribute("color")) {
+        const n = mesh.geometry.getAttribute("position").count;
+        mesh.geometry.setAttribute("color", new THREE.BufferAttribute(new Uint8Array(n * 4).fill(255), 4, true));
+      }
+      let owner: THREE.Object3D | null = mesh;
+      while (owner && !owner.name.startsWith("screen:")) owner = owner.parent;
+      if (owner) {
+        mesh.material = screenMaterial(common, screens.texture, screens.row(owner.name.slice(7)));
+        return;
+      }
+      if (spec.kind === "glass" || spec.kind === "ice") {
+        mesh.material = spec.kind === "glass" ? glassMaterial(common, spec) : iceMaterial(common, spec, baked ? m.maps : null);
+        clear.push(mesh);
+        return;
+      }
+      if (key === "sea_glow") {
+        mesh.material = glowMaterial(common, spec);
+        return;
+      }
+      const id = `${key}/${baked}`;
+      let mat = made.get(id);
+      if (!mat) {
+        mat = bakedMaterial({ spec, name: key, surfaces: loader.surfaces, maps: baked ? m.maps : null, room, shared, sea: name === "surf", planted: name === "spruce", hung: name === "letters" });
+        made.set(id, mat);
+      }
+      mesh.material = mat;
+    });
+    // glass is drawn after the solid world: it moves to its own scene and
+    // follows the part it belongs to
+    const panes = new THREE.Group();
+    for (const mesh of clear) {
+      const holder = mesh.parent as THREE.Object3D;
+      const twin = new THREE.Group();
+      twin.matrixAutoUpdate = false;
+      twin.add(mesh);
+      panes.add(twin);
+      clones.push({ from: holder, to: twin });
+    }
+    return panes;
+  }
+
+  /** Trees of one kind: where each stands, and which of them were in the last picture. */
+  type Stand = { meshes: THREE.InstancedMesh[]; put: Float32Array[]; balls: THREE.Sphere[]; seen: boolean[] };
+  const stands: Stand[] = [];
+  let forest: THREE.Group | null = null;
+  function plant(land: LoadedModel, spruce: LoadedModel): THREE.Group {
+    const spots: Record<string, { at: number[]; scale: number; turn: number }[]> = { a: [], b: [], c: [] };
+    for (const [n, a] of Object.entries(land.info.anchors)) {
+      if (!n.startsWith("tree:")) continue;
+      const kind = String(a.kind ?? "a");
+      (spots[kind] ?? spots.a).push({ at: a.at, scale: Number(a.scale ?? 1), turn: Number(a.turn ?? 0) });
+    }
+    const group = new THREE.Group();
+    group.name = "forest";
+    const put = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    const put3 = new THREE.Vector3();
+    for (const kind of ["a", "b", "c"]) {
+      const tree = spruce.parts.get(`tree_${kind}`);
+      if (!tree || !spots[kind].length) continue;
+      const list = light ? spots[kind].filter((_, i) => i % 3 !== 2) : spots[kind];
+      const origin = tree.position.clone();
+      tree.updateMatrixWorld(true);
+      const ball = new THREE.Box3().setFromObject(tree).getBoundingSphere(new THREE.Sphere());
+      ball.center.sub(origin);
+      const stand: Stand = { meshes: [], put: [], balls: [], seen: list.map(() => true) };
+      for (const s of list) stand.balls.push(new THREE.Sphere(ball.center.clone().applyAxisAngle(up, s.turn).multiplyScalar(s.scale).add(put3.fromArray(s.at)), ball.radius * s.scale));
+      stands.push(stand);
+      tree.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const own = mesh.matrixWorld.clone().premultiply(new THREE.Matrix4().makeTranslation(-origin.x, -origin.y, -origin.z));
+        const inst = new THREE.InstancedMesh(mesh.geometry, mesh.material, list.length);
+        list.forEach((s, i) => {
+          put.compose(new THREE.Vector3().fromArray(s.at), q.setFromAxisAngle(up, s.turn), new THREE.Vector3(s.scale, s.scale, s.scale)).multiply(own);
+          inst.setMatrixAt(i, put);
+        });
+        inst.frustumCulled = false;
+        stand.meshes.push(inst);
+        stand.put.push(new Float32Array(inst.instanceMatrix.array));
+        group.add(inst);
+      });
+    }
+    return group;
+  }
+
+  /** Only the trees in the picture are drawn: a phone held upright sees a third of them. */
+  function thin(): void {
+    for (const s of stands) {
+      let same = true;
+      s.balls.forEach((ball, i) => {
+        const seen = frustum.intersectsSphere(ball);
+        if (seen !== s.seen[i]) same = false;
+        s.seen[i] = seen;
+      });
+      if (same) continue;
+      s.meshes.forEach((m, k) => {
+        let n = 0;
+        s.seen.forEach((seen, i) => {
+          if (seen) m.instanceMatrix.array.set(s.put[k].subarray(i * 16, i * 16 + 16), n++ * 16);
+        });
+        m.count = n;
+        m.instanceMatrix.needsUpdate = true;
+      });
+    }
+  }
+
+  /**
+   * The name hangs where there is sky: beside the house in a wide window,
+   * above it in a tall one.
+   */
+  let homePads: Pads = NO_PADS;
+  let nameAt = 0;
+  // and is hoisted out of the picture when the page goes on to a room
+  const hoist = new Spring(opts.start === "house" ? 0 : 1, 0.5, 0.86);
+  function hangName(): void {
+    const m = models.get("letters");
+    const a = m?.info.anchors.block;
+    if (!m || !a) return;
+    const [w, h] = a.size as number[];
+    const aspect = width / height;
+    if (want.a === "house") homePads = want.pa;
+    const p = frame(STOPS.house, aspect, homePads);
+    const tall = aspect < 1;
+    // beside the house it hangs in front of the trees, so a little nearer than the middle of the picture
+    const z = tall ? 1.2 : 2.7;
+    const H = 2 * (Math.exp(p.far) - (z - p.z)) * Math.tan((p.fov * RAD) / 2);
+    const W = H * aspect;
+    const left = p.x - (p.sx * W) / 2 - W / 2;
+    const topY = p.y + Math.tan(p.el * RAD) * (z - p.z) - (p.sy * H) / 2 + H / 2;
+    const head = topY - H * (tall ? Math.max(0.075, 62 / height) : 0.08); // under the row of links, which is as high in a low window
+    // in a tall window it hangs over the house, and stops short of the ridge
+    const s = tall ? Math.min((W * 0.8) / w, Math.max(head - RIDGE, 2) / h) : Math.min((W * 0.322) / w, (H * 0.335) / h);
+    const x = tall ? left + W / 2 : left + W * 0.06 + (w * s) / 2;
+    const y = head - (h * s) / 2;
+    m.root.scale.setScalar(s);
+    nameAt = y - a.at[1] * s;
+    m.root.position.set(x - a.at[0] * s, nameAt + hoist.x * NAME_UP, z);
+    m.root.updateMatrixWorld(true);
+    bounds.set("letters", new THREE.Box3(new THREE.Vector3(x - w * s, y - h * s, -3), new THREE.Vector3(x + w * s, y + 14, 5)));
+  }
+
+  // --------------------------------------------------- what rooms mirror
+  const cubes: THREE.WebGLCubeRenderTarget[] = [];
+  function capture(name: string, at: THREE.Vector3, seen: (root: string) => boolean, withSky: boolean): void {
+    const room = roomOf(name);
+    const rt = new THREE.WebGLCubeRenderTarget(light ? 96 : 192, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+    const cc = new THREE.CubeCamera(0.05, 90, rt);
+    cc.position.copy(at);
+    const was = new Map<THREE.Object3D, boolean>();
+    for (const o of world.children) {
+      was.set(o, o.visible);
+      o.visible = o === sky.mesh ? false : seen(o.name);
+    }
+    const gain = room.uLampGain.value;
+    room.uLampGain.value = 1;
+    room.uEnv.value = blackCubeTexture();
+    if (withSky) {
+      // the sky is a screen-filling triangle: aim it at each face in turn
+      sky.mesh.visible = true;
+      sky.mesh.onBeforeRender = (_r, _s, cam) => sky.aim(cam as THREE.PerspectiveCamera);
+    }
+    cc.update(renderer, world);
+    if (withSky) sky.mesh.onBeforeRender = () => {};
+    for (const [o, v] of was) o.visible = v;
+    room.uLampGain.value = gain;
+    room.uEnv.value = rt.texture;
+    cubes.push(rt);
+  }
+
+  // ------------------------------------------------------------- size
+  let width = 1;
+  let height = 1;
+  function fitWave(): void {
+    wave?.uniforms.uRes.value.copy(look.uRes.value);
+    wave?.uniforms.uThickRes.value.set(post.thick.width, post.thick.height);
+  }
+  const top = light ? 1.5 : 1.75;
+  function resize(): void {
+    const w = Math.max(1, canvas.clientWidth);
+    const h = Math.max(1, canvas.clientHeight);
+    width = w;
+    height = h;
+    // enough dots to look sharp, never more than the machine can fill
+    const dpr = Math.min(window.devicePixelRatio || 1, top);
+    const most = light ? 1.5e6 : 3.4e6;
+    const fit = Math.min(1, Math.sqrt(most / (w * h * dpr * dpr)));
+    const k = dpr * fit * governor.scale;
+    renderer.setPixelRatio(1);
+    renderer.setSize(Math.round(w * k), Math.round(h * k), false);
+    const W = renderer.domElement.width;
+    const H = renderer.domElement.height;
+    post.resize(W, H);
+    look.uRes.value.set(W, H);
+    fitWave();
+    if (particles) particles.uniforms.uPixel.value = H * 0.5;
+    refit = true;
+    idle = 0;
+  }
+
+  // ------------------------------------------------------------- camera
+  let refit = true;
+  let want: { a: StopName; b: StopName; t: number; pa: Pads; pb: Pads } = { a: opts.start, b: opts.start, t: 0, pa: NO_PADS, pb: NO_PADS };
+  const goal = {} as Pose;
+  const now = {} as Record<(typeof POSE_KEYS)[number], Spring>;
+  function aim(): void {
+    const aspect = width / height;
+    Object.assign(goal, between(frame(STOPS[want.a], aspect, want.pa), frame(STOPS[want.b], aspect, want.pb), dwell(want.t)));
+  }
+  aim();
+  for (const k of POSE_KEYS) now[k] = new Spring(goal[k], 0.55, 1);
+  let hurry = 0; // 1 right after a scroll: follow closely; 0 for a long flight
+  let yawRaw = 0;
+  let yawSpeed = 0;
+  const yaw = new Spring(0, 1.5, 0.9);
+  const pitch = new Spring(0, 1.2, 1);
+  const lean = { x: new Spring(0, 0.7, 1), y: new Spring(0, 0.7, 1) };
+  let spin = 0;
+  let spinWas = 0;
+  let azWas = 0;
+
+  // ------------------------------------------------------------- rooms
+  const wake: Record<RoomName, Spring> = { surf: new Spring(0, 1.1, 0.75), workshop: new Spring(0, 1.1, 0.75), attic: new Spring(0, 1.1, 0.75), cellar: new Spring(0, 1.1, 0.75) };
+  const wakeNow: Record<string, number> = {};
+  const opened = { surf: new Spring(0, 0.34, 0.72), workshop: new Spring(0, 0.38, 0.72) };
+  const rise = new Spring(0, 0.16, 0.8);
+  let pointed: Thing | null = null;
+  let nudged: Thing | null = null; // from the page: a link has focus
+  const lit = new Spring(ASLEEP, 0.5, 1); // the lamps come on once, at the start
+  // and the camera walks up to the house while its doors open
+  const arrive = new Spring(opts.start === "house" && !reduced ? 1 : 0, 0.1, 1);
+
+  // ------------------------------------------------------------- pointer
+  const pointer = { x: 0, y: 0, on: false, touch: false, down: false, moved: 0, id: -1, lx: 0, ly: 0, vx: 0, idle: false };
+  const ray = new THREE.Ray();
+  const hitAt = new THREE.Vector3();
+  const lastHit = new THREE.Vector3();
+  const torch = { x: new Spring(0, 1.8, 1), y: new Spring(3, 1.8, 1), z: new Spring(3, 1.4, 1), k: new Spring(0, 1, 1) };
+  const ndc = new THREE.Vector3();
+
+  function aimRay(px: number, py: number): void {
+    ndc.set((px / width) * 2 - 1, 1 - (py / height) * 2, 0.5).applyMatrix4(camera.projectionMatrixInverse).applyMatrix4(camera.matrixWorld);
+    ray.origin.setFromMatrixPosition(camera.matrixWorld);
+    ray.direction.copy(ndc).sub(ray.origin).normalize();
+  }
+  function onPlane(z: number, out: THREE.Vector3): THREE.Vector3 | null {
+    if (Math.abs(ray.direction.z) < 1e-4) return null;
+    const t = (z - ray.origin.z) / ray.direction.z;
+    return t > 0 ? out.copy(ray.direction).multiplyScalar(t).add(ray.origin) : null;
+  }
+  const inCellar = () => (want.t < 0.5 ? want.a : want.b) === "cellar" || (want.t < 0.5 ? want.a : want.b) === "hall";
+  /** A room's things answer when the camera is at the room; what stands outside always does. */
+  const open = (room: string) => room === "out" || place(room as RoomName) > 0.6;
+  /** Metres per CSS pixel, where the camera is focused. */
+  const grain = () => (2 * Math.exp(now.far.x) * Math.tan((camera.fov * RAD) / 2)) / height;
+  let toy: Toy | null = null;
+  function find(): Thing | null {
+    const p = new THREE.Vector3();
+    // from outside, the ground is only seen where it is cut: not through the house
+    toy = toys.find(ray, grain(), pointer.touch, open);
+    if (toy?.find) return { kind: "find", name: toy.find };
+    if (toy) return { kind: "toy", name: toy.name, room: toy.room };
+    if (inCellar()) {
+      let best: string | null = null;
+      let bestD = Infinity;
+      for (const b of boxes) {
+        const at = ray.intersectBox(b.box, p);
+        if (!at) continue;
+        const d = at.distanceTo(ray.origin);
+        if (d < bestD) {
+          bestD = d;
+          best = b.slug;
+        }
+      }
+      if (best) return { kind: "exhibit", name: best };
+    }
+    if (Math.abs(now.az.x + yaw.x) > 68) return null;
+    const at = onPlane(2.2, p);
+    if (!at) return null;
+    for (const o of OPENINGS) {
+      const [x0, x1, y0, y1] = o.box;
+      if (at.x > x0 && at.x < x1 && at.y > y0 && at.y < y1) return { kind: "room", name: o.room };
+    }
+    return null;
+  }
+  const same = (a: Thing | null, b: Thing | null) => a === b || (!!a && !!b && a.kind === b.kind && a.name === b.name);
+  function point(): void {
+    const next = pointer.on && !pointer.down ? find() : pointer.down ? pointed : null;
+    if (!same(next, pointed)) {
+      pointed = next;
+      opts.onPoint?.(next);
+    }
+  }
+  /** Is this press for the house, or for something lying on top of it? */
+  const mine = (e: Event) => !(e.target as Element | null)?.closest?.("a,button,input,textarea,select,dialog,[data-solid]");
+  /** The words are read and marked: a press on them is not one on the room behind the letters. */
+  const onWords = (e: Event) => !!(e.target as Element | null)?.closest?.("[data-caption]");
+
+  function onMove(e: PointerEvent): void {
+    if (pointer.down && e.pointerId !== pointer.id) return; // a second finger is not a very fast first one
+    const r = canvas.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    const y = e.clientY - r.top;
+    pointer.touch = e.pointerType === "touch";
+    if (pointer.down && e.pointerId === pointer.id) {
+      const dx = x - pointer.lx;
+      pointer.moved += Math.abs(dx) + Math.abs(y - pointer.ly);
+      const turn = (dx / width) * -(pointer.touch ? 150 : 110);
+      yawRaw += turn;
+      pointer.vx = mix(pointer.vx, turn, 0.4);
+    }
+    pointer.on = !pointer.touch || pointer.down;
+    quiet = idle = 0;
+    pointer.x = x;
+    pointer.y = y;
+    pointer.lx = x;
+    pointer.ly = y;
+    if (pointer.on) {
+      aimRay(x, y);
+      if (onPlane(1.2, hitAt)) {
+        toys.brush(ray, hitAt.x - lastHit.x, hitAt.y - lastHit.y, false, open);
+        lastHit.copy(hitAt);
+      }
+      if (mine(e) && !onWords(e)) point();
+      else if (pointed) {
+        pointed = null;
+        opts.onPoint?.(null);
+      }
+    }
+  }
+  function onDown(e: PointerEvent): void {
+    if (e.button !== 0 || !mine(e) || pointer.down) return;
+    const words = onWords(e);
+    if (words && e.pointerType !== "touch") return; // a mouse marks text; a thumb may turn the house from anywhere
+    // a tap that only stops the page from rolling on asks for nothing either
+    pointer.idle = words || scrollRest < 0.15;
+    const r = canvas.getBoundingClientRect();
+    pointer.down = true;
+    pointer.id = e.pointerId;
+    pointer.touch = e.pointerType === "touch";
+    pointer.moved = 0;
+    pointer.vx = 0;
+    pointer.lx = pointer.x = e.clientX - r.left;
+    pointer.ly = pointer.y = e.clientY - r.top;
+    pointer.on = true;
+    yawSpeed = idle = 0;
+    if (!pointer.touch) e.preventDefault(); // a turn of the house selects no text
+  }
+  function onUp(e: PointerEvent): void {
+    if (!pointer.down || e.pointerId !== pointer.id) return;
+    pointer.down = false;
+    idle = 0;
+    // let go of, it turns on; taken over by the browser (a scroll, a pinch), it does not
+    yawSpeed = e.type === "pointerup" ? clamp(pointer.vx, -6, 6) * 60 : 0;
+    if (e.type === "pointerup" && pointer.moved < 8 && !pointer.idle) {
+      aimRay(pointer.x, pointer.y);
+      const pushed = toys.brush(ray, 0, 0, true, (room) => room !== "out" && open(room));
+      const t = find();
+      // a thing that was touched has answered; anything else is a way in. (The
+      // old machines too, whatever hangs in front of them.)
+      if (toy) toy.press(1);
+      else if (t && (!pushed || t.kind === "exhibit")) opts.onPick?.(t);
+      yawSpeed = 0;
+    }
+    if (pointer.touch) {
+      pointer.on = false;
+      if (pointed) {
+        pointed = null;
+        opts.onPoint?.(null);
+      }
+    }
+  }
+  function onLeave(): void {
+    pointer.on = false;
+    idle = 0;
+    if (pointed) {
+      pointed = null;
+      opts.onPoint?.(null);
+    }
+  }
+  const listen = <K extends keyof WindowEventMap>(type: K, fn: (e: WindowEventMap[K]) => void, o?: AddEventListenerOptions) => {
+    window.addEventListener(type, fn, o);
+    cleanups.push(() => window.removeEventListener(type, fn, o));
+  };
+  listen("pointermove", onMove, { passive: true });
+  listen("pointerdown", onDown);
+  listen("pointerup", onUp);
+  listen("pointercancel", onUp);
+  document.documentElement.addEventListener("pointerleave", onLeave);
+  cleanups.push(() => document.documentElement.removeEventListener("pointerleave", onLeave));
+  // the graphics card was taken away: the still picture stays, and nothing is drawn over it
+  let lost = false;
+  function giveUp(): void {
+    if (lost) return;
+    lost = true;
+    cancelAnimationFrame(raf);
+    opts.onLost?.();
+  }
+  const onLost = (e: Event) => {
+    e.preventDefault();
+    giveUp();
+  };
+  canvas.addEventListener("webglcontextlost", onLost);
+  cleanups.push(() => canvas.removeEventListener("webglcontextlost", onLost));
+
+  // ------------------------------------------------------------- going in
+  type Flight = {
+    t: number;
+    length: number;
+    from: { p: THREE.Vector3; q: THREE.Quaternion; fov: number; sx: number; sy: number };
+    mid: { p: THREE.Vector3; q: THREE.Quaternion; fov: number };
+    to: { p: THREE.Vector3; q: THREE.Quaternion; fov: number };
+    turnAt: number;
+    white: boolean;
+    done: () => void;
+    told: boolean;
+  };
+  let flight: Flight | null = null;
+  const camQ = new THREE.Quaternion();
+  const camP = new THREE.Vector3();
+  const camOne = new THREE.Vector3(1, 1, 1);
+  const aimed = new THREE.Matrix4();
+  const target = new THREE.Vector3();
+  let camSx = 0;
+  let camSy = 0;
+
+  // ------------------------------------------------------------- time
+  let time = 0;
+  let last = 0;
+  let ready = false;
+  let allHere = false;
+  const governor = createGovernor();
+  let settled = 0; // seconds since the last room arrived
+  let idle = 0; // seconds since anything asked for another picture
+  let held = false; // the clock is turned by hand (dev)
+  let scrollRest = 0;
+  let quiet = 0; // seconds since anybody did anything
+  let heard = false;
+  const hereNow: Record<string, number> = {};
+
+  function lamps(dt: number): void {
+    const here = want.t < 0.5 ? want.a : want.b;
+    const on = nudged ?? pointed;
+    const lead = on?.kind === "room" ? on.name : on?.kind === "exhibit" ? "cellar" : on?.kind === "toy" && on.room !== "out" ? (on.room as RoomName) : null;
+    const all = lit.step(dt);
+    for (const name of Object.keys(wake) as RoomName[]) {
+      const s = wake[name];
+      s.target = lead === name ? 1 : PLACES[here] === name ? (lead ? 0.75 : 0.9) : PLACES[here] ? 0.3 : lead ? 0.3 : 0.55;
+      const w = s.step(dt);
+      wakeNow[name] = w;
+      const l = LAMPS[name];
+      const r = roomOf(name);
+      const g = mix(l.rest, l.full, clamp(w, 0, 1.2)) * all;
+      r.uLampGain.value = g;
+      r.uEnvGain.value = g;
+      r.uAuxGain.value = l.auxGain * all * (0.8 + 0.3 * w);
+    }
+    // the fire, the sea and the old screens are never quite still
+    const t = time;
+    if (!reduced) {
+      const fire = 0.86 + 0.12 * Math.sin(t * 9.1) * Math.sin(t * 5.3 + 1) + 0.09 * Math.sin(t * 17.3 + Math.sin(t * 3.1) * 2);
+      roomOf("workshop").uAuxGain.value *= fire;
+      roomOf("surf").uAuxGain.value *= 0.9 + 0.12 * Math.sin(t * 1.3) + 0.06 * Math.sin(t * 2.9);
+      roomOf("cellar").uLampGain.value *= 0.97 + 0.03 * Math.sin(t * 23) * Math.sin(t * 7.1);
+    }
+    // the switch in the cellar, and the button beside it
+    const cellar = roomOf("cellar");
+    cellar.uLampGain.value *= toys.mood.cellarLamp;
+    cellar.uEnvGain.value *= 0.3 + 0.7 * toys.mood.cellarAux;
+    cellar.uAuxGain.value *= toys.mood.cellarAux;
+    for (const name of ["shell", "leaves", "land", "spruce", "letters"]) {
+      const l = LAMPS[name] ?? LAMPS.land;
+      const g = mix(l.rest, l.full, 0.5 + 0.5 * wake.surf.x) * all;
+      const r = roomOf(name);
+      r.uLampGain.value = g;
+      r.uEnvGain.value = 1;
+      // the sea shines through the shut French door from the start; on everything else once it has risen
+      r.uAuxGain.value = l.auxGain * all * (name === "leaves" ? 1 : rise.x);
+    }
+  }
+
+  /** How much the camera is at a room, 0..1. */
+  const PLACES: Record<StopName, RoomName | null> = { house: null, surf: "surf", workshop: "workshop", cellar: "cellar", attic: "attic", about: "workshop", hall: "cellar" };
+  function place(name: RoomName): number {
+    const t = dwell(want.t);
+    return (PLACES[want.a] === name ? 1 - t : 0) + (PLACES[want.b] === name ? t : 0);
+  }
+  const ledTo = new THREE.Vector3();
+  let dripFalls = 0; // where in its beat the drop lands
+  let dripWas = 0;
+
+  function tick(dt: number): void {
+    if (!reduced) time += dt;
+    shared.uTime.value = time;
+    if (refit) {
+      aim();
+      hangName();
+      if (!ready) for (const k of POSE_KEYS) now[k].set(goal[k]);
+      refit = false;
+    }
+    // follow the page closely while it scrolls, fly calmly between pages
+    scrollRest += dt;
+    hurry = Math.max(0, hurry - dt * 0.8);
+    // in the memory hall the list leads: step up to the thing it is at
+    const led = nudged?.kind === "exhibit" && inCellar() ? boxes.find((b) => b.slug === nudged!.name)?.box : undefined;
+    if (led) led.getCenter(ledTo);
+    const speed = led ? 0.42 : mix(0.34, 1.15, smooth(0, 1, hurry));
+    for (const k of POSE_KEYS) {
+      now[k].target = goal[k];
+      if (led) {
+        if (k === "x") now[k].target = mix(goal.x, ledTo.x, 0.86);
+        else if (k === "y") now[k].target = mix(goal.y, ledTo.y, 0.45);
+        else if (k === "far") now[k].target = goal.far + STEP_UP;
+      }
+      now[k].speed = speed;
+      if (reduced) now[k].set(now[k].target);
+      else now[k].step(dt);
+    }
+
+    // turning the house
+    if (!pointer.down) {
+      yawRaw += yawSpeed * dt;
+      yawSpeed *= Math.exp(-dt * 3.2);
+      if (scrollRest < 0.4) yawRaw *= Math.exp(-dt * 3.2);
+    }
+    const limit = now.turn.x;
+    yawRaw = clamp(yawRaw, -limit * 2.2, limit * 2.2);
+    yaw.target = resist(yawRaw, limit) + (reduced ? 0 : 1.6 * Math.sin(time * 0.17));
+    yaw.speed = pointer.down ? 3 : 1.5;
+    if (reduced) yaw.set(yaw.target);
+    else yaw.step(dt);
+    const inside = clamp(limit / 62, 0.35, 1);
+    lean.x.target = pointer.on && !pointer.touch && !reduced ? (pointer.x / width) * 2 - 1 : 0;
+    lean.y.target = pointer.on && !pointer.touch && !reduced ? (pointer.y / height) * 2 - 1 : 0;
+    lean.x.step(dt);
+    lean.y.step(dt);
+    pitch.target = lean.y.x * 1.8 * inside + Math.abs(yaw.x) * 0.06;
+    pitch.step(dt);
+    const come = arrive.step(dt);
+    const az = now.az.x + yaw.x - lean.x.x * 3.4 * inside - come * (width < height ? 8 : 19);
+    if (dt > 0) spin = (az - azWas) / dt;
+    azWas = az; // (also when no time has passed: the first picture is not a turn from nowhere)
+
+    // the name is only in the picture of the whole house
+    const away = dwell(want.t);
+    hoist.target = want.a === "house" ? (want.b === "house" ? 0 : away) : want.b === "house" ? 1 - away : 1;
+    if (reduced) hoist.set(hoist.target);
+    else hoist.step(dt);
+    const name = models.get("letters");
+    if (name) {
+      name.root.position.y = nameAt + hoist.x * NAME_UP;
+      name.root.updateMatrixWorld(true);
+    }
+
+    // rooms
+    lamps(dt);
+    opened.surf.step(dt);
+    opened.workshop.step(dt);
+    rise.step(dt);
+    if (wave) {
+      const sea = clamp(rise.x, 0, 1.05);
+      wave.uniforms.uAwake.value = sea;
+      const slope = clamp(-spin * 0.0016, -0.12, 0.12);
+      wave.uniforms.uTilt.value += (slope - wave.uniforms.uTilt.value) * (1 - Math.exp(-dt * 5));
+      shared.uSea.value.y = 0.55 + 0.45 * sea;
+      shared.uSea.value.w = sea;
+    }
+    if (particles) {
+      const u = particles.uniforms;
+      u.uSurfOn.value = smooth(0.5, 1, rise.x);
+      u.uLampGain.value = roomOf("surf").uLampGain.value;
+      u.uAuxGain.value = roomOf("workshop").uAuxGain.value;
+      u.uLens.value.set(Math.exp(now.far.x), light ? 0.05 : 0.11);
+    }
+    for (const [name, sign] of [["surf_l", -1], ["surf_r", 1], ["workshop_l", -1], ["workshop_r", 1]] as const) {
+      const o = name.startsWith("surf") ? opened.surf.x : opened.workshop.x;
+      const sway = reduced ? 0 : 0.012 * Math.sin(time * 0.6 + (sign + 1) * 2.1 + (name.startsWith("surf") ? 0 : 1.3)) * smooth(0.8, 1, o);
+      const a = sign * (o * (sign < 0 ? 132 : 138) * RAD + sway);
+      for (const side of ["out", "in"]) {
+        const p = models.get("leaves")?.parts.get(`${name}_${side}`);
+        if (p) p.rotation.y = a;
+      }
+    }
+    // the front steps swing out with the leaf they stand before, and fold up on the way
+    const steps = models.get("shell")?.parts.get("porch");
+    if (steps) {
+      const left = 1 - smooth(0.1, 0.55, opened.workshop.x);
+      steps.rotation.y = -opened.workshop.x * 132 * RAD;
+      steps.scale.set(1, Math.max(left, 0.01), Math.max(left, 0.01));
+      steps.visible = left > 0.01;
+    }
+    quiet = pointer.down || flight || scrollRest < 0.5 || !allHere ? 0 : quiet + dt;
+    for (const name of Object.keys(wake) as RoomName[]) hereNow[name] = place(name);
+    toys.step({
+      t: time,
+      dt,
+      spin: reduced ? 0 : spin,
+      spinChange: reduced ? 0 : (spin - spinWas) / Math.max(dt, 1 / 240),
+      wake: wakeNow,
+      here: hereNow,
+      exhibit: (nudged ?? pointed)?.kind === "exhibit" ? (nudged ?? pointed)!.name : null,
+      pointer: pointer.on ? hitAt : null,
+      sea: rise.x,
+      heard,
+      quiet,
+      still: reduced,
+    });
+    rider?.step(time, dt, clamp(rise.x, 0, 1), pointer.on && pointed?.name === "surf" ? hitAt : null, !!flight);
+    spinWas = spin;
+    screens.paint(time);
+    if (dripFalls > 0) {
+      const beat = Math.floor(time / DRIP.every - dripFalls);
+      if (beat !== dripWas && place("cellar") > 0.5) opts.onKnock?.("drip", 0, 0.9, 0);
+      dripWas = beat;
+    }
+
+    // the camera itself
+    if (flight) {
+      flight.t += dt;
+      const f = flight;
+      const a = clamp(f.t / f.turnAt, 0, 1);
+      const e = a * a * (3 - 2 * a);
+      const b = clamp((f.t - f.turnAt * 0.82) / (f.length - f.turnAt * 0.82), 0, 1);
+      const g = b * b * b * (0.4 + 0.6 * b);
+      camP.lerpVectors(f.from.p, f.mid.p, e);
+      camQ.slerpQuaternions(f.from.q, f.mid.q, e);
+      let fov = mix(f.from.fov, f.mid.fov, e);
+      camP.lerp(f.to.p, g);
+      camQ.slerp(f.to.q, g);
+      fov = mix(fov, f.to.fov, b * b);
+      camSx = f.from.sx * (1 - e);
+      camSy = f.from.sy * (1 - e);
+      camera.fov = fov;
+      const cover = smooth(0.62, 0.96, f.t / f.length);
+      post.film[f.white ? "uWhite" : "uDark"].value = cover;
+      if (!f.told && f.t >= f.length) {
+        f.told = true;
+        f.done();
+      }
+    } else {
+      const p = {} as Pose;
+      for (const k of POSE_KEYS) p[k] = now[k].x;
+      p.far += come * 0.13;
+      p.el += come * 2.4;
+      const [x, y, z] = eye(p, az - p.az, pitch.x);
+      camP.set(x, y, z);
+      // (camera.lookAt would aim from where the camera stood a frame ago)
+      camQ.setFromRotationMatrix(aimed.lookAt(camP, target.set(p.x, p.y, p.z), camera.up));
+      camera.fov = p.fov;
+      camSx = p.sx;
+      camSy = p.sy;
+    }
+    camera.position.copy(camP);
+    camera.quaternion.copy(camQ);
+    camera.aspect = width / height;
+    camera.near = flight ? 0.08 : Math.max(0.5, Math.exp(now.far.x) - 9);
+    camera.far = Math.exp(now.far.x) + 90;
+    camera.updateProjectionMatrix();
+    camera.projectionMatrix.elements[8] -= camSx;
+    camera.projectionMatrix.elements[9] -= camSy;
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    camera.matrix.compose(camP, camQ, camOne);
+    camera.matrixWorld.copy(camera.matrix);
+    camera.matrixWorldInverse.copy(camera.matrix).invert();
+
+    // the visitor's own small lamp
+    const strength = pointer.on && !flight ? (inCellar() ? 0.55 : 0.34) : 0;
+    torch.k.target = strength;
+    if (pointer.on) {
+      aimRay(pointer.x, pointer.y);
+      const cut = onPlane(2.2, hitAt);
+      if (cut) {
+        const indoors = OPENINGS.some((o) => cut.x > o.box[0] && cut.x < o.box[1] && cut.y > o.box[2] && cut.y < o.box[3]);
+        torch.z.target = indoors ? 1.1 : 2.75;
+        onPlane(torch.z.x, hitAt);
+        torch.x.target = hitAt.x;
+        torch.y.target = hitAt.y;
+        if (torch.k.x < 0.02) {
+          torch.x.set(hitAt.x);
+          torch.y.set(hitAt.y);
+        }
+      }
+    }
+    shared.uTorch.value.set(torch.x.step(dt), torch.y.step(dt), torch.z.step(dt), torch.k.step(dt));
+  }
+
+  // ------------------------------------------------------------- drawing
+  const frustum = new THREE.Frustum();
+  const viewProj = new THREE.Matrix4();
+  function draw(target: THREE.WebGLRenderTarget | null = null): void {
+    renderer.info.reset();
+    frustum.setFromProjectionMatrix(viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    for (const [name, box] of bounds) {
+      const m = models.get(name);
+      if (m) m.root.visible = frustum.intersectsBox(box) && (name !== "letters" || hoist.x < 0.97);
+    }
+    thin();
+    const surfSeen = !!wave && !!models.get("surf")?.root.visible;
+    sky.aim(camera);
+    renderer.setRenderTarget(post.scene);
+    renderer.setClearColor(0x000000, 1);
+    renderer.clear();
+    renderer.render(world, camera);
+    post.copyBehind(camera);
+    look.uBehind.value = post.behind.texture;
+    if (wave) wave.water.visible = surfSeen;
+    if (wave && surfSeen) {
+      wave.uniforms.uBehind.value = post.behind.texture;
+      wave.uniforms.uThick.value = post.thick.texture;
+      renderer.setRenderTarget(post.thick);
+      renderer.setClearColor(0x000000, 0);
+      renderer.clear();
+      renderer.render(wave.thickness, camera);
+    }
+    renderer.setRenderTarget(post.scene);
+    for (const c of clones) {
+      c.to.matrix.copy(c.from.matrixWorld);
+      c.to.matrixWorldNeedsUpdate = true;
+    }
+    renderer.render(clearThings, camera);
+    const f = Math.exp(now.far.x);
+    post.finish(camera, { focus: flight ? 6 : f, sharp: now.sharp.x, rate: flight ? 0 : now.soft.x, tilt: 0 }, time, target);
+  }
+
+  function loop(ms: number): void {
+    if (dead || lost) return;
+    raf = requestAnimationFrame(loop);
+    const dt = last ? Math.min((ms - last) / 1000, 0.1) : 1 / 60;
+    const real = last ? ms - last : 16;
+    last = ms;
+    if (!ready) return;
+    // a house that holds still is a photograph: once it has settled, one is enough
+    idle += dt;
+    if (reduced && idle > 10) return;
+    // while the rooms arrive, and in a flight, every machine is slow
+    settled = allHere && !flight ? settled + real / 1000 : 0;
+    if (settled > 2 && governor.frame(real)) resize();
+    if (governor.hopeless && opts.strict) return giveUp();
+    tick(dt);
+    draw();
+    opts.onFrame?.();
+  }
+
+  // ------------------------------------------------------------- loading
+  /** Once somebody is looking, a picture between every two pieces of work: then nothing holds up the scrolling. */
+  const breath = () =>
+    new Promise<void>((go) => {
+      if (!ready || held) return go();
+      const late = window.setTimeout(go, 60);
+      requestAnimationFrame(() => {
+        window.clearTimeout(late);
+        go();
+      });
+    });
+  const sent = new Set<THREE.Texture>();
+
+  async function bring(names: readonly string[]): Promise<void> {
+    await Promise.all(
+      names.map(async (n) => {
+        const info = opts.models[n];
+        if (!info || models.has(n)) return;
+        const m = await loader.model(info);
+        if (dead || lost) return;
+        const panes = dress(m);
+        m.root.updateMatrixWorld(true);
+        // everything it needs goes to the graphics card before it is shown, a piece at a time
+        await Promise.all([renderer.compileAsync(m.root, camera, world), renderer.compileAsync(panes, camera, clearThings)]);
+        const pictures = [m.maps?.lamp, m.maps?.aux, m.maps?.sky, m.maps?.key, ...Object.values(info.materials).flatMap((s) => [s.c && loader.surfaces.get(s.c), s.n && loader.surfaces.get(s.n)])];
+        for (const t of new Set(pictures)) {
+          if (!t || sent.has(t)) continue;
+          sent.add(t);
+          await breath();
+          if (dead || lost) return;
+          renderer.initTexture(t);
+        }
+        if (dead || lost) return;
+        models.set(n, m);
+        if (n !== "rider") bounds.set(n, new THREE.Box3().setFromObject(m.root).expandByScalar(n === "leaves" || n === "attic" ? 4 : 0.4));
+        if (n === "spruce") return;
+        world.add(m.root);
+        clearThings.add(panes);
+        if (n === "cellar")
+          for (const [a, v] of Object.entries(info.anchors))
+            if (a.startsWith("exhibit:")) {
+              const s = (v.size as number[] | undefined) ?? [0.4, 0.4, 0.4];
+              const c = new THREE.Vector3().fromArray(v.at);
+              boxes.push({ slug: a.slice(8), box: new THREE.Box3().setFromCenterAndSize(c, new THREE.Vector3().fromArray(s)) });
+            }
+      }),
+    );
+    if (dead || lost) return;
+    const land = models.get("land");
+    const spruce = models.get("spruce");
+    if (land && spruce && !forest) {
+      forest = plant(land, spruce);
+      await renderer.compileAsync(forest, camera, world);
+      if (dead || lost) return;
+      world.add(forest);
+    }
+    toys = createToys(models, hooks);
+    refit = true;
+    idle = 0;
+  }
+
+  async function start(): Promise<void> {
+    resize();
+    const known = Object.keys(opts.models);
+    const first = FIRST[opts.start].filter((n) => known.includes(n));
+    // a canvas that changes size is empty until it is drawn again: in the same breath
+    const watch = new ResizeObserver(() => {
+      if (canvas.clientWidth === width && canvas.clientHeight === height) return;
+      resize();
+      if (!ready || dead || lost) return;
+      tick(0);
+      draw();
+    });
+    watch.observe(canvas);
+    cleanups.push(() => watch.disconnect());
+    const [foam, ripple] = await Promise.all([loader.extra("foam", "data"), loader.extra("ripple", "data"), bring(first)]);
+    if (dead || lost) return;
+    shared.uFoam.value = foam;
+    const at = (m: string, a: string) => models.get(m)?.info.anchors[a]?.at ?? opts.models[m]?.anchors[a]?.at;
+    particles = createParticles(shared, look, { smoke: at("shell", "smoke"), steam: at("workshop", "steam"), fire: at("workshop", "fire"), splash: at("land", "splash"), drip: at("cellar", "drip") }, !light);
+    particles.uniforms.uSnowOn.value = 1;
+    const surfLamp = at("surf", "lamp");
+    if (surfLamp) particles.uniforms.uLampAt.value.fromArray(surfLamp);
+    clearThings.add(particles.mesh);
+    const drop = at("cellar", "drip");
+    if (drop) dripFalls = DRIP.hangs + Math.sqrt(Math.max(0, drop[1] - DRIP.floor) / 4.9) / DRIP.every;
+    if (at("shell", "door_out")) clearThings.add(createSpill({ shared, room: roomOf("land"), look }, SPOUT));
+    capture("land", new THREE.Vector3(0.5, 6, 9), (n) => n === "land" || n === "forest", true);
+    for (const n of ["shell", "leaves", "spruce", "letters"]) roomOf(n).uEnv.value = roomOf("land").uEnv.value;
+    resize();
+    lit.target = 1;
+    const away = opts.start !== "house";
+    arrive.target = 0;
+    if (away || reduced) {
+      lit.set(1);
+      if (models.has("workshop")) opened.workshop.set(1);
+    }
+    await renderer.compileAsync(world, camera);
+    if (dead || lost) return;
+    tick(0); // puts the camera where the page wants it, before anybody sees it
+    ready = true;
+    last = 0;
+    tick(0);
+    draw();
+    opts.onReady?.();
+
+    // then the rooms, behind closed doors. One that does not come stays shut.
+    const rest = known.filter((n) => !models.has(n));
+    await Promise.allSettled(rest.map((n) => bring([n])));
+    if (dead || lost) return;
+    const peg = models.get("rider");
+    if (peg) rider = createRider(peg);
+    if (models.has("surf")) {
+      await breath();
+      const sea = createWave(shared, roomOf("surf"), foam, ripple, !light);
+      sea.uniforms.uAwake.value = 0;
+      for (const [i, part] of [sea.thickness, sea.water].entries()) {
+        await renderer.compileAsync(part, camera);
+        if (dead || lost) return sea.dispose();
+        if (i) clearThings.add(part);
+      }
+      wave = sea;
+      fitWave();
+    }
+    for (const n of Object.keys(INSIDES) as RoomName[]) {
+      if (!models.has(n)) continue;
+      await breath();
+      if (dead || lost) return;
+      capture(n, new THREE.Vector3().fromArray(INSIDES[n].at), (root) => root === n, false);
+    }
+    await renderer.compileAsync(world, camera);
+    if (dead || lost) return;
+    allHere = true;
+    idle = 0;
+    // and open them, one storey after the other
+    const swing = (door: Spring) => (reduced ? door.set(1) : void (door.target = 1));
+    if (models.has("surf")) {
+      swing(opened.surf);
+      swing(rise);
+    }
+    if (models.has("workshop") && opened.workshop.target < 1) {
+      if (reduced) swing(opened.workshop);
+      else window.setTimeout(() => swing(opened.workshop), 650);
+    }
+  }
+
+  raf = requestAnimationFrame(loop);
+  const started = start().catch((e) => {
+    if (dead || lost) return;
+    console.error("the house did not open:", e);
+    // something that never came. What is there already goes on living; before
+    // that the still picture has it all
+    if (!ready) giveUp();
+  });
+
+  const out = new THREE.Vector3();
+  return {
+    /** Resolves when everything is loaded. */
+    started,
+    /** Look at a place between two stops. `flying` for a change of page. */
+    view(a: StopName, b: StopName, t: number, pa: Pads, pb: Pads, flying = false): void {
+      // without motion the camera is at one stop or at the next, never on the way
+      if (reduced) t = Math.round(t);
+      const moved = want.a !== a || want.b !== b || Math.abs(want.t - t) > 1e-4;
+      if (moved && pointed && !pointer.down) {
+        // the page went on under a mouse that lies still: it points at something else now
+        pointed = null;
+        opts.onPoint?.(null);
+      }
+      want = { a, b, t, pa, pb };
+      idle = 0;
+      if (moved && !flying) {
+        hurry = 1;
+        scrollRest = 0;
+      }
+      if (moved && flying) yawRaw = 0;
+      refit = true;
+    },
+    /** The page points at something: a link has focus. */
+    wake(t: Thing | null): void {
+      nudged = t;
+      idle = 0;
+    },
+    /** The sound was turned on or off: the radio's dial shows it. */
+    radio(on: boolean): void {
+      heard = on;
+      idle = 0;
+    },
+    /** What there is to hear from here. */
+    ears(): Ears {
+      const on = nudged ?? pointed;
+      const hear = (n: RoomName) => Math.max(place(n), on?.kind === "room" && on.name === n ? 0.5 : 0.22 * place0());
+      const place0 = () => (want.a === "house" ? 1 - dwell(want.t) : want.b === "house" ? dwell(want.t) : 0);
+      return {
+        surf: hear("surf"),
+        workshop: hear("workshop"),
+        attic: hear("attic"),
+        cellar: hear("cellar"),
+        gust: reduced ? 0 : gust(time),
+        sea: rise.x,
+        side: clamp((0.5 - now.x.x) / 8 + camSx, -1, 1),
+        into: flight?.white ? clamp(flight.t / flight.length, 0, 1) : 0,
+      };
+    },
+    /** Go in. `done` is called when nothing but light is left to see. */
+    enter(t: Thing, done: () => void): void {
+      if (reduced || !ready || lost || flight) {
+        done();
+        return;
+      }
+      const from = { p: camP.clone(), q: camQ.clone(), fov: camera.fov, sx: camSx, sy: camSy };
+      const face = (p: THREE.Vector3, at: THREE.Vector3) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(p, at, new THREE.Vector3(0, 1, 0)));
+      if (t.kind === "room" && t.name === "surf") {
+        if (!wave) return done();
+        const a = new THREE.Vector3(TUBE.x + 0.02, TUBE.y - 0.04, 6.4);
+        const b = new THREE.Vector3(TUBE.x + 0.05, TUBE.y - 0.2, -1.5);
+        flight = { t: 0, length: 2.3, turnAt: 1.25, from, mid: { p: a, q: face(a, new THREE.Vector3(TUBE.x, TUBE.y, -2)), fov: 34 }, to: { p: b, q: face(b, new THREE.Vector3(TUBE.x - 0.1, TUBE.y - 0.1, -9)), fov: 92 }, white: true, done, told: false };
+        return;
+      }
+      if (t.kind !== "exhibit") return done();
+      // an exhibit: straight up to its glass
+      const box = boxes.find((x) => x.slug === t.name)?.box;
+      const screen = models.get("cellar")?.parts.get(`screen:${t.name}`);
+      const at = box ? box.getCenter(new THREE.Vector3()) : new THREE.Vector3(0, -2, 0);
+      const n = new THREE.Vector3(0, 0, 1);
+      if (screen) {
+        const b = new THREE.Box3().setFromObject(screen);
+        b.getCenter(at);
+        screen.traverse((o) => {
+          const g = (o as THREE.Mesh).geometry?.getAttribute?.("normal");
+          if (g) n.set(g.getX(0), g.getY(0), g.getZ(0)).transformDirection(o.matrixWorld);
+        });
+        if (n.dot(new THREE.Vector3().subVectors(camP, at)) < 0) n.negate();
+      }
+      const mid = at.clone().addScaledVector(n, 2.0);
+      const to = at.clone().addScaledVector(n, screen ? 0.42 : 0.55);
+      flight = { t: 0, length: 1.7, turnAt: 1.0, from, mid: { p: mid, q: face(mid, at), fov: 34 }, to: { p: to, q: face(to, at), fov: 40 }, white: false, done, told: false };
+    },
+    /** Back out again: the browser showed a page it had put away. */
+    home(): void {
+      flight = null;
+      post.film.uWhite.value = post.film.uDark.value = 0;
+      last = 0;
+    },
+    /** Where a point of the house is on the page, in CSS pixels. */
+    project(x: number, y: number, z: number): { x: number; y: number; front: boolean } {
+      out.set(x, y, z).applyMatrix4(camera.matrixWorldInverse);
+      const front = out.z < 0;
+      out.applyMatrix4(camera.projectionMatrix);
+      return { x: ((out.x + 1) / 2) * width, y: ((1 - out.y) / 2) * height, front };
+    },
+    anchor(model: string, name: string): number[] | null {
+      return opts.models[model]?.anchors[name]?.at ?? null;
+    },
+    destroy(): void {
+      if (dead) return;
+      dead = true;
+      cancelAnimationFrame(raf);
+      for (const c of cleanups) c();
+      for (const s of [world, clearThings])
+        s.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh) return;
+          m.geometry.dispose();
+          (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => x.dispose());
+        });
+      for (const m of models.values()) for (const t of [m.maps?.lamp, m.maps?.aux, m.maps?.sky, m.maps?.key]) t?.dispose();
+      wave?.dispose();
+      sky.dispose();
+      post.dispose();
+      loader.dispose();
+      screens.texture.dispose();
+      for (const c of cubes) c.dispose();
+      renderer.dispose();
+      renderer.forceContextLoss();
+    },
+    /** For the tests and the bench: stop the clock and turn it by hand. */
+    dev: {
+      hold(): void {
+        held = true;
+        cancelAnimationFrame(raf);
+      },
+      settle(seconds: number, step = 1 / 30): void {
+        for (let s = 0; s < seconds; s += step) tick(step);
+      },
+      at(t: number): void {
+        time = t;
+      },
+      turn(deg: number): void {
+        yawRaw = deg;
+        yaw.set(deg);
+      },
+      /** The show at the start, put where it is wanted. */
+      set(s: { lit: number; open: number; rise: number }): void {
+        lit.set(s.lit);
+        opened.surf.set(s.open);
+        opened.workshop.set(s.open);
+        rise.set(s.rise);
+        arrive.set(s.open ? 0 : 1);
+        arrive.target = 0;
+      },
+      draw,
+      film: post.film,
+      sky: sky.uniforms,
+      shared,
+      lamps: LAMPS,
+      rooms: roomOf,
+      /** Every small thing that answers: press one by its name. */
+      toys: () => toys.toys,
+      stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, scale: governor.scale, w: renderer.domElement.width, h: renderer.domElement.height, all: allHere }),
+      THREE,
+      camera,
+      models,
+      opened,
+      rise,
+      renderer,
+    },
+  };
+}

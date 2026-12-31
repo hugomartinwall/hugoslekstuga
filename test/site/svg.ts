@@ -1,7 +1,7 @@
 /**
  * A small SVG file of pixel art, read strictly.
  *
- * The favicon (app/icon.svg) is a static file: a browser hands it to an
+ * The old site's favicon (app/(archive)/icon.svg) is a static file: a browser hands it to an
  * XML parser, and a file that parser refuses is no icon at all. So this
  * reader takes a narrow kind of file and throws on everything else. What
  * it takes is always well-formed XML: elements with double-quoted

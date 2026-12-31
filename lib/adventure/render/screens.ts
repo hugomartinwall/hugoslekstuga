@@ -117,9 +117,9 @@ export function drawTitle(s: ScreenCtx, sel: number, hasSave: boolean, accent: s
         ["map", "the map"],
         ["new", "new adventure"],
         ["help", "how to play"],
-        ["exit", "back to the playhouse"],
+        ["exit", "back to the memory hall"],
       ]
-    : [["new", "begin"], ["help", "how to play"], ["exit", "back to the playhouse"]];
+    : [["new", "begin"], ["help", "how to play"], ["exit", "back to the memory hall"]];
   items.forEach(([id, label], i) => {
     button(s, id, label, cx, h * 0.66 + i * 46, Math.min(320, w - 60), sel === i, accent);
   });
@@ -211,7 +211,7 @@ export function drawPause(s: ScreenCtx, sel: number, accent: string): void {
     ["settings", "settings"],
     ["help", "how to play"],
     ["restart", "restart this adventure"],
-    ["quit", "back to the playhouse"],
+    ["quit", "back to the memory hall"],
   ];
   items.forEach(([id, label], i) => {
     button(s, id, label, cx, s.h * 0.42 + i * 46, Math.min(320, s.w - 60), sel === i, accent);

@@ -125,7 +125,7 @@ function nextGoalLine(fromLevel: number): string | undefined {
 }
 
 export interface OverrunOptions {
-  /** "BACK TO PLAYHOUSE" in the pause menu — the host navigates away. */
+  /** "BACK TO THE MEMORY HALL" in the pause menu — the host navigates away. */
   onExit: () => void;
   fonts?: GameFonts;
 }
@@ -381,7 +381,8 @@ export function createOverrun(canvas: HTMLCanvasElement, opts: OverrunOptions): 
     } else if (action === "progress") openMap("paused");
     else if (action === "help") appState = "help";
     else if (action === "exit") {
-      // BACK TO PLAYHOUSE — the host navigates away; unmount runs destroy().
+      // BACK TO THE MEMORY HALL — the host navigates away, and has destroy()
+      // run as the page goes.
       opts.onExit();
     } else resumeGame(); // "resume" or a tap outside the panel
   };
@@ -1254,6 +1255,24 @@ export function createOverrun(canvas: HTMLCanvasElement, opts: OverrunOptions): 
   };
 
   let overPending = false;
+  /**
+   * Bank a win decided inside the 900 ms final-blow window, for whoever
+   * leaves before the overlay does it (applyWin lives in that deferred
+   * timer). The pause menu's way out is reachable inside the window, and so
+   * is the browser's Back; without this the just-earned win is silently lost.
+   * The status check is load-bearing, not defensive: RESTART RUN or DAILY
+   * inside the window swaps in a fresh "playing" board without resetting
+   * overPending, and flushing THAT board would score it as a defeat and dock
+   * a life.
+   */
+  const bankWin = (): void => {
+    if (!overPending || game.state.status !== "won") return;
+    overPending = false;
+    onGameOver();
+  };
+  // Back leads to another document (the memory hall), so nothing unmounts
+  // and destroy() is not called: the page just goes.
+  listen(window, "pagehide", bankWin);
   const loop = createLoop({
     simTick() {
       // The start card runs the board as an AI-only demo so the title sits over
@@ -1274,6 +1293,8 @@ export function createOverrun(canvas: HTMLCanvasElement, opts: OverrunOptions): 
           finalBlow();
           const gen = boardGen;
           after(900, () => {
+            // Banked already, by a page that went and was given back.
+            if (!overPending) return;
             overPending = false;
             // The pause menu stays reachable during this window, and RESTART
             // RUN or DAILY can swap the board under the timer — firing
@@ -1507,18 +1528,7 @@ export function createOverrun(canvas: HTMLCanvasElement, opts: OverrunOptions): 
   return {
     destroy() {
       loop.stop(); // cancelAnimationFrame — no further simTick/render
-      // A win decided inside the 900 ms final-blow window hasn't been banked
-      // yet (applyWin lives in the deferred overlay timer, which the disposers
-      // below are about to clear) — and the pause menu's BACK TO PLAYHOUSE is
-      // reachable inside that window. Flush it now or the just-earned win is
-      // silently lost. The status check is load-bearing, not defensive:
-      // RESTART RUN or DAILY inside the window swaps in a fresh "playing"
-      // board without resetting overPending, and flushing THAT board would
-      // score it as a defeat and dock a life.
-      if (overPending && game.state.status === "won") {
-        overPending = false;
-        onGameOver();
-      }
+      bankWin(); // before the disposers below clear the timer that would have
       renderer.destroy(); // disconnect the ResizeObserver
       for (const dispose of disposers) dispose();
       // ^ removes every listener (window unlock ×2, visibilitychange, the

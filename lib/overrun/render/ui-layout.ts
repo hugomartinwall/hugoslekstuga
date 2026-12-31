@@ -158,7 +158,7 @@ export interface UiLayout {
     /** Reference card for anyone who skipped, or forgot, the onboarding. */
     help: Rect;
     settings: Rect;
-    /** BACK TO PLAYHOUSE — the site seam's way out of the embedded game. */
+    /** BACK TO THE MEMORY HALL — the site seam's way out of the embedded game. */
     exit: Rect;
     columns: number;
   };
@@ -264,7 +264,7 @@ export type SettingsAction = "music" | "sfx" | "motion";
  * RESUME first because the pause menu is the screen you hit mid-run to get back
  * to playing. SETTINGS last because it is the only row that is not a
  * destination — except EXIT below it, the site seam: a game embedded in a page
- * needs a way out that isn't the browser back button (BACK TO PLAYHOUSE).
+ * needs a way out that isn't the browser back button (BACK TO THE MEMORY HALL).
  */
 export const PAUSE_ACTIONS: readonly PauseAction[] = [
   "resume",

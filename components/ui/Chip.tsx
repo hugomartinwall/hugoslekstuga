@@ -13,7 +13,7 @@ import { useId, type ComponentPropsWithoutRef, type ReactNode } from "react";
  *              chips, so arrow keys, focus and screen readers all work
  *              without any wiring: the group is one tab stop.
  *
- * Both wear `chip-chunk` (see "The kit" in app/globals.css) and take
+ * Both wear `chip-chunk` (see "The kit" in app/(archive)/globals.css) and take
  * their colour from --accent.
  */
 export function Chip({

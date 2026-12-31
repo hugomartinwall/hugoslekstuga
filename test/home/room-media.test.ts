@@ -16,19 +16,22 @@ import {
  * the two answers would get the swarm under the list, or an empty room.
  *
  * The numbers live in lib/home-layout.ts. A stylesheet cannot import
- * them, so app/globals.css carries a copy of the query, and nothing else
+ * them, so app/(archive)/globals.css carries a copy of the query, and nothing else
  * stops the copy drifting from the constant. This does, in the manner of
  * the mascot's copies (test/site/mascot-copies.test.ts).
  */
 
-const css = readFileSync(join(__dirname, "..", "..", "app", "globals.css"), "utf8");
+const css = readFileSync(
+  join(__dirname, "..", "..", "app", "(archive)", "globals.css"),
+  "utf8",
+);
 
 /** The media query a `@custom-variant <name> (@media <query>);` line holds. */
 function variant(name: string): string {
   const m = css.match(
     new RegExp(`^@custom-variant ${name} \\(@media (.+)\\);$`, "m"),
   );
-  if (!m) throw new Error(`no @custom-variant ${name} in app/globals.css`);
+  if (!m) throw new Error(`no @custom-variant ${name} in app/(archive)/globals.css`);
   return m[1];
 }
 
