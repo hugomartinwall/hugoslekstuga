@@ -31,7 +31,7 @@ import { dress } from "./light";
 import { handOver } from "./pictures";
 import { SEABED_GLSL, SEABED_UNIFORMS, seabedWork } from "./seabed";
 import { SHADOW, SHADOW_GLSL } from "./shade";
-import { MEAN } from "./surfaces";
+import { MEAN, RELIEF_GLSL } from "./surfaces";
 
 export { surveyOf, surveyWork, type Survey } from "../land/survey";
 
@@ -430,12 +430,13 @@ export const SURF = {
 export const SURF_GLSL = /* glsl */ `
 #ifndef DY_SURF
 #define DY_SURF
+${RELIEF_GLSL}
 uniform highp sampler2DArray uSurf; uniform highp sampler2DArray uRelief; uniform vec2 uSurfOn; uniform vec4 uSurfMean[${USED.length}];
 ${USED.map((k, i) => `#define S_${k.toUpperCase()} ${i}\n#define L_${k.toUpperCase()} ${layerOf(k).toFixed(1)}`).join("\n")}
 // What a surface adds to a colour (1: nothing), its slope along u and v, how rough it is and how high it stands.
 struct Lay { vec3 k; vec2 n; float r; float h; };
 Lay dyLayAt(float layer, vec4 mean, vec2 p, vec2 dx, vec2 dy) {
-  Lay o; vec4 q = textureGrad(uRelief, vec3(p, layer), dx, dy);
+  Lay o; vec4 q = dyRelief(textureGrad(uRelief, vec3(p, layer), dx, dy));
   // Mostly how light or dark it is and only half of its hue: what is green or gold here was decided from further away.
   vec3 k = textureGrad(uSurf, vec3(p, layer), dx, dy).rgb / mean.rgb;
   o.k = min(mix(vec3(dot(k, vec3(0.3, 0.55, 0.15))), k, 0.55), 2.2); o.n = q.rg - 0.5; o.r = q.b; o.h = q.a;

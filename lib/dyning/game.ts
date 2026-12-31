@@ -17,6 +17,7 @@ import { districts, loadAssets, loadRest, type Assets } from "./load";
 import { createPace, guessTier, pixelsFor } from "./pace";
 import { createRig } from "./render/camera";
 import { createPhotographer, frameFor, PRINT } from "./render/photo";
+import { probe } from "./render/pictures";
 import { createStage, type Stage } from "./render/stage";
 import { surfacesFile } from "./render/surfaces";
 import { browserStorage, createStore } from "./save";
@@ -131,7 +132,9 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
     const test = document.createElement("canvas").getContext("webgl2");
     if (!test) throw new Error("dyning: this browser has no WebGL 2");
     const pace = createPace(guessTier(gpuName(test), coarse, navigator.hardwareConcurrency || 4));
+    await probe(test);
     test.getExtension("WEBGL_lose_context")?.loseContext();
+    if (left()) throw new Error("dyning: gone");
     if (view.quality !== "auto") pace.fix(view.quality);
     /** A phone in the hand: it has no use for large pictures, and its browser closes a page that takes too much, however well it draws. */
     const phone = coarse && Math.min(screen.width, screen.height) < 500;

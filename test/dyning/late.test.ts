@@ -115,7 +115,7 @@ describe("what comes after the first load", () => {
   });
 
   it("dresses the street once it stands there, before anything lies on it, and asks for the clothes again when the line breaks", async () => {
-    const photographs = "/dyning/surfaces-512.v2.bin";
+    const photographs = "/dyning/surfaces-512.v3.bin";
     for (const breaks of [false, true]) {
       let up = !breaks;
       gone = new AbortController();

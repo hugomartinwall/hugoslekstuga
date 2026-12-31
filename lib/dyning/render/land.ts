@@ -34,7 +34,7 @@ import { handOver } from "./pictures";
 import { WIND } from "./planting";
 import { SEABED_UNIFORMS, ramp } from "./seabed";
 import { SHADOW, SHADOW_GLSL, castOf } from "./shade";
-import { MEAN, type Surfaces } from "./surfaces";
+import { MEAN, RELIEF_GLSL, type Surfaces } from "./surfaces";
 import { SHADE, SHADE_GLSL } from "./terrain";
 
 export type LandView = {
@@ -208,6 +208,7 @@ out vec4 outColor;
 ${AIR_GLSL}
 ${SHADE_GLSL}
 ${SHADOW_GLSL}
+${RELIEF_GLSL}
 float dyGrid() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
 /** Half of it is there: one of two versions. And what comes between him and his camera steps aside. */
 void dyThin(float away) {
@@ -242,7 +243,7 @@ void main() {
 #endif
   if (have > 0.0) {
     col = mix(col, texture(uColour, vec3(vSt, vWhat)).rgb, have);
-    rel = mix(rel, texture(uRelief, vec3(vSt, vWhat)), have);
+    rel = mix(rel, dyRelief(texture(uRelief, vec3(vSt, vWhat))), have);
   }
   // A wall seen from its side: along it, and up. Not by the way it faces, which turns from pixel to pixel on round things.
   vec2 w = abs(F.y) > 0.62 ? P.xz : abs(F.x) > abs(F.z) ? P.zy : P.xy;

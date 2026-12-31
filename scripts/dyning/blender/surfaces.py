@@ -3,7 +3,7 @@ Surferdude: what the island's buildings are made of, close up.
 
     python scripts/dyning/blender/surfaces.py layers [NAME ...]    the 25 surfaces of kit.LAYERS
     python scripts/dyning/blender/cutouts.py                       the picture everything cut out comes from
-    python scripts/dyning/blender/surfaces.py pack                 the game's files of both: public/dyning/surfaces-1024.v2.bin and -512, and cut-2048.v1.avif and -1024
+    python scripts/dyning/blender/surfaces.py pack                 the game's files of both: public/dyning/surfaces-1024.v3.bin and -512, and cut-2048.v1.avif and -1024
 
 Each surface is a square that repeats without a seam: its colour as it is in
 flat light (no sun and no shadow in it), and its relief (which way it leans,
@@ -631,10 +631,19 @@ def squeeze(im, most, **k):
     return best
 
 
+def lifted(r):
+    """
+    The depth in the upper half of alpha. Safari lays a picture out of a file on a canvas, which holds colours times their
+    alpha: where that is little, the slopes and the roughness beside it are gone, and the joint between two stones glitters.
+    From half of it on nothing is lost. The shaders take it down again (RELIEF_GLSL in render/surfaces.ts).
+    """
+    r = r.copy(); r[..., 3] = 128 + (r[..., 3] >> 1); return r
+
+
 def pack():
     """
     One file a size: "DYS1", the length of what follows, a head in JSON, and pictures. A picture's first row is v = 0, so
-    a graphics card reads it the way the models mean it. Relief: slope x, slope y, roughness, and depth as its alpha.
+    a graphics card reads it the way the models mean it. Relief: slope x, slope y, roughness, and depth as its alpha (`lifted`).
     What is cut out (leaves, signs, nets) is a picture by itself: the game fetches that one before anybody is let in.
     """
     import json
@@ -645,7 +654,7 @@ def pack():
     kept = os.path.join(OUT, "packed"); os.makedirs(kept, exist_ok=True)
 
     def one(args):
-        name, n, a, b = args; old = os.path.join(kept, f"{name}-{n}.npz"); src = [os.path.join(OUT, "full", f"{name}_{q}.png") for q in "cr"]
+        name, n, a, b = args; old = os.path.join(kept, f"{name}-{n}.v3.npz"); src = [os.path.join(OUT, "full", f"{name}_{q}.png") for q in "cr"]
         # straws, bricks and setts lean every way at once: their relief needs more than plaster's
         b = b * 1.42 if name in ("cobble", "brick", "grass", "forest", "thatch", "plaster_worn", "stone_wall") else b
         z = np.load(old) if os.path.exists(old) and os.path.getmtime(old) > max(map(os.path.getmtime, src)) else None
@@ -658,7 +667,7 @@ def pack():
             c = np.round(srgb(box(unsrgb(c / 255.0))) * 255).astype(np.uint8); f = box(r.astype(F)); x, y = f[..., 0] / 127.5 - 1, f[..., 1] / 127.5 - 1
             # what leans every way at once below a pixel is rough
             r2 = (r[..., 0] / 127.5 - 1) ** 2 + (r[..., 1] / 127.5 - 1) ** 2; lost = np.maximum(box(r2.astype(F)) - x * x - y * y, 0); f[..., 2] = 255 * np.sqrt(np.clip((f[..., 2] / 255) ** 2 + 0.5 * lost, 0, 1)); r = np.clip(np.round(f), 0, 255).astype(np.uint8)
-        C, qc = squeeze(Image.fromarray(c.copy()), a); L, qr = squeeze(Image.fromarray(r.copy(), "RGBA"), b, subsampling="4:4:4"); mean = [round(float(v), 4) for v in mean]
+        C, qc = squeeze(Image.fromarray(c.copy()), a); L, qr = squeeze(Image.fromarray(lifted(r), "RGBA"), b, subsampling="4:4:4"); mean = [round(float(v), 4) for v in mean]
         with open(old + ".new", "wb") as f: np.savez(f, C=np.frombuffer(C, np.uint8), L=np.frombuffer(L, np.uint8), mean=mean, rough=round(rough, 3), q=[qc, qr], most=b)
         os.replace(old + ".new", old); return name, C, L, mean, round(rough, 3), qc, qr
 
@@ -672,7 +681,7 @@ def pack():
         im = Image.open(os.path.join(OUT, "cut.png")).convert("RGBA").transpose(Image.FLIP_TOP_BOTTOM)
         high = cut * im.size[1] // im.size[0]
         if im.size[0] != cut: im = im.resize((cut, high), Image.BOX)
-        A, q = squeeze(im, most, subsampling="4:4:4"); j = json.dumps(head, separators=(",", ":")).encode(); path = os.path.join(out, f"surfaces-{n}.v2.bin"); alone = os.path.join(out, f"cut-{cut}.v1.avif")
+        A, q = squeeze(im, most, subsampling="4:4:4"); j = json.dumps(head, separators=(",", ":")).encode(); path = os.path.join(out, f"surfaces-{n}.v3.bin"); alone = os.path.join(out, f"cut-{cut}.v1.avif")
         with open(alone + ".new", "wb") as f: f.write(A)
         os.replace(alone + ".new", alone)
         with open(path + ".new", "wb") as f: f.write(b"DYS1" + len(j).to_bytes(4, "little") + j + b"".join(blobs))

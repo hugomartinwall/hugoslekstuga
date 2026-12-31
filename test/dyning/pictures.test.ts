@@ -3,7 +3,8 @@ import { join } from "node:path";
 import type { Texture } from "three";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { halved, patient, sizeOf, unpack } from "@/lib/dyning/render/pictures";
+import { atOnce } from "@/lib/dyning/land/noise";
+import { fillHoles, halved, holed, patient, sizeOf, unpack } from "@/lib/dyning/render/pictures";
 
 /**
  * The pictures in the models' files stay packed until somebody wants to see
@@ -57,6 +58,46 @@ describe("the pictures in the models", () => {
   it("and what is something else has no size", () => {
     expect(sizeOf(new Uint8Array(4))).toEqual([0, 0]);
     expect(sizeOf(new Uint8Array(64))).toEqual([0, 0]);
+  });
+});
+
+describe("the holes in a picture", () => {
+  const glb = (name: string): string => join(process.cwd(), "public", "dyning", `${name}.v1.glb`);
+  it.skipIf(!existsSync(glb("man")) || !existsSync(glb("near")))("are known of before it is unpacked: hair and leaves have some, skin has none", () => {
+    const man = new Map(picturesIn(glb("man")).map((p) => [p.name, holed(p.bytes)]));
+    expect(man.get("strands")).toBe(true);
+    expect([...man].filter(([, holes]) => holes)).toHaveLength(1);
+    expect(picturesIn(glb("near")).map((p) => holed(p.bytes))).toEqual([true, false]);
+    expect(holed(new Uint8Array(64))).toBe(false);
+  });
+
+  it("get the colour of what is nearest, and stay holes", () => {
+    const [wide, high] = [40, 40];
+    const px = new Uint8ClampedArray(wide * high * 4);
+    const put = (x: number, y: number, rgba: number[]): void => px.set(rgba, (y * wide + x) * 4);
+    // A green leaf on the left, a red flower low down on the right, and something at the leaf's edge that is hardly there.
+    for (let y = 0; y < high; y++) for (let x = 0; x < 6; x++) put(x, y, [20, 160, 30, 255]);
+    for (let y = 30; y < 34; y++) for (let x = 30; x < 34; x++) put(x, y, [200, 20, 40, 255]);
+    for (let y = 0; y < high; y++) put(6, y, [0, 0, 0, 9]);
+    const before = px.slice();
+    atOnce(fillHoles(px, wide, high));
+    const at = (x: number, y: number): number[] => [...px.subarray((y * wide + x) * 4, (y * wide + x) * 4 + 4)];
+    expect(at(6, 20)).toEqual([20, 160, 30, 9]);
+    expect(at(12, 3)).toEqual([20, 160, 30, 0]);
+    // On all four sides of the flower, which is how one sees that it goes there and back.
+    for (const [x, y] of [[26, 32], [38, 32], [32, 26], [32, 39], [39, 39], [27, 27]]) expect(at(x, y), `${x} ${y}`).toEqual([200, 20, 40, 0]);
+    // What was there is as it was, and there is not one hole more or less.
+    for (let i = 0; i < px.length; i += 4) {
+      expect(px[i + 3]).toBe(before[i + 3]);
+      if (before[i + 3] === 255) expect([...px.subarray(i, i + 3)]).toEqual([...before.subarray(i, i + 3)]);
+      else expect(px[i] + px[i + 1]).toBeGreaterThan(100);
+    }
+  });
+
+  it("stay as they are when there is nothing else", () => {
+    const px = new Uint8ClampedArray(16 * 4);
+    atOnce(fillHoles(px, 4, 4));
+    expect([...px]).toEqual(Array(64).fill(0));
   });
 });
 

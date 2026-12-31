@@ -17,11 +17,12 @@
 import * as THREE from "three";
 import { SURFACES } from "../land/mesh";
 import type { QualityTier } from "../types";
+import { decode } from "./pictures";
 
 export type Surfaces = {
   /** By number: colour as sRGB. A place on it is metres / repeats[number]; v 0 is the first row. */
   colour: THREE.DataArrayTexture;
-  /** The same way round: slope along u and along v (0.5 is flat), roughness, and in a how open it lies (0.5 is flat, less is deeper). */
+  /** The same way round: slope along u and along v (0.5 is flat), roughness, and in a how open it lies (0.5 is flat, less is deeper): read it with RELIEF_GLSL. */
   relief: THREE.DataArrayTexture;
   /** Pixels a side of `colour`. */
   size: number;
@@ -58,6 +59,17 @@ export const MEAN: readonly (readonly [r: number, g: number, b: number, rough: n
   [0.344, 0.144, 0.092, 0.9],
   [0.414, 0.19, 0.051, 0.35],
 ];
+
+/**
+ * How open it lies travels in the upper half of alpha. Safari lays every picture on a canvas first, which holds colours times
+ * their alpha: under little of it slopes and roughness would be lost, and the joints between two stones would glitter.
+ */
+export const RELIEF_GLSL = /* glsl */ `
+#ifndef DY_RELIEF
+#define DY_RELIEF
+vec4 dyRelief(vec4 q) { return vec4(q.rgb, q.a * 2.0 - 1.0); }
+#endif
+`;
 
 export const SURFACES_MAGIC = "DYS1";
 type At = [from: number, bytes: number];
@@ -138,22 +150,29 @@ export function cutPicture(b: ImageBitmap, quality: QualityTier, renderer: THREE
   return cut;
 }
 
+/** By hand, for a browser that unpacks a picture in its own size only: there is room for the size that was asked for, and for no other. */
+function smaller(b: ImageBitmap, side: number): Promise<ImageBitmap> {
+  const c = document.createElement("canvas");
+  c.width = c.height = side;
+  c.getContext("2d")?.drawImage(b, 0, 0, side, side);
+  b.close();
+  return createImageBitmap(c);
+}
+
 /** A file of them, opened. By itself, so that whoever keeps the pictures does not keep the file with them. */
 function album(file: ArrayBuffer): { head: SurfacesHead; open(at: At, side?: number): Promise<ImageBitmap> } {
   const { head, from } = readSurfaces(file);
   return {
     head,
-    open: (at, side) =>
-      createImageBitmap(new Blob([new Uint8Array(file, from + at[0], at[1])], { type: "image/avif" }), {
-        premultiplyAlpha: "none",
-        colorSpaceConversion: "none",
-        ...(side ? { resizeWidth: side, resizeHeight: side, resizeQuality: "medium" as const } : null),
-      }),
+    async open(at, side) {
+      const b = await decode(new Blob([new Uint8Array(file, from + at[0], at[1])], { type: "image/avif" }), side ? [side, side] : null);
+      return side && b.width !== side ? smaller(b, side) : b;
+    },
   };
 }
 
 /** Where they lie, for whoever looks this closely. They come with the second load (load.ts). */
-export const surfacesFile = (quality: QualityTier): string => `/dyning/surfaces-${TIERS[quality].file}.v2.bin`;
+export const surfacesFile = (quality: QualityTier): string => `/dyning/surfaces-${TIERS[quality].file}.v3.bin`;
 
 /**
  * Puts them on the graphics card. Give it the renderer: then each picture goes there straight from the decoder, one a
