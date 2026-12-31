@@ -113,8 +113,9 @@ function visit({ local = new Memory(), day = 0.4, who = () => true, isle = solid
     }
     return all.slice(from);
   }
+  const spotOf = (id: string): Spot => [...isle.land.spots, ...land.spots].find((s) => s.id === id)!;
   const go = (id: string, dx = 0, dz = 1.4): void => {
-    const p = at(id);
+    const { p } = spotOf(id);
     him.p[0] = p[0] + dx;
     him.p[1] = p[1];
     him.p[2] = p[2] + dz;
@@ -122,8 +123,7 @@ function visit({ local = new Memory(), day = 0.4, who = () => true, isle = solid
   /** As the island does it: his name, what he says. */
   function talk(id: string): string | null {
     go(id);
-    const s = land.spots.find((q) => q.id === id)!;
-    const text = errands.talk(id, personOf(s.note) ?? "");
+    const text = errands.talk(id, personOf(spotOf(id).note) ?? "");
     wait(0.1);
     return text;
   }
@@ -172,11 +172,14 @@ const texts = (): string[] => {
   out.push(CAP.thanks, CAP.leave, CAP.note, CAP.found[1], CAP.later[1], CAP.forgot[1]);
   out.push(CAT.lift, CAT.lifted, CAT.huff, CAT.fell, CAT.wet, CAT.left, CAT.waits, CAT.give, CAT.leave, CAT.note, CAT.found[1], ...CAT.thanks.map((r) => r[1]), CAT.later[1], CAT.forgot[1]);
   out.push(DENNIS.more, DENNIS.done);
+  for (const g of GIVERS) out.push(g.no.key, g.no.said);
   for (const p of DENNIS.proofs) out.push(p.want, p.line, p.got);
   out.push(ORANGES.call, ...ORANGES.done.map((r) => r[1]));
   return out.filter((s) => s !== "");
 };
 const ABOUT_NOON = (): string => NOON.line;
+/** Whoever sends him somewhere, and can be told that he will not. */
+const GIVERS = [...CARRIES, CAP, CAT, DENNIS, NOON] as const;
 
 describe("what they say", () => {
   it("is short, dry and in plain signs", () => {
@@ -436,6 +439,220 @@ describe("something for the bag", () => {
     v.wait(ERRANDS.rested, [], true);
     v.sleep();
     expect(v.errands.book.day).toBe(day + 1);
+  });
+});
+
+/** The same island with a tower on it, and with Klockar-Anders where he is to be talked to. */
+const tower = createSolid(
+  joinLand([
+    {
+      name: "tower", points: [-1, -3, -1, 1, -3, -1, 1, -3, 1], faces: [0, 2, 1], fabric: [0], lines: [], routes: [], walks: [], lamps: [], named: [],
+      spots: [...land.spots.map((s) => ({ ...s })), { id: "torn-prat", k: "talk" as const, p: [-30, 0, 66] as V3, yaw: 0, note: "Klockar-Anders" }],
+    },
+  ]),
+  () => 0, () => "sand",
+);
+
+describe("no, after all", () => {
+  const hour = (id: string): number => (id === "noon" ? NOON.asks + 0.004 : 0.4);
+  /** What stands on the key at the one who gave it, when it is one of theirs. */
+  const key = (v: Visit, from: string): { key: string | null; name: string } | null => {
+    const o = v.errands.offers(v.him.p).find((q) => q.id === from);
+    return o ? { key: o.key, name: o.name } : null;
+  };
+  /** As the island does it: he presses the key that is there, theirs or its own. */
+  const press = (v: Visit, from: string): void => {
+    const o = v.errands.offers(v.him.p).find((q) => q.id === from);
+    if (o) o.use();
+    else v.errands.talk(from, personOf(tower.land.spots.find((q) => q.id === from)!.note) ?? "");
+  };
+
+  it.each(GIVERS.map((g) => [g.id, g] as const))("%s: told once more where it goes he can say no. A dry word, nothing lost, and later he has only to ask", (_, g) => {
+    const v = visit({ isle: tower, local: known(3), day: hour(g.id) });
+    const first = v.talk(g.from);
+    expect(g.ask).toContain(first);
+    v.wait(14);
+    // To have been given it is no question yet: whoever has something for him has got rid of it.
+    expect(key(v, g.from)).toBeNull();
+    expect(v.errands.line).not.toBeNull();
+    const { times, last, finds } = structuredClone(v.errands.book);
+    const where = v.talk(g.from)!;
+    expect(where).toBeTruthy();
+    // As long as that stands on the screen the key is for talking.
+    expect(key(v, g.from)).toBeNull();
+    v.wait(8);
+    expect(key(v, g.from)).toEqual({ key: "do", name: g.no.key });
+    v.wait(1);
+    const from = v.all.length;
+    press(v, g.from);
+    v.wait(0.5);
+    expect(v.said(from)).toEqual([g.no.said]);
+    expect(v.all.slice(from).find((e) => e.k === "say")).toMatchObject({ who: g.voice });
+    expect(v.money(from)).toBe(0);
+    expect(v.errands.line).toBeNull();
+    expect(v.errands.bag).toBeNull();
+    expect(v.errands.book).toMatchObject({ now: null, posing: false, noon: false, times, last, finds });
+    // Whoever speaks to him now talks about something else, and nobody calls after him or writes that day.
+    expect(key(v, g.from)).toBeNull();
+    expect(v.talk(g.from)).toBeNull();
+    v.wait(ERRANDS.later, [], true);
+    expect(v.said(from)).not.toContain("call" in g ? g.call : "");
+    expect(v.wrote.map((w) => w.text)).not.toContain(g.wish);
+    // And there it is again.
+    expect(v.talk(g.from)).toBe(first);
+    v.wait(0.5);
+    expect(v.errands.line).not.toBeNull();
+  });
+
+  it.each([0.1, 0.25, 0.5, 1])("whoever only hammers the key, every %f s, has it still", (every) => {
+    for (const g of GIVERS) {
+      const v = visit({ isle: tower, local: known(3), day: hour(g.id) });
+      v.go(g.from);
+      for (let s = 0; s < 20; s += every) {
+        press(v, g.from);
+        v.wait(every);
+      }
+      expect(v.errands.line, g.id).not.toBeNull();
+      expect(v.said(), g.id).not.toContain(g.no.said);
+    }
+  });
+
+  it("the words on the key have to have stood there for a moment before it does what they say", () => {
+    const v = visit();
+    v.talk("prata-barbro");
+    v.wait(12);
+    v.talk("prata-barbro");
+    for (let i = 0; i < 1000 && !key(v, "prata-barbro"); i++) v.wait(1 / 60);
+    expect(key(v, "prata-barbro")!.name).toBe(carry("wax").no.key);
+    const from = v.all.length;
+    v.wait(0.2);
+    press(v, "prata-barbro");
+    v.wait(0.2);
+    expect(v.said(from)).toEqual([carry("wax").where]);
+    expect(v.errands.bag?.thing).toBe("wax");
+    // He looks at it, and presses again.
+    for (let i = 0; i < 1000 && !key(v, "prata-barbro"); i++) v.wait(1 / 60);
+    v.wait(0.6);
+    press(v, "prata-barbro");
+    v.wait(0.2);
+    expect(v.errands.bag).toBeNull();
+  });
+
+  it("is said to the one who gave it, while she is there; whoever has been somewhere else since is told first", () => {
+    let up = true;
+    const v = visit({ who: (s) => s !== "prata-barbro" || up });
+    v.talk("prata-barbro");
+    v.wait(12);
+    v.talk("prata-barbro");
+    v.wait(8);
+    expect(key(v, "prata-barbro")).not.toBeNull();
+    up = false;
+    expect(v.offers()).toEqual([]);
+    up = true;
+    expect(key(v, "prata-barbro")).not.toBeNull();
+    v.go("prata-gun");
+    expect(v.offers()).toEqual(["give:wax"]);
+    v.wait(0.5);
+    v.go("prata-barbro");
+    v.wait(8);
+    expect(key(v, "prata-barbro")).toBeNull();
+    expect(v.talk("prata-barbro")).toBe(carry("wax").where);
+    v.wait(8);
+    expect(key(v, "prata-barbro")).not.toBeNull();
+  });
+
+  it("whoever is told where it goes before they have got to it hears it once", () => {
+    const v = visit();
+    v.talk("prata-barbro");
+    v.wait(1);
+    expect(v.talk("prata-barbro")).toBe(carry("wax").where);
+    v.wait(15);
+    expect(v.said()).not.toContain(carry("wax").where);
+  });
+
+  const no = (v: Visit, from: string): void => {
+    v.talk(from);
+    v.wait(9);
+    press(v, from);
+    v.wait(0.5);
+  };
+  it("then somebody else may give him something at once, and the page that is loaded again knows of nothing", () => {
+    const v = visit({ local: known(1) });
+    v.talk("prata-barbro");
+    v.wait(12);
+    expect(v.talk("prata-glass")).toBeNull();
+    no(v, "prata-barbro");
+    v.errands.keep();
+    const w = visit({ local: v.local });
+    expect(w.errands.line).toBeNull();
+    expect(v.talk("prata-glass")).toBe(carry("cones").ask[0]);
+    // In the morning nobody misses what was never in his bag.
+    w.wait(ERRANDS.rested + 10, [], true);
+    w.sleep();
+    w.wait(ERRANDS.later + 5, [], true);
+    expect(w.wrote.map((q) => q.text)).not.toContain(carry("wax").forgot[1]);
+  });
+
+  it("what he has found is his to keep: the mug is still in the bag when he is asked again, and the cap he has is handed over", () => {
+    const v = visit({ local: known(2) });
+    const aboard = (i: number): void => void (v.him.p = [CAP.finds[i].p[0], CAP.finds[i].p[1] - 1, CAP.finds[i].p[2] + 0.6]);
+    v.talk("prata-kapten");
+    aboard(1);
+    v.use("find:mug");
+    v.wait(1);
+    no(v, "prata-kapten");
+    expect(v.errands.line).toBeNull();
+    expect(v.errands.kept).toEqual(["mug"]);
+    // The wreck is as it was, whether anybody has asked for it or not.
+    expect(v.errands.finds.map((f) => f.id)).toEqual(["cap", "log", "duck"]);
+    v.wait(ERRANDS.later, [], true);
+    expect(v.talk("prata-kapten")).toBe(CAP.ask[0]);
+    expect(v.errands.bag).toEqual({ thing: "cap", left: 1 });
+    aboard(0);
+    v.use("find:cap");
+    v.wait(1);
+    v.go("prata-kapten");
+    v.wait(9);
+    expect(v.talk("prata-kapten")).toBeNull();
+    v.wait(9);
+    expect(v.offers()).toEqual(["give:cap"]);
+    v.use("give:cap");
+    expect(v.money()).toBe(CAP.pay + CAP.each);
+  });
+
+  it("Skorpan stays where she is, on her roof or where he left her", () => {
+    const v = visit();
+    v.talk("prata-tvatt");
+    const roof = [...v.errands.cat!.p];
+    no(v, "prata-tvatt");
+    expect(v.errands.cat!.p).toEqual(roof);
+    v.him.p = [roof[0] + 1, roof[1], roof[2]];
+    v.use("cat");
+    v.wait(4);
+    v.him.p = [40, 0, 10];
+    v.wait(1);
+    // In the bag she is not given back to anybody who is not Maja, and to her she is handed over.
+    v.go("prata-tvatt");
+    v.talk("prata-tvatt");
+    v.wait(9);
+    expect(v.offers()).toEqual(["give:cat"]);
+    v.him.p = [40, 0, 10];
+    v.wait(1);
+    v.wait(0.5, [{ k: "tumble", hard: 12 }]);
+    expect(v.talk("prata-tvatt")).toBe(CAT.waits);
+    v.wait(9);
+    press(v, "prata-tvatt");
+    v.wait(0.5);
+    expect(v.errands.line).toBeNull();
+    expect(v.errands.cat!.p).toEqual([40, 0, 10]);
+  });
+
+  it("the words fit on a thumb's key, and say that he will not", () => {
+    for (const g of GIVERS) {
+      expect(g.no.key.length, g.no.key).toBeLessThanOrEqual(20);
+      expect(g.no.key).toMatch(/ back$|^Tell (him|her) not today$/);
+    }
+    expect(new Set(GIVERS.map((g) => g.no.said)).size).toBe(GIVERS.length);
   });
 });
 

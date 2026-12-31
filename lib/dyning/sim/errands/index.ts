@@ -10,9 +10,11 @@
  *   errands.fruit     fourteen oranges, and the crate they were in
  *
  * He talks to somebody who wants something, and he has it. There is no list
- * and no yes or no: one thing at a time is in the bag, and the small map
- * shows where it goes. Whoever is not asked today asks another day. If he
- * forgets, somebody says so the next morning.
+ * and nobody asks him yes or no: one thing at a time is in the bag, and the
+ * small map shows where it goes. Whoever is not asked today asks another
+ * day. If he forgets, somebody says so the next morning. If he would rather
+ * not, he goes back to the one who gave it: they say once more where it goes,
+ * and after that they take it back.
  *
  * It is a guest of the game (game-state.ts, Guest): asked what the action
  * key does, and stepped last of all with everything that has happened. The
@@ -116,6 +118,9 @@ const HARD = {
   forgets: 240,
   /** How far off he may be and still be told the rest, m. */
   hears: 16,
+  /** He gives nothing back in the same breath: so long after the last press, s, the key begins to say so, and only when it has said so for so long does it do it. */
+  breath: 1.2,
+  sure: 0.45,
 } as const;
 
 const reads = (text: string): number => Math.max(2.4, Math.min(7, 1.2 + text.length * 0.052));
@@ -153,6 +158,10 @@ export function createErrands(w: ErrandWorld): Errands {
   let ashore = false;
   let afloat = 0;
   let line: ErrandLine | null = null;
+  let clock = 0;
+  /** Whom he has told that he will not: until then, by the clock, they talk about something else. */
+  const rests = new Map<ErrandId, number>();
+  const lets = (id: ErrandId): boolean => (rests.get(id) ?? 0) <= clock;
 
   const fruit: { p: V3; yaw: number; spilt: boolean; list: readonly Orange[] } = { p: [0, 0, 0], yaw: 0, spilt: false, list: [] };
   /** Things whose floor has to be found, once: the wreck's, and her roofs. */
@@ -168,12 +177,14 @@ export function createErrands(w: ErrandWorld): Errands {
   const near2 = (a: V3 | null, b: V3 | null, m: number): boolean => a !== null && b !== null && Math.hypot(a[0] - b[0], a[2] - b[2]) < m && Math.abs(a[1] - b[1]) < 4;
   const done = (): number => ORDER.reduce((n, id) => n + (book.times[id] ?? 0), 0);
 
-  /** Does somebody want this today? The first time as soon as they have heard of him, and then now and again. */
-  function wants(id: ErrandId, after: number): boolean {
+  /** Is this a day for it? The first time as soon as they have heard of him, and then now and again. */
+  function due(id: ErrandId, after: number): boolean {
     if (book.last[id] === book.day || book.now?.id === id) return false;
     if (!book.times[id]) return done() >= after;
     return dice(book.day, ORDER.indexOf(id), 41) < ERRANDS.back;
   }
+  /** Does somebody want this now? */
+  const wants = (id: ErrandId, after: number): boolean => lets(id) && due(id, after);
   const again = (id: ErrandId): 0 | 1 => (book.times[id] ? 1 : 0);
   const whole = (e: Carry): boolean => spots.has(e.from) && spots.has(e.to);
   /** Who has what he carries, by what is written where it goes. */
@@ -298,7 +309,7 @@ export function createErrands(w: ErrandWorld): Errands {
 
   // ---------------------------------------------------------------- the cap
 
-  const capUp = (): boolean => spots.has(CAP.from) && book.last.cap !== book.day && (book.now?.id === "cap" || wants("cap", 0));
+  const capUp = (): boolean => spots.has(CAP.from) && book.last.cap !== book.day && (book.now?.id === "cap" || due("cap", 0));
   function find(f: FindSeen): void {
     roam.gesture("pick", 0.5, 0.25, () => {
       if (book.finds.includes(f.id)) return;
@@ -462,7 +473,7 @@ export function createErrands(w: ErrandWorld): Errands {
     if (book.posing) return DENNIS.proofs[book.proofs % DENNIS.proofs.length].want;
     // One picture a time: the next one as soon as he comes back, until there are no more to take. After that, now and then.
     const all = DENNIS.proofs.length;
-    if (done() < DENNIS.after || (book.proofs >= all && !wants("proof", 0))) return null;
+    if (!lets("proof") || done() < DENNIS.after || (book.proofs >= all && !wants("proof", 0))) return null;
     const p = DENNIS.proofs[book.proofs % all];
     const text = asking();
     book.posing = true;
@@ -474,7 +485,7 @@ export function createErrands(w: ErrandWorld): Errands {
   const hour = (): number => (((w.day() % 1) + 1) % 1);
   function asks(): string | null {
     const d = hour();
-    if (d < NOON.asks || d > NOON.last || book.last.noon === book.day || !spots.has(NOON.bell)) return null;
+    if (d < NOON.asks || d > NOON.last || book.last.noon === book.day || !spots.has(NOON.bell) || !lets("noon")) return null;
     if (book.noon) return NOON.where;
     book.noon = true;
     const seat = spots.get(NOON.from) ?? spots.get(NOON.seat) ?? null;
@@ -581,10 +592,78 @@ export function createErrands(w: ErrandWorld): Errands {
     change();
   }
 
+  // ---------------------------------------------------------------- no, after all
+
+  type Giver = { x: { id: ErrandId; voice: string; from: string; no: { key: string; said: string } }; has(): boolean };
+  /** What he can still say no to: he has it from somebody. What he has fetched already is not given back, it is handed over. */
+  const givers: readonly Giver[] = [
+    ...CARRIES.map((e) => ({ x: e, has: () => book.now?.id === e.id })),
+    { x: CAP, has: () => book.now?.id === "cap" && book.now.step === 0 },
+    { x: CAT, has: () => book.now?.id === "cat" && book.now.step === 0 },
+    { x: DENNIS, has: () => book.posing },
+    { x: NOON, has: () => book.noon },
+  ];
+  /**
+   * Who has told him once more where it goes, and where one talks to them. It is read for so long, it was said so long ago,
+   * he has pressed the key so long ago, and so long the key has said that he gives it back, s.
+   */
+  let twice: { by: Giver; at: readonly Spot[]; long: number; since: number; last: number; turned: number } | null = null;
+  function remind(by: Giver, spot: string, text: string): void {
+    // They were just going to say it by themselves.
+    speech = speech.filter((s) => s.text !== text);
+    if (twice?.by === by) {
+      twice.last = twice.turned = 0;
+      return;
+    }
+    twice = { by, at: [...new Set([by.x.from, spot])].flatMap((id) => spots.get(id) ?? []), long: reads(text), since: 0, last: 0, turned: 0 };
+  }
+  /** When what they said has gone from the screen, and he does not just hammer it, the key turns into the other one. */
+  function turn(dt: number): void {
+    if (!twice) return;
+    const p = w.him();
+    if (!twice.by.has() || !twice.at.some((s) => Math.hypot(p[0] - s.p[0], p[2] - s.p[2]) < HARD.hears)) {
+      twice = null;
+      return;
+    }
+    twice.since += dt;
+    twice.last += dt;
+    if (twice.since > twice.long && twice.last > HARD.breath) twice.turned += dt;
+  }
+  /** Nothing is lost by it: in an hour they have it for him again, when he asks. */
+  function refuse(spot: Spot): void {
+    if (!twice) return;
+    const { x } = twice.by;
+    // The words on the key have only just changed: he meant to talk.
+    if (twice.turned < HARD.sure) return speak(x.voice, spot);
+    if (x.id === "proof") book.posing = false;
+    else if (x.id === "noon") book.noon = false;
+    else book.now = null;
+    twice = null;
+    rests.set(x.id, clock + ERRANDS.later);
+    if (!book.called.includes(x.id)) book.called.push(x.id);
+    if ("thing" in x) roam.gesture("put", 0.5);
+    else roam.gesture("talk", 1.6);
+    say(x.voice, x.no.said, spot);
+    change();
+  }
+
   // ---------------------------------------------------------------- what the action key does
 
-  /** He speaks to somebody. Whoever has something for him says what; whoever waits for him says where, once more. */
+  /** He speaks to somebody. */
   function talk(spot: string, who: string): string | null {
+    const by = givers.find(({ x, has }) => (spot === x.from || (x.voice !== "" && who === x.voice)) && has());
+    const text = answer(spot, who);
+    if (by && text && by.has()) remind(by, spot, text);
+    return text;
+  }
+  /** As the island does it, when he presses the key at somebody. */
+  function speak(voice: string, spot: Spot): void {
+    const text = talk(spot.id, voice);
+    roam.gesture("talk", 1.6);
+    if (text) say(voice, text, spot);
+  }
+  /** Whoever has something for him says what; whoever waits for him says where, once more. */
+  function answer(spot: string, who: string): string | null {
     const is = (from: string, voice: string): boolean => spot === from || (voice !== "" && who === voice);
     quiet = Math.max(quiet, 5);
     const { now } = book;
@@ -626,7 +705,7 @@ export function createErrands(w: ErrandWorld): Errands {
     ...CARRIES.map((e) => ({ x: e, when: () => whole(e) && wants(e.id, e.after) })),
     { x: CAT, when: () => roofs.length > 0 && wants("cat", CAT.after) },
     { x: CAP, when: () => finds.length > 0 && wants("cap", CAP.after) },
-    { x: DENNIS, when: () => !book.posing && done() >= DENNIS.after && (book.proofs < DENNIS.proofs.length || wants("proof", 0)) },
+    { x: DENNIS, when: () => !book.posing && lets("proof") && done() >= DENNIS.after && (book.proofs < DENNIS.proofs.length || wants("proof", 0)) },
     { x: TWINS, when: () => book.said === 0 && wants("twins", TWINS.after) },
   ];
 
@@ -661,20 +740,15 @@ export function createErrands(w: ErrandWorld): Errands {
       for (const { x, when } of askers) {
         const spot = spots.get(x.from);
         if (!spot || x.voice === "" || !by(spot.p) || !w.somebody(x.from) || !when()) continue;
-        list.push({
-          id: x.from, key: "talk", name: x.voice, spot, at: spot.p, reach: 2.1, wide: 1.2, pull: 0.9,
-          use() {
-            const text = talk(x.from, x.voice);
-            roam.gesture("talk", 1.6);
-            if (text) say(x.voice, text, spot);
-          },
-        });
+        list.push({ id: x.from, key: "talk", name: x.voice, spot, at: spot.p, reach: 2.1, wide: 1.2, pull: 0.9, use: () => speak(x.voice, spot) });
       }
     }
+    // The key at the one who gave it says that he gives it back: in the place of their name, and no louder than that was.
+    if (twice && twice.turned > 0) for (const spot of twice.at) if (by(spot.p) && w.somebody(spot.id)) list.push({ id: spot.id, key: "do", name: twice.by.x.no.key, spot, at: spot.p, reach: 2.1, wide: 1.2, pull: 0.01, use: () => refuse(spot) });
     // Where he sits there may be nothing that says so.
     if (!spots.has(NOON.from) && w.mouth(NOON.voice)) {
       const s = spots.get(NOON.seat);
-      if (s && by(s.p) && hour() >= NOON.asks && hour() <= NOON.last && book.last.noon !== book.day) {
+      if (s && by(s.p) && hour() >= NOON.asks && hour() <= NOON.last && book.last.noon !== book.day && lets("noon")) {
         list.push({
           id: "noon", key: "talk", name: NOON.voice, at: s.p, reach: 2.2, wide: 1.3,
           use() {
@@ -782,6 +856,7 @@ export function createErrands(w: ErrandWorld): Errands {
   function step(dt: number, events: RideEvent[]): void {
     const { length } = events;
     const own = events.slice(0, length);
+    clock += dt;
     // ---------- the day
     book.since += dt;
     const d = w.day();
@@ -808,6 +883,7 @@ export function createErrands(w: ErrandWorld): Errands {
     else if (book.now) book.now.secs += dt;
     if (roofs.length > 0) mind(dt, own);
     pose(own);
+    turn(dt);
     pelle.step(dt, own);
     gather(dt, events);
 

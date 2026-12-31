@@ -5,7 +5,8 @@
  * Nobody hands out work. Somebody has a thing that ought to be somewhere
  * else, and he happens to come by. He is not asked whether he wants to: it
  * is in his bag, and the small map shows where. If he forgets it, that is
- * how things are; somebody says so the next morning, and not unkindly.
+ * how things are; somebody says so the next morning, and not unkindly. And
+ * whoever gave it to him takes it back, if he comes and says so.
  *
  * The same rule as in feed.ts: what they say is so. A place is described
  * the way it lies, a number is the number. Short, dry, warm, under 110
@@ -40,8 +41,11 @@ type Wish = {
   where: string;
 };
 
+/** He will not, after all: what the key says at the one who asked him, when he has been told twice, and what they say to that. It has to fit on a thumb's key: twenty letters. */
+type No = { no: { key: string; said: string } };
+
 /** Something to be carried from one to another. */
-export type Carry = Wish & {
+export type Carry = Wish & No & {
   id: CarryId;
   to: string;
   thing: Exclude<Thing, "cap" | "cat">;
@@ -80,6 +84,7 @@ export const CARRIES: readonly Carry[] = [
     wish: "Gun has gone down to the beach without her wax. Again.",
     ask: ["Gun is on the beach without her wax. She says she does not need it. She does.", "She has used it up. She says she has not. Here."],
     where: "Down by the water. She will say she does not know what it is for.",
+    no: { key: "Give the wax back", said: "Then it stays on my counter. She says she does not need it anyway." },
     line: "Wax to Farmor Gun",
     stands: () => "",
     give: "Give her the wax",
@@ -98,6 +103,7 @@ export const CARRIES: readonly Carry[] = [
     wish: "The bath house has rung about four cones. I sell ice cream, not legs. Is anybody going that way?",
     ask: ["Four cones for the bath house. They melt. That is the whole problem with ice cream.", "Four more. They say the last ones were nearly ice cream."],
     where: "Out on the pier, all the way. Do not fall. They fall first.",
+    no: { key: "Give the cones back", said: "The bath house can wait. It does not melt." },
     line: "Cones to the bath house",
     stands: (n) => (n === 0 ? "four sticks" : `${n} left`),
     give: "Hand over the cones",
@@ -125,6 +131,7 @@ export const CARRIES: readonly Carry[] = [
     wish: "Forty buns for the library, and nobody going up. They will be reading on an empty stomach.",
     ask: ["Forty buns for the library, up in the trees. They read all day and forget to eat.", "Forty again. They say the crumbs help them find the page."],
     where: "West, in the forest, and then up. A hard fall costs five. I have counted.",
+    no: { key: "Give the buns back", said: "They can wait up there. They are in the middle of a chapter." },
     line: "Buns to the treetops",
     stands: (n) => `${n} left`,
     give: "Hand over the buns",
@@ -151,6 +158,7 @@ export const CARRIES: readonly Carry[] = [
     wish: "A parcel for the light. It has been on its way since Tuesday. So have my knees.",
     ask: ["A parcel for the light. It has been on its way since Tuesday.", "Another one for the light. He has started ordering things."],
     where: "West along the shore, until there is no more shore. By foot, by board, by moped. I do not ask.",
+    no: { key: "Give the parcel back", said: "Then it stays with me a little longer. It is post. It is used to that." },
     line: "Parcel to the light",
     stands: () => "",
     give: "Hand over the parcel",
@@ -174,6 +182,7 @@ export const CARRIES: readonly Carry[] = [
     wish: "The bar has a record of ours. The only one. If somebody is coming up the mountain anyway.",
     ask: ["This is the only copy. Radio Saltvik wants it, and they are up where the mast is.", "The other side of it. They forgot that it has one."],
     where: "Up the mountain. Fall on anything else, but not on that.",
+    no: { key: "Give the record back", said: "Then it stays in the bar. Most things do." },
     line: "Record to Radio Saltvik",
     stands: (n) => (n >= 3 ? "not a scratch" : n === 2 ? "one scratch" : n === 1 ? "two scratches" : "mostly scratches"),
     give: "Hand over the record",
@@ -198,6 +207,7 @@ export const CARRIES: readonly Carry[] = [
     wish: "I have a letter for the bottle post, and it is a long way to row for one letter.",
     ask: ["A letter for the bottle post. It is in a bottle, so it may get wet. You, too.", "One more letter. No, the first one has not been answered. It has been a day."],
     where: "The hatch, on the skerry out there, south east. They take it from there. Nobody knows where to.",
+    no: { key: "Give the letter back", said: "It is in a bottle. It keeps." },
     line: "Letter to the bottle post",
     stands: () => "",
     give: "Hand in the bottle",
@@ -233,12 +243,13 @@ export const ABOARD_UP: V3 = [-0.11, 0.978, -0.177];
 /** What is given back at a door where nobody may be: what the key says then, what the note there says, and who writes when it has been found. */
 type Left = { leave: string; note: string; found: readonly [Who, string] };
 
-export const CAP: Wish & Left & { line: string; home: string; pay: number; each: number; give: string; thanks: string; finds: readonly Find[]; later: readonly [Who, string]; forgot: readonly [Who, string] } = {
+export const CAP: Wish & No & Left & { line: string; home: string; pay: number; each: number; give: string; thanks: string; finds: readonly Find[]; later: readonly [Who, string]; forgot: readonly [Who, string] } = {
   id: "cap", who: "blom", voice: "Kapten Blom", dye: dyeOf("blom"), from: "prata-kapten", after: 2,
   call: "You have a board. I have a question.",
   wish: "It is windy up here without a cap. I know where it is, too.",
   ask: ["My cap is still on board Sigrid. I left in a hurry, in '61. One does.", "I have been thinking. There was a second cap. For Sundays."],
   where: "The wreck, on the reef, south east. In the wheelhouse. I hung it on the wheel.",
+  no: { key: "Tell him not today", said: "It has waited since '61. It can wait some more." },
   line: "The captain's cap, in the wreck",
   home: "The cap to Kapten Blom",
   pay: 240,
@@ -263,12 +274,13 @@ export const CAP: Wish & Left & { line: string; home: string; pay: number; each:
 /** Where she may be sitting: always at an edge one sees from the street, always within two steps of where one can run (the route Taken, and the one up the bell tower). `where` is how one says it. */
 export type Roof = { p: V3; yaw: number; where: string };
 
-export const CAT: Wish & Left & { line: string; left: string; waits: string; home: string; pay: number; lift: string; lifted: string; huff: string; fell: string; wet: string; give: string; thanks: ByLeft; roofs: readonly Roof[]; later: readonly [Who, string]; forgot: readonly [Who, string] } = {
+export const CAT: Wish & No & Left & { line: string; left: string; waits: string; home: string; pay: number; lift: string; lifted: string; huff: string; fell: string; wet: string; give: string; thanks: ByLeft; roofs: readonly Roof[]; later: readonly [Who, string]; forgot: readonly [Who, string] } = {
   id: "cat", who: "maja", voice: "Tvätt-Maja", dye: dyeOf("maja"), from: "prata-tvatt", after: 0,
   call: "Have you seen a cat? Grey. Cream in front. Looks disappointed.",
   wish: "Skorpan is on a roof again. She can get down. She wants to be fetched.",
   ask: ["Skorpan is on a roof again. She can get down. She wants to be fetched.", "She is up there again. I think she likes the lift."],
   where: "Somebody has seen her {where}.",
+  no: { key: "Tell her not today", said: "Then she stays out a little longer. She will say it was her own idea." },
   line: "Skorpan is on a roof",
   /** When she has got out of his bag on the way: under the map, and said by Maja. */
   left: "Skorpan is where you left her",
@@ -307,12 +319,13 @@ export const CAT: Wish & Left & { line: string; left: string; waits: string; hom
 
 export type Proof = { id: string; want: string; line: string; pay: number; got: string; is(e: RideEvent): boolean };
 
-export const DENNIS: Wish & { more: string; done: string; proofs: readonly Proof[] } = {
+export const DENNIS: Wish & No & { more: string; done: string; proofs: readonly Proof[] } = {
   id: "proof", who: "dennis", voice: "Dennis", dye: dyeOf("dennis"), from: "prata-dennis", after: 1,
   call: "Excuse me. Do you do things? In general?",
   wish: "I have a camera and nobody at home believes me. Is there somebody here who does things?",
   ask: ["I need proof that I was here. Do something. I am holding the camera.", "They say the last one could be anywhere. Do something else."],
   where: "It is a very good lens. I can see everything from here.",
+  no: { key: "Tell him not today", said: "Then I will photograph the gull. It has agreed already." },
   more: "I have it. You are a small dot, but it is clearly you.",
   done: "I have all of it. Nobody at home will believe me. That is the best part.",
   proofs: [
@@ -334,6 +347,7 @@ export const NOON = {
   wish: "It is soon noon, and my knee says no. The bell has not been rung at noon since then.",
   ask: ["The bell has not been rung at noon since my knee. It is soon noon.", "Yesterday somebody rang it at noon. People have begun to count on it."],
   where: "It is right above us. Twelve sharp. A little after is also twelve.",
+  no: { key: "Tell him not today", said: "Then it is noon without a bell. It has been that before." },
   early: "That was not noon. But it was a bell.",
   line: "Ring the bell at noon",
   pay: 180,
