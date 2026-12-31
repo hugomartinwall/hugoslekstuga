@@ -111,6 +111,7 @@ class Geo:
         self.w = np.zeros((k, 2)) if w is None else np.broadcast_to(np.asarray(w, float), (k, 2)).copy()
         self.uv = np.zeros((k, 2)) if uv is None else np.asarray(uv, float)
         self.e = np.zeros(k)  # how far off the surface its occlusion is measured, over the usual hair's breadth
+        self.kin = np.zeros(k, int)  # points of one number are one thing, though no triangle joins them (see ties)
         self.m = m
         self.whole = whole  # one cloth: all its triangles turn together, never one by one
         self.wind_up()
@@ -126,7 +127,7 @@ class Geo:
 
     def copy(self):
         g = Geo.__new__(Geo)
-        g.p, g.t, g.n, g.c, g.w, g.uv, g.e, g.m, g.whole = (self.p.copy(), self.t.copy(), self.n.copy(), self.c.copy(), self.w.copy(), self.uv.copy(), self.e.copy(), self.m, self.whole)
+        g.p, g.t, g.n, g.c, g.w, g.uv, g.e, g.kin, g.m, g.whole = (self.p.copy(), self.t.copy(), self.n.copy(), self.c.copy(), self.w.copy(), self.uv.copy(), self.e.copy(), self.kin.copy(), self.m, self.whole)
         return g
 
     def xf(self, M, t=(0, 0, 0)):
@@ -149,6 +150,10 @@ def join(geos):
         ts.append(q.t + off); off += len(q.p)
     for k in ("p", "n", "c", "w", "uv", "e"):
         setattr(g, k, np.concatenate([getattr(q, k) for q in geos]))
+    kin = []; top = 0
+    for q in geos:   # two heaps of rock each count their own columns from one
+        kin.append(np.where(q.kin > 0, q.kin + top, 0)); top = max(top, int(kin[-1].max(initial=0)))
+    g.kin = np.concatenate(kin)
     g.t = np.concatenate(ts)
     return g
 
@@ -494,8 +499,10 @@ WINDY = {"thatch", "cloth", "leaf"}
 FINE = {"glass"}
 
 
-def write_glb(path, pieces, surface=SURFACE, second_uv=WINDY, fine=FINE, note="dyning"):
-    """pieces: {node name: Piece}. One mesh per node, one primitive per material."""
+def write_glb(path, pieces, surface=SURFACE, second_uv=WINDY, fine=FINE, note="dyning", hung={}, short=lambda name: False):
+    """pieces: {node name: Piece}. One mesh per node, one primitive per material. hung: {node: the node it is a child of}.
+    short(name): this node's points go as 16-bit steps in a box of its own, a third less to fetch. A child without a name carries the mesh and
+    undoes the steps, so the node keeps its name and its place, and whoever reads it through three's matrices sees no difference."""
     # one long view for each kind of data, not five for every mesh: the names of things weighed more than some of the things
     heaps = {}; accs, meshes, nodes, mats, where = [], [], [], [], {}
 
@@ -529,10 +536,14 @@ def write_glb(path, pieces, surface=SURFACE, second_uv=WINDY, fine=FINE, note="d
 
     stats = {}
     for name, piece in pieces.items():
-        piece.merged(); prims = []; tri = 0; start = sum(map(len, heaps.values()))
+        piece.merged(); prims = []; tri = 0; start = sum(map(len, heaps.values())); box = None
+        if short(name):
+            q = np.concatenate([g.p for g in piece.g]); lo = np.round(q.min(0), 4) - 1e-4; box = (lo, float(np.ceil((q.max(0) - lo).max() * 1e4 + 1) / 1e4) / 65535)
         for g in piece.g:
             wide = g.m in fine
             pos = np.round(g.p, 4).astype("<f4")
+            if box:   # as floats still, so that all below is the same for both
+                pos = np.clip(np.round((g.p - box[0]) / box[1]), 0, 65535).astype("<f4")
             up = unit(g.n); up[np.linalg.norm(up, axis=1) < 0.5] = (0, 1, 0)  # where two slopes meet head on they cancel, and a normal of nothing is NaN on the card
             nq = np.round(np.clip(up, -1, 1) * (32767 if wide else 127)).astype("<i2" if wide else "i1")
             cq = np.round(np.clip(g.c, 0, 1) * 255).astype("u1")
@@ -543,10 +554,13 @@ def write_glb(path, pieces, surface=SURFACE, second_uv=WINDY, fine=FINE, note="d
             _, first, inv = np.unique(row, axis=0, return_index=True, return_inverse=True)
             t = inv.ravel()[g.t]
             t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])]
-            first, t = near_order(first, t)
+            first, t = near_order(first, t); tri += len(t); t = np.concatenate([t, ties(t, g.kin[first])])
             pos, nq, cq, uq = pos[first], nq[first], cq[first], uq[first]; k = len(first)
             pad = np.zeros((k, 1), nq.dtype)
-            at = {"POSITION": acc(view(pos.tobytes(), 12), 5126, k, "VEC3", lo=[round(float(x), 4) for x in pos.min(0)], hi=[round(float(x), 4) for x in pos.max(0)])}
+            if box:
+                at = {"POSITION": acc(view(np.concatenate([pos, np.zeros((k, 1))], 1).astype("<u2").tobytes(), 8), 5123, k, "VEC3", lo=[int(x) for x in pos.min(0)], hi=[int(x) for x in pos.max(0)])}
+            else:
+                at = {"POSITION": acc(view(pos.tobytes(), 12), 5126, k, "VEC3", lo=[round(float(x), 4) for x in pos.min(0)], hi=[round(float(x), 4) for x in pos.max(0)])}
             at["NORMAL"] = acc(view(np.concatenate([nq, pad], 1).tobytes(), 8 if wide else 4), 5122 if wide else 5120, k, "VEC3", True)
             at["COLOR_0"] = acc(view(np.concatenate([cq, np.full((k, 1), 255, "u1")], 1).tobytes(), 4), 5121, k, "VEC4", True)
             if two:
@@ -554,10 +568,16 @@ def write_glb(path, pieces, surface=SURFACE, second_uv=WINDY, fine=FINE, note="d
                 at["TEXCOORD_0"] = at["TEXCOORD_1"] = acc(view(uq.tobytes(), 4), 5123, k, "VEC2", True)
             small = k < 65536
             ix = acc(view(t.astype("<u2" if small else "<u4").tobytes(), target=34963), 5123 if small else 5125, t.size, "SCALAR")
-            prims.append(dict(attributes=at, indices=ix, material=material(g.m))); tri += len(t)
+            prims.append(dict(attributes=at, indices=ix, material=material(g.m)))
         meshes.append(dict(primitives=prims))
-        nodes.append(dict(name=name, mesh=len(meshes) - 1))
+        if box:
+            nodes += [dict(name=name, children=[len(nodes) + 1]), dict(mesh=len(meshes) - 1, translation=[round(float(x), 4) for x in box[0]], scale=[box[1]] * 3)]
+        else:
+            nodes.append(dict(name=name, mesh=len(meshes) - 1))
         stats[name] = (tri, sum(map(len, heaps.values())) - start)
+    place = {q["name"]: i for i, q in enumerate(nodes) if "name" in q}
+    for child, parent in hung.items():
+        nodes[place[parent]].setdefault("children", []).append(place[child])
     blob = bytearray(); views = []; order = {}
     for (stride, target), h in heaps.items():
         while len(blob) % 4:
@@ -569,7 +589,7 @@ def write_glb(path, pieces, surface=SURFACE, second_uv=WINDY, fine=FINE, note="d
     for a in accs:
         a["bufferView"] = order[a["bufferView"]]
     doc = dict(asset=dict(version="2.0", generator=note), extensionsUsed=["KHR_mesh_quantization"], extensionsRequired=["KHR_mesh_quantization"],
-               scene=0, scenes=[dict(nodes=list(range(len(nodes))))], nodes=nodes, meshes=meshes, materials=mats,
+               scene=0, scenes=[dict(nodes=[i for i, q in enumerate(nodes) if q.get("name", next(iter(hung), "")) not in hung])], nodes=nodes, meshes=meshes, materials=mats,
                accessors=accs, bufferViews=views, buffers=[dict(byteLength=len(blob))])
     while len(blob) % 4:
         blob.append(0)
@@ -582,6 +602,27 @@ def write_glb(path, pieces, surface=SURFACE, second_uv=WINDY, fine=FINE, note="d
     for name, (tri, size) in stats.items():
         print(f"  {name:20s} {tri:6d} tris {size / 1024:7.1f} kB")
     print(f"{os.path.basename(path)}: {sum(s[0] for s in stats.values())} tris, {os.path.getsize(path) / 1024:.0f} kB")
+
+
+def ties(t, kin):
+    """Triangles of no size, one for every loose scrap of a thing that is one thing: kin says which, 0 for none.
+    The game gives each scrap of mesh a tone and a grain of its own (render/island.ts): a column whose faces are loose from each other would be a patchwork."""
+    up = list(range(len(kin)))
+
+    def root(i):
+        while up[i] != i:
+            up[i] = up[up[i]]; i = up[i]
+        return i
+    for a, b, c in t.tolist():
+        a = root(a); up[root(b)] = a; up[root(c)] = a
+    head = {}; out = []
+    for i, k in enumerate(kin.tolist()):
+        if k > 0 and root(i) == i:
+            if k in head:
+                out.append((head[k], i, i))
+            else:
+                head[k] = i
+    return np.array(out, int).reshape(-1, 3)
 
 
 def near_order(first, t):
@@ -1780,19 +1821,19 @@ def cells(sites, keep, reach):
     return res
 
 
-def columns(hand, sites, keep, foot, head, warp, step=3.4, bare=None, seed=0, soft=0.16, low=-1e9, sea=True):
+def columns(hand, sites, keep, foot, head, warp, step=3.4, bare=None, seed=0, soft=0.16, low=-1e9, sea=True, slip=0.0):
     """Stand a column on every kept cell, from foot[i] to head[i]. warp(p) bends the finished rock.
-    A column is a stack of drums, each its own tone, light at its top and dark at its foot: that is what
-    tells it from a tree. bare(i): False where something else covers the top. low: feet under this get no floor. sea: the tide reaches it."""
-    V, T, N, C = [], [], [], []; cs = cells(sites, keep, np.abs(sites).max() + 5); up = np.array([0.0, 1.0, 0.0]); drums = {}
+    A column is a stack of drums, light at its top and dark at its foot: that is what tells it from a tree. bare(i): False where something
+    else covers the top. low: feet under this get no floor. sea: the tide reaches it. slip: how far the drums have shifted on each other, m."""
+    V, T, N, C, K = [], [], [], [], []; cs = cells(sites, keep, np.abs(sites).max() + 5); up = np.array([0.0, 1.0, 0.0]); drums = {}
     for i in cs:
         b, t = foot[i], head[i]; ys = [t]; deep = max(b, min(t, -0.6)) if sea else b
         while ys[-1] - deep > step * 0.8:
             ys.append(ys[-1] - step * hand.u(0.55, 1.35))
-        ys = (ys[:-1] if len(ys) > 1 else ys) + ([deep] if deep > b + 0.5 and deep < t - 0.5 else []) + [b]; base = mix(mix(BASALT, BASALT2, hand.u(0, 1)), BASALT3, hand.u(0, 0.6))
-        drums[i] = (np.array(ys[::-1]), [base * (1 + hand.g(0.11)) for _ in range(len(ys))])
+        ys = (ys[:-1] if len(ys) > 1 else ys) + ([deep] if deep > b + 0.5 and deep < t - 0.5 else []) + [b]; base = mix(mix(BASALT, BASALT2, hand.u(0, 1) if not slip else hand.u(0.55, 1.15)), BASALT3, hand.u(0, 0.6))
+        drums[i] = (np.array(ys[::-1]), [base * (1 + hand.g(0.11 if not slip else 0.06)) for _ in range(len(ys))], [(hand.g(slip, 2), 1 + slip * (1.2 + hand.g(0.4))) if slip else (np.zeros(2), 1.0) for _ in range(len(ys))])
     for i, edges in cs.items():
-        c = sites[i]; b, t = foot[i], head[i]; ys, tone = drums[i]
+        c = sites[i]; b, t = foot[i], head[i]; ys, tone, off = drums[i]; own = len(V)
         for p, q, o in edges:
             spans = [(b, t)] if o < 0 else [(b, min(t, foot[o])), (max(b, head[o]), t)]
             n = unit(np.array([q[1] - p[1], -(q[0] - p[0])])); n = n if np.dot(n, (p + q) / 2 - c) > 0 else -n; rp, rq = unit(p - c), unit(q - c)
@@ -1804,11 +1845,12 @@ def columns(hand, sites, keep, foot, head, warp, step=3.4, bare=None, seed=0, so
                         continue
                     # a ring at the tide's edge, so the wet band ends where it ends
                     cut = [y0] + [w for w in (0.7, 2.3) if sea and y0 + 0.5 < w < y1 - 0.5] + [y1]; k0 = len(V); f = lambda y: 0.74 + 0.36 * ((y - ys[d]) / max(0.1, ys[d + 1] - ys[d])) ** 0.6
+                    P, Q = (c + (e - c) * off[d][1] + off[d][0] for e in (p, q))
                     for y in cut:
-                        V.extend([(p[0], y, p[1]), (q[0], y, q[1])]); N.extend([(n0[0], 0.0, n0[1]), (n1[0], 0.0, n1[1])]); C.extend([tone[d] * f(y)] * 2)
+                        V.extend([(P[0], y, P[1]), (Q[0], y, Q[1])]); N.extend([(n0[0], 0.0, n0[1]), (n1[0], 0.0, n1[1])]); C.extend([tone[d] * f(y)] * 2)
                     for r in range(len(cut) - 1):
                         a = k0 + r * 2; T.extend([(a, a + 1, a + 3), (a, a + 3, a + 2)])
-        poly = np.array([p for p, q, o in edges]); w = np.linalg.norm(poly - c, axis=1).mean()
+        poly = c + (np.array([p for p, q, o in edges]) - c) * off[len(ys) - 2][1] + off[len(ys) - 2][0]; w = np.linalg.norm(poly - c, axis=1).mean()
         for y, s, on, col in ((t, 1, bare is None or bare(i), tone[-2]), (b, -1, b > low, tone[0])):
             if not on or len(poly) < 3:
                 continue
@@ -1818,7 +1860,8 @@ def columns(hand, sites, keep, foot, head, warp, step=3.4, bare=None, seed=0, so
             for j in range(q):
                 j2 = (j + 1) % q; T.extend([(k + j, k + j2, k + q + j2), (k + j, k + q + j2, k + q + j)])
             T.extend([(k + q, k + q + j, k + q + j + 1) for j in range(1, q - 1)])
-    g = Geo(np.array(V), np.array(T), np.array(N), np.array(C), "rock"); y0 = g.p.copy(); g.p = warp(g.p)
+        K.extend([i + 1] * (len(V) - own))
+    g = Geo(np.array(V), np.array(T), np.array(N), np.array(C), "rock"); g.kin = np.array(K); y0 = g.p.copy(); g.p = warp(g.p)
     e = 0.01; J = np.stack([(warp(y0 + np.eye(3)[a] * e) - g.p) / e for a in range(3)], -1); g.n = unit(np.einsum("nij,nj->ni", np.linalg.inv(J).transpose(0, 2, 1), g.n)); g.wind_up(); return g
 
 
@@ -1837,7 +1880,7 @@ def rock_age(g, seed=0, tide=True, moss_from=5.0, moss=1.0, splash=2.6):
     c = mix(c, LICHEN * 0.85, np.clip(smooth(0.12, 0.62, a + 0.5 * b), 0, 1) * 0.42 * dry)
     c = mix(c, PALE, np.clip(smooth(0.25, 0.7, b - 0.6 * a), 0, 1) * 0.40 * dry)
     if moss:
-        m = smooth(moss_from, moss_from + 5, y + 2.0 * b) * np.clip(smooth(0.25, 0.8, up) * smooth(-0.42, 0.10, b + 0.6 * f) + 0.75 * smooth(0.05, 0.55, b + 0.35 * a) * smooth(-0.2, 0.2, up), 0, 1) * moss
+        m = smooth(moss_from, moss_from + 5, y + 2.0 * b) * np.clip(smooth(0.25, 0.8, up) * smooth(-0.42, 0.10, b + 0.6 * f) + 0.75 * smooth(0.05, 0.55, b + 0.35 * a) * smooth(0.02, 0.35, up), 0, 1) * moss
         c = mix(c, mix(MOSS2, MOSS, 0.5 + 0.5 * f[:, None]), np.clip(m, 0, 0.9))
     if tide:
         yy = y + 0.5 * b + 0.2 * f; wet = 1 - smooth(splash - 1.6, splash, yy); c = c * mix(np.ones(3), np.array([0.44, 0.42, 0.42]), wet)
@@ -1873,13 +1916,13 @@ def arch_shape():
 def sea_arch(lod=0):
     """A piece of an old lava flow the sea has gone through. You ride through it along z.
     34 m across, 24 high with what grows on it; the way through is 15 m wide at the water and 15 high. Its feet go down to -12.5."""
-    h = Hand(131); P = Piece(); gap = 4.9 if lod else 2.5; top, half, hole = arch_shape()
+    h = Hand(131); P = Piece(); gap = 3.3 if lod else 1.8; top, half, hole = arch_shape()
     st = scatter(h, -20 - 2 * gap, 20 + 2 * gap, -12 - 2 * gap, 12 + 2 * gap, gap); x, z = st.T; wob = 0.7 * vnoise(np.stack([x * 0.35, z * 0 + 3, z * 0], 1), 3)
     edge = half(x) + wob - np.abs(z)   # metres in from the face
     keep = (edge > 0) & (x > -19) & (x < 18.8); n = len(st); rnd = h.u(0, 1, n); head = top(x) + h.g(0.45, n); foot = np.full(n, -12.5)
     # organ pipes: the outer rows stop short, some far down
     k = edge < gap * 0.72; head = np.where(k & (rnd < 0.62), head * (0.35 + 0.5 * h.u(0, 1, n)), head); head = np.where((edge >= gap * 0.72) & (edge < gap * 1.5) & (rnd < 0.35), head - h.u(1.0, 4.0, n), head)
-    o = hole(x); inside = np.abs(x - ARCH_MID) < (9.4 if lod else 8.75); over = inside & (o > 0.5); foot = np.where(over, o + 0.25 * np.abs(z) + h.u(-0.15, 1.0, n), foot); gone = inside & ~over
+    o = hole(x); inside = np.abs(x - ARCH_MID) < 7.85 + gap / 2; over = inside & (o > 0.5); foot = np.where(over, o + 0.25 * np.abs(z) + h.u(-0.15, 1.0, n), foot); gone = inside & ~over
     # over the hole nothing may stop short: it would hang there
     head = np.where(over, np.maximum(head, foot + np.maximum(3.2, 0.62 * (top(x) - o))), head); keep &= ~gone; keep &= head - foot > 0.6
     stub = ~keep & (np.abs(x - ARCH_MID) > 10.4) & (edge > -gap * 1.8) & (rnd < 0.6) & (np.abs(x) < 20); head = np.where(stub, h.u(-1.5, 2.8, n), head); foot = np.where(stub, -12.5, foot); keep |= stub
@@ -1889,7 +1932,9 @@ def sea_arch(lod=0):
         q[:, 0] = mid + (p[:, 0] - mid) * s + 0.55 * np.sin(y * 0.14 + p[:, 2] * 0.21) - 0.25; q[:, 2] = p[:, 2] * (1 - 0.0075 * (y - 4)) + 0.50 * np.sin(y * 0.12 + p[:, 0] * 0.17 + 1.0); q[:, 1] = y + 0.35 * np.sin(p[:, 0] * 0.5 + p[:, 2] * 0.7) * smooth(3, 12, y)
         return q
     turf = keep & ~stub & (edge > gap * 0.4) & (head > top(x) - 1.2) & (np.abs(x) < 13)
-    P.add(rock_age(columns(h, st, keep, foot, head, warp, 30.0 if lod else 5.6, lambda i: not turf[i], 7, low=-12, sea=not lod), 9))
+    P.add(rock_age(columns(h, st, keep, foot, head, warp, 30.0 if lod else 6.2, lambda i: not turf[i], 7, 0.32, low=-12, sea=not lod, slip=0.0 if lod else 0.035), 9))
+    # the line one of the glass floats hangs in, six metres up (content/floats.ts): somebody has made it fast up there
+    y = np.array([17.2, 14.0, 10.5, 7.6, 6.95]); P.add(rope(np.stack([0.05 * np.sin(y * 0.9), y, 0.04 * np.sin(y * 1.3 + 1)], 1)[::2 if lod else 1], 0.05, ROPE * 0.9, 3 if lod else 5, "rope"))
     # a dark heart, so the hair-cracks between columns show rock and not sky. Kept well inside the inner faces.
     a = np.array([-13.6, -12.0, -10.75, -10.7, -7.0, -3.2, 0.6, 4.4, 8.2, 11.9, 11.95, 13.0, 13.8]); ring = []
     for ax in a:
@@ -1952,6 +1997,30 @@ def bitten(P, F, col, m="rust", out=None):
     f = F.ravel(); g.t = g.t[(f[g.t] > 0).any(1)]; g.wind_up(); return g
 
 
+def torn(hand, g, F, out, longest=0.45):
+    """Rags along the edge of a hole: plate does not end in a curve, it rips, here and there and never evenly. g: from bitten(), F: what it was bitten by, out: which way is off the plate."""
+    edge = {}
+    for a, b, c in g.t.tolist():
+        for i, j, k in ((a, b, c), (b, c, a), (c, a, b)):
+            edge.setdefault((min(i, j), max(i, j)), []).append(k)
+    f = F.ravel(); P, C = [], []
+    for (i, j), thirds in edge.items():
+        if len(thirds) > 1 or f[i] >= 0 or f[j] >= 0:
+            continue
+        a, b = g.p[i], g.p[j]; e = b - a; L = np.linalg.norm(e)
+        if L < 0.08:
+            continue
+        away = a - g.p[thirds[0]]; away = unit(away - e * (away @ e) / L ** 2); k = max(1, int(round(L / 0.30))); ends = np.sort(np.concatenate([[0, 1], (np.arange(1, k) + hand.u(-0.45, 0.45, k - 1)) / k]))
+        for q0, q1 in zip(ends, ends[1:]):
+            if hand.u() < 0.45:
+                continue
+            w = (q1 - q0) * L; tip = a + e * (q0 + (q1 - q0) * hand.u(-0.3, 1.3)) + away * min(longest, w * (0.12 + 1.5 * hand.u() ** 2.2)) + out * hand.g(0.09)
+            P += [a + e * q0, a + e * q1, tip]; C += [g.c[i] * (1 - q0) + g.c[j] * q0, g.c[i] * (1 - q1) + g.c[j] * q1, RUST2 * hand.u(0.5, 1.1)]
+    if not P:
+        return Piece()
+    P = np.array(P); t = np.arange(len(P)).reshape(-1, 3); n = unit(np.cross(P[t[:, 1]] - P[t[:, 0]], P[t[:, 2]] - P[t[:, 0]])); n = n * np.sign(n @ out + 1e-9)[:, None]; h = Geo(P, t, np.repeat(n, 3, 0), np.array(C), g.m); h.e[:] = 0.14; return Piece().add(h)
+
+
 def rusted(p, base, amount, seed=0):
     """Paint, and what the sea has made of it: patches that eat in from the edges, and streaks that run down."""
     z, y = p[..., 2], p[..., 1]; s = np.sign(p[..., 0]) * 9.0
@@ -1987,18 +2056,49 @@ def wreck(lod=0):
     def whole(p, side):
         """How far from the nearest hole, m. Below zero there is no plate."""
         z, y = p[..., 2], p[..., 1]; nz = fbm(np.stack([z * 0.62, y * 0.8, z * 0 + side * 5], -1), 3, 31) + 0.45 * vnoise(np.stack([z * 1.9, y * 1.7, z * 0 + side * 3], -1), 33); f = z - (-6.2 + 2.6 * np.sin(y * 1.15 + side) - 0.45 * (y - 3) * side) + 1.9 * nz
-        for zz, yy, rz, ry, sd in ((-1.6, 3.7, 1.9, 1.15, -1), (3.4, 2.6, 1.3, 0.8, -1), (0.6, 3.1, 2.3, 1.3, 1), (5.6, 4.9, 1.2, 0.75, 1), (-3.6, 5.9, 1.3, 0.9, 1), (9.2, 3.0, 0.8, 0.6, 1)):
+        for zz, yy, rz, ry, sd in ((-1.6, 3.7, 1.9, 1.15, -1), (3.4, 2.6, 1.3, 0.8, -1), (0.6, 3.1, 2.3, 1.3, 1), (7.3, 3.5, 0.75, 0.42, 1), (-3.6, 5.9, 1.3, 0.9, 1), (9.2, 3.0, 0.8, 0.6, 1)):
             if sd == side:
                 f = np.minimum(f, (np.sqrt(((z - zz) / rz) ** 2 + ((y - yy) / ry) ** 2) - 1) * min(rz, ry) + 0.55 * nz)
         return f
-    S, Vv = np.meshgrid(s, v, indexing="ij")
+    def plate(side, ss, vv, off, coat=None, tone=1.0, more=0.0, foot=1.0):
+        """A piece of her side. coat: one paint all over it. more: how much further gone it is than the next. foot: how dark its lower edge is, where the lap is."""
+        S, Vv = np.meshgrid(ss, vv, indexing="ij"); p = skin(S, Vv, side, off); F = whole(p, side); y, z = p[..., 1], p[..., 2]
+        base = np.where((y > top(z) - 0.95)[..., None], OLDWHITE, np.where((y > 3.55)[..., None], OLDTEAL, FOULING)) if coat is None else np.where((y > 3.55)[..., None], coat, FOULING)
+        c = rusted(p, base, 0.10 + 0.40 * smooth(4, -8, z) + 0.34 * smooth(4.6, 2.6, y) + 0.22 * smooth(0.5, 0.0, top(z) - y) + more, 3) * tone
+        c[:, 0] *= foot; g = bitten(p, F, mix(c, RUST4, smooth(0.42, 0.0, F) * 0.75), "rust", p * [1, 0, 0]); g.e[:] = 0.14; return g if lod else Piece().add(g, torn(h, g, F, np.array([side, 0.0, 0.0])))
+
+    def facing(side, zz, vv, off):
+        """A frame on her side: a place, and the matrix that turns +y out of the plate and +z up it."""
+        u = np.array([(zz - L0) / (12.4 - L0)] * 3) + [0, 0.02, 0]; w = np.array([vv] * 3) + [0, 0, 0.03]; o, e, up = skin(u, w, side, off); up = unit(up - o); n = unit(np.cross(up, unit(e - o))); n = n if n[0] * side > 0 else -n; return o, np.stack([np.cross(n, up), n, up], 1)
     for side in (-1, 1):
-        p = skin(S, Vv, side, lap[None]); F = whole(p, side); y, z = p[..., 1], p[..., 2]
-        base = np.where((y > top(z) - 0.95)[..., None], OLDWHITE, np.where((y > 3.55)[..., None], OLDTEAL, FOULING)); c = rusted(p, base, 0.10 + 0.40 * smooth(4, -8, z) + 0.34 * smooth(4.6, 2.6, y) + 0.22 * smooth(0.5, 0.0, top(z) - y), 3)
-        c = c * np.where(lap > 0, 1.0, 0.84 if not lod else 1.0)[None, :, None]; c = mix(c, RUST4, smooth(0.42, 0.0, F) * 0.75)
-        g = bitten(p, F, c, "rust", p * [1, 0, 0]); g.e[:] = 0.14; P.add(g)
+        if lod:
+            P.add(plate(side, s, v, lap[None]))
+        else:
+            P.add(plate(side, s[::2], np.array([0.0, 0.13, 0.20]), 0.0))
+            for i in range(n):
+                # Plates three metres long, the joints of one row over the middles of the next. Each has rusted, and buckled between its ribs, by itself.
+                a, b = 0.20 + 0.80 * i / n, 0.20 + 0.80 * (i + 1) / n; ends = [0.0] + [q for q in np.arange(0.135 * (i * 0.618 % 1), 1.0, 0.135) if 0.04 < q < 0.96] + [1.0]
+                for e0, e1 in zip(ends, ends[1:]):
+                    k = max(3, int(round((e1 - e0) * 25)) + 1); off = np.array([0.0, 0.028, 0.055])[None] + np.full((k, 3), h.g(0.012)); off[1:-1, 1] -= h.u(0.02, 0.07); off[0] += 0.022 + abs(h.g(0.012)); off[-1] += h.g(0.012)   # each laps over the end of the one before, or light comes in between them
+                    P.add(plate(side, np.linspace(max(e0 - 0.003, 0.0), e1, k), np.array([a, (a + b) / 2, b]), off, OLDWHITE if i == n - 1 else OLDTEAL, 1 + h.g(0.10), h.g(0.17), 0.72))
+            # the line she was loaded to, what is left of it
+            q = np.linspace(0.22, 0.985, 26); m = np.full(26, 0.5)
+            for _ in range(5):
+                m = 0.2 + 0.8 * (3.55 - 1.5) / (top(skin(q, m, side)[:, 2]) - 1.5)
+            line = np.stack([skin(q, m + d, side, 0.075) for d in (-0.016, 0.016)], 1); f = whole(line, side); P.add(bitten(line, f - 0.1, rusted(line, OLDWHITE, 0.34, 4), "rust", line * [1, 0, 0]))
+            # rust runs down from every seam and every hole, and it runs in lines
+            for zz, i, L, w in zip(h.u(-5.0, 10.6, 26), h.r.integers(3, 8, 26), h.u(0.08, 0.36, 26), h.u(0.05, 0.17, 26)):
+                q = np.linspace(0, 1, 4); r = skin(np.full(4, (zz - L0) / (12.4 - L0)), 0.198 + 0.80 * i / n - q * L, side, 0.08); r[:, 2] += 0.05 * np.sin(q * 4 + zz * 9)
+                if whole(r, side).min() < 0.22:
+                    continue
+                # and it thins out into the paint: a run that ends in a point is a dagger
+                paint = np.where((r[:, 1] > top(r[:, 2]) - 0.95)[:, None], OLDWHITE, np.where((r[:, 1] > 3.55)[:, None], OLDTEAL, FOULING)); w = w * (1 - 0.45 * q) * (1 + 0.25 * np.sin(q * 9 + zz * 5))
+                run = mix(mix(RUST2 * 0.8, h.pick([RUST, RUST3, RUST]), (0.35 + 0.6 * q)[:, None]), paint * 0.92, smooth(0.15, 1.0, q)[:, None] * 0.94); g = sheet(np.stack([r - np.array([0, 0, 1]) * w[:, None], r + np.array([0, 0, 1]) * w[:, None]], 1), np.repeat(run[:, None], 2, 1), "rust"); g.n = g.n * np.sign((g.n[:, 0] * side).mean()); g.wind_up(); P.add(g)
+            # portholes under the foredeck, where they slept
+            for zz in (5.7, 6.75, 7.8, 8.85):
+                o, M = facing(side, zz, 0.925, 0.05); P.add(lathe([(0.0, -0.02), (0.165, -0.02), (0.17, 0.045), (0.24, 0.05), (0.26, 0.0)], 9, lambda p, a_: np.where((np.hypot(p[:, 0], p[:, 2]) < 0.167)[:, None], RUST4 * 0.25, mix(OLDWHITE, RUST2, 0.55)), "rust", crease=35).xf(M, o))
         if not lod:   # the inside: rust all through, with the light coming in where the plates are gone
-            s1, v1 = np.meshgrid(s[::3], np.array([0.0, 0.2, 0.4, 0.6, 0.8, 1.0]), indexing="ij"); q = skin(s1, v1, side, -0.10); f = whole(q, side); P.add(bitten(q, f - 0.06, rusted(q, RUST2, 0.6, 8) * 0.62, "rust", -q * [1, 0, 0]))
+            s1, v1 = np.meshgrid(s[::3], np.array([0.0, 0.2, 0.4, 0.6, 0.8, 1.0]), indexing="ij"); q = skin(s1, v1, side, -0.10); f = whole(q, side); P.add(bitten(q, f - 0.06, rusted(q, RUST2, 0.6, 8) * 0.38, "rust", -q * [1, 0, 0]))
 
     # ribs. Forward they only show through the holes; aft they are all that is left
     for i, zr in enumerate(np.arange(-12.6, -2.0, 2.1 if lod else 1.32)):
@@ -2060,7 +2160,7 @@ def wreck(lod=0):
         for x, z_, sz in ((2.1, 7.6, 1.0), (-2.5, 7.9, 1.2), (-2.9, 3.4, 1.05)):
             P.add(bush(h, np.array([math.copysign(min(abs(x), wide(np.array([z_]), 8.0)[0] - 0.3), x), (fdeck(z_) if z_ > 4.6 else deck) + 0.05, z_]), sz, 8))
         for side, u in ((-1, 0.86), (-1, 0.815), (1, 0.80), (1, 0.90)):
-            m = 5; t = np.linspace(0, 1, m); vv = 1.0 - t * h.u(0.18, 0.42); q = skin(np.full(m, u), vv, side, 0.13); q[:, 2] += 0.12 * np.sin(t * 5 + u * 40); w = 0.24 * (1 - 0.8 * t) * (1 + 0.4 * np.sin(t * 14)); c = h.tone(h.pick([MOSS, MOSS2, GREEN]), 0.1); g = sheet(np.stack([q - np.array([0, 0, 1]) * w[:, None], q + [side * 0.10, 0, 0], q + np.array([0, 0, 1]) * w[:, None]], 1), np.repeat((c * (1.05 - 0.35 * t)[:, None])[:, None], 3, 1), "leaf", np.stack([np.repeat((t ** 1.3 * 0.4)[:, None], 3, 1), np.full((m, 3), h.u(0, 1))], -1)); g.n = unit(np.array([[side, 0.35, 0.0]]) + 0 * g.p); g.wind_up(); P.add(g)
+            m = 5; t = np.linspace(0, 1, m); vv = 1.0 - t * h.u(0.18, 0.42); q = skin(np.full(m, u), vv, side, 0.13); q[:, 2] += 0.12 * np.sin(t * 5 + u * 40); w = 0.17 * (1 - 0.8 * t) * (1 + 0.4 * np.sin(t * 14 + u * 60)); c = mix(h.tone(h.pick([MOSS, MOSS2, GREEN]), 0.1), lin("#4a5a2c"), 0.55) * 0.62; g = sheet(np.stack([q - np.array([0, 0, 1]) * w[:, None], q + [side * 0.10, 0, 0], q + np.array([0, 0, 1]) * w[:, None]], 1), np.repeat((c * (1.05 - 0.35 * t)[:, None])[:, None], 3, 1), "leaf", np.stack([np.repeat((t ** 1.3 * 0.4)[:, None], 3, 1), np.full((m, 3), h.u(0, 1))], -1)); g.n = unit(np.array([[side, 0.35, 0.0]]) + 0 * g.p); g.wind_up(); P.add(g)
     P.xf(RZ(0.19) @ RX(-0.155), (0.6, -2.85, -0.4))
     # what the tide has done to her, now that she lies as she lies
     for g in P.g:
@@ -2147,7 +2247,7 @@ def lighthouse(lod=0):
 # all of it
 # ======================================================================
 # name: how many levels of detail. A piece with one keeps its plain name plus _lod0, so every node is found the same way;
-# the float's glass and its net are two halves of one thing and go by their own names.
+# the float's glass and its net are two halves of one thing and go by their own names. The net is the glass's child: take the glass and you have both.
 PIECES = [("hut_a", 2), ("hut_b", 2), ("shack", 2), ("pier_deck", 2), ("pier_end", 2), ("canoe", 2), ("boat", 2), ("buoy", 2), ("daymark", 2), ("swing", 2),
           ("sea_arch", 2), ("wreck", 2), ("lighthouse", 2), ("garland_flags", 1), ("garland_flowers", 1), ("garland_post", 1)]
 
@@ -2167,7 +2267,7 @@ def build(only=None):
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     where = [a for a in sys.argv[1:] if not a.startswith("-")]; out = where[0] if where else PUBLIC
-    os.makedirs(out, exist_ok=True); write_glb(os.path.join(out, "places.v1.glb"), build(), note="dyning places")
+    os.makedirs(out, exist_ok=True); write_glb(os.path.join(out, "places.v1.glb"), build(), note="dyning places", hung={"float_net": "float_glass"}, short=lambda name: not name.startswith("float"))
 
 
 if __name__ == "__main__":
