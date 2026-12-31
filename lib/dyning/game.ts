@@ -342,41 +342,54 @@ export async function createDyning(root: HTMLElement, canvas: HTMLCanvasElement,
         audio.wake();
       }
     };
+    let entered = false;
     const handle: DyningHandle = {
       world: assets.world,
       pause() {
-        if (view.phase === "play") to("paused");
+        if (view.phase !== "play") return;
+        to("paused");
+        // The page puts the game on hold before anybody has come in: nothing has opened then.
+        if (entered) audio.play({ k: "open" });
       },
       resume() {
-        if (view.phase === "paused" || view.phase === "map") to("play");
+        if (view.phase !== "paused" && view.phase !== "map") return;
+        to("play");
+        audio.play({ k: entered ? "close" : "start" });
+        entered = true;
       },
       openMap() {
-        if (view.phase === "play" || view.phase === "paused") {
-          state.learn("map");
-          to("map");
-        }
+        if (view.phase !== "play" && view.phase !== "paused") return;
+        state.learn("map");
+        to("map");
+        audio.play({ k: "open" });
       },
       goTo(id: BreakId | null) {
         state.goTo(id);
         to("play");
+        audio.play({ k: "press" });
+        entered = true;
       },
       setMuted(m) {
         store.writeMuted(m);
         audio.setMuted(m);
+        audio.play({ k: "switch", on: !m });
         tell({ muted: m });
       },
       setMusic(m) {
         store.writeMusic(m);
         audio.setMusic(m);
+        audio.play({ k: "switch", on: m });
         tell({ music: m });
       },
       setMotion(pref) {
         store.writeMotion(pref);
+        audio.play({ k: "press" });
         tell({ motion: pref });
         redraw();
       },
       setQuality(q) {
         store.writeQuality(q);
+        audio.play({ k: "press" });
         pace.fix(q === "auto" ? null : q);
         s.setQuality(pace.tier);
         fit();
