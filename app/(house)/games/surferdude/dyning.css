@@ -173,7 +173,8 @@ html.game-open:has(.dy) body {
   background:
     radial-gradient(circle at 78.5% 42.6%, #fffbec 0, #fffbec 4.1vh, rgb(255 238 196 / 0.8) 4.5vh, rgb(255 222 158 / 0.32) 12vh, rgb(255 214 140 / 0) 34vh),
     linear-gradient(#115462 0, #2e7c83 13%, #70aaa0 25%, #baccac 35%, #f0dba8 43%, #ffd48e 49.9%, #d8c896 50.1%, #6aa595 55%, #1c727b 66%, #0b4350 82%, #062a33 100%);
-  --dy-size: min(26.2vw, 45.5vh);
+  /* The name is 4.58 of its own heights wide. */
+  --dy-size: min(19.2vw, 45.5vh);
   --dy-line: 81.5%;
   --dy-word: #fff8ec;
   opacity: 1;
@@ -203,9 +204,9 @@ html.game-open:has(.dy) body {
   position: absolute;
   top: var(--dy-line);
   left: max(24px, 5.5vw, env(safe-area-inset-left));
-  /* The line under the letters lands on --dy-line; the D's own margin is taken off. */
+  /* The line under the letters lands on --dy-line; the S's own margin is taken off. */
   margin-top: -0.9em;
-  margin-left: -0.06em;
+  margin-left: -0.032em;
   font-size: var(--dy-size);
   font-weight: 500;
   line-height: 1;
@@ -229,14 +230,10 @@ html.game-open:has(.dy) body {
   line-height: 1.5;
   white-space: nowrap;
 }
-/* A title this big has room for them over the y and the n. */
 @media (min-width: 1100px) and (min-height: 640px) and (min-aspect-ratio: 20/23) {
   .dy-door-tag {
-    top: var(--dy-line);
-    left: calc(max(24px, 5.5vw) + var(--dy-size) * 0.655);
-    margin-top: calc(var(--dy-size) * -0.605 - 0.75em);
-    font-size: clamp(15px, 1.22vw, 21px);
-    text-shadow: 0 0 14px rgb(6 60 68 / 0.7);
+    font-size: clamp(19px, 1.7vw, 30px);
+    letter-spacing: -0.01em;
   }
 }
 .dy-door-status {
@@ -302,11 +299,11 @@ html.game-open:has(.dy) body {
   text-underline-offset: 0.24em;
 }
 
-/* A phone held upright: the word is smaller, so what is said about it stands over it. */
+/* A phone held upright: the name takes two lines, as wide as there is room for, and what is said about it stands over it. */
 @media (max-aspect-ratio: 20/23) {
   .dy-door {
-    --dy-size: min(31.5vw, 220px);
-    --dy-line: 79%;
+    --dy-size: min((100vw - 40px) / 2.54, 20.5vh);
+    --dy-line: 80%;
     background:
       radial-gradient(circle at 70% 42.6%, #fffbec 0, #fffbec 6vw, rgb(255 238 196 / 0.8) 6.6vw, rgb(255 222 158 / 0.32) 18vw, rgb(255 214 140 / 0) 60vw),
       linear-gradient(#115462 0, #2e7c83 12%, #70aaa0 23.5%, #baccac 33%, #f0dba8 40%, #ffd48e 46.9%, #d8c896 47.1%, #6aa595 52%, #1c727b 64%, #0b4350 82%, #062a33 100%);
@@ -315,6 +312,12 @@ html.game-open:has(.dy) body {
   .dy-door-status,
   .dy-door-failed {
     left: 22px;
+  }
+  .dy-door:not([data-state="failed"]) .dy-door-title {
+    width: min-content;
+    margin-top: calc(-0.9em - 0.8em + 0.1em);
+    line-height: 0.8;
+    white-space: normal;
   }
   .dy-door-tag {
     top: calc(env(safe-area-inset-top) + 6.4vh);

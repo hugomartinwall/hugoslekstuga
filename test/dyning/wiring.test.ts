@@ -33,6 +33,8 @@ describe("the page", () => {
     const { metadata } = await pageOf();
     expect(metadata.title).toEqual({ absolute: `${TITLE} — Hugos Lekstuga` });
     expect(metadata.alternates).toEqual({ canonical: "https://hugoslekstuga.com/games/surferdude" });
+    // Its first name, for an afternoon. It lives on in the folders and in the keys of the saved games, where nobody sees it.
+    expect(JSON.stringify(metadata)).not.toMatch(/dyning/i);
     expect(TAGLINE.length).toBeGreaterThan(10);
   });
 

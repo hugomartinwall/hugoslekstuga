@@ -9,7 +9,9 @@
  */
 import type { BreakId, DyningView, RideResult, TrickName } from "../types";
 
-export const TITLE = "Surferdude";
+/** One word. Where there is no room for it on one line it breaks between these two (ui/door.tsx). */
+export const TITLE_PARTS = ["Surfer", "dude"] as const;
+export const TITLE = TITLE_PARTS.join("");
 export const TAGLINE = "Big waves. Warm water. Nowhere to be.";
 
 /** The root's label for a screen reader: what this is and how to play it, in a breath. */

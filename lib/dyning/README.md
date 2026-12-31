@@ -1,9 +1,9 @@
 # Surferdude, the big wave one
 
-`/games/surferdude`. It was called Dyning (Swedish for *swell*) for its
-first day, and in the code it still is: the folders, the `dy-` classes and
-the keys of the saved games keep that name, and `/games/dyning` leads to
-the new address for good. A surfing game that is a place
+`/games/surferdude`. Its first name was Dyning, Swedish for *swell*, and the
+folders, the classes and the keys of the saved games keep that one: a saved
+game must not get lost over a name. `/games/dyning` leads to the new address
+for good. A surfing game that is a place
 first: one tropical island, four waves, no levels and no goal. A swell
 comes in from the south every 13 seconds, bends round the reefs, and
 breaks where the bottom makes it. You stand on a board with a small
