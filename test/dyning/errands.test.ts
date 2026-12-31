@@ -900,6 +900,9 @@ describe("the book", () => {
     for (const raw of [null, "", "{", "[]", "7", '{"v":2}', '{"v":1}']) expect(parseBook(raw)).toEqual(newBook());
     const odd = parseBook(JSON.stringify({ v: 1, day: "x", now: { id: "money", left: 1e9 }, times: { wax: -4, buns: 2.7, cake: 9 }, later: [{ who: "nobody", text: "x" }, 4, { who: "gun", text: "x".repeat(400) }], cat: { p: [1, 2] }, finds: "all", pelle: { a: 3, taken: { won: "7" } } }));
     expect(odd).toEqual({ ...newBook(), times: { buns: 2 }, pelle: { taken: { won: 0, lost: 0, day: 0 } } });
+    // What nobody can be in the middle of would never end, and nobody else would ask him for anything.
+    for (const id of ["proof", "noon", "twins"]) expect(parseBook(JSON.stringify({ v: 1, now: { id, step: 0, left: 1 } })).now, id).toBeNull();
+    expect(parseBook(JSON.stringify({ v: 1, now: { id: "cap", step: 7, left: 2, secs: 3, hurt: 0 } })).now).toEqual({ id: "cap", step: 1, left: 2, secs: 3, hurt: 0 });
   });
 });
 

@@ -47,6 +47,8 @@ export const newBook = (): Book => ({ day: 1, since: 0, now: null, times: {}, la
 
 const IDS: readonly ErrandId[] = ["wax", "cones", "buns", "record", "parcel", "letter", "cap", "cat", "proof", "noon", "twins"];
 const isId = (v: unknown): v is ErrandId => IDS.includes(v as ErrandId);
+/** The ones that are ever under way. Any other in their place would stand in the way of all of them, for good. */
+const BEGUN: readonly ErrandId[] = ["wax", "cones", "buns", "record", "parcel", "letter", "cap", "cat"];
 const obj = (v: unknown): Record<string, unknown> | null => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const num = (v: unknown, most: number): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.min(most, v) : 0);
 const whole = (v: unknown, most: number): number => Math.floor(num(v, most));
@@ -72,7 +74,7 @@ export function parseBook(raw: string | null): Book {
   b.day = Math.max(1, whole(o.day, 1e6));
   b.since = num(o.since, 1e6);
   const n = obj(o.now);
-  if (n && isId(n.id)) b.now = { id: n.id, step: whole(n.step, 9), left: whole(n.left, 99), secs: num(n.secs, 1e6), hurt: whole(n.hurt, 99) };
+  if (n && isId(n.id) && BEGUN.includes(n.id)) b.now = { id: n.id, step: whole(n.step, 1), left: whole(n.left, 99), secs: num(n.secs, 1e6), hurt: whole(n.hurt, 99) };
   b.times = counts(o.times);
   b.last = counts(o.last);
   b.proofs = whole(o.proofs, 1e6);
