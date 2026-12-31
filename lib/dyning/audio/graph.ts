@@ -464,7 +464,7 @@ export function createGraph(ctx: BaseAudioContext, levels: Levels, rand: () => n
       k.roarPan?.to(h.roarPan, now);
       // The waterfall is falling water like the rest: it borrows the far surf's place in here, by how loud each of them is.
       const surf = 1.15 * h.far * sea;
-      const fall = 1.9 * h.falls * island * (1 - 0.6 * come.brook);
+      const fall = 1.9 * h.falls * island * (1 - 0.45 * come.brook);
       const both = surf * surf + fall * fall + 1e-9;
       const share = (fall * fall) / both;
       k.far.to(Math.sqrt(both), now);
@@ -505,7 +505,7 @@ export function createGraph(ctx: BaseAudioContext, levels: Levels, rand: () => n
       k.insects.to(island * 0.2 * h.insects * Math.sqrt(1 - come.night * come.night), now);
       crickets?.to(island * 0.7 * h.insects * come.night, now);
       day?.to(island * 1.1 * h.birds * come.day, now);
-      brook?.level.to(island * 4.4 * h.falls * come.brook, now);
+      brook?.level.to(island * 6 * h.falls * come.brook, now);
       brook?.pan?.to(h.fallsPan, now);
       k.landPan?.to(h.landPan, now);
       k.answer.to(h.echo, now);

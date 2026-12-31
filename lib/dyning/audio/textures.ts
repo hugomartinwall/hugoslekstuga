@@ -1,6 +1,8 @@
 /**
- * The raw material: every loop, struck bar and echo the sound is made of,
- * worked out in script. No audio file exists anywhere.
+ * The raw material that is worked out in script: every struck bar, every
+ * echo, and a loop for each kind of water. The recordings take over from
+ * most of those loops once they have come (library.ts); until then, and
+ * wherever one does not come, this is the sea.
  *
  * A plain loop of white noise is a hose, not a sea: every bit of it is
  * like every other bit. What makes water sound like water is that it is

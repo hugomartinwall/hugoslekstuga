@@ -170,9 +170,12 @@ export function createSounds(v: Voices, rand: () => number): Sounds {
             bus: "deep",
           });
         }
-        // What is left when a head has been rung: a high A, hardly there, and its beat.
-        v.tone({ hz: 3520, vol: 0.017, dur: 2.9, rise: 0.35, at: 0.18, bus: "deep", pan: -0.3 });
-        v.tone({ hz: 3523.1, vol: 0.013, dur: 2.7, rise: 0.4, at: 0.2, bus: "deep", pan: 0.3 });
+        // What is left when a head has been rung: a high A, hardly there, and its beat. He falls often, and only a big one rings.
+        const rung = 0.012 * Math.max(0, s.size - 0.35);
+        if (rung > 0) {
+          v.tone({ hz: 3520, vol: 1.2 * rung, dur: 2.9, rise: 0.35, at: 0.18, bus: "deep", pan: -0.3 });
+          v.tone({ hz: 3523.1, vol: rung, dur: 2.7, rise: 0.4, at: 0.2, bus: "deep", pan: 0.3 });
+        }
         return;
       }
       case "up":
