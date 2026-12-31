@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { TOUCHES, crackle, struck } from "@/lib/house/engine/sound";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { TOUCHES, crackle, createSound, struck } from "@/lib/house/engine/sound";
 import { BEAT, CHIME, hertz, tune } from "@/lib/house/engine/tune";
 import { listening } from "@/lib/house/listening";
 
@@ -115,5 +115,80 @@ describe("the switch", () => {
     listening.set(true);
     expect(told).toBe(2);
     listening.set(false);
+  });
+});
+
+describe("the speaker", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /** As much of a browser as it takes, and one that lets sound begin only inside a press. */
+  function browser() {
+    const page = Object.assign(new EventTarget(), { hidden: false });
+    const session = { type: "auto" };
+    vi.stubGlobal("document", page);
+    vi.stubGlobal("navigator", { audioSession: session });
+    vi.stubGlobal("window", { setTimeout: (f: () => void) => f() });
+    vi.spyOn(console, "error").mockImplementation(() => {}); // there is nothing here to play the tune with
+    const knob = () => ({ value: 0, cancelScheduledValues() {}, setTargetAtTime() {} });
+    const box = () => ({ gain: knob(), threshold: knob(), knee: knob(), ratio: knob(), attack: knob(), release: knob(), connect: (to: unknown) => to });
+    const ctx = {
+      state: "suspended",
+      currentTime: 0,
+      sampleRate: 48000,
+      destination: {},
+      createGain: box,
+      createDynamicsCompressor: box,
+      pressed: false,
+      resume(): Promise<void> {
+        if (!this.pressed) return Promise.reject(new Error("not inside a press"));
+        this.state = "running";
+        return Promise.resolve();
+      },
+      suspend(): void {
+        this.state = "suspended";
+      },
+      close(): void {
+        this.state = "closed";
+      },
+    };
+    const press = () => {
+      ctx.pressed = true;
+      page.dispatchEvent(new Event("pointerdown"));
+      ctx.pressed = false;
+    };
+    return { ctx, press, session, sound: createSound(ctx as unknown as AudioContext) };
+  }
+
+  it("is woken by the next press when it was not allowed to begin", () => {
+    const { ctx, press } = browser();
+    expect(ctx.state).toBe("suspended");
+    press();
+    expect(ctx.state).toBe("running");
+  });
+
+  it("stays asleep when it is switched off, whatever is pressed", () => {
+    const { ctx, press, sound } = browser();
+    press();
+    sound.set(false);
+    expect(ctx.state).toBe("suspended");
+    press();
+    expect(ctx.state).toBe("suspended");
+  });
+
+  it("is heard with the ringer off only while it is on, and lets go of the page when it leaves", () => {
+    const { ctx, press, session, sound } = browser();
+    expect(session.type).toBe("playback");
+    sound.set(false);
+    expect(session.type).toBe("auto");
+    sound.set(true);
+    expect(session.type).toBe("playback");
+    sound.destroy();
+    expect(session.type).toBe("auto");
+    expect(ctx.state).toBe("closed");
+    press();
+    expect(ctx.state).toBe("closed");
   });
 });
