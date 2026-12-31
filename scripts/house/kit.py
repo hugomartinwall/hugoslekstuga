@@ -30,6 +30,8 @@ Command line, handled by finish():
     --draft      quarter-cost bake, to try it in the browser
     --no-bake    geometry only (keeps the light maps that exist, so only
                  when neither the shapes nor their order changed)
+HOUSE_THREADS=2 leaves the machine some room for other work, HOUSE_RAYS=0.4
+bakes at full size with two rays where there would be five.
 """
 
 import contextlib
@@ -752,6 +754,7 @@ class Module:
         s = bpy.context.scene
         s.render.engine = "CYCLES"
         c = s.cycles
+        spp = max(4, round(spp * float(os.environ.get("HOUSE_RAYS", 1))))
         c.device, c.samples, c.use_adaptive_sampling = "CPU", spp, False
         c.max_bounces, c.diffuse_bounces, c.glossy_bounces, c.transparent_max_bounces = 5, 5, 0, 8
         c.sample_clamp_indirect = 6

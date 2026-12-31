@@ -232,6 +232,12 @@ function House({ start, leave }: { start: StopName; leave: (thing: Thing, href: 
     const onOut = (e: Event) => {
       if (target(e, "data-wake")) house?.wake(null);
     };
+    // walking the page with the keyboard: go where the focus went
+    const onFocus = (e: Event) => {
+      onOver(e);
+      const section = target(e, "data-stop");
+      if (section && !section.hasAttribute("data-here")) goTo(section);
+    };
     const onClick = (e: MouseEvent) => {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return;
       const section = document.getElementById(target(e, "data-go")?.dataset.go ?? "");
@@ -257,7 +263,7 @@ function House({ start, leave }: { start: StopName; leave: (thing: Thing, href: 
     window.addEventListener("pageshow", onShow);
     document.addEventListener("pointerover", onOver);
     document.addEventListener("pointerout", onOut);
-    document.addEventListener("focusin", onOver);
+    document.addEventListener("focusin", onFocus);
     document.addEventListener("focusout", onOut);
     return () => {
       gone = true;
@@ -269,9 +275,10 @@ function House({ start, leave }: { start: StopName; leave: (thing: Thing, href: 
       window.removeEventListener("pageshow", onShow);
       document.removeEventListener("pointerover", onOver);
       document.removeEventListener("pointerout", onOut);
-      document.removeEventListener("focusin", onOver);
+      document.removeEventListener("focusin", onFocus);
       document.removeEventListener("focusout", onOut);
       document.documentElement.removeAttribute("data-over");
+      document.documentElement.removeAttribute("data-live");
       deaf();
       sound?.destroy();
       house?.destroy();
@@ -336,6 +343,7 @@ function reading(list: HTMLElement): Thing | null {
 function sync(house: HouseHandle | null, flying: boolean): void {
   const sections = [...document.querySelectorAll<HTMLElement>("[data-stop]")];
   if (!sections.length) return;
+  document.documentElement.toggleAttribute("data-live", true);
   const h = window.innerHeight;
   const line = window.scrollY + h / 2;
   const mids = sections.map((s) => {

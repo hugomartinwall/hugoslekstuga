@@ -134,7 +134,8 @@ a {
   transition: transform 0.4s ease;
 }
 
-.stage:not([data-phase="loading"]) .lighting {
+.stage:not([data-phase="loading"]) .lighting,
+html:not([data-live]) .lighting {
   opacity: 0;
 }
 
@@ -416,12 +417,18 @@ a {
 
 .hold .caption {
   max-width: 27rem;
+}
+
+/* Once the stage reads the page the words come and go with the camera. Until
+   then, and where no script runs, they are simply there. They are never
+   hidden from whoever reads or walks the page without looking at it. */
+html[data-live] .hold .caption {
   opacity: clamp(0, calc((var(--near, 0) - 0.42) * 3.2), 1);
   transform: translateY(calc((1 - var(--near, 0)) * 3rem));
 }
 
-.scene:not([data-here]) .caption {
-  visibility: hidden;
+html[data-live] .scene:not([data-here]) .caption {
+  pointer-events: none;
 }
 
 .scene .name + p {
@@ -593,8 +600,11 @@ a {
     inset: auto 0 0;
     height: 52%;
     background: linear-gradient(transparent, rgb(7 11 26 / 0.72) 46%, rgb(7 11 26 / 0.92));
-    opacity: clamp(0, calc((var(--near, 0) - 0.42) * 3.2), 1);
     pointer-events: none;
+  }
+
+  html[data-live] .hold::before {
+    opacity: clamp(0, calc((var(--near, 0) - 0.42) * 3.2), 1);
   }
 
   .scene-first .hold::before {
@@ -700,7 +710,7 @@ a {
     animation-duration: 0.01ms !important;
   }
 
-  .hold .caption {
+  html[data-live] .hold .caption {
     transform: none;
   }
 }
