@@ -359,6 +359,33 @@ describe("something for the bag", () => {
     expect(v.errands.line!.at).toEqual(at("kallbad-5"));
   });
 
+  it("whoever has no name waits for it as long as he is on his way, and in the night for a while", () => {
+    for (const c of CARRIES) {
+      const v = visit({ local: known(3) });
+      v.wait(1);
+      expect([...v.errands.awaited], c.id).toEqual([]);
+      v.talk(c.from);
+      v.wait(1);
+      // Who has a name has hours of his own.
+      expect([...v.errands.awaited], c.id).toEqual(["cones", "buns", "letter"].includes(c.id) ? [c.to] : []);
+      v.go(c.to);
+      v.use(`give:${c.id}`);
+      v.wait(1);
+      expect([...v.errands.awaited], c.id).toEqual([]);
+    }
+    // Sent at a quarter past ten in the evening: they stay up for it, but not all night. In the morning they are there again.
+    const v = visit({ local: known(3), day: 0.927 });
+    const waits = v.errands.awaited;
+    v.talk("byn-1");
+    v.wait(60, [], true);
+    expect([...waits]).toEqual(["flaskpost-lucka"]);
+    v.wait(200, [], true);
+    expect([...waits]).toEqual([]);
+    v.hour = 0.26;
+    v.wait(1);
+    expect([...waits]).toEqual(["flaskpost-lucka"]);
+  });
+
   it("a scratch in the record is heard, and it is played all the same", () => {
     const v = visit({ local: known(3) });
     v.talk("baren-ord");

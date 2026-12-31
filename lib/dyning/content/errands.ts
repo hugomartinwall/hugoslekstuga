@@ -437,6 +437,9 @@ export const ERRANDS = {
   rested: 480,
   /** Until somebody writes about it, s: an hour on the island. */
   later: 55,
+  /** The hours, from and to, in which whoever has no name of his own waits for what is on its way to him; and how long at any hour, s. */
+  waits: [0.25, 0.93],
+  waitsFor: 150,
   /** Until somebody writes that they want something, s, and between two of them. */
   wish: 70,
   wishes: 210,

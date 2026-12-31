@@ -89,6 +89,8 @@ export type Errands = Guest & {
   readonly fruit: { p: V3; yaw: number; spilt: boolean; list: readonly Orange[] } | null;
   /** Names of those who are not at their place just now (sim/people). One set, the same all the time. */
   readonly elsewhere: ReadonlySet<string>;
+  /** And the spot where somebody waits for what he has in the bag, when it is somebody without a name: he has no hours of his own. */
+  readonly awaited: ReadonlySet<string>;
   /** What there is to stand on: for Pelle's feet. */
   readonly solid: Solid;
   readonly book: Readonly<Book>;
@@ -282,6 +284,16 @@ export function createErrands(w: ErrandWorld): Errands {
     const swims = roam.mode === "foot" && (roam.move === "swim" || roam.move === "under");
     if (swims && !wet) lose(e, e.wet, e.lost?.wet);
     wet = swims;
+  }
+
+  const awaited = new Set<string>();
+  /** They have rung for it, so somebody is there to take it. */
+  function expect(): void {
+    awaited.clear();
+    const { now } = book;
+    const e = now && CARRIES.find((c) => c.id === now.id);
+    if (!now || !e || taker(e) !== "") return;
+    if ((hour() >= ERRANDS.waits[0] && hour() < ERRANDS.waits[1]) || now.secs < ERRANDS.waitsFor) awaited.add(e.to);
   }
 
   // ---------------------------------------------------------------- the cap
@@ -815,6 +827,7 @@ export function createErrands(w: ErrandWorld): Errands {
     if (look <= 0) {
       look = HARD.every;
       foothold();
+      expect();
       watchCrate();
       callOut();
       if (pelle.racer) elsewhere.add(PELLE.voice);
@@ -887,6 +900,7 @@ export function createErrands(w: ErrandWorld): Errands {
       return fruit;
     },
     elsewhere,
+    awaited,
     solid,
     book,
   };

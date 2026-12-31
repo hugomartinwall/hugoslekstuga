@@ -77,7 +77,7 @@ function table(w: Isle, disk: StorageLike | null) {
   people.most = 40;
   let mopeds: Mopeds | null = null;
   let errands: Errands | null = null;
-  // As game.ts puts them together: whoever is out walking goes round a moped he has left, and who races him is not at his place.
+  // As game.ts puts them together: whoever is out walking goes round a moped he has left, who races him is not at his place, and who waits for him is.
   state.invite((ways) => {
     mopeds = createMopeds(ways);
     people.round = mopeds.all;
@@ -86,6 +86,7 @@ function table(w: Isle, disk: StorageLike | null) {
   state.invite((ways) => {
     errands = createErrands({ ...ways, somebody: (s) => state.somebody(s), mouth: people.where, him: () => state.rider.p, seen: () => state.eyes(state.rider.p), book: { read: store.readErrands, write: store.writeErrands } });
     people.elsewhere = errands.elsewhere;
+    people.awaited = errands.awaited;
     return errands;
   });
   state.land(w.solid);

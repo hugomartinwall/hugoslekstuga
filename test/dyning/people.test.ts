@@ -390,6 +390,43 @@ describe("dyning: the people, on a square of boxes", () => {
     expect(p.at("prata-barbro")).toBe(true);
   });
 
+  it("whoever waits for something he brings is there, he alone, and is gone again unseen when nobody waits", () => {
+    const eye: V3 = [14, FLOOR + 1.7, 22];
+    const there = { camera: { p: eye, dir: [0, 0, -1] as V3 } };
+    const away = { camera: { p: eye, dir: [0, 0, 1] as V3 } };
+    const p = make();
+    const day = HOURS.find((d) => !p.due("prata-1", d) && !p.due("prata-2", d))!;
+    expect(day).toBeDefined();
+    p.step(1 / 60, still(day, eye, there));
+    expect(p.at("prata-1")).toBe(false);
+    const before = new Set(p.list.map((q) => q.id));
+    const wait = new Set<string>();
+    p.awaited = wait;
+    wait.add("prata-1");
+    // Not before his eyes.
+    for (let i = 0; i < 120; i++) p.step(1 / 30, still(day, eye, there));
+    expect(p.at("prata-1")).toBe(false);
+    for (let i = 0; i < 60; i++) p.step(1 / 30, still(day, eye, away));
+    expect(p.at("prata-1")).toBe(true);
+    expect(p.at("prata-2")).toBe(false);
+    // Nobody else has come for it.
+    for (let i = 0; i < 60; i++) p.step(1 / 30, still(day, eye, there));
+    expect(p.at("prata-1")).toBe(true);
+    expect(p.list.filter((q) => !before.has(q.id) && !q.id.startsWith("walk-")).map((q) => q.id)).toEqual(["prata-1"]);
+    // He has got it: as long as one looks he stands there or walks off, and then he has gone.
+    wait.clear();
+    let last: V3 | null = p.list.find((q) => q.id === "prata-1")!.p;
+    for (let i = 0; i < 900 && last; i++) {
+      p.step(1 / 30, still(day, eye, there));
+      const q: Person | undefined = p.list.find((o) => o.id === "prata-1");
+      if (q) expect(flat(q.p, last), `at ${i}`).toBeLessThan(0.2);
+      last = q ? [...q.p] : null;
+      if (!q) expect(p.list.some((o) => o.id === "prata-1")).toBe(false);
+    }
+    for (let i = 0; i < 60; i++) p.step(1 / 30, still(day, eye, away));
+    expect(p.at("prata-1")).toBe(false);
+  });
+
   it("four have a ball: one ball, from hand to hand, and it never jumps", () => {
     const four = [[28, 28, 1.57], [28, 32, 1.57], [34, 28, -1.57], [34, 32, -1.57]].map(([x, z, yaw], i): Spot => ({ id: `sand-boll-${i}`, k: "play", p: [x, FLOOR, z], yaw }));
     const court = town(four);
@@ -501,6 +538,51 @@ describe.runIf(existsSync(LAND))("dyning: the people, on the real island", async
       expect(n, `at ${day.toFixed(2)}`).toBeGreaterThanOrEqual(60);
       expect(n, `at ${day.toFixed(2)}`).toBeLessThanOrEqual(260);
     }
+  });
+
+  it.each([["kallbad-5", "prata-glass", 40], ["kallbad-5", "prata-glass", 24], ["flaskpost-lucka", "byn-1", 40], ["flaskpost-lucka", "byn-1", 24], ["tree_library_talk", "prata-bageri", 40], ["tree_library_talk", "prata-bageri", 24]] as const)("%s: whoever waits for what he brings from %s is there when he comes, with %i about, and has not come before his eyes", (id, from, most) => {
+    const spot = (s: string): Spot => land.spots.find((q) => q.id === s)!;
+    const [a, b] = [spot(from).p, spot(id).p];
+    const far = Math.hypot(b[0] - a[0], b[2] - a[2]);
+    for (let day = 0.26; day < 0.92; day += 0.06) {
+      const p = make();
+      p.most = most;
+      p.awaited = new Set([id]);
+      // How far there was left to go when the place was last empty.
+      let empty = far;
+      // As the gull flies, as fast as he runs, and looking there all the way.
+      for (let s = 0; s < far - 3; s += 8.2 / 30) {
+        const k = s / far;
+        const x = a[0] + (b[0] - a[0]) * k;
+        const z = a[2] + (b[2] - a[2]) * k;
+        const y = Math.max(a[1] + (b[1] - a[1]) * k, survey.groundAt(x, z)) + 2;
+        const dir: V3 = [(b[0] - x) / (far - s), (b[1] + 1 - y) / (far - s), (b[2] - z) / (far - s)];
+        const l = Math.hypot(...dir);
+        p.step(1 / 30, { ...still(day, [x, y, z], { camera: { p: [x, y, z], dir: dir.map((v) => v / l) as V3 } }), man: [x, y - 1.7, z] });
+        if (!p.at(id)) empty = far - s;
+        expect(p.list.length).toBeLessThanOrEqual(most);
+      }
+      expect(p.at(id), `at ${(day * 24).toFixed(1)}`).toBe(true);
+      expect(empty, `at ${(day * 24).toFixed(1)}`).toBeGreaterThan(Math.min(60, far - 6));
+    }
+  });
+
+  it("whoever waits at the hatch in the crater does not talk to the air: only when he is spoken to", () => {
+    const at = land.spots.find((q) => q.id === "flaskpost-lucka")!;
+    const eye: V3 = [at.p[0] + Math.sin(at.yaw) * 4, at.p[1] + 1.7, at.p[2] + Math.cos(at.yaw) * 4];
+    const cam = { p: eye, dir: [-Math.sin(at.yaw), 0, -Math.cos(at.yaw)] as V3 };
+    const p = make();
+    p.awaited = new Set([at.id]);
+    const him = (): Person | undefined => p.list.find((q) => q.id === at.id);
+    for (let i = 0; i < 90; i++) {
+      p.step(1 / 30, still(0.3, eye, { camera: cam }));
+      expect(him()?.busy).toBe("hips");
+    }
+    p.step(1 / 30, still(0.3, eye, { camera: cam, events: [{ k: "use", what: "talk", id: at.id, pos: at.p, note: null }, { k: "say", who: "", text: "Hm", seconds: 3 }] }));
+    for (let i = 0; i < 10; i++) p.step(1 / 30, still(0.3, eye, { camera: cam }));
+    expect(him()?.busy).toBe("talk");
+    for (let i = 0; i < 450; i++) p.step(1 / 30, still(0.3, eye, { camera: cam }));
+    expect(him()?.busy).toBe("hips");
   });
 
   /** Where he is most: the square, the bar, the dance floor, the pier, the beach, the trees, the high town, the lighthouse's mast, the village. */
