@@ -35,6 +35,24 @@ export type Rig = {
 const ease = (from: number, to: number, rate: number, dt: number): number => from + (to - from) * (1 - Math.exp(-rate * dt));
 const mix = (a: number, b: number, k: number): number => a + (b - a) * k;
 
+/** A number that is sent somewhere and gets there without a start or a stop one could feel: `k` per second. Exact for any step. */
+class Glide {
+  v = 0;
+  constructor(public x: number) {}
+  to(goal: number, k: number, dt: number): void {
+    const e = Math.exp(-k * dt);
+    const d = this.x - goal;
+    const c = this.v + k * d;
+    this.x = goal + (d + c * dt) * e;
+    this.v = (this.v - c * k * dt) * e;
+  }
+  /** There at once, and still. */
+  set(x: number): void {
+    this.x = x;
+    this.v = 0;
+  }
+}
+
 /** A wide picture lies down, a phone stands up: keep enough of the wave in both. */
 export function fovFor(base: number, aspect: number): number {
   const lean = aspect < 1.45 ? (1.45 / Math.max(0.3, aspect)) ** 0.5 : 1;
@@ -46,7 +64,9 @@ export function createRig(): Rig {
   const forward: V3 = [0, 0, -1];
   const up: V3 = [0, 1, 0];
   const eye: [number, number] = [0, 0];
-  const off: V3 = [0, 3, 8];
+  /** From him to the camera, and the way it looks: both have weight. */
+  const off = [new Glide(0), new Glide(3), new Glide(8)];
+  const aim = [new Glide(0), new Glide(0), new Glide(-1)];
   const g: Ground = makeGround();
   const sheets: Sheet[] = [];
   const want: V3 = [0, 0, 0];
@@ -60,9 +80,20 @@ export function createRig(): Rig {
   let face = 0;
   let cover = 0;
   let sigma = 1;
-  let back = 7;
-  let out = 2.5;
+  const back = new Glide(7);
+  const out = new Glide(2.5);
+  /** The way the water faces: under him, under the camera, and where it looks. All of them jump, at his landings and at the wave's own small facets. */
+  const nor: V3 = [0, 1, 0];
+  const norAt: V3 = [0, 1, 0];
+  const norTo: V3 = [0, 1, 0];
+  /** How high on the wave the place lies that is looked at. */
+  let ahead = 1;
   let hold = 14;
+  /** How far it has gone over to following him through the air, and down under: 0..1, by the clock. */
+  let flown = 0;
+  let sunk = 0;
+  /** His rise and fall through the air, m/s, eased: it stops dead when he lands. */
+  let drop = 0;
   let roll = 0;
   let base = 60;
   let fresh = true;
@@ -70,19 +101,21 @@ export function createRig(): Rig {
   let arrived = 0;
   let beat = 0;
 
-  /** Slide (a, b) over the wave until it is as high on it as asked, as far as `k` says. */
+  /** Slide (a, b) over the wave until it is as high on it as asked, and take so much of that way as `k` says. */
   const at: [number, number] = [0, 0];
   function onWave(sea: Sea, a: number, b: number, t: number, sig: number, k: number): void {
     at[0] = a;
     at[1] = b;
-    if (k < 0.02) return;
-    for (let i = 0; i < 6; i++) {
+    if (k <= 0) return;
+    for (let i = 0; i < 8; i++) {
       const w = sea.state(at[0], at[1], t, g.w);
-      const d = Math.max(-3, Math.min(3, (sig - w.sigma) * w.W * k));
+      const d = Math.max(-4, Math.min(4, (sig - w.sigma) * w.W));
       at[0] += w.nx * d;
       at[1] += w.nz * d;
-      if (Math.abs(d) < 0.02) break;
+      if (Math.abs(d) < 0.01) break;
     }
+    at[0] = mix(a, at[0], k);
+    at[1] = mix(b, at[1], k);
   }
 
   const rig: Rig = {
@@ -162,49 +195,61 @@ export function createRig(): Rig {
         const white = smooth01(1.9, 2.7, c.B) * (1 - cover) * face;
         wantOut += white * (1.1 + 0.16 * H);
       }
-      back = ease(back, wantBack, wantBack < back ? 7 : 1.6, dt);
-      out = ease(out, wantOut, wantOut < out ? 7 : 2.4, dt);
+      back.to(wantBack, wantBack < back.x ? 12 : 3, dt);
+      out.to(wantOut, wantOut < out.x ? 12 : 4.4, dt);
+      ahead = ease(ahead, mix(sigR, 1, 0.35), 6, dt);
+      for (let i = 0; i < 3; i++) nor[i] = ease(nor[i], r.n[i], 8, dt);
 
-      if (r.mode === "ride") {
-        onWave(sea, r.a - hx * back, r.b - hz * back, t, sigma, face);
+      // From one way of following him to the next it goes over softly, and for a skip over the chop it does not go at all:
+      // on a rough face the board leaves the water for a moment many times a ride.
+      flown = r.mode === "air" && r.modeTime > 0.12 ? (snap ? 1 : Math.min(1, flown + dt / 0.35)) : snap ? 0 : Math.max(0, flown - dt / 0.45);
+      sunk = r.mode === "fall" ? (snap ? 1 : Math.min(1, sunk + dt / 0.3)) : snap ? 0 : Math.max(0, sunk - dt / 0.45);
+      const fly = smooth01(0, 1, flown);
+      const sink = smooth01(0, 1, sunk);
+      drop = ease(drop, r.mode === "air" ? Math.max(-2.5, Math.min(1.2, r.v[1] * 0.12)) : 0, 6, dt);
+      if (fly < 1 && sink < 1) {
+        onWave(sea, r.a - hx * back.x, r.b - hz * back.x, t, sigma, face);
         groundAt(sea, at[0], at[1], t, g);
         // Straight up on open water, square out from the wall on a wave.
         const k = face * 0.92;
-        want[0] = g.p[0] + g.n[0] * out * k;
-        want[1] = g.p[1] + mix(1, g.n[1], k) * out;
-        want[2] = g.p[2] + g.n[2] * out * k;
+        for (let i = 0; i < 3; i++) norAt[i] = ease(norAt[i], g.n[i], 9, dt);
+        want[0] = g.p[0] + norAt[0] * out.x * k;
+        want[1] = g.p[1] + mix(1, norAt[1], k) * out.x;
+        want[2] = g.p[2] + norAt[2] * out.x * k;
         const fwd = mix(15, 14, face);
-        onWave(sea, r.a + hx * fwd, r.b + hz * fwd, t, mix(sigR, 1, 0.35), face);
+        onWave(sea, r.a + hx * fwd, r.b + hz * fwd, t, ahead, face);
         groundAt(sea, at[0], at[1], t, g);
+        for (let i = 0; i < 3; i++) norTo[i] = ease(norTo[i], g.n[i], 9, dt);
         const lh = 1.2;
         const m = mix(0.62, 0.74, face);
-        look[0] = mix(p[0] + r.n[0], g.p[0] + g.n[0] * lh, m);
-        look[1] = mix(p[1] + r.n[1], g.p[1] + g.n[1] * lh, m);
-        look[2] = mix(p[2] + r.n[2], g.p[2] + g.n[2] * lh, m);
-        hold = ease(hold, 15, 2.5, dt);
-      } else if (r.mode === "air") {
-        want[0] = p[0] - hx * 7.4;
-        want[1] = p[1] + 1.5;
-        want[2] = p[2] - hz * 7.4;
-        look[0] = p[0] + hx * 6;
-        look[1] = p[1] + 0.4 + Math.max(-2.5, Math.min(1.2, r.v[1] * 0.12));
-        look[2] = p[2] + hz * 6;
-        hold = ease(hold, 3.6, 12, dt);
-      } else {
+        look[0] = mix(p[0] + nor[0], g.p[0] + norTo[0] * lh, m);
+        look[1] = mix(p[1] + nor[1], g.p[1] + norTo[1] * lh, m);
+        look[2] = mix(p[2] + nor[2], g.p[2] + norTo[2] * lh, m);
+      }
+      if (fly > 0) {
+        want[0] = mix(want[0], p[0] - hx * 7.4, fly);
+        want[1] = mix(want[1], p[1] + 1.5, fly);
+        want[2] = mix(want[2], p[2] - hz * 7.4, fly);
+        look[0] = mix(look[0], p[0] + hx * 6, fly);
+        look[1] = mix(look[1], p[1] + 0.4 + drop, fly);
+        look[2] = mix(look[2], p[2] + hz * 6, fly);
+      }
+      if (sink > 0) {
         // Down with him, and up again. With calm motion it waits on the surface.
         const d = calm ? 7 : 3.9;
-        want[0] = p[0] - hx * d;
-        want[1] = calm ? 2.6 : p[1] + 0.35;
-        want[2] = p[2] - hz * d;
-        look[0] = p[0];
-        look[1] = p[1] + 0.5;
-        look[2] = p[2];
-        hold = ease(hold, 4.5, 8, dt);
+        want[0] = mix(want[0], p[0] - hx * d, sink);
+        want[1] = mix(want[1], calm ? 2.6 : p[1] + 0.35, sink);
+        want[2] = mix(want[2], p[2] - hz * d, sink);
+        look[0] = mix(look[0], p[0], sink);
+        look[1] = mix(look[1], p[1] + 0.5, sink);
+        look[2] = mix(look[2], p[2], sink);
       }
-      const k = snap ? 1 : 1 - Math.exp(-hold * dt);
+      const holds = mix(mix(15, 3.6, fly), 4.5, sink);
+      hold = ease(hold, holds, holds < hold ? 12 : 2.5, dt);
       for (let i = 0; i < 3; i++) {
-        off[i] += (want[i] - p[i] - off[i]) * k;
-        pos[i] = p[i] + off[i];
+        if (snap) off[i].set(want[i] - p[i]);
+        else off[i].to(want[i] - p[i], 2 * hold, dt);
+        pos[i] = p[i] + off[i].x;
       }
 
       // ---------- keep it out of the water, unless he is in it ----------
@@ -222,11 +267,13 @@ export function createRig(): Rig {
         } else {
           const roof = below + 1 < sheets.length ? sheets[below + 1].y : 1e3;
           const floor = sheets[below].y;
-          pos[1] = roof - floor < 1.1 ? (roof + floor) / 2 : Math.min(roof - 0.45, Math.max(floor + 0.55, pos[1]));
+          const half = (roof - floor) / 2;
+          pos[1] = Math.min(roof - Math.min(0.45, half), Math.max(floor + Math.min(0.55, half), pos[1]));
         }
         const land = -sea.depth(pos[0], pos[2]);
         if (land > -0.5) pos[1] = Math.max(pos[1], land + 1.3);
-        for (let i = 0; i < 3; i++) off[i] = pos[i] - p[i];
+        // Held there, and at rest: it does not lean on what holds it and leap when that goes.
+        if (Math.abs(pos[1] - p[1] - off[1].x) > 1e-6) off[1].set(pos[1] - p[1]);
         rig.under = 0;
       } else {
         const top = sheets[sheets.length - 1].y;
@@ -241,8 +288,11 @@ export function createRig(): Rig {
       dir[1] = look[1] - pos[1];
       dir[2] = look[2] - pos[2];
       norm(dir);
-      const q = snap ? 1 : 1 - Math.exp(-mix(7, 9, cover) * dt);
-      for (let i = 0; i < 3; i++) forward[i] += (dir[i] - forward[i]) * q;
+      for (let i = 0; i < 3; i++) {
+        if (snap) aim[i].set(dir[i]);
+        else aim[i].to(dir[i], mix(14, 18, cover), dt);
+        forward[i] = aim[i].x;
+      }
       norm(forward);
 
       // ---------- arriving: from high over the water, down behind him ----------
