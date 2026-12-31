@@ -25,13 +25,15 @@ uniform vec3 uFog;
 uniform vec3 uFogWarm;
 uniform float uTime;
 vec3 fogged(vec3 col, vec3 world, vec3 eye){
-  float d = length(world - eye);
-  vec3 dir = (world - eye) / max(d, 1e-3);
+  vec3 dir = normalize(world - eye);
   // only the forest and the hills are far enough away to feel the air
-  float back = smoothstep(-4., -16., world.z) + smoothstep(8., 17., abs(world.x));
-  float f = clamp(back, 0., 1.) * .82 * exp(-max(world.y, 0.) * .05);
-  float warm = smoothstep(.45, 0., abs(dir.x + .10)) ;
-  return mix(col, mix(uFog, uFogWarm, warm * .55), f);
+  float back = smoothstep(-4., -16., world.z) * .82 * exp(-max(world.y, 0.) * .05);
+  // and to the left and right the world ends in mist, not at an edge
+  float side = smoothstep(10.5, 15.6, abs(world.x));
+  // the sun went down behind the hills, a little to the right
+  float warm = smoothstep(.34, 0., abs(dir.x - .10)) * exp(-max(world.y, 0.) * .16);
+  col = mix(col, mix(uFog, uFogWarm, warm * .5), back);
+  return mix(col, uFog, side);
 }
 `;
 

@@ -29,7 +29,9 @@ export type Ears = {
   into: number;
 };
 
-export type Knock = "letter" | "lamp" | "wood" | "bird" | "cat" | "metal" | "drip";
+export type Knock =
+  | "letter" | "lamp" | "wood" | "bird" | "cat" | "metal" | "drip"
+  | "bell" | "whistle" | "squeak" | "creak" | "crack" | "soft" | "cloth" | "paper" | "brush" | "gull" | "blip" | "click" | "glass" | "splash";
 
 type Ctx = BaseAudioContext;
 
@@ -127,6 +129,122 @@ const WOOD = [[1, 0.8, 0.5], [3.93, 0.26, 0.16], [9.2, 0.09, 0.06]] as const;
 const BLOCK = [[1, 0.8, 0.16], [2.41, 0.4, 0.09], [4.7, 0.16, 0.05]] as const;
 const ENAMEL = [[1, 0.34, 1.1], [2.76, 0.22, 0.8], [5.4, 0.13, 0.45], [8.93, 0.05, 0.25]] as const;
 const TINE = [[1, 0.8, 1.7], [2.0, 0.2, 1.0], [3.01, 0.07, 0.6], [5.42, 0.07, 0.22], [8.6, 0.03, 0.09]] as const;
+
+/** Draw a sound one moment at a time, and let it begin and end at nothing. */
+function drawn(rate: number, seconds: number, at: (t: number, i: number) => number): Float32Array<ArrayBuffer> {
+  const n = Math.floor(rate * seconds);
+  const out = new Float32Array(n);
+  const edge = Math.max(1, Math.floor(rate * 0.002));
+  for (let i = 0; i < n; i++) out[i] = at(i / rate, i) * Math.min(1, i / edge, (n - 1 - i) / edge);
+  return out;
+}
+
+/** A tone whose height is told moment by moment. */
+function sung(rate: number, seconds: number, f: (t: number) => number, loud: (t: number) => number, wave: (phase: number) => number = Math.sin): Float32Array<ArrayBuffer> {
+  let phase = 0;
+  return drawn(rate, seconds, (t) => {
+    phase += (2 * Math.PI * f(t)) / rate;
+    return wave(phase) * loud(t);
+  });
+}
+
+/** Noise through a filter that moves: cloth, paper, snow, a brush. */
+function breath(rate: number, seconds: number, seed: number, dull: (t: number) => number, loud: (t: number) => number): Float32Array<ArrayBuffer> {
+  const src = pink(Math.floor(rate * seconds) + 1, seed);
+  let low = 0;
+  return drawn(rate, seconds, (t, i) => {
+    low += (src[i] - low) * clamp((2 * Math.PI * dull(t)) / rate, 0.001, 1);
+    return low * loud(t);
+  });
+}
+
+const hump = (t: number, a: number, b: number) => (t <= a || t >= b ? 0 : Math.sin(((t - a) / (b - a)) * Math.PI));
+
+/**
+ * What the small things sound like when they are touched: how it is made, and
+ * how loud it is in the room. `pitch` chooses among a few of the same family.
+ */
+export const TOUCHES: Partial<Record<Knock, { level: number; make: (rate: number, pitch: number) => Float32Array<ArrayBuffer> }>> = {
+  bell: { level: 0.22, make: (rate) => struck(rate, 2093, [[1, 0.5, 1.5], [2.01, 0.24, 0.9], [3.02, 0.12, 0.5], [5.35, 0.08, 0.2]], 0.04) },
+  glass: { level: 0.2, make: (rate, p) => struck(rate, 1660 + 420 * p, [[1, 0.5, 0.42], [2.32, 0.3, 0.26], [4.25, 0.14, 0.12]], 0.05) },
+  /** Two notes a third apart, and a little steam. */
+  whistle: {
+    level: 0.12,
+    make: (rate) => {
+      const steam = pink(Math.floor(rate * 0.75), 71);
+      let a = 0;
+      let b = 0;
+      return drawn(rate, 0.72, (t, i) => {
+        const k = Math.min(1, hump(t, 0, 0.24) * 2.2) + Math.min(1, hump(t, 0.3, 0.72) * 2.2);
+        const bend = 1 - 0.05 * Math.exp(-(t % 0.3) * 40);
+        a += (2 * Math.PI * 784 * bend) / rate;
+        b += (2 * Math.PI * 988 * bend) / rate;
+        return k * (0.32 * Math.sin(a) + 0.28 * Math.sin(b) + 0.06 * Math.sin(2 * a) + 0.5 * steam[i]);
+      });
+    },
+  },
+  /** The smaller the animal, the higher. */
+  squeak: {
+    level: 0.12,
+    make: (rate, p) => {
+      const f = [3300, 3900, 3000, 1150, 2300][p] ?? 3300;
+      return sung(rate, 0.26, (t) => f * (1 + 0.22 * hump(t, 0, 0.1) + 0.14 * hump(t, 0.13, 0.26)), (t) => 0.5 * (hump(t, 0, 0.1) + 0.8 * hump(t, 0.13, 0.26)));
+    },
+  },
+  /** Wood on wood: it sticks and lets go, some eighty times a second. */
+  creak: {
+    level: 0.32,
+    make: (rate, p) => {
+      const slow = p ? 0.78 : 1;
+      let phase = 0;
+      let ring = 0;
+      let was = 0;
+      return drawn(rate, 0.62, (t) => {
+        const f = slow * (64 + 46 * hump(t, 0, 0.62) + 9 * Math.sin(t * 61));
+        const before = Math.floor(phase);
+        phase += f / rate;
+        const slip = Math.floor(phase) !== before ? 1 : 0;
+        // each slip rings a board: two poles, about 720 Hz
+        const w = (2 * Math.PI * 720 * slow) / rate;
+        const r = Math.exp(-1 / (rate * 0.0034));
+        const y = slip + 2 * r * Math.cos(w) * ring - r * r * was;
+        was = ring;
+        ring = y;
+        return y * 0.17 * hump(t, 0, 0.62);
+      });
+    },
+  },
+  crack: { level: 0.55, make: (rate) => crackle(Math.floor(rate * 0.5), rate, 77).map((x, i, a) => x * Math.min(1, i / 60, (a.length - 1 - i) / 400)) },
+  /** Snow, wool: a thud with no edge to it. */
+  soft: { level: 0.7, make: (rate, p) => breath(rate, 0.2, 41 + p, (t) => (p ? 900 : 420) * Math.exp(-t * 14) + 90, (t) => 2.4 * Math.exp(-t * 20)) },
+  /** Somebody jumps in: a slap, a hollow, and what falls back. The second is somebody leaving. */
+  splash: {
+    level: 0.8,
+    make: (rate, p) => {
+      const slap = breath(rate, 0.9, 53 + p, (t) => 700 + 2600 * Math.exp(-t * 9) + 900 * hump(t, 0.16, 0.7), (t) => 1.5 * Math.exp(-t * 16) * (p ? 0.5 : 1) + 0.75 * hump(t, 0.08, 0.86) * Math.exp(-t * 2.4));
+      let a = 0;
+      return drawn(rate, 0.9, (t, i) => {
+        a += (2 * Math.PI * (p ? 210 + 420 * Math.min(1, t / 0.12) : 150 + 190 * hump(t, 0.02, 0.2))) / rate;
+        return slap[i] + 0.55 * Math.sin(a) * hump(t, 0.015, p ? 0.14 : 0.2);
+      });
+    },
+  },
+  cloth: { level: 0.7, make: (rate) => breath(rate, 0.5, 17, (t) => 500 + 900 * hump(t, 0, 0.18) + 600 * hump(t, 0.2, 0.42), (t) => 1.4 * (hump(t, 0, 0.17) + 0.7 * hump(t, 0.19, 0.4))) },
+  paper: { level: 0.5, make: (rate) => breath(rate, 0.7, 23, (t) => 2600 + 3400 * hump(t, 0, 0.5), (t) => 1.1 * hump(t, 0, 0.7) * (0.8 + 0.2 * Math.sin(t * 90))) },
+  brush: { level: 0.5, make: (rate) => breath(rate, 0.8, 29, () => 5200, (t) => 0.8 * Math.pow(Math.abs(Math.sin(t * Math.PI * 5)), 2) * hump(t, -0.2, 0.8)) },
+  gull: {
+    level: 0.13,
+    make: (rate) => {
+      const cry = (t: number, a: number, b: number) => hump(t, a, b);
+      const k = (t: number) => cry(t, 0, 0.34) + 0.9 * cry(t, 0.4, 0.62) + 0.8 * cry(t, 0.67, 0.86);
+      return sung(rate, 0.88, (t) => 900 + 820 * k(t), (t) => 0.34 * Math.sqrt(k(t)), (x) => Math.sin(x) + 0.55 * Math.sin(2 * x) + 0.3 * Math.sin(3 * x));
+    },
+  },
+  /** One of the old ones: square, and proud of it. */
+  blip: { level: 0.07, make: (rate, p) => sung(rate, 0.17, (t) => (t < 0.06 ? 523 : 784) * (p ? 0.5 : 1), (t) => 0.6 * (1 - t / 0.17), (x) => (Math.sin(x) >= 0 ? 1 : -1)) },
+  /** Off, on, and the big one. */
+  click: { level: 0.46, make: (rate, p) => struck(rate, [840, 1080, 300][p] ?? 840, p === 2 ? [[1, 0.8, 0.14], [2.7, 0.3, 0.05], [0.42, 0.5, 0.2]] : [[1, 0.5, 0.035], [2.9, 0.35, 0.02]], 0.3) },
+};
 
 /** A room's echo: noise that dies away, duller as it goes. */
 function echo(ctx: Ctx, seconds: number, bright: number): AudioBuffer {
@@ -472,7 +590,12 @@ export async function buildMix(ctx: Ctx, to: AudioNode) {
       p.pan.value = clamp(side, -1, 1) * 0.7;
       const g = level(ctx, clamp(force, 0.03, 1));
       const src = ctx.createBufferSource();
-      if (what === "letter") {
+      const small = TOUCHES[what];
+      if (small) {
+        src.buffer = sample(what + pitch, () => small.make(rate, pitch));
+        g.gain.value *= small.level;
+        chain(src, g, p, hand);
+      } else if (what === "letter") {
         const f = hertz(CHIME[Math.abs(Math.round(pitch)) % CHIME.length]);
         src.buffer = sample(`letter${pitch}`, () => struck(rate, f, WOOD.map(([r, l, d]) => [r, l, d * clamp(Math.sqrt(400 / f), 0.6, 1.6)] as const), 0.1));
         g.gain.value *= 0.62;
@@ -487,20 +610,21 @@ export async function buildMix(ctx: Ctx, to: AudioNode) {
         g.gain.value *= 0.5;
         chain(src, g, p, hand);
       } else if (what === "drip") {
-        src.buffer = sample("drip", () => {
+        src.buffer = sample(`drip${pitch}`, () => {
           const n = Math.floor(rate * 0.09);
           const out = new Float32Array(n);
           let ph = 0;
           for (let i = 0; i < n; i++) {
             const t = i / rate;
-            ph += (2 * Math.PI * (880 + 900 * Math.min(1, t / 0.035))) / rate;
+            ph += (2 * Math.PI * (1 - 0.18 * pitch) * (880 + 900 * Math.min(1, t / 0.035))) / rate;
             out[i] = Math.sin(ph) * Math.exp(-t / 0.016) * Math.min(1, t / 0.0012) * 0.7;
           }
           return out;
         });
         g.gain.value *= 0.3;
-        chain(src, g, p, down.wall);
-        g.connect(vault);
+        // down in the cellar it is heard through the floor, and from the vault
+        chain(src, g, p, pitch ? hand : down.wall);
+        if (!pitch) g.connect(vault);
       } else if (what === "bird") {
         src.buffer = sample("bird", () => {
           const n = Math.floor(rate * 0.36);

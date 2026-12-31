@@ -233,6 +233,8 @@ export function createSpill(o: Common, spout: { x: number; y: number; z0: number
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 2));
   g.setIndex(index);
+  // where it falls is worked out in the shader: tell three, which sorts by it
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(spout.x + 0.3, spout.y - 1.5, (spout.z0 + spout.z1) / 2), 1.8);
   const m = new THREE.RawShaderMaterial({
     glslVersion: THREE.GLSL3,
     vertexShader: SPILL_VERT,

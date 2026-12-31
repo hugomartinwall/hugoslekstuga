@@ -32,7 +32,7 @@ export const WORKS: readonly Work[] = [
     slug: "dyning",
     title: "Dyning",
     kind: "game",
-    line: "There is a wave in the sitting room. Stay in front of it for as long as you can.",
+    line: "There is a wave in the sitting room. On the other side of it is a whole island.",
     href: "/games/dyning",
     action: "Play Dyning",
     room: "surf",

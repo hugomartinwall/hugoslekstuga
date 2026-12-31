@@ -19,15 +19,22 @@ import { createRider } from "./rider";
 import { createScreens } from "./screens";
 import { createSky } from "./sky";
 import type { Ears, Knock } from "./sound";
-import { createToys, type Toys } from "./toys";
+import { createToys, type Hooks, type Toy, type Toys } from "./toys";
 import { createWave, type Wave } from "./wave";
 import { INSIDES, OPENINGS, SPOUT, STOPS, TUBE, type RoomName, type StopName } from "../places";
 
-export type Thing = { kind: "room"; name: RoomName } | { kind: "exhibit"; name: string };
+export type Thing =
+  | { kind: "room"; name: RoomName }
+  | { kind: "exhibit"; name: string }
+  /** Something small that does something when it is pressed. */
+  | { kind: "toy"; name: string; room: string }
+  /** Something small in the ground that has a name. */
+  | { kind: "find"; name: string };
 
 export type HouseOptions = {
   /** Where the assets are served from. */
   base: string;
+  stamps?: Record<string, string>;
   models: Record<string, ModelInfo>;
   /** A phone, or a machine that asks to be spared. */
   light: boolean;
@@ -44,6 +51,8 @@ export type HouseOptions = {
   onLost?: () => void;
   /** Something was touched: what, which note, how hard, where (-1..1). */
   onKnock?: (what: Knock, pitch: number, force: number, side: number) => void;
+  /** Somebody pressed the radio in the workshop. */
+  onRadio?: () => void;
 };
 
 const RAD = Math.PI / 180;
@@ -51,18 +60,24 @@ const RAD = Math.PI / 180;
 const STEP_UP = Math.log(0.66);
 /** How far up the name goes, metres. */
 const NAME_UP = 15;
+/** The top of the roof, with a little air over it. */
+const RIDGE = 12;
+/** How far the lamps are on when the first picture comes. The poster under it
+ *  is a photograph of the same moment (scripts/house/poster.mjs). */
+const ASLEEP = 0.16;
 const OUTSIDE = ["shell", "leaves", "land", "spruce", "letters"] as const;
 const FIRST: Partial<Record<StopName, readonly string[]>> = {
   hall: ["cellar", "land", "shell"],
   about: ["workshop", "shell", "leaves"],
 };
 /** What a module needs to know about the room it is. */
-const LAMPS: Record<string, { rest: number; full: number; aux: [number, number, number]; auxGain: number }> = {
+const LAMPS: Record<string, { rest: number; full: number; tint?: [number, number, number]; aux: [number, number, number]; auxGain: number }> = {
   surf: { rest: 0.78, full: 1.12, aux: [0.16, 0.82, 0.74], auxGain: 0.9 },
-  workshop: { rest: 0.72, full: 1.12, aux: [1.0, 0.5, 0.2], auxGain: 1.0 },
+  workshop: { rest: 0.72, full: 1.12, tint: [0.88, 1.03, 1.5], aux: [1.0, 0.5, 0.2], auxGain: 1.0 },
   attic: { rest: 0.66, full: 1.1, aux: [1.0, 0.7, 0.4], auxGain: 0.9 },
-  cellar: { rest: 0.78, full: 1.15, aux: [1.0, 0.72, 0.42], auxGain: 0.85 },
+  cellar: { rest: 1.45, full: 1.95, aux: [1.0, 0.72, 0.42], auxGain: 2.1 },
   shell: { rest: 0.85, full: 1.0, aux: [0.16, 0.82, 0.74], auxGain: 1 },
+  letters: { rest: 4.8, full: 5.2, aux: [1, 1, 1], auxGain: 0 },
   leaves: { rest: 0.85, full: 1.0, aux: [0.16, 0.82, 0.74], auxGain: 1 },
   land: { rest: 0.85, full: 1.0, aux: [0.2, 0.8, 0.74], auxGain: 1 },
 };
@@ -109,6 +124,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       if (l) {
         r.uAuxColor.value.setRGB(...l.aux);
         r.uAuxGain.value = l.auxGain;
+        if (l.tint) r.uLampTint.value.setRGB(...l.tint);
       }
     }
     return r;
@@ -123,14 +139,20 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   const camera = new THREE.PerspectiveCamera(22, 1, 0.6, 160);
   camera.matrixAutoUpdate = false;
   const sky = createSky(shared);
-  sky.uniforms.uZenith.value.setRGB(0.006, 0.017, 0.066);
-  sky.uniforms.uMid.value.setRGB(0.03, 0.075, 0.215);
-  sky.uniforms.uHorizon.value.setRGB(0.14, 0.16, 0.27);
-  sky.uniforms.uGlow.value.setRGB(0.95, 0.37, 0.12);
+  sky.uniforms.uZenith.value.setRGB(0.004, 0.013, 0.055);
+  sky.uniforms.uMid.value.setRGB(0.018, 0.055, 0.19);
+  sky.uniforms.uHorizon.value.setRGB(0.1, 0.11, 0.24);
+  sky.uniforms.uGlow.value.setRGB(1.0, 0.34, 0.1);
   world.add(sky.mesh);
 
   const post = createPost(renderer, { lens: !light, levels: light ? 4 : 6, samples: Math.min(4, renderer.capabilities.maxSamples) });
-  const loader = createLoader(opts.base, light, Math.min(renderer.capabilities.getMaxAnisotropy(), light ? 2 : 8), (d, n) => opts.onProgress?.(n ? d / n : 0));
+  const loader = createLoader({
+    base: opts.base,
+    stamps: opts.stamps,
+    small: light,
+    anisotropy: Math.min(renderer.capabilities.getMaxAnisotropy(), light ? 2 : 8),
+    onStep: (d, n) => opts.onProgress?.(n ? d / n : 0),
+  });
   const screens = createScreens(opts.games);
 
   const models = new Map<string, LoadedModel>();
@@ -138,11 +160,21 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   const clones: { from: THREE.Object3D; to: THREE.Object3D }[] = [];
   let wave: Wave | null = null;
   let particles: ReturnType<typeof createParticles> | null = null;
-  const heard = new THREE.Vector3();
+  const from = new THREE.Vector3();
   const knock = (what: Knock, pitch: number, force: number, at: THREE.Vector3) => {
-    if (opts.onKnock) opts.onKnock(what, pitch, force, clamp(heard.copy(at).applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix).x, -1, 1));
+    if (opts.onKnock) opts.onKnock(what, pitch, force, clamp(from.copy(at).applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix).x, -1, 1));
   };
-  let toys: Toys = createToys(models, knock);
+  const hooks: Hooks = {
+    knock,
+    puff(at, size) {
+      particles?.puff(at, size, time);
+    },
+    glint(at) {
+      particles?.glint(at, time);
+    },
+    radio: () => opts.onRadio?.(),
+  };
+  let toys: Toys = createToys(models, hooks);
   let rider: ReturnType<typeof createRider> = null;
   const boxes: { slug: string; box: THREE.Box3 }[] = [];
 
@@ -183,7 +215,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       const id = `${key}/${baked}`;
       let mat = made.get(id);
       if (!mat) {
-        mat = bakedMaterial({ spec, name: key, surfaces: loader.surfaces, maps: baked ? m.maps : null, room, shared, sea: name === "surf", sway: name === "spruce" });
+        mat = bakedMaterial({ spec, name: key, surfaces: loader.surfaces, maps: baked ? m.maps : null, room, shared, sea: name === "surf", planted: name === "spruce" });
         made.set(id, mat);
       }
       mesh.material = mat;
@@ -255,9 +287,11 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     const left = p.x - (p.sx * W) / 2 - W / 2;
     const topY = p.y - (p.sy * H) / 2 + H / 2;
     const tall = aspect < 1;
-    const s = tall ? (W * 0.84) / w : Math.min((W * 0.355) / w, (H * 0.36) / h);
+    const head = topY - H * (tall ? 0.075 : 0.085); // under the row of links
+    // in a tall window it hangs over the house, and stops short of the ridge
+    const s = tall ? Math.min((W * 0.8) / w, Math.max(head - RIDGE, 2) / h) : Math.min((W * 0.355) / w, (H * 0.36) / h);
     const x = tall ? left + W / 2 : left + W * 0.045 + (w * s) / 2;
-    const y = topY - H * (tall ? 0.085 : 0.085) - (h * s) / 2;
+    const y = head - (h * s) / 2;
     m.root.scale.setScalar(s);
     nameAt = y - a.at[1] * s;
     m.root.position.set(x - a.at[0] * s, nameAt + hoist.x * NAME_UP, tall ? 1.2 : 0);
@@ -348,7 +382,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   const rise = new Spring(0, 0.16, 0.8);
   let pointed: Thing | null = null;
   let nudged: Thing | null = null; // from the page: a link has focus
-  const lit = new Spring(0, 0.5, 1); // the lamps come on once, at the start
+  const lit = new Spring(ASLEEP, 0.5, 1); // the lamps come on once, at the start
   // and the camera walks up to the house while its doors open
   const arrive = new Spring(opts.start === "house" && !reduced ? 1 : 0, 0.1, 1);
 
@@ -371,8 +405,17 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     return t > 0 ? out.copy(ray.direction).multiplyScalar(t).add(ray.origin) : null;
   }
   const inCellar = () => (want.t < 0.5 ? want.a : want.b) === "cellar" || (want.t < 0.5 ? want.a : want.b) === "hall";
+  /** A room's things answer when the camera is at the room; what stands outside always does. */
+  const open = (room: string) => room === "out" || place(room as RoomName) > 0.6;
+  /** Metres per CSS pixel, where the camera is focused. */
+  const grain = () => (2 * Math.exp(now.far.x) * Math.tan((camera.fov * RAD) / 2)) / height;
+  let toy: Toy | null = null;
   function find(): Thing | null {
     const p = new THREE.Vector3();
+    // from outside, the ground is only seen where it is cut: not through the house
+    toy = toys.find(ray, grain(), pointer.touch, open);
+    if (toy?.find) return { kind: "find", name: toy.find };
+    if (toy) return { kind: "toy", name: toy.name, room: toy.room };
     if (inCellar()) {
       let best: string | null = null;
       let bestD = Infinity;
@@ -420,6 +463,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       pointer.vx = mix(pointer.vx, turn, 0.4);
     }
     pointer.on = !pointer.touch || pointer.down;
+    quiet = 0;
     pointer.x = x;
     pointer.y = y;
     pointer.lx = x;
@@ -427,7 +471,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     if (pointer.on) {
       aimRay(x, y);
       if (onPlane(1.2, hitAt)) {
-        toys.touch(ray, hitAt.x - lastHit.x, hitAt.y - lastHit.y, false);
+        toys.brush(ray, hitAt.x - lastHit.x, hitAt.y - lastHit.y, false, open);
         lastHit.copy(hitAt);
       }
       if (mine(e)) point();
@@ -457,9 +501,11 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     yawSpeed = clamp(pointer.vx, -6, 6) * 60;
     if (e.type === "pointerup" && pointer.moved < 8) {
       aimRay(pointer.x, pointer.y);
-      toys.touch(ray, 0, 0, true);
+      const pushed = toys.brush(ray, 0, 0, true, (room) => room !== "out" && open(room));
       const t = find();
-      if (t) opts.onPick?.(t);
+      // a thing that was touched has answered; anything else is a way in
+      if (toy) toy.press(1);
+      else if (t && !pushed) opts.onPick?.(t);
       yawSpeed = 0;
     }
     if (pointer.touch) {
@@ -511,6 +557,8 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   const camQ = new THREE.Quaternion();
   const camP = new THREE.Vector3();
   const camOne = new THREE.Vector3(1, 1, 1);
+  const aimed = new THREE.Matrix4();
+  const target = new THREE.Vector3();
   let camSx = 0;
   let camSy = 0;
 
@@ -522,11 +570,14 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   let slow = 0;
   let fast = 0;
   let scrollRest = 0;
+  let quiet = 0; // seconds since anybody did anything
+  let heard = false;
+  const hereNow: Record<string, number> = {};
 
   function lamps(dt: number): void {
     const here = want.t < 0.5 ? want.a : want.b;
     const on = nudged ?? pointed;
-    const lead = on?.kind === "room" ? on.name : on?.kind === "exhibit" ? "cellar" : null;
+    const lead = on?.kind === "room" ? on.name : on?.kind === "exhibit" ? "cellar" : on?.kind === "toy" && on.room !== "out" ? (on.room as RoomName) : null;
     const all = lit.step(dt);
     for (const name of Object.keys(wake) as RoomName[]) {
       const s = wake[name];
@@ -548,6 +599,11 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       roomOf("surf").uAuxGain.value *= 0.9 + 0.12 * Math.sin(t * 1.3) + 0.06 * Math.sin(t * 2.9);
       roomOf("cellar").uLampGain.value *= 0.97 + 0.03 * Math.sin(t * 23) * Math.sin(t * 7.1);
     }
+    // the switch in the cellar, and the button beside it
+    const cellar = roomOf("cellar");
+    cellar.uLampGain.value *= toys.mood.cellarLamp;
+    cellar.uEnvGain.value *= 0.3 + 0.7 * toys.mood.cellarAux;
+    cellar.uAuxGain.value *= toys.mood.cellarAux;
     for (const name of ["shell", "leaves", "land", "spruce", "letters"]) {
       const l = LAMPS[name] ?? LAMPS.land;
       const g = mix(l.rest, l.full, 0.5 + 0.5 * wake.surf.x) * all;
@@ -662,14 +718,23 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
         if (p) p.rotation.y = a;
       }
     }
+    // the front steps swing out with the leaf they stand before, as in any doll's house
+    const steps = models.get("shell")?.parts.get("porch");
+    if (steps) steps.rotation.y = -opened.workshop.x * 132 * RAD;
+    quiet = pointer.down || flight || scrollRest < 0.5 || !allHere ? 0 : quiet + dt;
+    for (const name of Object.keys(wake) as RoomName[]) hereNow[name] = place(name);
     toys.step({
       t: time,
       dt,
       spin: reduced ? 0 : spin,
       spinChange: reduced ? 0 : (spin - spinWas) / Math.max(dt, 1 / 240),
       wake: wakeNow,
+      here: hereNow,
       exhibit: (nudged ?? pointed)?.kind === "exhibit" ? (nudged ?? pointed)!.name : null,
       pointer: pointer.on ? hitAt : null,
+      sea: rise.x,
+      heard,
+      quiet,
       still: reduced,
     });
     rider?.step(time, dt, clamp(rise.x, 0, 1), pointer.on && pointed?.name === "surf" ? hitAt : null, !!flight);
@@ -711,10 +776,8 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       p.el += come * 2.4;
       const [x, y, z] = eye(p, az - p.az, pitch.x);
       camP.set(x, y, z);
-      camera.position.copy(camP);
-      camera.up.set(0, 1, 0);
-      camera.lookAt(p.x, p.y, p.z);
-      camQ.copy(camera.quaternion);
+      // (camera.lookAt would aim from where the camera stood a frame ago)
+      camQ.setFromRotationMatrix(aimed.lookAt(camP, target.set(p.x, p.y, p.z), camera.up));
       camera.fov = p.fov;
       camSx = p.sx;
       camSy = p.sy;
@@ -852,7 +915,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     const land = models.get("land");
     const spruce = models.get("spruce");
     if (land && spruce && !world.getObjectByName("forest")) plant(land, spruce);
-    toys = createToys(models, knock);
+    toys = createToys(models, hooks);
     refit = true;
   }
 
@@ -945,6 +1008,10 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     wake(t: Thing | null): void {
       nudged = t;
     },
+    /** The sound was turned on or off: the radio's dial shows it. */
+    radio(on: boolean): void {
+      heard = on;
+    },
     /** What there is to hear from here. */
     ears(): Ears {
       const on = nudged ?? pointed;
@@ -976,6 +1043,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
         flight = { t: 0, length: 2.3, turnAt: 1.25, from, mid: { p: a, q: face(a, new THREE.Vector3(TUBE.x, TUBE.y, -2)), fov: 34 }, to: { p: b, q: face(b, new THREE.Vector3(TUBE.x - 0.1, TUBE.y - 0.1, -9)), fov: 92 }, white: true, done, told: false };
         return;
       }
+      if (t.kind !== "exhibit") return done();
       // an exhibit: straight up to its glass
       const box = boxes.find((x) => x.slug === t.name)?.box;
       const screen = models.get("cellar")?.parts.get(`screen:${t.name}`);
@@ -1058,8 +1126,12 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       },
       draw,
       film: post.film,
+      sky: sky.uniforms,
       shared,
+      lamps: LAMPS,
       rooms: roomOf,
+      /** Every small thing that answers: press one by its name. */
+      toys: () => toys.toys,
       stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, scale, w: renderer.domElement.width, h: renderer.domElement.height, all: allHere }),
       THREE,
       camera,

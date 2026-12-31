@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { crackle, struck } from "@/lib/house/engine/sound";
+import { TOUCHES, crackle, struck } from "@/lib/house/engine/sound";
 import { BEAT, CHIME, hertz, tune } from "@/lib/house/engine/tune";
 import { listening } from "@/lib/house/listening";
 
@@ -74,6 +74,29 @@ describe("the fire", () => {
     const quiet = a.filter((x) => Math.abs(x) < 0.01).length / a.length;
     expect(quiet).toBeGreaterThan(0.6);
     expect(quiet).toBeLessThan(0.995);
+  });
+});
+
+describe("what the small things sound like", () => {
+  const all = Object.entries(TOUCHES).flatMap(([name, t]) => [0, 1, 2, 3, 4].map((pitch) => ({ name: `${name} ${pitch}`, level: t.level, a: t.make(22050, pitch) })));
+
+  it("begins and ends at nothing", () => {
+    for (const { name, a } of all) {
+      expect(a.every(Number.isFinite), name).toBe(true);
+      expect(Math.abs(a[0]), name).toBeLessThan(0.02);
+      expect(Math.abs(a[a.length - 1]), name).toBeLessThan(0.01);
+    }
+  });
+
+  it("is never louder than a hand on wood, and never so soft that nobody hears it", () => {
+    for (const { name, level, a } of all) {
+      expect(peak(a) * level, name).toBeLessThan(0.55);
+      expect(peak(a) * level, name).toBeGreaterThan(0.015);
+    }
+  });
+
+  it("is short: a touch, not a tune", () => {
+    for (const { name, a } of all) expect(a.length / 22050, name).toBeLessThan(1.6);
   });
 });
 

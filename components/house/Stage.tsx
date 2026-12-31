@@ -7,7 +7,7 @@ import type { HouseHandle, Thing } from "@/lib/house/engine/house";
 import type { Sound } from "@/lib/house/engine/sound";
 import type { Pads } from "@/lib/house/engine/camera";
 import { listening } from "@/lib/house/listening";
-import { ROOM_NAMES } from "@/lib/house/names";
+import { FIND_NAMES, ROOM_NAMES } from "@/lib/house/names";
 import type { StopName } from "@/lib/house/places";
 import { findTool, tools } from "@/lib/tools";
 import { isGameSlug } from "@/lib/clusters";
@@ -127,7 +127,10 @@ function House({ start, leave }: { start: StopName; leave: (thing: Thing, href: 
       sound = createSound();
       sound.set(listening.get());
     };
-    const deaf = listening.subscribe(() => void listen());
+    const deaf = listening.subscribe(() => {
+      house?.radio(listening.get());
+      void listen();
+    });
     if (listening.get()) void listen();
 
     const enter = (thing: Thing, href: string) => {
@@ -156,6 +159,7 @@ function House({ start, leave }: { start: StopName; leave: (thing: Thing, href: 
 
     const pick = (thing: Thing) => {
       if (thing.kind === "exhibit") return enter(thing, pathFor(thing.name));
+      if (thing.kind !== "room") return; // it has answered already
       const section = document.querySelector<HTMLElement>(`[data-stop="${thing.name}"]`);
       if (!section) {
         // on a page without that room: the room's own page
@@ -170,12 +174,13 @@ function House({ start, leave }: { start: StopName; leave: (thing: Thing, href: 
     const goTo = (section: HTMLElement) => section.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
 
     (async () => {
-      const [{ createHouse }, { MODELS }] = await Promise.all([import("@/lib/house/engine/house"), import("@/lib/house/models")]);
+      const [{ createHouse }, { MODELS, STAMPS }] = await Promise.all([import("@/lib/house/engine/house"), import("@/lib/house/models")]);
       if (gone || !canvas.current) return;
       try {
         house = createHouse(canvas.current, {
           base: "/house/",
           models: MODELS,
+          stamps: STAMPS,
           light,
           reduced,
           start: at.current,
@@ -192,12 +197,14 @@ function House({ start, leave }: { start: StopName; leave: (thing: Thing, href: 
             if (sound && house && ++ear % 6 === 0) sound.hear(house.ears());
           },
           onKnock: (what, pitch, force, side) => sound?.knock(what, pitch, force, side),
+          onRadio: () => listening.set(!listening.get()),
         });
       } catch {
         setPhase("still"); // no WebGL here: the picture stays
         return;
       }
       handle.current = house;
+      house.radio(listening.get());
       sync(house, true);
       if (process.env.NODE_ENV !== "production") (window as unknown as { __house: unknown }).__house = house;
     })();
@@ -304,7 +311,8 @@ function nameOf(thing: Thing): [string, string] | null {
     const t = findTool(thing.name);
     return t ? [t.title, t.tagline] : null;
   }
-  return ROOM_NAMES[thing.name] ?? null;
+  if (thing.kind === "toy") return null; // it says so itself
+  return (thing.kind === "find" ? FIND_NAMES : ROOM_NAMES)[thing.name] ?? null;
 }
 
 /** The item of a list that is being read: a third of the way down. */

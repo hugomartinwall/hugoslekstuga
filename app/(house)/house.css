@@ -388,14 +388,19 @@ a {
 .scene {
   position: relative;
   height: 150svh;
+  /* a link to a storey (/#surf) lands in the middle of its scene, where the
+     camera has arrived, not at its edge where it is still on the way */
+  scroll-margin-block: -25svh;
 }
 
 .scene:first-child {
   height: 125svh;
+  scroll-margin-block: 0;
 }
 
 .scene:last-of-type {
   height: 125svh;
+  scroll-margin-block: 0;
 }
 
 .hold {

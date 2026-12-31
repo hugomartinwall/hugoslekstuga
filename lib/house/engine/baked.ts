@@ -34,6 +34,8 @@ export type LightMaps = {
 /** One room's knobs, shared by all its materials. */
 export type RoomUniforms = {
   uLampGain: { value: number };
+  /** The lamps are baked as warm as they are; this is the bulb you put in. */
+  uLampTint: { value: THREE.Color };
   uAuxGain: { value: number };
   uAuxColor: { value: THREE.Color };
   uLampPos: { value: THREE.Vector3 };
@@ -48,7 +50,7 @@ export type SharedUniforms = Record<string, THREE.IUniform>;
 
 const VERT = /* glsl */ `${HEAD}
 in vec3 position; in vec3 normal; in vec2 uv; in vec2 uv1; in vec4 color;
-#ifdef USE_INSTANCING
+#ifdef PLANTED
 in mat4 instanceMatrix;
 #endif
 uniform mat4 modelMatrix, viewMatrix, projectionMatrix; uniform mat3 normalMatrix;
@@ -56,11 +58,11 @@ uniform float uTime;
 out vec3 vWorld, vNormalW, vTint; out vec2 vUv, vUv1;
 void main(){
   mat4 m = modelMatrix;
-  #ifdef USE_INSTANCING
+  #ifdef PLANTED
   m = modelMatrix * instanceMatrix;
   #endif
   vec4 w = m * vec4(position, 1.);
-  #ifdef SWAY
+  #ifdef PLANTED
   // the tops of the trees lean a little in the wind
   float k = max(position.y, 0.);
   w.x += sin(uTime * .7 + w.x * .8 + w.z) * k * k * .0009;
@@ -79,7 +81,7 @@ uniform vec3 uColor; uniform float uRough;
 uniform sampler2D uMapC, uMapN;
 uniform sampler2D uLamp, uAux, uSky, uKey;
 uniform vec4 uPeaks;                       // lamp aux sky key
-uniform float uLampGain, uAuxGain; uniform vec3 uAuxColor; uniform vec3 uLampPos;
+uniform float uLampGain, uAuxGain; uniform vec3 uLampTint, uAuxColor; uniform vec3 uLampPos;
 uniform samplerCube uEnv; uniform float uEnvGain; uniform vec3 uBoxMin, uBoxMax, uBoxAt;
 uniform vec3 uEmit; uniform float uWake;
 uniform vec4 uTorch; uniform vec3 uTorchColor;   // the visitor's own light: xyz, strength
@@ -121,7 +123,7 @@ void main(){
   vec3 toLamp = uLampPos - vWorld; vec3 L = normalize(toLamp);
   vec3 irr;
   #ifdef LIGHTMAP
-  vec3 lamp = texture(uLamp, vUv1).rgb * uPeaks.x * uLampGain;
+  vec3 lamp = texture(uLamp, vUv1).rgb * uPeaks.x * uLampGain * uLampTint;
   float aux = lin(texture(uAux, vUv1).r) * uPeaks.y * uAuxGain;
   float sky = lin(texture(uSky, vUv1).r) * uPeaks.z;
   float key = lin(texture(uKey, vUv1).r) * uPeaks.w;
@@ -234,6 +236,7 @@ export function blackCubeTexture(): THREE.CubeTexture {
 export function roomUniforms(): RoomUniforms {
   return {
     uLampGain: { value: 1 },
+    uLampTint: { value: new THREE.Color(1, 1, 1) },
     uAuxGain: { value: 1 },
     uAuxColor: { value: new THREE.Color(1, 1, 1) },
     uLampPos: { value: new THREE.Vector3(0, 3, 2) },
@@ -253,7 +256,8 @@ export type BakedOptions = {
   room: RoomUniforms;
   shared: SharedUniforms;
   sea?: boolean;
-  sway?: boolean;
+  /** Drawn many times over from one model, leaning a little in the wind: the trees. */
+  planted?: boolean;
 };
 
 export function bakedMaterial(o: BakedOptions): THREE.RawShaderMaterial {
@@ -266,7 +270,8 @@ export function bakedMaterial(o: BakedOptions): THREE.RawShaderMaterial {
   if (maps) defines.LIGHTMAP = 1;
   if (spec.metal) defines.METAL = 1;
   if (o.sea) defines.SEA = 1;
-  if (o.sway) defines.SWAY = 1;
+  // three gives a raw shader no USE_INSTANCING of its own accord
+  if (o.planted) defines.PLANTED = 1;
   if (spec.c === "snow_c") defines.SNOW = 1;
   const emit = new THREE.Color(0, 0, 0);
   if (spec.emit) emit.setRGB(spec.emit[0], spec.emit[1], spec.emit[2]).multiplyScalar(spec.gain ?? 1);

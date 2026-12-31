@@ -5,10 +5,13 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import type { LightMaps, MaterialSpec } from "./baked";
 
+/** A place in a model with a name, and whatever its maker had to say about it. */
+export type Anchor = { at: number[]; [k: string]: unknown };
+
 export type ModelInfo = {
   name: string;
   maps: Record<string, number>;
-  anchors: Record<string, { at: number[]; [k: string]: unknown }>;
+  anchors: Record<string, Anchor>;
   parts: Record<string, { baked: boolean; at: number[] }>;
   materials: Record<string, MaterialSpec>;
 };
@@ -20,7 +23,19 @@ export type LoadedModel = {
   maps: LightMaps | null;
 };
 
-export function createLoader(base: string, small: boolean, anisotropy: number, onStep: (done: number, total: number) => void) {
+export type LoaderOptions = {
+  /** Where the files are: "/house/". */
+  base: string;
+  /** What is in each file: part of its address, so that a browser may keep it. */
+  stamps?: Record<string, string>;
+  /** A phone: light maps and surfaces at half the size. */
+  small: boolean;
+  anisotropy: number;
+  onStep: (done: number, total: number) => void;
+};
+
+export function createLoader({ base, stamps = {}, small, anisotropy, onStep }: LoaderOptions) {
+  const at = (file: string) => `${base}${file}${stamps[file] ? `?v=${stamps[file]}` : ""}`;
   const bitmaps = new THREE.ImageBitmapLoader();
   bitmaps.setOptions({ imageOrientation: "none", premultiplyAlpha: "none", colorSpaceConversion: "none" });
   const gltf = new GLTFLoader();
@@ -61,7 +76,7 @@ export function createLoader(base: string, small: boolean, anisotropy: number, o
     let p = pending.get(file);
     if (!p) {
       p = count(
-        image(`${base}tex/${file}.webp`, kind, true).then(
+        image(at(small && stamps[`tex/${file}.s.webp`] ? `tex/${file}.s.webp` : `tex/${file}.webp`), kind, true).then(
           (t) => surfaces.set(file, t),
           () => undefined, // a surface without its own relief: the material goes without
         ),
@@ -90,8 +105,8 @@ export function createLoader(base: string, small: boolean, anisotropy: number, o
     const maps: LightMaps = { peaks: info.maps };
     for (const g of ["lamp", "aux", "sky", "key"] as const)
       if (info.maps[g] !== undefined)
-        needs.push(count(image(`${base}${info.name}_${g}${small ? ".s" : ""}.webp`, g === "lamp" ? "color" : "grey", false).then((t) => (maps[g] = t))));
-    const scene = count(unzipped(`${base}${info.name}.glb.gz`).then((b) => gltf.parseAsync(b, "")));
+        needs.push(count(image(at(`${info.name}_${g}${small ? ".s" : ""}.webp`), g === "lamp" ? "color" : "grey", false).then((t) => (maps[g] = t))));
+    const scene = count(unzipped(at(`${info.name}.glb.gz`)).then((b) => gltf.parseAsync(b, "")));
     await Promise.all(needs);
     const root = (await scene).scene;
     root.name = ""; // named last: a part may carry the module's own name
@@ -122,7 +137,7 @@ export function createLoader(base: string, small: boolean, anisotropy: number, o
     model,
     surfaces,
     async extra(file: string, kind: "color" | "data") {
-      const t = await count(image(`${base}tex/${file}.webp`, kind, true));
+      const t = await count(image(at(`tex/${file}.webp`), kind, true));
       return t;
     },
     dispose() {

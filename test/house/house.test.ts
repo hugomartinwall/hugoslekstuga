@@ -1,9 +1,10 @@
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { MEMORY_HALL } from "@/lib/archive";
 import { isGameSlug } from "@/lib/clusters";
-import { MODELS } from "@/lib/house/models";
+import { MODELS, STAMPS } from "@/lib/house/models";
 import { ROOM_NAMES } from "@/lib/house/names";
 import { INSIDES, OPENINGS, STOPS } from "@/lib/house/places";
 import { WORKS } from "@/lib/house/rooms";
@@ -86,6 +87,16 @@ describe("what the workshop delivered", () => {
     }
   });
 
+  it("was indexed after the last bake: every file is what its address says", () => {
+    // A browser keeps these for ever, so a file that changed under its old
+    // stamp would never be seen. Mend: node scripts/house/index.mjs
+    for (const [file, stamp] of Object.entries(STAMPS)) {
+      const now = createHash("sha256").update(readFileSync(join(dir, file))).digest("hex").slice(0, 8);
+      expect(now, file).toBe(stamp);
+    }
+    for (const m of models) expect(STAMPS, m.name).toHaveProperty([`${m.name}.glb.gz`]);
+  });
+
   it("has all the old games and tools on show", () => {
     const cellar = MODELS.cellar;
     expect(cellar, "the cellar is built").toBeDefined();
@@ -95,8 +106,11 @@ describe("what the workshop delivered", () => {
 
   it("is light enough for a phone", () => {
     // what a phone fetches before the whole house stands: the models, the
-    // half-size light, the surfaces
-    const phone = models.reduce((n, m) => n + weigh(`${m.name}.glb.gz`), 0) + readdirSync(dir).filter((f) => f.endsWith(".s.webp")).reduce((n, f) => n + weigh(f), 0) + readdirSync(join(dir, "tex")).reduce((n, f) => n + weigh(`tex/${f}`), 0);
+    // half-size light, and the surfaces, at half size where there is one
+    const sum = (files: string[]) => files.reduce((n, f) => n + weigh(f), 0);
+    const tex = readdirSync(join(dir, "tex")).filter((f) => f.endsWith(".webp"));
+    const surfaces = tex.filter((f) => f.endsWith(".s.webp") || !tex.includes(f.replace(".webp", ".s.webp")));
+    const phone = sum(models.map((m) => `${m.name}.glb.gz`)) + sum(readdirSync(dir).filter((f) => f.endsWith(".s.webp"))) + sum(surfaces.map((f) => `tex/${f}`));
     expect(phone / 1e6).toBeLessThan(16);
   });
 });

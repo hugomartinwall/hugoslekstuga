@@ -47,15 +47,27 @@ void main(){
 
 const LENS_PRE = /* glsl */ `${HEAD}
 in vec2 vUv; layout(location = 0) out vec4 outColor;
-uniform sampler2D uColor, uDepth; uniform vec2 uNearFar; uniform vec4 uFocus;  // distance, sharp half-depth, how fast, tilt
-void main(){
-  float d = texture(uDepth, vUv).r; float n = uNearFar.x, f = uNearFar.y;
+uniform sampler2D uColor, uDepth; uniform vec2 uNearFar, uTexel; uniform vec4 uFocus;  // distance, sharp half-depth, how fast, tilt
+float coc(vec2 o){
+  float d = texture(uDepth, vUv + o * uTexel).r; float n = uNearFar.x, f = uNearFar.y;
   float z = n * f / (f - d * (f - n));
-  float o = z - uFocus.x; float c = max(abs(o) - uFocus.y, 0.) * uFocus.z * sign(o);
-  float y = abs(vUv.y * 2. - 1.); c = max(c, 0.) + min(c, 0.);
+  float a = z - uFocus.x; a = max(abs(a) - uFocus.y, 0.) * uFocus.z * sign(a);
+  // the sky keeps its stars
+  return d > .999999 ? min(a, .16) : a;
+}
+void main(){
+  // A cord is about as thin as a dot, and only some of the dots it touches
+  // know how near it is. The sharpest one within reach speaks for them all,
+  // or the lens blurs every other piece of it away and leaves dashes.
+  float c = coc(vec2(-.5, -.5));
+  #define NEAR(x, y) { float s = coc(vec2(x, y)); if (abs(s) < abs(c)) c = s; }
+  NEAR(.5, -.5) NEAR(-.5, .5) NEAR(.5, .5)
+  NEAR(-1.5, -.5) NEAR(1.5, -.5) NEAR(-1.5, .5) NEAR(1.5, .5)
+  NEAR(-.5, -1.5) NEAR(.5, -1.5) NEAR(-.5, 1.5) NEAR(.5, 1.5)
+  float y = abs(vUv.y * 2. - 1.);
   float tilt = smoothstep(.62, 1.05, y) * uFocus.w;
-  float coc = clamp(abs(c) + tilt, 0., 1.);
-  outColor = vec4(min(texture(uColor, vUv).rgb, vec3(24.)), c < 0. ? -coc : coc);
+  float b = clamp(abs(c) + tilt, 0., 1.);
+  outColor = vec4(min(texture(uColor, vUv).rgb, vec3(24.)), c < 0. ? -b : b);
 }`;
 
 const LENS = /* glsl */ `${HEAD}
@@ -64,8 +76,11 @@ uniform sampler2D uColor; uniform vec2 uTexel; uniform float uRadius;
 void main(){
   vec4 c = texture(uColor, vUv); float own = abs(c.a);
   vec3 sum = c.rgb; float w = 1.; float far = own;
+  // look no wider than this dot is blurred: all the samples count, and a
+  // snowflake becomes a soft disc instead of three dots
+  float wide = clamp(own + .12, .3, 1.);
   for (int i = 1; i < 34; i++) {
-    float r = sqrt(float(i) / 33.), a = float(i) * 2.39996;
+    float r = sqrt(float(i) / 33.) * wide, a = float(i) * 2.39996;
     vec2 o = vec2(cos(a), sin(a)) * r * uRadius;
     vec4 s = texture(uColor, vUv + o * uTexel);
     float sc = abs(s.a);
@@ -181,7 +196,7 @@ export function createPost(renderer: THREE.WebGLRenderer, opts: { lens: boolean;
   const copy = mat(COPY, { uColor: { value: null }, uDepth: { value: scene.depthTexture }, uNearFar: nearFar });
   const down = mat(DOWN, { uColor: { value: null }, uTexel: v2(), uFirst: { value: 0 } });
   const up = mat(UP, { uColor: { value: null }, uKeep: { value: null }, uTexel: v2(), uMix: { value: 1 } });
-  const pre = mat(LENS_PRE, { uColor: { value: null }, uDepth: { value: scene.depthTexture }, uNearFar: nearFar, uFocus: { value: new THREE.Vector4(20, 3, 0.05, 0) } });
+  const pre = mat(LENS_PRE, { uColor: { value: null }, uDepth: { value: scene.depthTexture }, uNearFar: nearFar, uTexel: v2(), uFocus: { value: new THREE.Vector4(20, 3, 0.05, 0) } });
   const blur = mat(LENS, { uColor: { value: null }, uTexel: v2(), uRadius: { value: 12 } });
   const filmMat = mat(FILM, {
     uColor: { value: null }, uBloom: { value: null }, uLens: { value: null }, uDepth: { value: null }, uRes: v2(), uTime: { value: 0 },
@@ -220,6 +235,7 @@ export function createPost(renderer: THREE.WebGLRenderer, opts: { lens: boolean;
       }
       filmMat.uniforms.uRes.value.set(w, h);
       edges.uniforms.uTexel.value.set(1 / w, 1 / h);
+      pre.uniforms.uTexel.value.set(1 / w, 1 / h);
       blur.uniforms.uTexel.value.set(2 / w, 2 / h);
       blur.uniforms.uRadius.value = Math.max(5, h / 2 / 46);
     },

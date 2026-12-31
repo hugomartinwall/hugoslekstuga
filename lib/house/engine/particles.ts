@@ -19,13 +19,14 @@ export type Spots = {
   drip?: number[];
 };
 
-export const KIND = { snow: 0, spray: 1, mist: 2, smoke: 3, steam: 4, fire: 5, dust: 6, splash: 7, near: 8, lip: 9, drip: 10 } as const;
+export const KIND = { snow: 0, spray: 1, mist: 2, smoke: 3, steam: 4, fire: 5, dust: 6, splash: 7, near: 8, lip: 9, drip: 10, puff: 11, glint: 12 } as const;
 
 const VERT = /* glsl */ `${HEAD}
 in vec2 position; in vec4 seed; in float kind;
 uniform mat4 viewMatrix, projectionMatrix; uniform float uTime, uPixel, uSurfOn, uSnowOn; uniform vec2 uWind;
 uniform vec3 uSmoke, uSteam, uFire, uSplash, uDrip; uniform vec3 uLampAt; uniform float uLampGain, uAuxGain;
 uniform vec3 uSkyLight, uKeyLight; uniform vec2 uLens;   // where the lens is sharp, how fast it blurs
+uniform vec4 uPuff, uGlint; uniform float uPuffSize;    // where, and when it began
 out vec2 vP; out vec4 vCol; out float vDist; out float vSolid; out vec2 vSeed; out float vShape;
 ${NOISE}
 float ease(float a, float b, float x){ float t = clamp((x - a) / (b - a), 0., 1.); return t * t * (3. - 2. * t); }
@@ -111,6 +112,22 @@ void main(){
     float life = 2.4, age = fract(t / life + s.x); float T = max(age - .45, 0.) * life;
     p = uDrip + vec3(0., -4.9 * T * T, 0.); r = .012; stretch = vec2(1., 1. + T * 5.); spin = 0.;
     a = step(-3.1, p.y) * ease(0., .4, age); col = vec3(.8, .75, .6) * uAuxGain;
+  } else if (k == 11) {
+    // a small cloud, once: steam from the whistle, snow under the hare
+    float age = (t - uPuff.w) / mix(.7, 1.3, s.w);
+    if (age > 0. && age < 1.) {
+      float go = 1. - exp(-3.4 * age); vec3 d = normalize(vec3(s.x - .5, .25 + s.y * .6, s.z - .5));
+      p = uPuff.xyz + d * go * uPuffSize * 1.5 + vec3(.02, .55, 0.) * age * uPuffSize * 2.;
+      r = uPuffSize * mix(.35, 1., go) * (.7 + .6 * s.w); a = .42 * ease(0., .08, age) * pow(1. - age, 1.5); shape = 1.; spin += t * (s.y - .5);
+      col = uSkyLight * 2. + uKeyLight * 2. + WARM * .42;
+    } else a = 0.;
+  } else if (k == 12) {
+    // something in the ground has caught the light
+    float age = (t - uGlint.w) / .85;
+    if (age > 0. && age < 1.) {
+      float g = sin(age * 3.14159); p = uGlint.xyz; r = .17 * g; spin = .35 + age * .7; a = g; shape = 4.; solid = 0.;
+      col = vec3(1., .88, .62) * 2.6;
+    } else a = 0.;
   }
   if (a <= .001) { gl_Position = vec4(2., 2., 2., 1.); return; }
   vec4 v = viewMatrix * vec4(p, 1.); vDist = -v.z;
@@ -141,6 +158,7 @@ void main(){
     a = smoothstep(1., .15, d + (n - .5) * .75);
   } else if (vShape == 2.) a = smoothstep(1., .72, d) * (.75 + .25 * smoothstep(.4, .95, d));
   else if (vShape == 3.) a = smoothstep(1., .0, d);
+  else if (vShape == 4.) { vec2 q = abs(vP); a = (1. - d) * (1. - d) * (exp(-q.x * 30.) + exp(-q.y * 30.)) + exp(-d * d * 90.); }
   else a = smoothstep(1., .35, d);
   if (vDist > 0. && vShape == 1.) {
     float wall = texture(uBehind, gl_FragCoord.xy / uRes).a;
@@ -167,6 +185,8 @@ export function createParticles(shared: SharedUniforms, look: Record<string, THR
     [KIND.dust, full ? 200 : 60],
     [KIND.splash, spots.splash ? (full ? 90 : 40) : 0],
     [KIND.drip, spots.drip ? 1 : 0],
+    [KIND.puff, 14],
+    [KIND.glint, 1],
   ];
   // big soft things first, so that drops land on top of the mist
   plan.sort((a, b) => Number(b[0] === KIND.mist || b[0] === KIND.smoke) - Number(a[0] === KIND.mist || a[0] === KIND.smoke));
@@ -207,6 +227,9 @@ export function createParticles(shared: SharedUniforms, look: Record<string, THR
     uFire: v3(spots.fire),
     uSplash: v3(spots.splash),
     uDrip: v3(spots.drip),
+    uPuff: { value: new THREE.Vector4(0, -50, 0, -100) },
+    uPuffSize: { value: 0.1 },
+    uGlint: { value: new THREE.Vector4(0, -50, 0, -100) },
     uLampAt: { value: new THREE.Vector3(2.45, 5.55, -0.75) },
     uLampGain: { value: 1 },
     uAuxGain: { value: 1 },
@@ -225,5 +248,16 @@ export function createParticles(shared: SharedUniforms, look: Record<string, THR
   const mesh = new THREE.Mesh(g, m);
   mesh.frustumCulled = false;
   mesh.renderOrder = 10;
-  return { mesh, uniforms };
+  return {
+    mesh,
+    uniforms,
+    /** One small cloud at a time is enough: the last one asked for is the one seen. */
+    puff(at: THREE.Vector3, size: number, now: number): void {
+      (uniforms.uPuff.value as THREE.Vector4).set(at.x, at.y, at.z, now);
+      uniforms.uPuffSize.value = size;
+    },
+    glint(at: THREE.Vector3, now: number): void {
+      (uniforms.uGlint.value as THREE.Vector4).set(at.x, at.y, at.z, now);
+    },
+  };
 }
