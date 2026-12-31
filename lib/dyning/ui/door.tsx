@@ -12,7 +12,7 @@
 import Link from "next/link";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { isTextEntry } from "@/lib/keyboard";
-import { FAILED, HOUSE, LOADING, LOADING_LABEL, READY, TAGLINE, TITLE, type FailedWhy } from "../content/copy";
+import { FAILED, HOUSE, LOADING, LOADING_LABEL, READY, TAGLINE, TITLE_PARTS, type FailedWhy } from "../content/copy";
 import { watchPad } from "../input/pad";
 import { createSwells, type Swells } from "./swells";
 
@@ -111,7 +111,15 @@ export function Door({ state, loaded, why, calm, onOpen, onGone }: DoorProps) {
   return (
     <div ref={host} className="dy-door" data-state={state} onClick={failed ? undefined : knock}>
       <h1 ref={title} className="dy-door-title" data-drawn={drawn || undefined}>
-        {failed ? FAILED.title : TITLE}
+        {failed ? (
+          FAILED.title
+        ) : (
+          <>
+            {TITLE_PARTS[0]}
+            <wbr />
+            {TITLE_PARTS[1]}
+          </>
+        )}
       </h1>
       {failed ? (
         <div className="dy-door-failed">
