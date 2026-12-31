@@ -32,6 +32,8 @@ import { useCallback, useSyncExternalStore } from "react";
  *     re-renders with the stored value.
  *   - Subsequent setValue calls write to localStorage and notify any
  *     other components watching the same key (including in other tabs).
+ *   - Where nothing can be saved (a full storage, or a browser that keeps
+ *     none), the value is remembered until the page is left.
  *
  * Caller MUST pass a referentially stable `initial` (define it at module
  * scope, not inline). Same convention every existing tool follows.
@@ -51,21 +53,22 @@ export function useLocalStorageState<T>(
 
   const setValue = useCallback(
     (next: T | ((prev: T) => T)) => {
+      const current = readSnapshot<T>(key, initial);
+      const resolved =
+        typeof next === "function"
+          ? (next as (prev: T) => T)(current)
+          : next;
+      unsaved.delete(key);
       try {
-        const current = readSnapshot<T>(key, initial);
-        const resolved =
-          typeof next === "function"
-            ? (next as (prev: T) => T)(current)
-            : next;
         if (resolved === undefined) {
           window.localStorage.removeItem(key);
         } else {
           window.localStorage.setItem(key, JSON.stringify(resolved));
         }
       } catch {
-        // Quota exceeded, private mode without storage, etc. Swallow —
-        // the in-memory value still updates because we invalidate the
-        // cache and dispatch the write event below.
+        // The storage is full, or the browser keeps none for this site. The
+        // value lives in memory instead, for as long as the page is open.
+        unsaved.set(key, resolved === undefined ? initial : resolved);
       }
       cache.delete(key);
       try {
@@ -92,8 +95,13 @@ const STORAGE_WRITE = "hugoslekstuga:storage-write";
 type CachedEntry<T> = { raw: string | null; value: T };
 const cache = new Map<string, CachedEntry<unknown>>();
 
+/** What could not be written down. It is read before the storage is, so a
+ *  tool works for a visitor whose browser saves nothing. */
+const unsaved = new Map<string, unknown>();
+
 function readSnapshot<T>(key: string, initial: T): T {
   if (typeof window === "undefined") return initial;
+  if (unsaved.has(key)) return unsaved.get(key) as T;
   let raw: string | null;
   try {
     raw = window.localStorage.getItem(key);
@@ -124,6 +132,8 @@ function makeSubscribe(key: string, callback: () => void): () => void {
   if (typeof window === "undefined") return () => {};
   const onStorage = (e: StorageEvent) => {
     if (e.key === key || e.key === null) {
+      // Another tab has written it down since: that one is the newer.
+      unsaved.delete(key);
       cache.delete(key);
       callback();
     }
