@@ -111,10 +111,10 @@ export type WorldRules = {
   /** Seconds until the crest of wave `k` is where he is: below zero it has gone by. */
   due(r: Rider, k: number, t: number): number;
   /**
-   * What his hands come to while a wave is on its way to him. The jet is twice as fast as a wave: whoever does what
-   * everybody does, look at the beach and lean forward, would leave every one of them behind and end on the sand. So the
-   * board holds itself back, just enough, and the moment the wave has him his hands are his own again. One for each
-   * rider: it keeps what it has worked out for a twentieth of a second.
+   * What his hands come to while a wave is on its way to him. The jet is a good deal faster than a wave: whoever does
+   * what everybody does, look at the beach and lean forward, would leave every one of them behind and end on the sand.
+   * So the board holds itself back, just enough, and the moment the wave has him his hands are his own again. One for
+   * each rider: it remembers whether he waits.
    */
   patience(): (r: Rider, c: Controls, t: number, dt: number) => Controls;
   /** Where to begin at a break at time `t`; with `near`, as close to that point as its wave allows. */

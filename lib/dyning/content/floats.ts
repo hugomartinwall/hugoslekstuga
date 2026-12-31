@@ -33,10 +33,10 @@ const from = (place: string, dx: number, dz: number, where: string, hang?: numbe
 
 export const FLOATS: readonly FloatSpot[] = [
   // The beach side: to be stumbled on, slowly, in warm shallow water.
-  from("bryggan", 0, 34, "off the end of the pier"),
-  from("bryggan", -17, -4, "beside the pier, on the side without the boat"),
+  from("bryggan", 0, 64, "off the end of the pier, past the bath house"),
+  from("bryggan", -30, 34, "between the pier and the breakwater"),
   { x: 60, z: 168, where: "the middle of the lagoon" },
-  from("byn", 24, 40, "off the village porches"),
+  from("byn", 26, 52, "off the village porches"),
   from("gungan", 10, -26, "behind the swing"),
   { x: 546, z: 152, where: "the channel between the two islets" },
   from("vraket", 2, -24, "in the lee of the wreck"),

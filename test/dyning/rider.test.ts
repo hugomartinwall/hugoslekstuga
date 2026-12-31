@@ -181,6 +181,18 @@ describe("whatever the hands do", () => {
     });
   }
 
+  it("hands that are no number are no hands, and nothing of them stays in him", () => {
+    for (const bad of [{ steer: NaN }, { lean: NaN }, { steer: Infinity, lean: -Infinity }]) {
+      const g = play({ at: "plask", time: 20 });
+      hold(g, forward, 1);
+      g.step({ ...forward, ...bad }, H);
+      for (let i = 0; i < TUNE.hz; i++) {
+        g.step({ ...forward, steer: 0.3 }, H);
+        if (i % 5 === 0) sane(g);
+      }
+    }
+  });
+
   it("nobody gets through a break by way of the numbers: no speed, no height, no score out of nothing", () => {
     const roll = dice(5);
     const g = play({ at: "mormor", time: 50 });

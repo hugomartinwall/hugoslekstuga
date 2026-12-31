@@ -5,13 +5,18 @@ import { beginner, carver, charger, hunter } from "../../lib/dyning/bots/bots";
 import { makeSight, type Bot } from "../../lib/dyning/bots/see";
 import { SOLIDS } from "../../lib/dyning/content/places";
 import { TUNE } from "../../lib/dyning/content/tune";
+import { HELD } from "../../lib/dyning/input/hands";
+import { noLand } from "../../lib/dyning/land/format";
+import { createSolid, makeTouch, type Solid } from "../../lib/dyning/land/solid";
 import { createRig, fovFor } from "../../lib/dyning/render/camera";
 import { createStore } from "../../lib/dyning/save";
 import { unpackWorld } from "../../lib/dyning/sea/field";
 import { createSea, makeWater, type Sea } from "../../lib/dyning/sea/sea";
+import { makeWalkPose } from "../../lib/dyning/sim/afoot";
 import { createGameState, STATE } from "../../lib/dyning/sim/game-state";
 import { sheetsAt, type Sheet } from "../../lib/dyning/sim/surface";
-import type { BreakId } from "../../lib/dyning/types";
+import { createWalker } from "../../lib/dyning/sim/walker";
+import type { BreakId, Frame, V3 } from "../../lib/dyning/types";
 
 /**
  * What the eye rides on. A camera that leaps a metre and back in one frame
@@ -140,5 +145,389 @@ describe("the sea between two waves", () => {
       seen++;
     }
     expect(seen).toBeGreaterThan(800);
+  });
+});
+
+// ------------------------------------------------------------------ on land
+
+type Box = [number, number, number, number, number, number];
+type Man = Frame["man"];
+
+/** Houses, walls and beams out of boxes: x, y, z of the one corner and of the other. */
+function built(boxes: readonly Box[], ground: (x: number, z: number) => number): Solid {
+  const land = noLand();
+  const c: number[] = [];
+  const quad = (a: V3, b: V3, d: V3, e: V3): void => void c.push(...a, ...b, ...d, ...a, ...d, ...e);
+  for (const [x0, y0, z0, x1, y1, z1] of boxes) {
+    quad([x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]);
+    quad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]);
+    quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]);
+    quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]);
+    quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]);
+    quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]);
+  }
+  land.corners = Float32Array.from(c);
+  land.fabric = new Uint8Array(c.length / 9);
+  return createSolid(land, ground);
+}
+
+/** Numbers in no order, the same ones every time. */
+function shuffled(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0;
+    return ((s ^ (s >>> 13)) >>> 0) / 4294967296;
+  };
+}
+
+/** A town nobody planned: houses with two to four metres between them, yards behind walls, rooms with a door in them. */
+function town(seed: number): { boxes: Box[]; solid: Solid; ground(x: number, z: number): number } {
+  const r = shuffled(seed);
+  const boxes: Box[] = [];
+  const ground = (x: number, z: number): number => 12 + 0.35 * Math.sin(x * 0.11) + 0.3 * Math.sin(z * 0.17 + 1) + 0.05 * Math.max(0, -z);
+  let z = -46;
+  while (z < 44) {
+    const deep = 6 + r() * 5;
+    let x = -48;
+    while (x < 46) {
+      const w = 5 + r() * 7;
+      const g = Math.min(ground(x, z), ground(x + w, z), ground(x, z + deep), ground(x + w, z + deep));
+      const kind = r();
+      if (kind < 0.72) boxes.push([x, g - 0.5, z, x + w, g + 3 + r() * 6, z + deep]);
+      else {
+        const h = kind < 0.86 ? 1 + r() * 1.6 : 2.8;
+        const gap = kind < 0.86 ? w / 2 : 0.5;
+        boxes.push([x, g - 0.5, z, x + w, g + h, z + 0.25], [x, g - 0.5, z, x + 0.25, g + h, z + deep], [x + w - 0.25, g - 0.5, z, x + w, g + h, z + deep]);
+        boxes.push([x, g - 0.5, z + deep - 0.25, x + w / 2 - gap + 1e-3, g + h, z + deep]);
+        if (kind >= 0.86) boxes.push([x + w / 2 + gap, g - 0.5, z + deep - 0.25, x + w, g + h, z + deep], [x, g + 2.8, z, x + w, g + 3, z + deep]);
+      }
+      x += w + 2 + r() * 2;
+    }
+    z += deep + 2.2 + r() * 2.6;
+  }
+  return { boxes, ground, solid: built(boxes, ground) };
+}
+
+const standing = (pos: V3, yaw = 0): Man => ({ pos: [...pos], vel: [0, 0, 0], yaw, pose: makeWalkPose() });
+const STILL = { x: 0, y: 0 };
+const DEG = Math.PI / 180;
+const wrapped = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
+
+describe("the camera on land", () => {
+  const see = (rig: ReturnType<typeof createRig>, man: Man, solid: Solid | null, more: { look?: { x: number; y: number }; aspect?: number; calm?: boolean; dt?: number; time?: number } = {}): void =>
+    rig.update({ rider: null as never, p: man.pos, sea, time: more.time ?? 60, dt: more.dt ?? 1 / 60, aspect: more.aspect ?? 1.6, calm: more.calm ?? false, rumble: 0, mode: "foot", man, solid, look: more.look ?? STILL });
+
+  it("is never in a wall, in ten thousand places", () => {
+    const { boxes, solid, ground } = town(7);
+    const r = shuffled(3);
+    const rig = createRig();
+    const hit = makeTouch();
+    let n = 0;
+    let inside = 0;
+    let hidden = 0;
+    let low = 0;
+    while (n < 10_000) {
+      const x = r() * 90 - 45;
+      const z = r() * 86 - 43;
+      const y = ground(x, z);
+      if (boxes.some((b) => x > b[0] - 0.3 && x < b[3] + 0.3 && z > b[2] - 0.3 && z < b[5] + 0.3 && b[1] < y + 1.8 && b[4] > y + 0.3)) continue;
+      const aspect = [0.46, 1.6, 1.78, 2.16][n++ & 3];
+      const man = standing([x, y, z], r() * 6.28);
+      rig.cut();
+      see(rig, man, solid, { look: { x: r() * 6.28, y: r() * 2.4 - 1.13 }, aspect });
+      see(rig, man, solid, { look: { x: r() - 0.5, y: 0 }, aspect });
+      const c = rig.pos;
+      if (![...c, ...rig.forward, ...rig.up, rig.fov, rig.yaw, rig.fade, rig.under].every(Number.isFinite)) throw new Error(`no number at ${x}, ${z}`);
+      if (boxes.some((b) => c[0] > b[0] && c[0] < b[3] && c[1] > b[1] && c[1] < b[4] && c[2] > b[2] && c[2] < b[5])) inside++;
+      if (c[1] < ground(c[0], c[2]) + 0.08) low++;
+      const d: V3 = [c[0] - x, c[1] - y - 1.45, c[2] - z];
+      const l = Math.hypot(...d);
+      for (let i = 0; i < 3; i++) d[i] /= l;
+      if (l > 0.05 && solid.ray([x, y + 1.45, z], d, l - 0.02, hit, true)) hidden++;
+    }
+    expect(inside).toBe(0);
+    expect(low).toBe(0);
+    // The end of a wall may stand between them for half a second: nobody runs up to a man because of that.
+    expect(hidden).toBeLessThan(15);
+  });
+
+  /** A lane between houses, as wide as `wide`, round four corners. */
+  function lanes(wide: number): { solid: Solid; way: readonly (readonly [number, number])[] } {
+    const way = [[0, 0], [0, 20], [13, 20], [13, 37], [-7, 37], [-7, 60]] as const;
+    const boxes: Box[] = [];
+    const s = 1;
+    for (let x = -14; x < 20; x += s) {
+      for (let z = -7; z < 68; z += s) {
+        let near = 99;
+        for (let i = 1; i < way.length; i++) {
+          const [a, b] = way[i - 1];
+          const [c, d] = way[i];
+          const k = Math.max(0, Math.min(1, ((x - a) * (c - a) + (z - b) * (d - b)) / ((c - a) ** 2 + (d - b) ** 2)));
+          near = Math.min(near, Math.max(Math.abs(a + (c - a) * k - x), Math.abs(b + (d - b) * k - z)));
+        }
+        if (near > wide / 2 + s / 2 - 0.01 && near < 5) boxes.push([x - s / 2, 11, z - s / 2, x + s / 2, 18, z + s / 2]);
+      }
+    }
+    return { solid: built(boxes, () => 12), way };
+  }
+
+  it.each([["at a jog", false, 1.6], ["in a run", true, 1.6], ["on a phone held upright", false, 0.46]] as const)("follows somebody with nothing but keys round every corner, %s", (_, run, aspect) => {
+    const { solid, way } = lanes(3);
+    const walker = createWalker({ solid, water: () => -100 });
+    walker.place([0, 12, 0], 0);
+    const rig = createRig();
+    const hit = makeTouch();
+    const push: number[] = [];
+    const jolt: number[] = [];
+    const last: number[][] = [];
+    let next = 1;
+    let keys = 0;
+    let hidden = 0;
+    let gone = 0;
+    let frames = 0;
+    let was = 0;
+    let leaps = 0;
+    for (; frames < 60 * 40 && next < way.length; frames++) {
+      const p = walker.p;
+      // The fingers think again seven times a second, and they know eight ways.
+      if (frames % 9 === 0) {
+        const [x, z] = way[next];
+        const d = wrapped(Math.atan2(x - p[0], z - p[2]) - rig.yaw) / (Math.PI / 4);
+        if (Math.abs(d - keys) > 0.62) keys = Math.round(d);
+      }
+      const a = rig.yaw + (keys * Math.PI) / 4;
+      for (let i = 0; i < 2; i++) walker.step({ x: Math.sin(a), z: Math.cos(a), run, jump: false, down: false, act: false }, 1 / 120, []);
+      if (Math.hypot(way[next][0] - p[0], way[next][1] - p[2]) < 1.3) next++;
+      see(rig, { pos: walker.p, vel: walker.v, yaw: walker.yaw, pose: walker.pose }, solid, { aspect });
+      const d: V3 = [rig.pos[0] - p[0], rig.pos[1] - p[1] - 1.4, rig.pos[2] - p[2]];
+      const l = Math.hypot(...d);
+      if (frames > 0 && Math.abs(l - was) > 0.4) leaps++;
+      was = l;
+      for (let i = 0; i < 3; i++) d[i] /= l;
+      if (solid.ray([p[0], p[1] + 1.4, p[2]], d, l - 0.02, hit, true)) hidden++;
+      if (rig.fade > 0.3) gone++;
+      last.push([...rig.pos, ...rig.forward]);
+      if (last.length > 3) last.shift();
+      if (last.length < 3) continue;
+      const bend = last[2].map((v, j) => v - 2 * last[1][j] + last[0][j]);
+      push.push(Math.hypot(bend[0], bend[1], bend[2]) * 3600);
+      jolt.push((Math.hypot(bend[3], bend[4], bend[5]) * 180) / Math.PI);
+    }
+    // He got there, and it did not take him much longer than the way is long.
+    expect(next).toBe(way.length);
+    expect(frames / 60).toBeLessThan((97 / (run ? 6.4 : 4.2)) * 1.45);
+    // One saw him all the time, and he was not in the way himself.
+    expect(hidden / frames).toBeLessThan(0.02);
+    expect(gone / frames).toBeLessThan(0.05);
+    expect(leaps).toBeLessThan(4);
+    expect(at(push, 0.95)).toBeLessThan(90);
+    expect(at(jolt, 0.99)).toBeLessThan(0.36);
+    // On a picture as slim as a phone's that stands up it has to swing round a corner now and then to keep him in it.
+    expect(at(jolt, 1)).toBeLessThan(aspect < 1 ? 1.3 : 0.5);
+  });
+
+  it("glides over roofs, walls and gaps with him", () => {
+    const G = 12;
+    const boxes: Box[] = [];
+    for (let i = 0; i < 8; i++) boxes.push([-3, G - 1, 12 + i * 0.32, 3, G + 0.17 * (i + 1), 20]);
+    boxes.push([-4, G - 1, 28, 4, G + 1, 28.3], [-3, G - 1, 40, 3, G + 2.4, 48], [-3, G - 1, 51.4, 3, G + 2.4, 58], [-3, G - 1, 62, 3, G + 1.2, 66], [-3, G - 1, 66, 3, G + 2.6, 70], [-3, G - 1, 70, 3, G + 4.9, 76]);
+    const solid = built(boxes, () => G);
+    const walker = createWalker({ solid, water: () => -100 });
+    walker.place([0, G, 2], 0);
+    const rig = createRig();
+    const last: V3[] = [];
+    const push: number[] = [];
+    const moves = new Set<string>();
+    for (let i = 0; i < 60 * 24 && walker.p[2] < 92; i++) {
+      const z = walker.p[2];
+      const jump = (z > 47.2 && z < 49.5) || (z > 57.2 && z < 59.5);
+      for (let k = 0; k < 2; k++) walker.step({ x: -walker.p[0] * 0.3, z: 1, run: true, jump, down: false, act: false }, 1 / 120, []);
+      moves.add(walker.pose.move);
+      see(rig, { pos: walker.p, vel: walker.v, yaw: walker.yaw, pose: walker.pose }, solid);
+      last.push([...rig.pos]);
+      if (last.length > 3) last.shift();
+      if (last.length === 3) push.push(Math.hypot(...[0, 1, 2].map((j) => last[2][j] - 2 * last[1][j] + last[0][j])) * 3600);
+      expect(Math.hypot(rig.pos[0] - walker.p[0], rig.pos[1] - walker.p[1], rig.pos[2] - walker.p[2])).toBeLessThan(6.5);
+    }
+    expect(walker.p[2]).toBeGreaterThan(90);
+    expect(moves.has("air") && moves.has("mantle") && moves.has("vault")).toBe(true);
+    expect(at(push, 0.99)).toBeLessThan(110);
+    expect(at(push, 1)).toBeLessThan(260);
+  });
+
+  it("is turned by the hand at once, by as much as the hand says, and never against it", () => {
+    const rig = createRig();
+    const man = standing([0, 12, 0], 0.4);
+    const solid = built([], () => 12);
+    see(rig, man, solid);
+    expect(rig.yaw).toBeCloseTo(0.4, 6);
+    man.vel = [4.2, 0, 0];
+    man.yaw = Math.PI / 2;
+    for (let i = 0; i < 40; i++) {
+      const before = rig.yaw;
+      man.pos[0] += 4.2 / 60;
+      see(rig, man, solid, { look: { x: 0.03, y: 0.001 } });
+      expect(wrapped(rig.yaw - before)).toBeCloseTo(-0.03, 6);
+    }
+    // The finger lies still on the glass: it still has the view, however long he runs across it.
+    const held = rig.yaw;
+    for (let i = 0; i < 240; i++) {
+      man.pos[0] += 4.2 / 60;
+      see(rig, man, solid, { look: { x: HELD, y: 0 } });
+    }
+    expect(wrapped(rig.yaw - held)).toBeCloseTo(0, 5);
+    // And for a second after it has gone; then it comes round behind him by itself.
+    for (let i = 0; i < 58; i++) {
+      man.pos[0] += 4.2 / 60;
+      see(rig, man, solid);
+    }
+    expect(wrapped(rig.yaw - held)).toBeCloseTo(0, 5);
+    for (let i = 0; i < 260; i++) {
+      man.pos[0] += 4.2 / 60;
+      see(rig, man, solid);
+    }
+    expect(Math.abs(wrapped(rig.yaw - man.yaw))).toBeLessThan(0.1);
+  });
+
+  it("does not move while he stands, wherever he looks", () => {
+    const { solid, ground } = town(7);
+    const rig = createRig();
+    const man = standing([-49, ground(-49, -40), -40], 1);
+    see(rig, man, solid, { look: { x: 1.2, y: 0.1 } });
+    for (let i = 0; i < 180; i++) see(rig, man, solid);
+    const p: V3 = [...rig.pos];
+    const yaw = rig.yaw;
+    man.yaw = -2;
+    for (let i = 0; i < 300; i++) see(rig, man, solid, { time: 60 + i / 60 });
+    expect(rig.yaw).toBeCloseTo(yaw, 9);
+    expect(Math.hypot(rig.pos[0] - p[0], rig.pos[1] - p[1], rig.pos[2] - p[2])).toBeLessThan(0.02);
+  });
+
+  it("begins behind him where he is put, a little over his right shoulder", () => {
+    const rig = createRig();
+    const solid = built([], () => 12);
+    for (const yaw of [0, 1.1, -2.6, 3.1]) {
+      rig.cut();
+      see(rig, standing([5, 12, 9], yaw), solid);
+      expect(wrapped(rig.yaw - yaw)).toBeCloseTo(0, 6);
+      const x = rig.pos[0] - 5;
+      const z = rig.pos[2] - 9;
+      const back = -(x * Math.sin(yaw) + z * Math.cos(yaw));
+      const right = x * -Math.cos(yaw) + z * Math.sin(yaw);
+      expect(back).toBeGreaterThan(3);
+      expect(back).toBeLessThan(3.7);
+      expect(right).toBeGreaterThan(0.2);
+      expect(right).toBeLessThan(0.6);
+      expect(rig.pos[1] - 12).toBeGreaterThan(1.5);
+      expect(rig.pos[1] - 12).toBeLessThan(2.3);
+      expect(rig.fade).toBe(0);
+    }
+  });
+
+  it("leaves whoever asked for calm in peace: no lean, no dip, no other width, and never turned fast", () => {
+    const solid = built([], () => 12);
+    const rig = createRig();
+    const man = standing([0, 12, 0], 0);
+    see(rig, man, solid, { calm: true });
+    const wide = rig.fov;
+    man.yaw = 2;
+    let most = 0;
+    for (let i = 0; i < 240; i++) {
+      man.vel = [Math.sin(2) * 8.2, 0, Math.cos(2) * 8.2];
+      man.pos[0] += man.vel[0] / 60;
+      man.pos[2] += man.vel[2] / 60;
+      man.pose.move = i > 120 ? "wallrun" : "ground";
+      man.pose.side = 1;
+      man.pose.shock = i === 60 ? 11 : 0;
+      const before = rig.yaw;
+      see(rig, man, solid, { calm: true });
+      most = Math.max(most, Math.abs(wrapped(rig.yaw - before)) * 60);
+      expect(rig.fov).toBeCloseTo(wide, 6);
+      expect(rig.up).toEqual([expect.closeTo(0, 9), expect.closeTo(1, 9), expect.closeTo(0, 9)]);
+    }
+    expect(most).toBeLessThan(60.5 * DEG);
+    expect(most).toBeGreaterThan(30 * DEG);
+  });
+
+  it("does not pump behind a row of posts", () => {
+    const posts: Box[] = [];
+    for (let z = 4; z < 60; z += 3) posts.push([-0.75, 12, z, -0.5, 15.5, z + 0.25]);
+    const solid = built(posts, () => 12);
+    const rig = createRig();
+    const man = standing([0, 12, 0], 0);
+    man.vel = [0, 0, 4.2];
+    let least = 9;
+    for (let i = 0; i < 60 * 13; i++) {
+      man.pos[2] += 4.2 / 60;
+      see(rig, man, solid);
+      least = Math.min(least, Math.hypot(rig.pos[0] - man.pos[0], rig.pos[2] - man.pos[2]));
+    }
+    expect(least).toBeGreaterThan(3);
+  });
+
+  it("lets him fade when it stands on his heels", () => {
+    // A cupboard: a metre by a metre.
+    const solid = built([[-3, 11, -3, 3, 16, -0.5], [-3, 11, 0.5, 3, 16, 3], [-3, 11, -3, -0.5, 16, 3], [0.5, 11, -3, 3, 16, 3], [-3, 14.2, -3, 3, 16, 3]], () => 12);
+    const rig = createRig();
+    see(rig, standing([0, 12, 0]), solid);
+    expect(rig.fade).toBeGreaterThan(0.2);
+    expect(Math.abs(rig.pos[0])).toBeLessThan(0.5);
+    expect(Math.abs(rig.pos[2])).toBeLessThan(0.5);
+  });
+
+  it("goes from the board to his feet in one glide", () => {
+    const state = createGameState(sea, SOLIDS, createStore(null), { time: STATE.opening, at: "langdans" });
+    const bot = beginner();
+    const sight = makeSight(state);
+    const rig = createRig();
+    const solid = built([], (x, z) => -sea.depth(x, z));
+    const surf = (): void => {
+      for (let k = 0; k < TUNE.hz / 60; k++) state.step(bot.hands(sight.look()), 1 / TUNE.hz);
+      rig.update({ rider: state.rider, p: state.look().pos, sea, time: state.time, dt: 1 / 60, aspect: 16 / 9, calm: false, rumble: 0, mode: "surf", solid });
+    };
+    // Nobody gets off in full flight: his ride is over, and the board hardly moves (sim/roam.ts, ROAM.glide).
+    const slow = (): boolean => state.rider.mode === "ride" && Math.hypot(state.rider.v[0], state.rider.v[2]) < 3.2;
+    for (let i = 0, still = 0; i < 60 * 90 && still < 30; i++) {
+      surf();
+      still = i > 300 && slow() ? still + 1 : 0;
+    }
+    expect(slow()).toBe(true);
+    const last = [[...rig.pos, ...rig.forward], [...rig.pos, ...rig.forward]];
+    surf();
+    last.push([...rig.pos, ...rig.forward]);
+    last.shift();
+    const looked = rig.yaw;
+    const man = standing([...state.look().pos], rig.yaw + 1);
+    man.pose.move = "mount";
+    const drift = [...state.rider.v];
+    const sheets: Sheet[] = [];
+    let push = 0;
+    let jolt = 0;
+    let under = 0;
+    for (let i = 0; i < 90; i++) {
+      const time = state.time + i / 60;
+      // He glides on a little with the board, and goes up and down with the water he is in.
+      const k = Math.exp(-i / 24);
+      man.vel = [drift[0] * k, 0, drift[2] * k];
+      man.pos[0] += man.vel[0] / 60;
+      man.pos[2] += man.vel[2] / 60;
+      sheetsAt(sea, man.pos[0], man.pos[2], time, sheets);
+      man.pos[1] += (sheets[0].y - 1.25 * Math.min(1, i / 30) - man.pos[1]) * Math.min(1, (i + 1) / 20);
+      rig.update({ rider: state.rider, p: man.pos, sea, time, dt: 1 / 60, aspect: 16 / 9, calm: false, rumble: 0, mode: "foot", man, solid });
+      last.push([...rig.pos, ...rig.forward]);
+      if (last.length > 3) last.shift();
+      const bend = last[2].map((v, j) => v - 2 * last[1][j] + last[0][j]);
+      push = Math.max(push, Math.hypot(bend[0], bend[1], bend[2]) * 3600);
+      jolt = Math.max(jolt, (Math.hypot(bend[3], bend[4], bend[5]) * 180) / Math.PI);
+      sheetsAt(sea, rig.pos[0], rig.pos[2], time, sheets);
+      if (rig.pos[1] < sheets[0].y + 0.1) under++;
+    }
+    // What pushes it here is the water that comes up under it: 200 is a wave's foot going by.
+    expect(push).toBeLessThan(290);
+    expect(jolt).toBeLessThan(0.3);
+    expect(under).toBe(0);
+    // He still looks where he looked, and the camera has come up to him.
+    expect(Math.abs(wrapped(rig.yaw - looked))).toBeLessThan(0.05);
+    expect(Math.hypot(rig.pos[0] - man.pos[0], rig.pos[2] - man.pos[2])).toBeLessThan(4.6);
   });
 });
