@@ -138,6 +138,7 @@ a {
 /* while the lamps are being lit: a thread of light along the bottom */
 .lighting {
   position: absolute;
+  z-index: 1;
   inset: calc(100svh - 3px) 0 auto;
   height: 3px;
   transition: opacity 0.6s ease 0.2s;
@@ -160,6 +161,7 @@ html:not([data-live]) .lighting {
 /* the name of what the pointer rests on */
 .tag {
   position: absolute;
+  z-index: 1;
   left: 18px;
   top: 20px;
   display: grid;
@@ -540,7 +542,7 @@ html[data-live] .scene:not([data-here]) .caption {
 
 .about,
 .hall {
-  min-height: 100svh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -631,13 +633,28 @@ html[data-live] .scene:not([data-here]) .caption {
     padding-bottom: max(1.6rem, calc(env(safe-area-inset-bottom) + 1rem));
   }
 
-  /* down to where the window ends once the browser's own bars have slid away */
-  .hold::before {
+  /* Under the ground it is night, wherever the camera is. */
+  .stage::after {
     content: "";
     position: absolute;
-    inset: auto 0 calc(100svh - 100lvh);
-    height: calc(52% + 100lvh - 100svh);
-    background: linear-gradient(transparent, rgb(7 11 26 / 0.72) 46%, rgb(7 11 26 / 0.92));
+    inset: 60% 0 0;
+    background: linear-gradient(transparent, rgb(7 11 26 / 0.86));
+  }
+
+  /* The dark behind the words is at its deepest where the window ends once the
+     browser's own bars have slid away. It goes on below that: the words take
+     it with them when they leave, and nobody should see it end. */
+  .scene:not(:last-of-type) {
+    overflow: clip visible;
+  }
+
+  .hold::before {
+    --deep: calc(52svh + 100lvh - 100svh);
+    content: "";
+    position: absolute;
+    inset: auto 0 calc(70svh - 100lvh);
+    height: calc(var(--deep) + 30svh);
+    background: linear-gradient(transparent, rgb(7 11 26 / 0.72) calc(var(--deep) * 0.46), rgb(7 11 26 / 0.92) var(--deep));
     pointer-events: none;
   }
 
@@ -646,7 +663,7 @@ html[data-live] .scene:not([data-here]) .caption {
   }
 
   .scene-first .hold::before {
-    height: calc(34% + 100lvh - 100svh);
+    --deep: calc(34svh + 100lvh - 100svh);
   }
 
   .hold .caption {
@@ -678,9 +695,20 @@ html[data-live] .scene:not([data-here]) .caption {
     background: linear-gradient(transparent, rgb(7 11 26 / 0.88) 24svh, rgb(7 11 26 / 0.96));
   }
 
+  /* and on, behind browser bars that one can see through */
+  .about::after,
+  .hall::after {
+    content: "";
+    position: fixed;
+    z-index: -1;
+    inset: 100svh 0 auto;
+    height: calc(100lvh - 100svh);
+    background: rgb(7 11 26 / 0.96);
+  }
+
   /* the cellar stays in sight above, and the list goes by below it */
   .hall {
-    height: 100svh;
+    height: 100dvh;
     min-height: 0;
     padding: 0;
   }
