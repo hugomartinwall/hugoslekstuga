@@ -305,7 +305,8 @@ def ceiling():
     M.boards("xz", X0 - 0.06, X1 + 0.06, Z_BACK, Z_CUT, CEIL, "white_wood", width=0.15, thick=0.02, gap=0.0006, run="u", face=-1, vary=0.05,
         tint=CREAM, lengths=3.4, wobble=0.0008)
     for x in (-0.62, 1.68):  # two beams, a hand's breadth off the thirds
-        M.box((0.17, 0.13, 4.4), (x, CEIL - 0.065, 0), "white_wood", tint=IVORY, bevel=0.016, seg=2, skip="t", grain="z")
+        # (sawn off where the house is: bare wood, or the evening would paint the ends blue)
+        M.box((0.17, 0.13, 4.4), (x, CEIL - 0.065, 0), "white_wood", tint=IVORY, bevel=0.016, seg=2, skip="t", grain="z", sawn="#eab384")
         for z in (-1.15, 0.7):
             for s in (-1, 1):
                 M.cyl(0.009, 0.006, (x + s * 0.045, CEIL - 0.132, z + s * 0.05), "iron", seg=8, tint="#c9b9a0")

@@ -708,7 +708,7 @@ def lining():
     planks(-2.6, 2.6, -2.2, 2.2, lambda u, v, d: (u, top - d, v), "pine", 0.15, "#e6bd8a", holes=[HATCH], lengths=2.6, vary=0.1)
     M.mesh([(-2.6, H, 2.2), (2.6, H, 2.2), (2.6, H - 0.013, 2.2), (-2.6, H - 0.013, 2.2)], [(3, 2, 1, 0)], "pine", tint="#c99a68", grain="x")
     for x in JOISTS:
-        M.box((0.075, 0.118, 4.4), (x, top - 0.059, 0), "pine", tint="#b98a5c", skip="tk", bevel=0.009, vary=0.08)
+        M.box((0.075, 0.118, 4.4), (x, top - 0.059, 0), "pine", tint="#b98a5c", skip="tk", bevel=0.009, vary=0.08, sawn="#f0b67c")
     for z in HATCH[2:]:
         M.box((0.70, 0.112, 0.05), (2.08, top - 0.056, z), "pine", tint="#b98a5c", skip="tlr", bevel=0.006)
 
@@ -3060,7 +3060,15 @@ def lights():
     M.light("lamp", (-0.5, H - 0.10, 2.12), watts=26, color="#ffe3c4", kind="AREA", size=(3.8, 0.25), look=(-0.7, 0.45, 0.0))
 
 
-ORDER = [floor, lining, chimney, stove, firewood, drying_line, for_fun, bench, on_the_bench, under_the_bench, maker, model, tool_wall, toy_shelf, pinned, window, bench_lamp, pendant, hooks, came_in, rocking_chair, rug, yarn, shelves, marble_run, ladder, moose, leak, railway, clock, height_chart, mouse_door, gull, crumbs, kite, planes, lights]
+def in_the_wall():
+    # the head of the window is lower at its ends than the hole in the boards is
+    # high. What shows there is the dark inside of the wall, not the evening.
+    x, y, w, h = WIN
+    with M.part("in_the_wall", baked=False):
+        M.quad((w + 0.06, 0.14), (x, y + h / 2 + 0.07, -2.2135), "pine_dark", tint="#2a1a10")
+
+
+ORDER = [floor, lining, chimney, stove, firewood, drying_line, for_fun, bench, on_the_bench, under_the_bench, maker, model, tool_wall, toy_shelf, pinned, window, bench_lamp, pendant, hooks, came_in, rocking_chair, rug, yarn, shelves, marble_run, ladder, moose, leak, railway, clock, height_chart, mouse_door, gull, crumbs, kite, planes, lights, in_the_wall]
 
 with M.at((0, F, 0)):
     only = os.environ.get("ONLY", "").split(",")
