@@ -1,0 +1,1782 @@
+/**
+ * Everything that flies: the veil the trade wind tears off a crest, the
+ * drops a lip sheds, the burst where it lands, the tumbling front of the
+ * white water, the breath of a closing tube, and what the board throws.
+ *
+ * Nothing here is told where to be. The wave is a pure function of time and
+ * place, so the places that can ever break are found once, when the world
+ * loads, and filed under the moment of the swell's period when a crest
+ * crosses them. After that "where is a lip landing now?" is a look in a
+ * drawer, for the whole map, and costs nothing where the sea is flat.
+ *
+ * All of it is one draw call: a pool of sprites sorted from far to near.
+ * Sizes and speeds are in the wave's own terms, its height H and
+ * sqrt(g H), so thirteen metres of water falls like thirteen metres: slowly.
+ */
+import * as THREE from "three";
+import { readPlane } from "../sea/field";
+import { makeWater, smooth01, type Sea } from "../sea/sea";
+import type { Frame, QualityTier, V3 } from "../types";
+import { AIR_GLSL, air } from "./light";
+import { dice, noise } from "./seabed";
+
+export type SprayBurst = "splash" | "lip" | "fall" | "float";
+
+export type Spray = {
+  readonly group: THREE.Group;
+  update(frame: Frame): void;
+  /**
+   * One moment of spray at a place.
+   *   splash  the board comes down: size 0..1, how hard; dir its velocity, m/s
+   *   lip     the lip comes down on someone: size the wave's height, m
+   *   fall    someone goes under: size the wave's height, m
+   *   float   a glass float is picked up: size 0..1
+   */
+  burst(kind: SprayBurst, pos: V3, size: number, dir?: V3): void;
+  setQuality(q: QualityTier): void;
+  dispose(): void;
+  /** Sprites in the air now. */
+  readonly count: number;
+};
+
+/** The most sprites in the air at once. */
+export const SPRAY_BUDGET: Record<QualityTier, number> = { high: 6000, medium: 3000, low: 1200 };
+const MOST = SPRAY_BUDGET.high;
+
+const G = 9.81;
+/** The trade wind, out of the north-east, m/s. */
+export const WIND: V3 = [-4.95, 0, 4.95];
+const WIND_SPEED = Math.hypot(WIND[0], WIND[2]);
+
+// ---------------------------------------------------------------- the kinds
+
+const VEIL = 0;
+const DROP = 1;
+const SHEET = 2;
+const PUFF = 3;
+const MIST = 4;
+const BOIL = 5;
+/** Mist with the air of a whole tube behind it: it keeps its speed. */
+const BREATH = 6;
+
+type Kind = {
+  /** How fast the air takes over its speed, per s. */
+  drag: number;
+  /** Share of gravity it feels. */
+  fall: number;
+  /** Share of the wind it ends up with. */
+  wind: number;
+  /** How much it is stirred, m/s2. */
+  stir: number;
+  /** Drawn out along its flight by this many seconds of it, at most so many times its size. */
+  streak: number;
+  longest: number;
+  /** Seconds to appear. */
+  rise: number;
+  /** How far its edge is eaten away by the end, 0..1. */
+  erode: number;
+  /** 0 a haze the light goes through, 1 white water. */
+  body: number;
+  /** How many times its size it gains over its life. */
+  swell: number;
+  /** Seconds between looks at the water under it. */
+  look: number;
+  /** Which pictures of the sheet it may wear. */
+  cells: readonly number[];
+};
+
+const KINDS: readonly Kind[] = [
+  { drag: 2.6, fall: 0.1, wind: 1.1, stir: 3, streak: 0.24, longest: 4.5, rise: 0.12, erode: 0.35, body: 0.05, swell: 2.2, look: 0.5, cells: [5, 6] },
+  { drag: 0.3, fall: 1, wind: 0.3, stir: 0.4, streak: 0.05, longest: 2.2, rise: 0.02, erode: 0.7, body: 0.4, swell: 1.7, look: 0.26, cells: [7, 8] },
+  { drag: 0.4, fall: 1, wind: 0.3, stir: 0.6, streak: 0.05, longest: 0.9, rise: 0.04, erode: 0.72, body: 0.7, swell: 1.3, look: 0.26, cells: [9, 10, 11] },
+  { drag: 0.55, fall: 0.8, wind: 0.8, stir: 1.4, streak: 0, longest: 0, rise: 0.06, erode: 0.62, body: 1, swell: 1.3, look: 0.32, cells: [0, 1, 2] },
+  { drag: 1.3, fall: 0.03, wind: 1, stir: 1.6, streak: 0, longest: 0, rise: 0.25, erode: 0.2, body: 0.15, swell: 1.7, look: 0.6, cells: [3, 4] },
+  { drag: 0.4, fall: 0.9, wind: 0.5, stir: 1, streak: 0, longest: 0, rise: 0.06, erode: 0.62, body: 1, swell: 0.8, look: 0.32, cells: [0, 1, 2] },
+  { drag: 0.3, fall: 0.03, wind: 1, stir: 2.4, streak: 0.1, longest: 3.2, rise: 0.1, erode: 0.2, body: 0.15, swell: 2.2, look: 0.15, cells: [3, 4] },
+];
+
+// ---------------------------------------------------------------- the pictures
+
+const CELL = 128;
+const COLS = 4;
+const ROWS = 3;
+
+/** One picture: how much water, and how far it stands out towards the eye. */
+type Tile = { d: Float32Array; h: Float32Array };
+const tile = (): Tile => ({ d: new Float32Array(CELL * CELL), h: new Float32Array(CELL * CELL) });
+const step01 = (a: number, b: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+/** Pixel to -1..1, and back. */
+const unit = (k: number): number => ((k + 0.5) / CELL) * 2 - 1;
+const pixel = (x: number): number => Math.min(CELL - 1, Math.max(0, Math.floor(((x + 1) / 2) * CELL)));
+
+/**
+ * White water thrown up: a heap of billows, small ones on big ones, whose
+ * edge is not an edge at all but water coming apart into grains.
+ */
+function puff(seed: number): Tile {
+  const r = dice(seed);
+  const out = tile();
+  const sx = r() * 200;
+  const sy = r() * 200;
+  const sum = new Float32Array(CELL * CELL);
+  const heap = (x: number, y: number, z: number, rad: number): void => {
+    const wide = rad * 1.5;
+    for (let j = pixel(y - wide); j <= pixel(y + wide); j++)
+      for (let k = pixel(x - wide); k <= pixel(x + wide); k++) {
+        const u = unit(k) - x;
+        const v = unit(j) - y;
+        const q = (u * u + v * v) / (rad * rad);
+        // A soft dome: heaps run into each other instead of touching like balls.
+        if (q < 2.2) sum[j * CELL + k] += Math.exp((z + rad * (1 - q)) * 10);
+      }
+  };
+  heap(0, 0, 0, 0.5);
+  for (let i = 0; i < 8; i++) {
+    const a = ((i + r() * 0.9) / 8) * 6.283;
+    const d = 0.24 + 0.2 * r();
+    heap(Math.cos(a) * d, Math.sin(a) * d, -0.02 - 0.06 * r(), 0.24 + 0.14 * r());
+  }
+  for (let i = 0; i < 22; i++) {
+    const a = r() * 6.283;
+    const d = 0.6 * Math.sqrt(r());
+    heap(Math.cos(a) * d, Math.sin(a) * d, 0.24 * (1 - d) - 0.05 + 0.1 * r(), 0.1 + 0.12 * r());
+  }
+  for (let j = 0, i = 0; j < CELL; j++)
+    for (let k = 0; k < CELL; k++, i++) {
+      const x = unit(k);
+      const y = unit(j);
+      // Look it up a little to the side, by noise: no billow is round.
+      const wx = x + 0.13 * noise(x * 2.6 + sx, y * 2.6 + sy) + 0.05 * noise(x * 7 + sx, y * 7 + sy);
+      const wy = y + 0.13 * noise(x * 2.6 + sy, y * 2.6 + sx) + 0.05 * noise(x * 7 + sy, y * 7 + sx);
+      const s = sum[pixel(wy) * CELL + pixel(wx)];
+      const h = s > 0 ? Math.log(s + 0.02) / 10 : -0.39;
+      const fine = 1 - Math.abs(noise(x * 9 + sx, y * 9 + sy)) * 1.3;
+      const grain = 0.5 * noise(x * 24 + sy, y * 24 + sx) + 0.65 * noise(x * 58 + sx, y * 58 + sy);
+      out.h[i] = Math.max(-0.1, h) + 0.016 * fine + 0.007 * grain;
+      const body = step01(-0.2, 0.46, h);
+      const edge = 1 - Math.abs(body * 2 - 1);
+      out.d[i] = Math.min(1, Math.max(0, body * (0.82 + 0.18 * fine + 0.12 * grain) + edge * grain * 0.75)) * step01(1, 0.8, Math.hypot(x, y));
+    }
+  return out;
+}
+
+/** What is left hanging: soft, uneven, no edge anywhere. */
+function haze(seed: number): Tile {
+  const r = dice(seed);
+  const out = tile();
+  const sx = r() * 200;
+  const sy = r() * 200;
+  for (let j = 0, i = 0; j < CELL; j++)
+    for (let k = 0; k < CELL; k++, i++) {
+      const x = unit(k);
+      const y = unit(j);
+      const wx = x + 0.2 * noise(x * 1.8 + sx, y * 1.8 + sy);
+      const wy = y + 0.2 * noise(x * 1.8 + sy, y * 1.8 + sx + 9);
+      const n = 0.5 + 0.55 * noise(wx * 2.6 + sx, wy * 2.6 + sy) + 0.32 * noise(wx * 5.6 + sx, wy * 5.6 + sy) + 0.17 * noise(wx * 12 + sx, wy * 12 + sy) + 0.12 * noise(wx * 40 + sx, wy * 40 + sy);
+      const q = wx * wx + wy * wy;
+      out.d[i] = Math.min(1, Math.max(0, Math.exp(-2.8 * q) * step01(1, 0.55, Math.hypot(x, y)) * (0.18 + 1.05 * n)));
+      out.h[i] = 0.42 * Math.exp(-1.6 * q) + 0.05 * n;
+    }
+  return out;
+}
+
+/** Spindrift: many thin threads drawn out along the wind (the picture's x), spreading as they go. */
+function threads(seed: number): Tile {
+  const r = dice(seed);
+  const out = tile();
+  const sx = r() * 200;
+  for (let q = 0; q < 34; q++) {
+    const y0 = (r() + r() + r() - 1.5) * 0.42;
+    const tilt = y0 * 0.35 + (r() - 0.5) * 0.16;
+    const bend = (r() - 0.5) * 0.18;
+    const w = 0.01 + 0.036 * r() * r();
+    const from = -0.96 + r() * 0.8;
+    const to = 0.95 - r() * 0.7;
+    const a = 0.2 + 0.55 * r();
+    for (let k = pixel(from); k <= pixel(to); k++) {
+      const x = unit(k);
+      const e = step01(from, from + 0.35, x) * step01(to, to - 0.6, x) * a * (0.62 + 0.55 * noise(x * 8 + q * 3.1, q * 5.7));
+      if (e <= 0) continue;
+      const wide = w * (0.7 + 1.1 * (x * 0.5 + 0.5));
+      const y = y0 + tilt * x + bend * x * x + 0.03 * noise(x * 3.4 + sx, q * 1.7);
+      for (let j = pixel(y - wide * 2.4); j <= pixel(y + wide * 2.4); j++) {
+        const v = (unit(j) - y) / wide;
+        out.d[j * CELL + k] += e * Math.exp(-v * v);
+      }
+    }
+  }
+  for (let j = 0, i = 0; j < CELL; j++)
+    for (let k = 0; k < CELL; k++, i++) {
+      const x = unit(k);
+      const y = unit(j);
+      const soft = 0.24 * Math.exp(-((y / (0.24 + 0.16 * x)) ** 2)) * step01(-1, -0.4, x) * step01(1, 0.1, x) * (0.8 + 0.7 * noise(x * 2.2 + sx, y * 8) + 0.4 * noise(x * 26, y * 40 + sx));
+      const s = out.d[i] + Math.max(0, soft);
+      out.d[i] = (1 - Math.exp(-s * 1.15)) * step01(1, 0.85, Math.abs(y)) * step01(1, 0.9, Math.abs(x));
+      out.h[i] = 0.3 * (1 - y * y) + 0.04 * s;
+    }
+  return out;
+}
+
+/** One drop, longer than wide: they are always going somewhere. */
+function bead(t: Tile, x: number, y: number, rad: number, long: number, much: number): void {
+  const w = Math.max(rad, 0.9 / CELL);
+  for (let j = pixel(y - w * 1.7); j <= pixel(y + w * 1.7); j++)
+    for (let k = pixel(x - w * long * 1.7); k <= pixel(x + w * long * 1.7); k++) {
+      const u = (unit(k) - x) / long;
+      const v = unit(j) - y;
+      const e = Math.sqrt(u * u + v * v) / w;
+      const d = step01(1.6, 0.2, e) * much;
+      const i = j * CELL + k;
+      if (d > t.d[i]) {
+        t.d[i] = d;
+        t.h[i] = 0.1 + Math.sqrt(Math.max(0, 1 - e * e * 0.5)) * w;
+      }
+    }
+}
+
+/** Fine spray: hundreds of drops, nearly all of them tiny. */
+function drops(seed: number, count: number, big: number): Tile {
+  const r = dice(seed);
+  const out = tile();
+  for (let q = 0; q < count; q++) {
+    const a = r() * 6.283;
+    const d = 0.9 * r() ** 0.7;
+    bead(out, Math.cos(a) * d * 0.94, Math.sin(a) * d * (0.8 + 0.2 * r()), 0.006 + big * r() ** 7, 1.2 + 1.6 * r(), 0.4 + 0.6 * r());
+  }
+  return out;
+}
+
+/** Water torn as it is thrown: a film at the root (left), fingers reaching out of it, and the drops they break into. */
+function torn(seed: number): Tile {
+  const r = dice(seed);
+  const out = tile();
+  const sx = r() * 200;
+  const ink = (i: number, d: number, h: number): void => {
+    if (d <= out.d[i]) return;
+    out.d[i] = d;
+    out.h[i] = h;
+  };
+  for (let q = 0; q < 13; q++) {
+    // They all come from one place behind the picture, so they fan.
+    const a = (r() + r() - 1) * 0.42;
+    const from = -0.95 + 0.5 * r() * r();
+    const end = Math.min(0.9, from + 0.5 + 1.3 * r() * r());
+    const bend = (r() - 0.5) * 0.34;
+    const w0 = 0.012 + 0.05 * r() * r();
+    const beat = 14 + 16 * r();
+    const ink0 = 0.7 + 0.3 * r();
+    const at = (x: number): number => a * (x + 1.9) * 0.62 + bend * (x + 0.9) * (x + 0.9) * 0.3 + 0.035 * noise(x * 4 + sx, q * 3.3);
+    for (let k = pixel(from); k <= pixel(end); k++) {
+      const x = unit(k);
+      const u = (x - from) / (end - from);
+      const y = at(x);
+      // It necks between the drops it is about to be.
+      const w = w0 * (1 - 0.55 * u) * (1 + 0.95 * u * Math.sin(x * beat + q * 2)) + 0.005;
+      const m = step01(0, 0.28, u) * step01(1, 0.9, u) * ink0;
+      for (let j = pixel(y - w * 1.7); j <= pixel(y + w * 1.7); j++) {
+        const v = Math.abs(unit(j) - y) / w;
+        ink(j * CELL + k, step01(1.65, 0.25, v) * m, 0.1 + Math.sqrt(Math.max(0, 1 - v * v * 0.4)) * w);
+      }
+    }
+    for (let b = 0; b < 12; b++) {
+      const x = end - 0.15 + r() * (1.05 - end);
+      const y = at(Math.min(x, 0.95)) + (r() - 0.5) * 0.3 * r();
+      if (x < 0.95 && Math.abs(y) < 0.93) bead(out, x, y, 0.006 + 0.02 * r() ** 3, 1.3 + 1.2 * r(), 0.5 + 0.5 * r());
+    }
+  }
+  // Dust of it all around, and the film between the fingers, full of holes.
+  for (let q = 0; q < 320; q++) {
+    const x = -0.7 + 1.6 * r();
+    const y = (r() + r() - 1) * (0.3 + 0.35 * (x + 0.7));
+    if (Math.abs(y) < 0.93) bead(out, x, y, 0.007, 1.5, 0.3 + 0.45 * r());
+  }
+  for (let j = 0, i = 0; j < CELL; j++)
+    for (let k = 0; k < CELL; k++, i++) {
+      const x = unit(k);
+      const y = unit(j);
+      const u = (x + 1) / 2;
+      const wide = 0.16 + 0.42 * u + 0.12 * noise(x * 5 + sx, y * 3);
+      const hole = 1 - Math.abs(noise(x * 2.6 + sx, y * 6 + sx)) * 1.5 - Math.abs(noise(x * 7 + sx, y * 15)) * 0.5;
+      const film = step01(wide, wide * 0.3, Math.abs(y)) * step01(0.02, 0.3, u) * step01(0.8, 0.3, u) * step01(u * 1.2 - 0.05, u * 1.2 + 0.5, hole);
+      ink(i, film * 0.75, 0.09 + 0.05 * hole);
+    }
+  return out;
+}
+
+/**
+ * All the pictures on one sheet: red and green the way the surface faces,
+ * blue how open it is (dark in the creases), alpha how much water there is.
+ */
+export function drawAtlas(): Uint8Array<ArrayBuffer> {
+  return (sheet ??= draw());
+}
+/** Drawn once and kept: it is the same every time, and the page may open the game more than once. */
+let sheet: Uint8Array<ArrayBuffer> | null = null;
+function draw(): Uint8Array<ArrayBuffer> {
+  const tiles = [puff(11), puff(29), puff(63), haze(5), haze(90), threads(17), threads(52), drops(3, 760, 0.026), drops(8, 460, 0.034), torn(41), torn(77), torn(108)];
+  const w = CELL * COLS;
+  const data = new Uint8Array(w * CELL * ROWS * 4);
+  const soft = new Float32Array(CELL * CELL);
+  const row = new Float32Array(CELL * CELL);
+  tiles.forEach((t, q) => {
+    const { d, h } = t;
+    // A blurred copy of the height tells a crease from a bump.
+    const R = 7;
+    for (let j = 0; j < CELL; j++) {
+      let s = 0;
+      for (let k = -R; k < CELL; k++) {
+        if (k + R < CELL) s += h[j * CELL + k + R];
+        if (k - R - 1 >= 0) s -= h[j * CELL + k - R - 1];
+        if (k >= 0) row[j * CELL + k] = s / (2 * R + 1);
+      }
+    }
+    for (let k = 0; k < CELL; k++) {
+      let s = 0;
+      for (let j = -R; j < CELL; j++) {
+        if (j + R < CELL) s += row[(j + R) * CELL + k];
+        if (j - R - 1 >= 0) s -= row[(j - R - 1) * CELL + k];
+        if (j >= 0) soft[j * CELL + k] = s / (2 * R + 1);
+      }
+    }
+    const ox = (q % COLS) * CELL;
+    const oy = Math.floor(q / COLS) * CELL;
+    for (let j = 0; j < CELL; j++)
+      for (let k = 0; k < CELL; k++) {
+        const i = j * CELL + k;
+        const l = h[k > 0 ? i - 1 : i];
+        const e = h[k < CELL - 1 ? i + 1 : i];
+        const u = h[j > 0 ? i - CELL : i];
+        const n = h[j < CELL - 1 ? i + CELL : i];
+        // A little of a ball's own roundness under the bumps, so a heap of these is lit like one thing.
+        let nx = ((l - e) * CELL) / 4 + unit(k) * 0.55;
+        let ny = ((u - n) * CELL) / 4 + unit(j) * 0.55;
+        const m = Math.hypot(nx, ny, 1.15);
+        nx /= m;
+        ny /= m;
+        const o = ((oy + j) * w + ox + k) * 4;
+        data[o] = Math.round((nx * 0.5 + 0.5) * 255);
+        data[o + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+        data[o + 2] = Math.round(Math.min(1, Math.max(0, 0.62 + (h[i] - soft[i]) * 4.2)) * 255);
+        // A clear rim, so the small copies of the sheet never bleed into each other.
+        const rim = Math.min(j, k, CELL - 1 - j, CELL - 1 - k);
+        data[o + 3] = Math.round(Math.min(1, Math.max(0, d[i])) * Math.min(1, rim / 3) * 255);
+      }
+  });
+  return data;
+}
+
+// ---------------------------------------------------------------- where it breaks
+
+/**
+ * Every piece of the sea a wave can break on, 3 m square, in order of when
+ * in the swell's period a crest comes in over its edge. `first[q]` is where
+ * the pieces of the q-th slice of the period begin, so the ones that a
+ * crest reached during the last frame are a few neighbours in a list.
+ */
+type Reef = { at: Uint32Array; enter: Float32Array; first: Uint32Array; slices: number; perSlice: number; dx: number; count: number };
+
+function findReef(sea: Sea): Reef {
+  const { world } = sea;
+  const { size, period, B, H, height, gx, gz } = world;
+  const n = B.n;
+  const m = H.n;
+  const dx = size / n;
+  const perSlice = 1 / 32;
+  const slices = Math.ceil(period / perSlice);
+  const first = new Uint32Array(slices + 1);
+  const most = n * n;
+  let at = new Uint32Array(4096);
+  let enter = new Float32Array(4096);
+  let count = 0;
+  for (let i = 0; i < most; i++) {
+    const b = B.data[i];
+    if (b < -0.75 || b > 4.35 || height.data[i] > -0.25) continue;
+    const j = (i / n) | 0;
+    const k = i - j * n;
+    const h = (((j * m) / n) | 0) * m + (((k * m) / n) | 0);
+    if (H.data[h] < 0.55) continue;
+    const c = Math.max(2, Math.hypot(gx.data[h], gz.data[h]) * 25);
+    const T = readPlane(world.T, size, (k + 0.5) * dx - size / 2, (j + 0.5) * dx - size / 2) - dx / 2 / c;
+    if (count === at.length) {
+      const wider = new Uint32Array(count * 2);
+      wider.set(at);
+      at = wider;
+      const longer = new Float32Array(count * 2);
+      longer.set(enter);
+      enter = longer;
+    }
+    at[count] = i;
+    enter[count] = T - Math.floor(T / period) * period;
+    first[Math.min(slices - 1, (enter[count] / perSlice) | 0) + 1]++;
+    count++;
+  }
+  for (let q = 0; q < slices; q++) first[q + 1] += first[q];
+  const next = first.slice();
+  const sortedAt = new Uint32Array(count);
+  const sortedEnter = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    const o = next[Math.min(slices - 1, (enter[i] / perSlice) | 0)]++;
+    sortedAt[o] = at[i];
+    sortedEnter[o] = enter[i];
+  }
+  return { at: sortedAt, enter: sortedEnter, first, slices, perSlice, dx, count };
+}
+
+// ---------------------------------------------------------------- the shader
+
+/** How solid each picture is, for the shader. */
+const BODIES = Array.from({ length: COLS * ROWS }, (_, q) => KINDS.find((k) => k.cells.includes(q))!.body.toFixed(2)).join(", ");
+
+const VERTEX = /* glsl */ `
+attribute vec4 iPos;   // middle, half size
+attribute vec4 iAxis;  // drawn out along this, m; w the turn of a round one, or the side a long one shows
+attribute vec4 iLook;  // how much, how far eaten away, how much sun reaches it, picture and (behind the point) how open to the sky
+attribute vec4 iMore;  // the water next to it: how far off, m, and two parts of the way its surface faces; night glow, below zero where that surface faces down
+uniform vec4 uHim;      // the middle of the rider, and how far what flies before him gives way
+const float BODY[${COLS * ROWS}] = float[${COLS * ROWS}](${BODIES});
+varying vec4 vUv;      // where on the sheet; how far from the rider on the screen, m where he is
+varying vec3 vSunL;
+varying vec3 vUpL;
+varying vec3 vSun;
+varying vec3 vHaze;
+varying vec3 vLow;
+varying vec3 vHigh;
+varying vec3 vAdd;
+varying vec3 vMul;
+varying vec4 vMix;     // how much, eaten, body, open
+varying vec4 vDry;     // how clear of the water, night glow, how far above the line where the water stands on the glass, how much it gives way
+void main() {
+  vec2 c = position.xy;
+  float r = iPos.w;
+  float cell = floor(iLook.w);
+  float open = (iLook.w - cell) / 0.99;
+  float body = BODY[int(cell + 0.5)];
+  float show = 1.0;
+  vec4 mv = viewMatrix * vec4(iPos.xyz, 1.0);
+  float away = -mv.z;
+  vec2 X = vec2(cos(iAxis.w), sin(iAxis.w));
+  vec2 h = vec2(r);
+  if (dot(iAxis.xyz, iAxis.xyz) > 0.0) {
+    // As the eye sees it: what flies straight away from us still runs in towards the middle.
+    vec3 way = mat3(viewMatrix) * iAxis.xyz;
+    vec2 ax = way.xy + mv.xy * (way.z / max(away, 1.0));
+    float l = length(ax);
+    X = l > 1e-4 ? ax / l : vec2(1.0, 0.0);
+    // Threads seen end on are no threads.
+    if (body < 0.1) show = mix(0.12, 1.0, smoothstep(0.35, 0.95, l / length(iAxis.xyz)));
+    h = vec2(r + 0.5 * l, sign(iAxis.w) * r / sqrt(1.0 + 0.5 * l / r));
+  }
+  vec2 Y = vec2(-X.y, X.x);
+  vec2 off = X * (c.x * h.x) + Y * (c.y * h.y);
+  vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+  vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+  vec3 world = iPos.xyz + right * off.x + up * off.y;
+
+  // Drawn a little nearer than it is, at the same place on the screen: a flat
+  // picture then stands clear of the water it is leaving instead of being cut by it.
+  float pull = min(r * 0.6 * body * body, away * 0.3);
+  vec2 at = (mv.xy + off) / max(away, 1e-3);
+  mv.xy = at * (away - pull);
+  mv.z += pull;
+  gl_Position = projectionMatrix * mv;
+
+  // He must be seen: what flies between him and the eye thins out round him.
+  vec3 him = (viewMatrix * vec4(uHim.xyz, 1.0)).xyz;
+  vUv.zw = at * -him.z - him.xy;
+  vDry.w = uHim.w * smoothstep(0.0, 0.8, -him.z - away);
+
+  // Too near the eye to be anything but a smear.
+  float clear = smoothstep(0.4 + 0.5 * r, 1.1 + 2.4 * r, away) * mix(smoothstep(0.8, 6.0, away), 1.0, body);
+
+  vUv.xy = (vec2(mod(cell, ${COLS}.0), floor(cell / ${COLS}.0)) + c * 0.5 + 0.5) / vec2(${COLS}.0, ${ROWS}.0);
+  vMix = vec4(iLook.x * clear * show, iLook.y, body, open);
+  // How far this corner stands off the water, which is a slope, a wall or a roof as often as not: it melts into it, lumps late and haze early.
+  vec3 N = vec3(iMore.y, sqrt(max(0.0, 1.0 - dot(iMore.yz, iMore.yz))) * (iMore.w < 0.0 ? -1.0 : 1.0), iMore.z);
+  vDry.x = (iMore.x + dot(N, world - iPos.xyz)) / (0.1 + r * mix(0.8, 0.3, body));
+  vDry.y = (iMore.w < 0.0 ? -1.0 - iMore.w : iMore.w) * uNight;
+  // None of it is seen through water. With the eye half in, that is what lies below the line on the glass.
+  vDry.z = uUnder < 0.01 ? 1.0 : uUnder > 0.99 ? -1.0 : dot(world - uCam, uGlass) / max(away, 0.1);
+
+  // The sun and the zenith as the picture itself sees them: cheaper than turning every pixel's normal.
+  vec3 s = mat3(viewMatrix) * uSunDir;
+  vec3 u = vec3(viewMatrix[1][0], viewMatrix[1][1], viewMatrix[1][2]);
+  float side = h.y < 0.0 ? -1.0 : 1.0;
+  vSunL = vec3(dot(s.xy, X), dot(s.xy, Y) * side, s.z);
+  vUpL = vec3(dot(u.xy, X), dot(u.xy, Y) * side, u.z);
+
+  // Small drops throw most of the light on, a little aside: looking at the sun through spray is looking at a lamp.
+  vec3 V = normalize(world - cameraPosition);
+  float mu = dot(V, uSunDir);
+  float g = 0.72;
+  float ahead = 0.25 * (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5);
+  // As on the foam (water.ts): an evening gilds what the light comes through. What it only falls on stays white, or it is dust.
+  vSun = mix(uSun, vec3(dot(uSun, vec3(0.3, 0.5, 0.2))) * vec3(1.0, 0.985, 0.95), 0.6) * iLook.z;
+  vHaze = uSun * iLook.z * min(ahead, 2.6);
+  vec3 sky = dySky(vec3(0.0, 1.0, 0.0), 1.0);
+  vec3 rim = dySky(normalize(vec3(-V.x, 0.12, -V.z)), 1.0) * 0.5 + dySky(normalize(vec3(V.x, 0.12, V.z)), 1.0) * 0.5;
+  vHigh = mix(rim, sky, 0.5);
+  // From below it is lit by the sea, which has taken the red out.
+  vLow = mix(rim, sky, 0.4) * vec3(0.42, 0.64, 0.68);
+
+  vAdd = dyAir(vec3(0.0), iPos.xyz);
+  vMul = dyAir(vec3(1.0), iPos.xyz) - vAdd;
+}
+`;
+
+const FRAGMENT = /* glsl */ `
+uniform sampler2D uAtlas;
+varying vec4 vUv;      // where on the sheet; how far from the rider on the screen, m where he is
+varying vec3 vSunL;
+varying vec3 vUpL;
+varying vec3 vSun;
+varying vec3 vHaze;
+varying vec3 vLow;
+varying vec3 vHigh;
+varying vec3 vAdd;
+varying vec3 vMul;
+varying vec4 vMix;
+varying vec4 vDry;
+void main() {
+  vec4 t = texture2D(uAtlas, vUv.xy);
+  // Age eats it from its thin places inwards.
+  float e = vMix.y * 0.9;
+  float a = clamp((t.a - e) / (0.16 + 0.55 * (1.0 - e)), 0.0, 1.0) * vMix.x * smoothstep(0.0, 1.0, vDry.x) * smoothstep(-0.01, 0.02, vDry.z) * (1.0 - vDry.w * smoothstep(1.3, 0.25, dot(vUv.zw, vUv.zw)));
+  if (a < 0.004) discard;
+  vec3 n = vec3(t.rg * 2.0 - 1.0, 0.0);
+  n.z = sqrt(max(0.0, 1.0 - dot(n.xy, n.xy)));
+  float body = vMix.z;
+  float crease = mix(1.0, 0.7 + 0.36 * t.b, body);
+  float lit = clamp(dot(n, vSunL) * 0.5 + 0.5, 0.0, 1.0);
+  // What gets through: all of it at a thin edge, little in the thick of it.
+  float thin = exp(-2.6 * t.a * body);
+  vec3 c = vSun * mix(0.6, 0.96 * lit * crease, body) + vHaze * mix(1.0, 0.12 + 0.7 * thin, body);
+  c += mix(vLow, vHigh, dot(n, vUpL) * 0.5 + 0.5) * vMix.w * crease;
+  // By night what lives in the water lights up where it is stirred the most: in the thick of it, not in the haze.
+  c += vec3(0.0, 0.34, 0.42) * vDry.y * (0.12 + 1.5 * t.a * t.a * t.b);
+  c = c * vMul + vAdd;
+  gl_FragColor = vec4(c, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  gl_FragColor = vec4(gl_FragColor.rgb * a, a);
+}
+`;
+
+// ---------------------------------------------------------------- the spray
+
+/** What each tier gives up: how many, how much bigger instead, how much denser instead. */
+const TIER: Record<QualityTier, { many: number; big: number; dense: number }> = {
+  high: { many: 1, big: 1, dense: 1 },
+  medium: { many: 0.52, big: 1.25, dense: 1.06 },
+  low: { many: 0.22, big: 1.6, dense: 1.16 },
+};
+
+/** Kept for what is right in front of the player: the board's own spray and the bursts. */
+const RESERVE = 0.22;
+/** A wave is looked for out to this many of its own heights. */
+const FAR = 105;
+const FLOATS = 16;
+/** The air is stirred by this many different eddies. */
+const EDDIES = 64;
+
+/** What a stretch of crest can throw, each at its own rate. */
+const THREADS = 0;
+const SMOKE = 1;
+const RAGS = 2;
+const RAIN = 3;
+const HEAPS = 4;
+const FINGERS = 5;
+const SHOT = 6;
+const CLOUD = 7;
+const ROLLS = 8;
+const LEAPS = 9;
+const STEAM = 10;
+const RATES = 11;
+
+/** The most stretches of crest that throw at once. */
+const LINES = 900;
+type Stretch = {
+  /** A point of the crest at the moment `mid`, the way it runs, how fast, and which wave of the train it is. */
+  a: number;
+  b: number;
+  nx: number;
+  nz: number;
+  c: number;
+  k: number;
+  in: number;
+  mid: number;
+  out: number;
+  B: number;
+  H: number;
+  K: number;
+  W: number;
+  /** Sprite size for this distance, the most a picture of drops may measure, m. */
+  big: number;
+  grain: number;
+  /** Clumps, small and large, 0..1: the sea never bursts evenly along a line. */
+  lump: number;
+  lumpy: number;
+  /** How high it is thrown where it lands, in H. */
+  tall: number;
+  /** The chance of a breath from the tube, per s. */
+  gasp: number;
+  /** Sprites a second. */
+  rate: Float64Array;
+};
+const makeStretch = (): Stretch => ({
+  a: 0, b: 0, nx: 0, nz: 0, c: 0, k: 0, in: 0, mid: 0, out: 0, B: 0, H: 0, K: 0, W: 0, big: 1, grain: 1, lump: 0, lumpy: 0, tall: 0, gasp: 0, rate: new Float64Array(RATES),
+});
+
+/** Seconds between the breaths of one tube, about. */
+const SPIT_EVERY = 3.4;
+/** One breath of a tube: where its mouth is on the crest, which way along the crest it opens, and for how long. `after`: it comes out after the rider, this hard, 0..1. */
+type Spit = { k: number; from: number; until: number; a: number; b: number; side: number; H: number; after: number };
+
+export function createSpray(sea: Sea, quality: QualityTier): Spray {
+  const { world } = sea;
+  const { size: SIZE, period: P } = world;
+  const reef = findReef(sea);
+  const roll = dice(4711);
+
+  // ---------- the pool: the living are always the first `n` ----------
+  const f = (): Float32Array => new Float32Array(MOST);
+  const px = f(), py = f(), pz = f(), vx = f(), vy = f(), vz = f();
+  const age = f(), life = f(), size = f(), much = f(), turn = f(), spin = f();
+  /** The speed of what it came off, m/s: a streak is drawn along its flight seen from there. */
+  const rx = f(), rz = f();
+  /** How far off the water is, m, less than nothing inside it; how fast the air is being pushed up here; how much sun gets past the wave. */
+  const off = f(), lift = f(), sun = f(), next = f();
+  /** Which way that water faces, and how fast it comes, m/s: between two looks the distance is carried on by these. */
+  const nX = f(), nY = f(), nZ = f(), comes = f();
+  /** A look brings news, and news must not make it blink: how much of the old distance is still shown, m, and the sun it is on its way to. */
+  const ease = f(), shade = f();
+  const open = f(), glow = f();
+  /** Which way a long one lies that does not lie along its flight, and how many times its size longer it is. */
+  const lieX = f(), lieZ = f();
+  /** It is gone by this distance from the water, m: haze thins out, water does not. */
+  const thins = f();
+  const kind = new Uint8Array(MOST);
+  const cell = new Uint8Array(MOST);
+  /** Which of the eddies it is caught in. */
+  const eddy = new Uint8Array(MOST);
+  /** 1: it flies outside the curtain of a falling lip, where nobody under the lip can see it. */
+  const outer = new Uint8Array(MOST);
+  const fields = [px, py, pz, vx, vy, vz, age, life, size, much, turn, spin, rx, rz, off, lift, sun, next, nX, nY, nZ, comes, ease, shade, open, glow, lieX, lieZ, thins, kind, cell, eddy, outer];
+  let n = 0;
+  let tier = TIER[quality];
+  let cap = SPRAY_BUDGET[quality];
+
+  const drop = (i: number): void => {
+    n--;
+    if (i !== n) for (let q = 0; q < fields.length; q++) fields[q][i] = fields[q][n];
+  };
+
+  // ---------- what is drawn ----------
+  const atlas = new THREE.DataTexture(drawAtlas(), CELL * COLS, CELL * ROWS, THREE.RGBAFormat, THREE.UnsignedByteType);
+  atlas.magFilter = THREE.LinearFilter;
+  atlas.minFilter = THREE.LinearMipmapLinearFilter;
+  atlas.generateMipmaps = true;
+  atlas.needsUpdate = true;
+
+  const inst = new Float32Array(MOST * FLOATS);
+  const buffer = new THREE.InstancedInterleavedBuffer(inst, FLOATS, 1);
+  buffer.setUsage(THREE.DynamicDrawUsage);
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  geometry.setAttribute("iPos", new THREE.InterleavedBufferAttribute(buffer, 4, 0));
+  geometry.setAttribute("iAxis", new THREE.InterleavedBufferAttribute(buffer, 4, 4));
+  geometry.setAttribute("iLook", new THREE.InterleavedBufferAttribute(buffer, 4, 8));
+  geometry.setAttribute("iMore", new THREE.InterleavedBufferAttribute(buffer, 4, 12));
+  geometry.instanceCount = 0;
+  const him = new THREE.Vector4();
+  const material = new THREE.ShaderMaterial({
+    name: "dyning-spray",
+    uniforms: { ...air, uAtlas: { value: atlas }, uHim: { value: him } },
+    vertexShader: AIR_GLSL + VERTEX,
+    fragmentShader: FRAGMENT,
+    transparent: true,
+    premultipliedAlpha: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = "spray";
+  mesh.frustumCulled = false;
+  mesh.matrixAutoUpdate = false;
+  // After the water and everything that stands in it.
+  mesh.renderOrder = 20;
+  const group = new THREE.Group();
+  group.name = "spray";
+  group.add(mesh);
+
+  // ---------- the eye ----------
+  const eye: V3 = [0, 0, 0];
+  const gaze: V3 = [0, 0, -1];
+  let last = NaN;
+
+  const w0 = makeWater();
+  const w1 = makeWater();
+
+  /** Put one sprite in the air. Gives back its place, or -1 when there is no room. */
+  const spawn = (k: number, x: number, y: number, z: number, u: number, v: number, w: number, secs: number, half: number, alpha: number, refX: number, refZ: number, room: number): number => {
+    if (n >= room) return -1;
+    const i = n++;
+    const q = KINDS[k];
+    px[i] = x;
+    py[i] = y;
+    pz[i] = z;
+    vx[i] = u;
+    vy[i] = v;
+    vz[i] = w;
+    age[i] = 0;
+    life[i] = secs;
+    size[i] = half;
+    much[i] = alpha;
+    turn[i] = roll() * 6.283;
+    spin[i] = (roll() - 0.5) * 1.6;
+    rx[i] = refX;
+    rz[i] = refZ;
+    off[i] = half;
+    lift[i] = 0;
+    nX[i] = nZ[i] = comes[i] = 0;
+    nY[i] = 1;
+    ease[i] = 0;
+    lieX[i] = lieZ[i] = 0;
+    sun[i] = shade[i] = 1;
+    next[i] = q.look * (0.4 + 0.6 * roll());
+    open[i] = 1;
+    // Sparks are drops: a lump of foam only shimmers.
+    glow[i] = q.body < 0.2 ? 0.1 : q.body > 0.9 ? 0.12 + 0.24 * roll() : 0.15 + 1.1 * roll() ** 2;
+    thins[i] = 0;
+    eddy[i] = roll() * EDDIES;
+    outer[i] = 0;
+    kind[i] = k;
+    cell[i] = q.cells[Math.floor(roll() * q.cells.length)];
+    return i;
+  };
+
+  /**
+   * How much of the sun clears the wave on its way to a point. A big wave
+   * between you and a low sun is a hill: the foot of the burst is in its
+   * shadow and only what flies higher than the lip lights up.
+   */
+  const sunAt = (y: number, ahead: number, H: number, B: number, nx: number, nz: number): number => {
+    const s = air.uSunDir.value;
+    const along = s.x * nx + s.z * nz;
+    const crest = (B > 1.7 ? 0.62 : 0.8) * H;
+    const from = ahead - 0.4 * H;
+    // Only if the sun is on the other side of the crest from here.
+    if (from * along >= 0 || Math.abs(along) < 0.02) return 1;
+    const ray = y + (Math.abs(from) * s.y) / Math.abs(along);
+    return 0.5 + 0.5 * smooth01(crest - 0.25 * H - 0.1, crest + 0.2 * H + 0.1, ray);
+  };
+
+  /** The water that rests at one place: where it is, which way it faces, how fast it goes and how fast its surface comes. What leaves it together shares this. */
+  const bed = { x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, u: 0, v: 0, w: 0, comes: 0, sun: 1 };
+  const feel = (a: number, b: number, t: number): void => {
+    const p = sea.at(a, b, t, w1);
+    const { x, y, z, nx, nz, c } = p;
+    bed.sun = sunAt(y, p.s, p.H, p.B, nx, nz);
+    // Which way it faces: from the water next to it, further along the way the wave runs. The air is on the left, on a wall and under a roof as well.
+    const h = 0.04 * p.W + 0.04;
+    let q = sea.at(a + nx * h, b + nz * h, t, w1);
+    const tx = (q.x - x) * nx + (q.z - z) * nz;
+    const ty = q.y - y;
+    const l = Math.sqrt(tx * tx + ty * ty) + 1e-9;
+    bed.x = x;
+    bed.y = y;
+    bed.z = z;
+    bed.nx = (-ty / l) * nx;
+    bed.ny = tx / l;
+    bed.nz = (-ty / l) * nz;
+    bed.comes = (-ty / l) * c;
+    const e = 0.02;
+    q = sea.at(a, b, t + e, w1);
+    bed.u = Math.max(-20, Math.min(20, (q.x - x) / e));
+    bed.v = Math.max(-20, Math.min(20, (q.y - y) / e));
+    bed.w = Math.max(-20, Math.min(20, (q.z - z) / e));
+  };
+  /** Sprite `i` leaves from that water; it starts on the dry side of it. */
+  const leave = (i: number): void => {
+    let d = (px[i] - bed.x) * bed.nx + (py[i] - bed.y) * bed.ny + (pz[i] - bed.z) * bed.nz;
+    if (d < 0.06) {
+      px[i] += bed.nx * (0.06 - d);
+      py[i] += bed.ny * (0.06 - d);
+      pz[i] += bed.nz * (0.06 - d);
+      d = 0.06;
+    }
+    off[i] = d;
+    nX[i] = bed.nx;
+    nY[i] = bed.ny;
+    nZ[i] = bed.nz;
+    comes[i] = bed.comes;
+    sun[i] = shade[i] = bed.sun;
+    if (KINDS[kind[i]].fall < 0.5) next[i] = 0.06 + 0.1 * roll();
+  };
+
+  /**
+   * The nearest piece of a hollow wave's outline, roof and lip and all, to a
+   * sprite that flies in front of it. (a, b) is where the crest rests.
+   */
+  const outline = (i: number, a: number, b: number, nx: number, nz: number, W: number, c: number, t: number): void => {
+    let best = Infinity;
+    let x0 = 0;
+    let y0 = 0;
+    for (let q = 0; q <= 8; q++) {
+      const sig = (-0.2 + 0.36 * q) * W;
+      const p = sea.at(a + nx * sig, b + nz * sig, t, w0);
+      const x = (p.x - px[i]) * nx + (p.z - pz[i]) * nz;
+      const y = p.y - py[i];
+      if (q > 0) {
+        const tx = x - x0;
+        const ty = y - y0;
+        const l = Math.sqrt(tx * tx + ty * ty) + 1e-6;
+        const u = Math.min(1, Math.max(0, -(x0 * tx + y0 * ty) / (l * l)));
+        const dx = x0 + tx * u;
+        const dy = y0 + ty * u;
+        const d = dx * dx + dy * dy;
+        if (d < best) {
+          best = d;
+          // Going the way the wave runs, over the lip and back under it, the air is always to the left.
+          const fx = -ty / l;
+          const fy = tx / l;
+          off[i] = dx * fx + dy * fy > 0 ? -Math.sqrt(d) : Math.sqrt(d);
+          nX[i] = fx * nx;
+          nY[i] = fy;
+          nZ[i] = fx * nz;
+          comes[i] = fx * c;
+        }
+      }
+      x0 = x;
+      y0 = y;
+    }
+  };
+
+  /**
+   * Look at the water next to a sprite: how far, which way it faces, the air
+   * it pushes up, the sun it hides. Says how soon to look again, s.
+   */
+  const lookAt = (i: number, t: number): number => {
+    const w = sea.at(px[i], pz[i], t, w1);
+    const { nx, nz, s, c, B } = w;
+    const light = KINDS[kind[i]].fall < 0.5;
+    const shown = off[i] + ease[i];
+    if (light && w.K > 0.25 && B > 0.05 && B < 2.6 && s > 0.05 * w.H && s < 1.7 * w.H && py[i] < 1.2 * w.H) outline(i, px[i] - nx * s, pz[i] - nz * s, nx, nz, w.W, c, t);
+    else if (B > -0.95 && Math.abs(s) < 3.2 * w.H && py[i] - w.y < 3 + 4 * size[i] + 0.5 * w.H) {
+      // Near a wave it takes two looks. Water is named by where it rests, and here it has been carried
+      // off: ask as well for the water that has come here instead. Between the two lies the slope.
+      const gone = (w.x - px[i]) * nx + (w.z - pz[i]) * nz;
+      // The wave runs away from under whatever flies, so what matters is the slope behind.
+      const h = Math.abs(gone) > 0.25 ? -gone : -0.12 - 0.06 * w.H;
+      const q = sea.at(px[i] + nx * h, pz[i] + nz * h, t, w0);
+      const far = (q.x - w.x) * nx + (q.z - w.z) * nz;
+      let tip = Math.max(-2.5, Math.min(2.5, Math.abs(far) > 0.02 ? (q.y - w.y) / far : 0));
+      // On from the nearer of the two.
+      const past = (px[i] - q.x) * nx + (pz[i] - q.z) * nz;
+      const y = Math.abs(past) < Math.abs(gone) ? q.y + tip * past : w.y - tip * gone;
+      // It must not be carried on up past the crest.
+      const climb = tip * (vx[i] * nx + vz[i] * nz - c);
+      const left = Math.max(0, 0.8 * w.H - y) / KINDS[kind[i]].look;
+      if (climb > left) tip *= left / climb;
+      const flat = 1 / Math.sqrt(1 + tip * tip);
+      off[i] = (py[i] - y) * flat;
+      nX[i] = -tip * flat * nx;
+      nY[i] = flat;
+      nZ[i] = -tip * flat * nz;
+      comes[i] = -tip * flat * c;
+    } else {
+      off[i] = py[i] - w.y;
+      nX[i] = nZ[i] = comes[i] = 0;
+      nY[i] = 1;
+    }
+    const H = w.H + 0.01;
+    // The air is run over by the wave: it climbs ahead of the crest and sinks behind.
+    const meet = c - (WIND[0] * nx + WIND[2] * nz);
+    const x = s / H;
+    const steep = smooth01(-0.9, -0.1, B) * (1 - 0.6 * smooth01(2, 4, B));
+    // It leaves the top still climbing, and comes down well behind.
+    const over = x + 0.5;
+    const hill = over > 0 ? (over / 0.95) * Math.exp(1 - over / 0.95) : -0.4 * (-over / 1.5) * Math.exp(1 + over / 1.5);
+    lift[i] = meet * 0.34 * steep * hill * Math.exp(-Math.max(0, off[i]) / (1.1 * H + 0.5));
+    shade[i] = sunAt(py[i], s, w.H, B, nx, nz);
+    if (age[i] > 0) ease[i] = shown - off[i];
+    else sun[i] = shade[i];
+    // A standing wave runs at the haze before it, and it is no plane: that news is soon old.
+    const wall = light && B > -0.6 && B < 2.8 && x > -0.1 && x < 1.6 && off[i] < 2 * size[i] + 0.15 * H;
+    return wall ? Math.min(0.15, KINDS[kind[i]].look) : KINDS[kind[i]].look;
+  };
+
+  // ---------- the wave's own ----------
+
+  /** Whole sprites out of a share of one: right on average at any frame rate. */
+  const some = (x: number): number => (x > 0 ? Math.floor(x + roll()) : 0);
+
+  // The stretches of crest that are breaking near enough to be seen, each for the
+  // fraction of a second the crest takes to cross its piece of reef.
+  const lines: Stretch[] = Array.from({ length: LINES }, makeStretch);
+  let busy = 0;
+  let seen = NaN;
+
+  /** A crest comes in over a piece of reef: work out once what it will throw there. */
+  const begin = (o: number, t: number): void => {
+    if (busy >= LINES) return;
+    const { dx } = reef;
+    const N = world.B.n;
+    const m = world.H.n;
+    const row = (o / N) | 0;
+    const col = o - row * N;
+    const a = (col + 0.5) * dx - SIZE / 2;
+    const b = (row + 0.5) * dx - SIZE / 2;
+    const ex = a - eye[0];
+    const ez = b - eye[2];
+    const d2 = ex * ex + ez * ez;
+    const h0 = world.H.data[(((row * m) / N) | 0) * m + (((col * m) / N) | 0)] * 1.12;
+    if (d2 > (FAR * h0) ** 2) return;
+    // The crest is over the middle of it a little later; what it is then is what it is here.
+    const w = sea.state(a, b, t, w0);
+    const cross = dx / Math.max(2, w.c);
+    const mid = t + cross / 2;
+    sea.state(a, b, mid, w0);
+    const { B, H, K, c, nx, nz, k } = w;
+    if (B < -0.72 || B > 4.3 || H < 0.45) return;
+    const away = Math.sqrt(d2);
+    const far = away / H;
+    if (far > FAR) return;
+    const s = lines[busy];
+    s.a = a - nx * w.s;
+    s.b = b - nz * w.s;
+    s.nx = nx;
+    s.nz = nz;
+    s.c = c;
+    s.k = k;
+    s.in = t;
+    s.mid = mid;
+    s.out = t + cross;
+    s.B = B;
+    s.H = H;
+    s.K = K;
+    s.W = w.W;
+    // Bigger and fewer with distance, smaller and more close by.
+    const lod = Math.max(Math.min(1, Math.max(0.58, far / 5)), far * 0.085);
+    s.big = Math.min(lod, 3.4) * tier.big;
+    // A picture of drops is drawn no bigger than a few of its drops may look.
+    s.grain = 0.12 + 0.055 * away;
+    let many = (tier.many * (1 - smooth01(FAR * 0.7, FAR, far))) / (lod * lod);
+    if (ex * gaze[0] + ez * gaze[2] < -0.25 * away && away > H * 2) many *= 0.4;
+    // Sprites a second, per H x H of sea run over.
+    const per = ((dx * c) / (H * H)) * many;
+    // Single drops are not seen from far away.
+    const fine = per * (1 - smooth01(14, 28, far));
+    const lump = 0.5 + 0.5 * noise(s.a / (0.62 * H) + k * 7.3, s.b / (0.62 * H) - k * 3.1);
+    const lumpy = 0.5 + 0.5 * noise(s.a / (1.7 * H) - k * 2.7, s.b / (1.7 * H) + k * 5.9);
+    s.lump = lump;
+    s.lumpy = lumpy;
+
+    const { rate } = s;
+    rate.fill(0);
+    // 1. Spindrift: only where the wind blows against the wave.
+    const offshore = -(WIND[0] * nx + WIND[2] * nz) / WIND_SPEED;
+    // A big one smokes all along its shoulder, a small one only where it feathers.
+    const veil = smooth01(-0.45 - 0.27 * smooth01(3, 9, H), 0.02, B) * (1 - 0.7 * smooth01(1.1, 1.8, B)) * (1 - smooth01(2.6, 3.8, B)) * smooth01(-0.1, 0.55, offshore) * (0.08 + 0.92 * smooth01(1.2, 5, H));
+    rate[THREADS] = per * 26 * veil * (0.25 + 1.5 * lumpy);
+    rate[SMOKE] = per * 26 * veil * (0.3 + 1.4 * lumpy * lump);
+
+    // 2. The lip sheds.
+    const lip = smooth01(-0.05, 0.12, B) * (1 - smooth01(0.95, 1.1, B)) * K;
+    rate[RAGS] = fine * 24 * lip * (0.4 + 1.2 * lump);
+    rate[RAIN] = fine * 26 * lip;
+
+    // 3. It lands: a burst as it does, a wall of spray while the lip pours on, and the great one when the tube falls in.
+    const fall = smooth01(0.8, 0.92, B) * (1 - smooth01(2.5, 3, B)) * K;
+    if (fall > 0.01) {
+      const blow = smooth01(1.85, 2.15, B) * (1 - smooth01(2.45, 2.9, B));
+      s.tall = ((0.5 + 0.95 * lump * lump + 0.4 * lumpy) * smooth01(0.68, 0.98, B) + blow * (0.2 + 0.8 * lumpy)) * (0.92 + 0.42 * smooth01(4, 12, H));
+      const land = fall * (1 - 0.35 * smooth01(1.2, 1.6, B)) * (0.4 + 1.2 * lump);
+      const heavy = smooth01(0.9, 1.14, B);
+      rate[HEAPS] = per * (2 + 52 * heavy) * land;
+      rate[FINGERS] = fine * (56 - 20 * heavy) * land;
+      rate[SHOT] = fine * (44 - 18 * heavy) * land;
+      rate[CLOUD] = per * (6 + 6 * heavy) * land;
+    }
+
+    // 4. The front of the white water, and the crumbling crest of a soft one.
+    const crumble = (1 - K) * smooth01(-0.05, 0.4, B) * (1 - smooth01(1.8, 2.4, B));
+    const bore = smooth01(1.7, 2.3, B) * (1 - 0.75 * smooth01(3, 4.2, B)) + crumble * 0.8;
+    if (bore > 0.01) {
+      const small = 1 - smooth01(1.2, 3, H);
+      rate[ROLLS] = per * (84 - 20 * small) * bore;
+      rate[LEAPS] = fine * (16 + 26 * small) * bore;
+      rate[STEAM] = per * 8 * bore * smooth01(1, 3.5, H);
+    }
+
+    // 5. Where the tube falls in the air has to go somewhere: once in a while it all goes at once.
+    if (K > 0.6 && H > 2.2 && B > 2 && B < 2.35) s.gasp = dx / (0.75 * H + 2) / SPIT_EVERY;
+    else s.gasp = 0;
+    busy++;
+  };
+
+  /** Where a point of the wave's shape is, and how fast that point goes. */
+  const hit: V3 = [0, 0, 0];
+  const run: V3 = [0, 0, 0];
+  let foam = 0;
+  /**
+   * Somewhere on this stretch of crest and in this slice of time, `sig`
+   * ahead of the lip. `close` finds the crest again exactly and works out
+   * the speed too: the lip is thin, the white water is not.
+   */
+  const place = (s: Stretch, t: number, dt: number, sig: number, close: boolean): boolean => {
+    const r = (roll() - 0.5) * reef.dx;
+    const ahead = (t - s.mid - roll() * dt) * s.c;
+    let a = s.a + s.nx * ahead - s.nz * r;
+    let b = s.b + s.nz * ahead + s.nx * r;
+    let { nx, nz, W } = s;
+    if (close) {
+      const w = sea.state(a, b, t, w1);
+      if (w.k !== s.k) return false;
+      nx = w.nx;
+      nz = w.nz;
+      W = w.W;
+      a -= nx * w.s;
+      b -= nz * w.s;
+    }
+    a += nx * sig * W;
+    b += nz * sig * W;
+    const p = sea.at(a, b, t, w1);
+    hit[0] = p.x;
+    hit[1] = p.y;
+    hit[2] = p.z;
+    foam = p.foam;
+    if (close) {
+      const h = 0.03;
+      const q = sea.at(a + nx * s.c * h, b + nz * s.c * h, t + h, w1);
+      run[0] = (q.x - hit[0]) / h;
+      run[1] = (q.y - hit[1]) / h;
+      run[2] = (q.z - hit[2]) / h;
+    }
+    return true;
+  };
+
+  // The stretch being worked on, for the helpers below: made once, not once a frame for each.
+  let on: Stretch = lines[0];
+  let nowT = 0;
+  let nowDt = 0;
+  let room = 0;
+
+  /** Bookkeeping for a new one: a first look at the water it left, and the height it thins out at. */
+  const born = (i: number, thin: number, outside: 0 | 1): number => {
+    if (i >= 0) {
+      outer[i] = outside;
+      thins[i] = thin * on.H;
+      const dx = px[i] - eye[0];
+      const dz = pz[i] - eye[2];
+      if (dx * dx + dz * dz < 80 * 80) lookAt(i, nowT);
+      else {
+        off[i] = Math.max(0.02 * on.H, py[i] - hit[1]);
+        sun[i] = shade[i] = sunAt(py[i], (px[i] - on.a) * on.nx + (pz[i] - on.b) * on.nz - (nowT - on.mid) * on.c, on.H, on.B, on.nx, on.nz);
+      }
+    }
+    return i;
+  };
+
+  /** Thrown up at so many m/s, a sheet of water holds until it turns to fall: then it is drops. */
+  const sheetLife = (up: number): number => 0.2 + (1.05 * Math.max(0, up)) / G;
+
+  /**
+   * Up out of the place the lip comes down, and on with the wave: half of
+   * it along the lip's own edge, half off the bank of water the lip has
+   * pushed up before it. `low` to `high`: how high it goes, in shares of
+   * the wave's own burst here.
+   */
+  const throwUp = (what: number, count: number, ago: number, secs0: number, half: number, alpha: number, low: number, high: number, reach: number): void => {
+    const { H, c, nx, nz, big, grain } = on;
+    const T = Math.sqrt(H / G);
+    for (let q = some(count); q > 0; q--) {
+      const k = Math.sqrt(roll());
+      const up = Math.sqrt(2 * G * H * on.tall * (low + (high - low) * k));
+      let secs = secs0 * T * (0.75 + 0.5 * roll());
+      if (what === SHEET) secs = Math.min(secs, sheetLife(up));
+      const edge = roll() < 0.5;
+      if (secs < ago || !place(on, nowT, nowDt, edge ? 0 : 1.95 + 0.6 * roll(), false)) continue;
+      const out = edge ? (0.03 + 0.2 * roll()) * H : 0;
+      hit[1] = edge ? Math.max(hit[1], (-0.12 + 0.1 * roll()) * H) : hit[1] + 0.03 * H;
+      const ahead = c * (0.98 + reach * roll());
+      const aside = ((on.lumpy - 0.5) * 0.5 + (roll() - 0.5) * 0.4) * up;
+      // The big lumps stay low; what flies high is what is small.
+      const r = half * H * (0.65 + 0.7 * roll()) * (what === MIST ? 1 : 1.3 - 0.65 * k) * big;
+      const i = born(spawn(what, hit[0] + nx * out, hit[1], hit[2] + nz * out, nx * ahead - nz * aside, up, nz * ahead + nx * aside, secs, what === DROP ? Math.min(grain, r) : what === SHEET ? Math.min(grain * 1.6, r) : r, alpha, c * nx, c * nz, room), 0, 1);
+      // The foot of it stands in the shade of the rest; what stands before it does not.
+      if (i >= 0) open[i] = edge ? 0.62 + 0.38 * k : 0.86 + 0.14 * k;
+    }
+  };
+
+  /** A place on the steep front of the white water: thickest at its foot and along its brow. */
+  const front = (B: number): number => {
+    const u = roll();
+    return B < 1.8 ? 0.55 * B - 0.22 + 0.55 * u : 0.1 + (2.35 - 0.3 * Math.max(0, B - 3)) * (u + 0.15 * Math.sin(6.283 * u));
+  };
+
+  /** What one stretch of crest throws in `dt` seconds. `ago`: this is being made up for that long ago, so leave out what has come and gone. */
+  const throwFrom = (s: Stretch, t: number, dt: number, share: number, ago: number): void => {
+    const { rate, H, B, c, nx, nz, lump, big, grain } = s;
+    on = s;
+    nowT = t;
+    nowDt = dt;
+    room = Math.floor(cap * (1 - RESERVE));
+    const ex = -nz;
+    const ez = nx;
+    const V = Math.sqrt(G * H);
+    const T = Math.sqrt(H / G);
+    const cn = c * nx;
+    const cm = c * nz;
+    const x = dt * share;
+
+    for (let q = some(x * rate[THREADS]); q > 0; q--) {
+      const secs = 0.4 + T * (0.7 + 1.3 * roll());
+      if (secs < ago || !place(s, t, dt, -0.02 - 0.16 * roll() * roll(), true)) continue;
+      const up = V * (0.18 + 0.66 * roll() * (0.3 + lump));
+      born(spawn(VEIL, hit[0], hit[1] + 0.015 * H, hit[2], run[0] * 0.75 + (roll() - 0.5) * 0.14 * V, Math.max(run[1], -0.1 * V) * 0.7 + up, run[2] * 0.75 + (roll() - 0.5) * 0.14 * V,
+        secs, H * (0.06 + 0.08 * roll()) * big, 0.45 + 0.45 * roll(), cn, cm, room), 0.08, 1);
+    }
+    for (let q = some(x * rate[SMOKE]); q > 0; q--) {
+      const secs = T * (1.3 + 1.5 * roll());
+      if (secs < ago || !place(s, t, dt, -0.03 - 0.16 * roll(), false)) continue;
+      const rise = roll();
+      const i = born(spawn(MIST, hit[0], hit[1] + 0.02 * H, hit[2], cn * 0.85, V * (0.26 + 0.86 * rise * rise * (0.4 + lump)), cm * 0.85, secs, H * (0.05 + 0.08 * roll()) * big, 0.72 * (1.15 - 0.6 * rise), cn, cm, room), 0.05, 1);
+      if (i < 0) continue;
+      // A veil hangs along the whole crest: each piece of it is longer that way, so they join up.
+      const way = roll() < 0.5 ? 1.4 : -1.4;
+      lieX[i] = ex * way;
+      lieZ[i] = ez * way;
+    }
+
+    for (let q = some(x * rate[RAGS]); q > 0; q--) {
+      const secs = T * (0.5 + 0.7 * roll());
+      if (secs < ago || !place(s, t, dt, 0.012 - 0.07 * roll(), true)) continue;
+      const loose = 0.1 * V;
+      born(spawn(SHEET, hit[0], hit[1], hit[2], run[0] + (roll() - 0.4) * loose * nx, run[1] + (roll() - 0.3) * loose, run[2] + (roll() - 0.4) * loose * nz, secs, Math.min(grain * 1.3, H * (0.04 + 0.05 * roll()) * big), 0.9, cn, cm, room), 0, 0);
+    }
+    for (let q = some(x * rate[RAIN]); q > 0; q--) {
+      const secs = T * (0.8 + 1.2 * roll());
+      if (secs < ago || !place(s, t, dt, 0.012 - 0.12 * roll(), true)) continue;
+      const loose = 0.18 * V;
+      born(spawn(DROP, hit[0], hit[1], hit[2], run[0] + (roll() - 0.5) * loose, run[1] + (roll() - 0.2) * loose, run[2] + (roll() - 0.5) * loose, secs, Math.min(grain, H * (0.03 + 0.04 * roll()) * big), 0.9, cn, cm, room), 0, 0);
+    }
+
+    // Thick and low, torn and high: what flies highest is drops, never a ball of foam.
+    throwUp(PUFF, x * rate[HEAPS], ago, 1.7, 0.13, 0.95, 0.06, 0.62, 0.22);
+    throwUp(SHEET, x * rate[FINGERS], ago, 1.7, 0.13, 0.95, 0.25, 0.9, 0.5);
+    throwUp(DROP, x * rate[SHOT], ago, 2.3, 0.1, 0.9, 0.4, 1.05, 0.6);
+    throwUp(MIST, x * rate[CLOUD], ago, 4, 0.29, 0.36, 0.25, 0.8, 0.2);
+
+    for (let q = some(x * rate[ROLLS]); q > 0; q--) {
+      const secs = T * (0.6 + 0.8 * roll());
+      if (secs < ago || !place(s, t, dt, front(B), false) || foam < 0.35) continue;
+      const up = V * (0.05 + 0.4 * roll() * (0.15 + lump));
+      const ahead = c * (0.96 + 0.2 * roll());
+      const r = H * (0.05 + 0.075 * roll() * (0.4 + lump)) * big;
+      const i = born(spawn(BOIL, hit[0], hit[1] + 0.25 * r, hit[2], nx * ahead + ex * (roll() - 0.5) * 0.25 * V, up, nz * ahead + ez * (roll() - 0.5) * 0.25 * V, secs, r, 0.7 + 0.25 * smooth01(1.2, 3, H), cn, cm, room), 0, 0);
+      if (i < 0) continue;
+      open[i] = 0.88;
+      // Which way it lies: along the crest.
+      const way = roll() < 0.5 ? 1 : -1;
+      lieX[i] = ex * way * 1.5;
+      lieZ[i] = ez * way * 1.5;
+      spin[i] = 0;
+    }
+    for (let q = some(x * rate[LEAPS]); q > 0; q--) {
+      const up = V * (0.25 + 0.55 * roll() * (0.4 + lump));
+      const what = roll() < 0.4 ? SHEET : DROP;
+      const secs = what === SHEET ? sheetLife(up) : T * (0.9 + 0.8 * roll());
+      if (secs < ago || !place(s, t, dt, front(B), false) || foam < 0.3) continue;
+      const ahead = c * (0.95 + 0.4 * roll());
+      born(spawn(what, hit[0], hit[1], hit[2], nx * ahead + ex * (roll() - 0.5) * 0.5 * V, up, nz * ahead + ez * (roll() - 0.5) * 0.5 * V, secs, Math.min(grain * 1.2, H * (0.05 + 0.05 * roll()) * big), 0.9, cn, cm, room), 0, 1);
+    }
+    for (let q = some(x * rate[STEAM]); q > 0; q--) {
+      const secs = T * (2.4 + 2.4 * roll());
+      if (secs < ago || !place(s, t, dt, -0.4 + 2 * roll(), false)) continue;
+      born(spawn(MIST, hit[0], hit[1], hit[2], cn * 0.8, V * (0.15 + 0.35 * roll()), cm * 0.8, secs, H * (0.19 + 0.14 * roll()) * big, 0.28, cn, cm, room), 0, 1);
+    }
+    if (ago === 0 && s.gasp > 0 && roll() < s.gasp * dt) breathe(s.a + nx * (t - s.mid) * c, s.b + nz * (t - s.mid) * c, 0, t);
+  };
+
+  /** Every stretch of crest that breaks between t - dt and t, near and far. */
+  const waves = (t: number, dt: number, ago: number): void => {
+    const { at, enter, first, slices, perSlice } = reef;
+    // Which pieces has a crest come in over since the last look? After a jump, the ones it is still on as well.
+    let since = t - seen;
+    if (!(since >= 0 && since < 1)) {
+      busy = 0;
+      since = dt + 1.5;
+    }
+    seen = t;
+    const q1 = t / perSlice;
+    const q0 = (t - since) / perSlice;
+    for (let q = Math.floor(q0); q <= q1; q++) {
+      // The period is not a whole number of slices: go by time, slice by slice.
+      const at0 = q * perSlice;
+      const turnAt = Math.floor(at0 / P) * P;
+      const s = Math.min(slices - 1, Math.floor((at0 - turnAt) / perSlice));
+      for (let o = first[s]; o < first[s + 1]; o++) {
+        const when = turnAt + enter[o];
+        if (when > t - since && when <= t) begin(at[o], when);
+      }
+    }
+    // Near the top of the budget it thins out evenly instead of stopping dead.
+    const share = 1 - 0.97 * smooth01(0.72, 1, n / (cap * (1 - RESERVE)));
+    for (let i = 0; i < busy; i++) {
+      const s = lines[i];
+      const from = Math.max(s.in, t - dt);
+      const to = Math.min(s.out, t);
+      if (to > from) throwFrom(s, to, to - from, share, ago);
+      if (t >= s.out) {
+        lines[i--] = lines[--busy];
+        lines[busy] = s;
+      }
+    }
+  };
+
+  // ---------- the breath of the tube ----------
+
+  /** The rider at the last look: where he is, how fast he goes, and where his water rests. */
+  const was: V3 = [NaN, 0, 0];
+  const going: V3 = [0, 0, 0];
+  const rest: [number, number] = [0, 0];
+
+  const spits: Spit[] = [0, 1, 2].map(() => ({ k: NaN, from: -99, until: -99, a: 0, b: 0, side: 1, H: 1, after: 0 }));
+
+  /** From (a, b) on a crest, along it to the mouth of the tube: the place where the lip is just landing. False if there is none near. */
+  const mouth: [number, number] = [0, 0];
+  const findMouth = (a: number, b: number, side: number, t: number, stride: number, most: number): boolean => {
+    let w = sea.state(a, b, t, w1);
+    const k = w.k;
+    let way = 1;
+    for (let q = 0; q < most; q++) {
+      a -= w.nx * w.s;
+      b -= w.nz * w.s;
+      mouth[0] = a;
+      mouth[1] = b;
+      if (w.B > 0.9 && w.B < 1.04) return true;
+      // Too far in, or out past it: turn round, in smaller steps.
+      const want = w.B > 1 ? 1 : -1;
+      if (want !== way) {
+        way = want;
+        stride *= 0.5;
+      }
+      a -= w.nz * side * way * stride;
+      b += w.nx * side * way * stride;
+      w = sea.state(a, b, t, w1);
+      if (w.k !== k || w.depth < 0.5) return false;
+    }
+    return false;
+  };
+
+  /** A tube shuts and the air in it has to go somewhere. `side` 0: find out which way it opens. */
+  const breathe = (a: number, b: number, side: number, t: number): void => {
+    const w = sea.state(a, b, t, w1);
+    const { k, nx, nz, H } = w;
+    let free: Spit | null = null;
+    for (const s of spits) {
+      if (s.k === k && t - s.from < 2.2) return;
+      if (s.until < t) free = s;
+    }
+    if (!free || H < 1.5) return;
+    if (side === 0) {
+      const one = sea.state(a - nz * H, b + nx * H, t, w1).B;
+      const two = sea.state(a + nz * H, b - nx * H, t, w1).B;
+      side = one < two ? 1 : -1;
+    }
+    if (!findMouth(a, b, side, t, 0.45 * H, 26)) return;
+    free.k = k;
+    free.from = t;
+    free.until = t + 0.42 + 0.34 * Math.sqrt(H / G);
+    free.a = mouth[0];
+    free.b = mouth[1];
+    free.side = side;
+    free.H = H;
+    free.after = 0;
+  };
+
+  /** He comes out of a tube, and what he shared it with comes out after him: past him, on both sides. */
+  const chase = (s: Spit, t: number, dt: number): void => {
+    const { nx, nz, c, H } = sea.state(rest[0], rest[1], t, w0);
+    const ex = -nz * s.side;
+    const ez = nx * s.side;
+    const h = Math.min(6, Math.max(2, H));
+    const along = Math.max(6, going[0] * ex + going[2] * ez);
+    const blow = Math.sin(Math.PI * Math.min(1, 0.2 + (0.8 * (t - s.from)) / (s.until - s.from)));
+    for (let q = some(dt * (330 + 440 * s.after) * blow * tier.many ** 0.75); q > 0; q--) {
+      // Round him, never through him: he has to be seen in it.
+      const back = 2.5 + 7 * roll();
+      const a = roll() * 6.283;
+      const wide = (0.2 + 0.4 * Math.sqrt(roll())) * h;
+      const out = Math.cos(a) * wide;
+      const go = along + 7 + (8 + 10 * s.after) * roll();
+      const mist = roll() < 0.6;
+      const i = spawn(mist ? BREATH : DROP, was[0] - ex * back + nx * out, was[1] + 0.4 + Math.sin(a) * wide * 0.85, was[2] - ez * back + nz * out, ex * go + nx * c * (1 + 0.12 * roll()), (roll() - 0.3) * 2.4, ez * go + nz * c * (1 + 0.12 * roll()),
+        mist ? 0.5 + 0.7 * roll() : 0.4 + 0.5 * roll(), (mist ? 0.2 + 0.22 * roll() : 0.2 + 0.25 * roll()) * tier.big ** 0.7, mist ? 0.3 : 0.7, going[0], going[2], cap);
+      if (i < 0) return;
+      lookAt(i, t);
+      // On the side of the wall there is no room for it.
+      if (off[i] < 0.1 + (mist ? size[i] : 0)) n--;
+    }
+  };
+
+  const spitting = (t: number, dt: number): void => {
+    for (const s of spits) {
+      if (s.until <= t || s.from > t) continue;
+      if (s.after > 0) {
+        chase(s, t, dt);
+        continue;
+      }
+      let w = sea.state(s.a, s.b, t, w0);
+      if (w.k !== s.k) {
+        s.until = -99;
+        continue;
+      }
+      s.a -= w.nx * w.s;
+      s.b -= w.nz * w.s;
+      // The mouth runs along the crest as the wave peels.
+      if (findMouth(s.a, s.b, s.side, t, 0.12 * s.H, 6)) {
+        s.a = mouth[0];
+        s.b = mouth[1];
+      }
+      w = sea.state(s.a, s.b, t, w0);
+      const { nx, nz, c } = w;
+      const H = s.H;
+      const ex = -nz * s.side;
+      const ez = nx * s.side;
+      const u = (t - s.from) / (s.until - s.from);
+      const blow = Math.sin(Math.PI * Math.min(1, 0.15 + u * 0.85)) ** 0.7;
+      const d = Math.hypot(s.a - eye[0], s.b - eye[2]) / H;
+      if (d > 40) continue;
+      const big = Math.max(1, d * 0.085) * tier.big;
+      for (let q = some((dt * 620 * blow * tier.many) / Math.max(1, d * 0.085) ** 2); q > 0; q--) {
+        const deep = roll() * 1.1 * H;
+        const a = roll() * 6.283;
+        const r = Math.sqrt(roll());
+        const x = 0.92 * H + Math.cos(a) * r * 0.34 * H;
+        const y = 0.17 * H + Math.sin(a) * r * 0.27 * H;
+        const go = c * 1.15 + (5 + 11 * roll()) * Math.sqrt(H / 5) * (0.5 + 0.5 * blow);
+        const wild = 0.16 * go;
+        const kk = roll() < 0.68 ? BREATH : roll() < 0.6 ? DROP : SHEET;
+        const i = spawn(kk, s.a + nx * x - ex * deep, y, s.b + nz * x - ez * deep, ex * go + nx * c * 1.03 + (roll() - 0.5) * wild, (roll() - 0.35) * wild, ez * go + nz * c * 1.03 + (roll() - 0.5) * wild,
+          kk === BREATH ? 0.9 + 1.5 * roll() : 0.5 + 0.7 * roll(), H * (kk === BREATH ? 0.07 + 0.08 * roll() : 0.03 + 0.03 * roll()) * big, kk === BREATH ? 0.55 : 0.85, c * nx, c * nz, Math.floor(cap * 0.92));
+        if (i < 0) break;
+        lookAt(i, t);
+        sun[i] = shade[i] = Math.min(sun[i], 0.7);
+        next[i] = 0.05 + 0.2 * roll();
+      }
+    }
+  };
+
+  // ---------- the board ----------
+
+  /** What the rail, the tail, the jet and the nose throw. Metres and m/s: a board is a board on every wave. */
+  const board = (frame: Frame, t: number, dt: number): void => {
+    const { pos, vel, forward: fw, up, pose, jet, spray, spraySide } = frame.rider;
+    const moved = Math.hypot(pos[0] - was[0], pos[1] - was[1], pos[2] - was[2]);
+    const px0 = was[0];
+    const py0 = was[1];
+    const pz0 = was[2];
+    was[0] = pos[0];
+    was[1] = pos[1];
+    was[2] = pos[2];
+    going[0] = vel[0];
+    going[1] = vel[1];
+    going[2] = vel[2];
+    rest[0] = frame.rider.rest[0];
+    rest[1] = frame.rider.rest[1];
+    if (!(moved < 6) || pose.mode === "fall") return;
+    const far = Math.hypot(pos[0] - eye[0], pos[1] - eye[1], pos[2] - eye[2]);
+    if (far > 160) return;
+    const v = Math.hypot(vel[0], vel[1], vel[2]);
+    const fast = pose.speed;
+    const many = tier.many ** 0.75 * dt;
+    const big = tier.big ** 0.7;
+    // To the rider's right, along the deck.
+    const sx = fw[1] * up[2] - fw[2] * up[1];
+    const sy = fw[2] * up[0] - fw[0] * up[2];
+    const sz = fw[0] * up[1] - fw[1] * up[0];
+    // Whatever leaves the board was sea a moment ago, and the sea is climbing the face.
+    feel(rest[0], rest[1], t);
+    const dry = pose.mode === "air";
+    const fx = dry ? 0 : bed.u;
+    const fy = dry ? 0 : bed.v;
+    const fz = dry ? 0 : bed.w;
+    /** From a spot on the board (metres to the right, forward): the water's own speed, a share of what the board has over it, and a throw along the board's axes. */
+    const fling = (k: number, right: number, ahead: number, keep0: number, side: number, rise: number, along: number, secs: number, half: number, alpha: number): number => {
+      const u = roll();
+      const x = pos[0] + (px0 - pos[0]) * u + sx * right + fw[0] * ahead;
+      const y = pos[1] + (py0 - pos[1]) * u + sy * right + fw[1] * ahead + 0.03;
+      const z = pos[2] + (pz0 - pos[2]) * u + sz * right + fw[2] * ahead;
+      const i = spawn(k, x, y, z, fx + (vel[0] - fx) * keep0 + sx * side + up[0] * rise + fw[0] * along, fy + (vel[1] - fy) * keep0 + sy * side + up[1] * rise + fw[1] * along, fz + (vel[2] - fz) * keep0 + sz * side + up[2] * rise + fw[2] * along,
+        secs, half * big, alpha, vel[0] * 0.8, vel[2] * 0.8, cap);
+      if (i >= 0 && !dry) leave(i);
+      return i;
+    };
+    if (dry) {
+      // It drips.
+      for (let q = some(many * 60 * Math.max(0, 1 - pose.modeTime / 1.2)); q > 0; q--) fling(DROP, (roll() - 0.5) * 0.5, (roll() - 0.6) * 1.6, 0.92, (roll() - 0.5) * 0.8, -0.6 * roll(), 0, 0.5 + 0.4 * roll(), 0.05 + 0.06 * roll(), 0.7);
+      return;
+    }
+
+    // The rail. It is dug in on the inside of the turn, and what it lifts goes over and out, in a fan.
+    const s = spray * spray * (0.55 + 0.45 * spray);
+    if (s > 0.004) {
+      const inside = spraySide;
+      const force = Math.min(24, fast);
+      for (let q = some(many * 640 * s); q > 0; q--) {
+        // From the middle of the rail (low, early) to the tail (high, late); most of it stays together as a sheet.
+        const back = Math.sqrt(roll());
+        const free = roll() * roll();
+        const rise = force * (0.1 + 0.36 * back * (1 - 0.6 * free)) * (0.55 + 0.45 * spray);
+        const outwards = force * (0.14 + 0.36 * back * (1 - 0.3 * free) + 0.14 * roll());
+        const k = roll() < 0.55 ? SHEET : DROP;
+        const i = fling(k, inside * 0.24 * (1 - back), 0.25 - 1.15 * back, 0.3 + 0.16 * roll(), -inside * outwards, rise, 0, (0.4 + 0.75 * roll()) * (0.8 + 0.02 * force), (k === SHEET ? 0.17 + 0.23 * back : 0.13 + 0.17 * roll()) * (0.7 + 0.035 * force), 0.92);
+        if (i >= 0) open[i] = 0.45 + 0.35 * back + 0.2 * roll();
+      }
+      for (let q = some(many * 200 * s); q > 0; q--) {
+        // The thin lip of water that runs up the inside rail itself.
+        fling(SHEET, inside * 0.27, 0.55 - 0.8 * roll(), 0.8, inside * force * (0.05 + 0.1 * roll()), force * (0.05 + 0.1 * roll()), 0, 0.22 + 0.25 * roll(), 0.09 + 0.1 * roll(), 0.8);
+      }
+      for (let q = some(many * 110 * s); q > 0; q--) {
+        const i = fling(MIST, 0, -0.9, 0.25, -inside * force * 0.28 * roll(), force * (0.08 + 0.24 * roll()), 0, 0.5 + 0.7 * roll(), 0.24 + 0.28 * roll(), 0.11);
+        if (i >= 0) open[i] = 0.9;
+      }
+    }
+
+    // The tail: the jet's own stream, and the thin feather any fast board draws.
+    const jetting = jet * smooth01(1, 6, v);
+    for (let q = some(many * (210 * jetting + 70 * smooth01(7, 16, fast))); q > 0; q--) {
+      const own = roll() < (210 * jetting) / (210 * jetting + 70);
+      const k = roll() < 0.3 ? SHEET : DROP;
+      if (own) fling(k, (roll() - 0.5) * 0.16, -1.02, 0.45, (roll() - 0.5) * 1.5, (1.2 + 3.4 * roll()) * (0.5 + 0.5 * jet), -2.2 * roll(), 0.25 + 0.45 * roll(), 0.08 + 0.11 * roll(), 0.75);
+      else fling(k, (roll() - 0.5) * 0.3, -0.95, 0.6, (roll() - 0.5) * fast * 0.1, fast * (0.03 + 0.09 * roll()), 0, 0.22 + 0.33 * roll(), 0.06 + 0.09 * roll(), 0.7);
+    }
+
+    // The nose and the front of both rails, where it slaps the chop.
+    const slap = smooth01(4, 13, fast) * (0.35 + 1.5 * Math.min(1.6, Math.abs(pose.shock)));
+    for (let q = some(many * 70 * slap); q > 0; q--) {
+      const side = roll() < 0.5 ? -1 : 1;
+      fling(roll() < 0.25 ? SHEET : DROP, side * 0.26, 0.65 * roll() + 0.05, 0.78, side * (0.8 + 2.4 * roll()), 0.5 + 1.8 * roll(), 0, 0.3 + 0.4 * roll(), 0.06 + 0.09 * roll(), 0.75);
+    }
+  };
+
+  // ---------- time ----------
+
+  const keep = KINDS.map(() => 0);
+  const stirX = new Float32Array(EDDIES);
+  const stirY = new Float32Array(EDDIES);
+  const stirZ = new Float32Array(EDDIES);
+  const step = (dt: number, t: number): void => {
+    for (let k = 0; k < KINDS.length; k++) keep[k] = Math.exp(-KINDS[k].drag * dt);
+    for (let e = 0; e < EDDIES; e++) {
+      stirX[e] = dt * Math.sin(e * 2.399 + t * (1.4 + 0.013 * e));
+      stirY[e] = dt * 0.6 * Math.sin(e * 4.171 + t * (2.6 - 0.011 * e));
+      stirZ[e] = dt * Math.sin(e * 5.311 + t * (1.1 + 0.017 * e));
+    }
+    const glide = Math.exp(-10 * dt);
+    const gust = 1 + 0.22 * Math.sin(t * 0.7) + 0.14 * Math.sin(t * 1.9 + 1);
+    for (let i = 0; i < n; i++) {
+      const old = age[i] + dt;
+      if (old >= life[i]) {
+        drop(i--);
+        continue;
+      }
+      age[i] = old;
+      const k = kind[i];
+      const q = KINDS[k];
+      const heavy = q.fall > 0.5;
+      const due = next[i] - dt;
+      if (due <= 0) {
+        // What is far off is small: it can do with older news.
+        next[i] = lookAt(i, t) * (1 + Math.min(1.4, Math.hypot(px[i] - eye[0], pz[i] - eye[2]) / 80));
+      } else next[i] = due;
+      ease[i] *= glide;
+      sun[i] = shade[i] + (sun[i] - shade[i]) * glide;
+      const h = keep[k];
+      const e = eddy[i];
+      const wx = WIND[0] * gust * q.wind;
+      const wz = WIND[2] * gust * q.wind;
+      const wy = heavy ? lift[i] * 0.25 : lift[i];
+      const u = wx + (vx[i] - wx) * h + q.stir * stirX[e];
+      let v = wy + (vy[i] - wy) * h - G * q.fall * dt + q.stir * stirY[e];
+      const w = wz + (vz[i] - wz) * h + q.stir * stirZ[e];
+      px[i] += u * dt;
+      py[i] += v * dt;
+      pz[i] += w * dt;
+      turn[i] += spin[i] * dt;
+      const d = off[i] + (nX[i] * u + nY[i] * v + nZ[i] * w - comes[i]) * dt;
+      off[i] = d;
+      if (d < 0) {
+        if (!heavy) {
+          // Mist cannot sink into the sea: it is carried along by it.
+          const out = -d * Math.min(1, dt * 6);
+          px[i] += nX[i] * out;
+          py[i] += nY[i] * out;
+          pz[i] += nZ[i] * out;
+          off[i] = d + out;
+          if (v < 0) v = 0;
+        } else if (v < 0 && d < -0.6 * size[i] - 0.1) {
+          drop(i--);
+          continue;
+        }
+      }
+      vx[i] = u;
+      vy[i] = v;
+      vz[i] = w;
+    }
+  };
+
+  // ---------- the eye in the tube ----------
+
+  /** 0..1: the eye is under a lip, and how high that wave is. */
+  let tucked = 0;
+  let hood = 1;
+  const underLip = (t: number): void => {
+    const w = sea.state(eye[0], eye[2], t, w0);
+    hood = Math.max(1, w.H);
+    const x = w.s / hood;
+    tucked = w.K * smooth01(0.3, 0.6, w.B) * (1 - smooth01(2.3, 2.8, w.B)) * smooth01(0.1, 0.35, x) * (1 - smooth01(1.3, 1.6, x)) * (1 - smooth01(0.5, 0.68, eye[1] / hood));
+  };
+
+  /** He is not lost behind his own spray; only a wave that has him may swallow him. */
+  const CLEAR = 0.94;
+  const lookFor = (frame: Frame, dt: number): void => {
+    const { pos, up, pose } = frame.rider;
+    const h = 0.85 - 0.3 * pose.crouch;
+    const to = pose.mode === "fall" ? 0 : CLEAR;
+    him.set(pos[0] + up[0] * h, pos[1] + up[1] * h, pos[2] + up[2] * h, him.w + (to - him.w) * (1 - Math.exp(-7 * dt)));
+  };
+
+  // ---------- far to near ----------
+
+  const BINS = 512;
+  const bin = new Uint16Array(MOST);
+  const heads = new Uint32Array(BINS + 1);
+  const order = new Uint16Array(MOST);
+  const depth = new Float32Array(MOST);
+  const write = (): void => {
+    heads.fill(0);
+    let shown = 0;
+    for (let i = 0; i < n; i++) {
+      const d = (px[i] - eye[0]) * gaze[0] + (py[i] - eye[1]) * gaze[1] + (pz[i] - eye[2]) * gaze[2];
+      depth[i] = d;
+      // Behind the eye; or behind the curtain, when the eye is under the lip: the water is a thin sheet and would be pierced.
+      if (d < -size[i] * 2 || (outer[i] === 1 && tucked > 0.98 && d < 4 * hood)) {
+        bin[i] = BINS;
+        continue;
+      }
+      // Finer close by, where the eye can tell.
+      const b = BINS - 1 - Math.min(BINS - 1, Math.floor(Math.sqrt(Math.max(0, d)) * 13));
+      bin[i] = b;
+      heads[b + 1]++;
+      shown++;
+    }
+    for (let b = 0; b < BINS; b++) heads[b + 1] += heads[b];
+    for (let i = 0; i < n; i++) if (bin[i] < BINS) order[heads[bin[i]]++] = i;
+    let o = 0;
+    for (let q = 0; q < shown; q++, o += FLOATS) {
+      const i = order[q];
+      const k = KINDS[kind[i]];
+      const u = age[i] / life[i];
+      const r = size[i] * (1 + k.swell * Math.sqrt(u));
+      inst[o] = px[i];
+      inst[o + 1] = py[i];
+      inst[o + 2] = pz[i];
+      inst[o + 3] = r;
+      if (k.streak > 0) {
+        let ax = (vx[i] - rx[i]) * k.streak;
+        // Spindrift is combed by the wind, whichever way it happens to be rising.
+        let ay = vy[i] * k.streak * (kind[i] === VEIL ? 0.4 : 1);
+        let az = (vz[i] - rz[i]) * k.streak;
+        const l = Math.sqrt(ax * ax + ay * ay + az * az) + 1e-5;
+        const m = Math.min(1, (k.longest * r) / l);
+        ax *= m;
+        ay *= m;
+        az *= m;
+        inst[o + 4] = ax;
+        inst[o + 5] = ay;
+        inst[o + 6] = az + 1e-5;
+        inst[o + 7] = turn[i] > 3.1416 ? 1 : -1;
+      } else if (lieX[i] !== 0 || lieZ[i] !== 0) {
+        inst[o + 4] = lieX[i] * r;
+        inst[o + 5] = 1e-5;
+        inst[o + 6] = lieZ[i] * r;
+        inst[o + 7] = turn[i] > 3.1416 ? 1 : -1;
+      } else {
+        inst[o + 4] = inst[o + 5] = inst[o + 6] = 0;
+        inst[o + 7] = turn[i];
+      }
+      const dry = off[i] + ease[i];
+      const over = thins[i] > 0 ? Math.min(1, Math.max(0, dry / thins[i])) : 1;
+      let fade = Math.min(1, age[i] / k.rise) * (1 - u * u) * tier.dense * over;
+      if (tucked > 0) {
+        if (outer[i] === 1) fade *= 1 - tucked * (1 - smooth01(4 * hood, 9 * hood, depth[i]));
+        // The way out must be seen through the breath.
+        else if (kind[i] === BREATH) fade *= 1 - 0.6 * tucked;
+      }
+      inst[o + 8] = Math.min(1, much[i] * fade);
+      inst[o + 9] = k.erode * u;
+      const lit = open[i] + (1 - open[i]) * u;
+      inst[o + 10] = sun[i] * lit;
+      inst[o + 11] = cell[i] + 0.99 * Math.min(1, lit);
+      inst[o + 12] = dry;
+      inst[o + 13] = nX[i];
+      inst[o + 14] = nZ[i];
+      const spark = glow[i] * Math.max(0, 1 - age[i] / 1.1);
+      inst[o + 15] = nY[i] < 0 ? -1 - spark : spark;
+    }
+    geometry.instanceCount = shown;
+    buffer.clearUpdateRanges();
+    buffer.addUpdateRange(0, shown * FLOATS);
+    buffer.needsUpdate = true;
+  };
+
+  // ---------- the public side ----------
+
+  const forward = (t: number, dt: number, ago: number): void => {
+    waves(t, dt, ago);
+    spitting(t, dt);
+    step(dt, t);
+  };
+
+  const update = (frame: Frame): void => {
+    const t = frame.time;
+    const cam = frame.camera;
+    const jump = Math.hypot(cam.pos[0] - eye[0], cam.pos[2] - eye[2]);
+    for (let i = 0; i < 3; i++) {
+      eye[i] = cam.pos[i];
+      gaze[i] = cam.forward[i];
+    }
+    let dt = t - last;
+    last = t;
+    if (!(dt >= 0 && dt < 0.6) || jump > 90) {
+      // Somewhere or somewhen else: let the last few seconds of spray happen now, so nothing starts from empty air.
+      n = 0;
+      seen = NaN;
+      for (let q = 40; q > 0; q--) forward(t - q * 0.09, 0.09, q * 0.09);
+      dt = 0.09;
+    }
+    dt = Math.min(dt, 0.1);
+    if (dt > 0) {
+      board(frame, t, dt);
+      forward(t, dt, 0);
+    }
+    // Out of the barrel, and the barrel after you.
+    for (const e of frame.events) {
+      if (e.k !== "barrel-out" || e.seconds < 0.6) continue;
+      const { nx, nz } = sea.state(rest[0], rest[1], t, w0);
+      const s = spits.reduce((x, y) => (y.until < x.until ? y : x));
+      s.k = NaN;
+      s.from = t;
+      s.after = Math.min(1, 0.25 + e.seconds / 5);
+      s.until = t + 0.45 + 0.35 * s.after;
+      s.side = going[0] * -nz + going[2] * nx > 0 ? 1 : -1;
+    }
+    lookFor(frame, dt);
+    underLip(t);
+    write();
+  };
+
+  // A burst is never round: a few jets of it go further than the rest.
+  const JETS = 7;
+  const jetX = new Float32Array(JETS);
+  const jetZ = new Float32Array(JETS);
+  const jetUp = new Float32Array(JETS);
+  const burst = (what: SprayBurst, pos: V3, force: number, dir?: V3): void => {
+    if (!(force > 0) || !pos.every(Number.isFinite) || !Number.isFinite(last)) return;
+    const few = Math.max(0.35, tier.many ** 0.7);
+    const big = tier.big ** 0.7;
+    // The water it leaps from: the rider's own when it is his splash, or whatever water has come to that place.
+    let [a, , b] = pos;
+    if (Math.hypot(pos[0] - was[0], pos[1] - was[1], pos[2] - was[2]) < 4) [a, b] = rest;
+    else
+      for (let q = 0; q < 3; q++) {
+        const w = sea.at(a, b, last, w1);
+        a += 0.8 * (pos[0] - w.x);
+        b += 0.8 * (pos[2] - w.z);
+      }
+    feel(a, b, last);
+    const { u: fx, v: fy, w: fz } = bed;
+    const [dx, dy, dz] = dir ?? [fx, fy, fz];
+    const s = air.uSunDir.value;
+    const flat = Math.hypot(s.x, s.z) + 1e-6;
+    for (let j = 0; j < JETS; j++) {
+      const a = ((j + 0.8 * roll()) / JETS) * 6.283;
+      const far = 0.35 + 0.95 * roll();
+      jetX[j] = Math.cos(a) * far;
+      jetZ[j] = Math.sin(a) * far;
+      jetUp[j] = 0.5 + 0.75 * roll();
+    }
+    /** `out` and `up` m/s: how wide and how high it is thrown. `keep0`: the share of `dir` it goes on with. */
+    const crown = (k: number, count: number, wide: number, out: number, rise: number, secs: number, half: number, alpha: number, keep0: number): void => {
+      for (let q = some(count * few); q > 0; q--) {
+        const j = Math.floor(roll() * JETS);
+        const share = Math.sqrt(roll());
+        const loose = roll() * 6.283;
+        const stray = 0.42 * Math.sqrt(roll());
+        const x = jetX[j] * (0.35 + 0.65 * share) + Math.cos(loose) * stray;
+        const z = jetZ[j] * (0.35 + 0.65 * share) + Math.sin(loose) * stray;
+        // It comes up out of a patch of water, not out of a point: where it starts says only half of where it goes.
+        const side = roll() * 6.283;
+        const from = 0.75 * Math.sqrt(roll());
+        const sx = (0.5 * x + Math.cos(side) * from) * wide;
+        const sz = (0.5 * z + Math.sin(side) * from) * wide;
+        const v = rise * (0.18 + 0.82 * share * jetUp[j]) * (0.8 + 0.35 * roll());
+        // Lumps stay low, what is small goes far.
+        const r = half * (0.6 + 0.8 * roll()) * (k === MIST ? 1 : 1.35 - 0.7 * share) * big;
+        const i = spawn(k, pos[0] + sx, pos[1] + 0.05, pos[2] + sz, x * out + fx + (dx - fx) * keep0, v + fy + Math.max(0, dy - fy) * keep0, z * out + fz + (dz - fz) * keep0, k === SHEET ? Math.min(secs, sheetLife(v)) : secs * (0.7 + 0.6 * roll()), r, alpha, fx + (dx - fx) * keep0, fz + (dz - fz) * keep0, cap);
+        if (i < 0) return;
+        leave(i);
+        // The side towards the sun is bright; the far side and the foot stand in its shade.
+        open[i] = 0.5 + 0.5 * smooth01(-0.7, 0.8, (x * s.x + z * s.z) / flat + 0.9 * (share * jetUp[j] - 0.4));
+      }
+    };
+    if (what === "splash") {
+      const f0 = Math.min(1, force);
+      crown(PUFF, 18 * f0, 0.35, 1.3 + 2 * f0, 1.6 + 3 * f0, 0.7, 0.18 + 0.2 * f0, 0.85, 0.35);
+      crown(SHEET, 18 + 46 * f0, 0.45, 2 + 4.4 * f0, 2.4 + 6 * f0, 1.1, 0.16 + 0.2 * f0, 0.95, 0.35);
+      crown(DROP, 24 + 60 * f0, 0.5, 2.4 + 5 * f0, 2.8 + 6.6 * f0, 1.05, 0.14 + 0.16 * f0, 0.9, 0.35);
+      crown(MIST, 4 + 9 * f0, 0.5, 1.4, 1.5 + 1.6 * f0, 1.3, 0.45 + 0.35 * f0, 0.26, 0.3);
+    } else if (what === "float") {
+      crown(DROP, 46, 0.35, 2.3 * force, 4.8 * force, 0.95, 0.13, 1, 0.1);
+      crown(SHEET, 18, 0.3, 1.7 * force, 3.8 * force, 0.8, 0.17, 0.95, 0.1);
+      crown(MIST, 5, 0.3, 0.8, 1.4, 1.1, 0.35, 0.22, 0.1);
+    } else {
+      // Metres of wave. A fall digs a hole and the water comes back out of it; a lip comes down and goes outwards.
+      const H = Math.min(15, Math.max(1, force));
+      const V = Math.sqrt(G * H);
+      const T = Math.sqrt(H / G);
+      const down = what === "lip";
+      crown(PUFF, 34, 0.3 * H, V * (down ? 0.5 : 0.26), V * (down ? 0.36 : 0.5), 0.45 + 0.75 * T, 0.28 + 0.045 * H, 0.92, 0.3);
+      crown(SHEET, 50, 0.26 * H, V * (down ? 0.74 : 0.4), V * (down ? 0.52 : 0.85), 0.6 + 0.9 * T, 0.28 + 0.05 * H, 0.95, 0.3);
+      crown(DROP, 68, 0.3 * H, V * (down ? 0.85 : 0.5), V * (down ? 0.6 : 1), 0.6 + 1.1 * T, 0.2 + 0.03 * H, 0.9, 0.3);
+      crown(MIST, 14, 0.32 * H, V * 0.25, V * 0.4, 1.4 + 1.3 * T, 0.6 + 0.07 * H, 0.28, 0.3);
+    }
+  };
+
+  return {
+    group,
+    update,
+    burst,
+    setQuality(q) {
+      tier = TIER[q];
+      cap = SPRAY_BUDGET[q];
+      n = Math.min(n, cap);
+    },
+    dispose() {
+      geometry.dispose();
+      material.dispose();
+      atlas.dispose();
+      group.clear();
+      n = 0;
+    },
+    get count() {
+      return n;
+    },
+  };
+}
