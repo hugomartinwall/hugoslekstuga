@@ -18,7 +18,7 @@ import { BUILDINGS, FALL, PLACES, SOLIDS } from "../content/places";
 import type { World } from "../sea/field";
 import type { QualityTier } from "../types";
 import { dress } from "./light";
-import { atOnce, dice, fbm, ramp, type Work } from "./seabed";
+import { SEABED_UNIFORMS, atOnce, dice, fbm, ramp, type Work } from "./seabed";
 import { FOREST, LAND, SHADE, SHADE_GLSL, STONE, STONE_GLSL, WOOD_GLSL, reliefTexture, surveyWork, type Survey } from "./terrain";
 
 // ---------------------------------------------------------------- the kinds
@@ -79,8 +79,8 @@ const KINDS = [
   { id: "canopy_b", node: "canopy_b", tall: 10.9, ...C },
   { id: "canopy_c", node: "canopy_c", tall: 6.8, ...C },
   // Along the ridges, where the hill meets the sky: paint has no outline, and a mountain without trees on its edge is a paper cone.
-  { id: "crest_a", node: "canopy_a", tall: 8.6, ...C, from: "wood", end: 2700, shade: [0, 0] },
-  { id: "crest_b", node: "canopy_b", tall: 10.9, ...C, from: "wood", end: 2700, shade: [0, 0] },
+  { id: "crest_a", node: "canopy_a", tall: 8.6, ...C, from: "wood", end: 3600, shade: [0, 0] },
+  { id: "crest_b", node: "canopy_b", tall: 10.9, ...C, from: "wood", end: 3600, shade: [0, 0] },
   { id: "rock_a", node: "rock_a", reach: [28], end: 560, tall: 2.2, shade: [2.2, 0.5], ...R },
   { id: "rock_b", node: "rock_b", reach: [28], end: 560, tall: 1.6, shade: [2.4, 0.4], ...R },
   { id: "rock_c", node: "rock_c", reach: [30], end: 620, tall: 4, shade: [2.2, 0.55], ...R },
@@ -510,7 +510,7 @@ function* scatter(s: Survey): Work<number[]> {
     const ridge = y - (s.groundAt(x + e, z) + s.groundAt(x - e, z) + s.groundAt(x, z + e) + s.groundAt(x, z - e)) / 4;
     if (ridge < 2.6 + 2.4 * r()) return;
     // Bare rock has not risen, and a knife edge is narrower than a tree: there they sit low and small, or one sees the sky under them.
-    const edge = Math.max(ramp(0.10, 0.34, bare), ramp(0.85, 1.35, s.slopeAt(x, z)));
+    const edge = Math.max(ramp(0.10, 0.34, bare), ramp(0.85, 1.35, s.slopeAt(x, z)), ramp(8, 14, ridge));
     const size = (0.95 + 0.6 * r() * r() + 0.2 * r()) * (1 - 0.42 * edge);
     put(r() < 0.6 ? "crest_a" : "crest_b", x, z, { s: size, sink: -1.6 + edge * (1.6 + 2.6 * size), shut: 0.35, rank: 0.5 * r() });
   });
@@ -899,7 +899,7 @@ varying vec2 vFade; varying vec4 vKin; varying vec3 vP; varying vec3 vL; varying
   vec4 pb = texelFetch(uPlants, ivec2((who + 1) & ${WIDE - 1}, who / ${WIDE}), 0);
   int bits = int(pb.w);
   vec3 luck = vec3(float(bits & 63), float((bits >> 6) & 63), float((bits >> 12) & 63)) / 63.0;
-  vec4 band = uBand[what]; vec4 way = texelFetch(uKinds, ivec2(what, 0), 0);
+  vec4 band = uBand[what]; vec4 way = texelFetch(uKinds, ivec2(what, 0), 0); vec4 look = texelFetch(uKinds, ivec2(what, 1), 0);
   float cy = cos(pb.x), sy = sin(pb.x);
   // On a cliff a crown would be drawn out into a slab: it follows the hill only so far.
   vec2 slope = pb.yz * way.z; slope *= min(1.0, 0.72 / max(length(slope), 1e-3));
@@ -914,12 +914,14 @@ varying vec2 vFade; varying vec4 vKin; varying vec3 vP; varying vec3 vL; varying
   float size = pa.w;
   // Where nothing takes its place it shrinks into what it stands on; a screen of dots would show against the hill.
   if (way.w >= 0.0) { size *= mix(1.0, way.w, vFade.y); if (vFade.y < 1.0) vFade.y = 0.0; }
+  // And what stands against the sky grows out of the ridge, for the same reason.
+  if (look.w > 0.5) { size *= smoothstep(0.0, 1.0, vFade.x); vFade.x = step(0.001, vFade.x); look.w = 0.0; }
   #ifndef SCREEN
     vFade = step(0.5, vFade);
   #endif
   vec3 transformed = position * size;
   transformed = vec3(cy * transformed.x + sy * transformed.z, transformed.y, cy * transformed.z - sy * transformed.x);
-  vLook = texelFetch(uKinds, ivec2(what, 1), 0);
+  vLook = look;
   #ifdef SWAYS
   {
     // Bark has no leaves painted on it, and keeps its own colour.
@@ -1022,6 +1024,16 @@ const LEAF_LIGHT = /* glsl */ `
   }
   #endif
   reflectedLight.indirectDiffuse *= dim * open;
+`;
+
+/** Coral is seen by whoever has just fallen off, from a metre away: knobs and pits, and algae where it pleased. */
+const CORAL_COLOUR = /* glsl */ `
+  vec3 N = normalize(vNo); vec3 an = abs(N);
+  vec2 q = an.y > 0.55 ? vL.xz : an.x > an.z ? vL.zy : vL.xy;
+  vec4 knobs = texture(uBedTile, q * 0.62 + vKin.xz); vec4 pits = texture(uBedTile, q * 2.3 + vKin.zy);
+  float up = knobs.r * 0.62 + pits.r * 0.38;
+  diffuseColor.rgb *= (0.36 + 0.98 * up) * (0.78 + 0.44 * pits.a);
+  diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.4)) * vec3(0.95, 1.10, 0.62), smoothstep(0.50, 0.72, knobs.b) * 0.55);
 `;
 
 const STONE_COLOUR = /* glsl */ `
@@ -1190,6 +1202,8 @@ export function* plantingWork(world: World, flora: THREE.Object3D, quality: Qual
         s.cover[at] = 255 - (255 - s.cover[at]) * (1 - dark * (1 - d * d * d));
       }
   };
+  // The survey outlives the island: a second one on the same world would stand in the shade of both.
+  s.cover.fill(0);
   for (let q = 0; q < count; q++) {
     shadow(q);
     if (q % 4096 === 4095) yield;
@@ -1216,7 +1230,7 @@ export function* plantingWork(world: World, flora: THREE.Object3D, quality: Qual
     // The painted hill rises to meet a treetop on its way out; anything else goes down to nothing.
     kinds.set([k.sway, k.tall, k.lean, lastOne && !k.meets ? (k.end === "wood" ? 0.4 : 0) : -1], i * 4);
     // The nearest model has leaves of its own; the painted ones only fill in.
-    if (k.leaves) kinds.set([k.leaves[0] * (lod === 0 && k.reach.length > 0 ? 0.45 : 1), 1 / k.leaves[1], k.wood ?? 0, 0], (slotCount + i) * 4);
+    if (k.leaves) kinds.set([k.leaves[0] * (lod === 0 && k.reach.length > 0 ? 0.45 : 1), 1 / k.leaves[1], k.wood ?? 0, k.from === "wood" ? 1 : 0], (slotCount + i) * 4);
   });
   const kindMap = new THREE.DataTexture(kinds, slotCount, 2, THREE.RGBAFormat, THREE.FloatType);
   kindMap.minFilter = kindMap.magFilter = THREE.NearestFilter;
@@ -1239,14 +1253,14 @@ export function* plantingWork(world: World, flora: THREE.Object3D, quality: Qual
     m.name = `plants:${stuff}`;
     m.defines = { ...(screen ? { SCREEN: "" } : {}), ...(stuff === "leaf" ? { SWAYS: "" } : {}) };
     m.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, uniforms, stuff === "rock" ? STONE : {});
+      Object.assign(shader.uniforms, uniforms, stuff === "rock" ? STONE : stuff === "coral" ? { uBedTile: SEABED_UNIFORMS.uBedTile } : {});
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", `#include <common>\n${read.head}`)
         .replace("#include <color_pars_vertex>", ON_IT.vertex)
         .replace("#include <beginnormal_vertex>", read.normal)
         .replace("#include <begin_vertex>", read.place);
       const [more, colour, light] =
-        stuff === "leaf" ? [WOOD_GLSL, LEAF_COLOUR, LEAF_LIGHT] : stuff === "rock" ? [STONE_GLSL, STONE_COLOUR, STONE_LIGHT] : ["", "vec3 N = normalize(vNo);", ""];
+        stuff === "leaf" ? [WOOD_GLSL, LEAF_COLOUR, LEAF_LIGHT] : stuff === "rock" ? [STONE_GLSL, STONE_COLOUR, STONE_LIGHT] : ["uniform sampler2D uBedTile;", CORAL_COLOUR, ""];
       shader.fragmentShader = shader.fragmentShader
         .replace("#include <common>", `#include <common>\n${PLANT_PARS}${more}`)
         .replace("#include <color_pars_fragment>", ON_IT.fragment)

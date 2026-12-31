@@ -708,8 +708,9 @@ Stone dyStone(vec3 P, vec3 N, vec3 dx, vec3 dy, float S, float slow, float close
   o.col *= mix(0.66, 0.34, close) + mix(0.44, 0.86, close) * smoothstep(0.10, 0.52, h);
   // Where rain runs down, a dark stripe.
   o.col *= 1.0 - 0.42 * smoothstep(0.50, 0.30, stain - slow * 0.3) * (1.0 - w.y);
-  // Green wherever there is a ledge to sit on, more of it higher up and out of the salt.
-  o.moss = smoothstep(0.40, 0.66, o.n.y * 0.72 + (stain - 0.5) * 0.55 + slow * 0.5 + (h - 0.4) * 0.35) * smoothstep(2.5, 9.0, P.y);
+  // Green wherever there is a ledge to sit on, more of it higher up and out of the salt, and most of it on the north side, which the sun never dries.
+  float damp = smoothstep(-0.05, -0.65, N.z);
+  o.moss = smoothstep(0.40, 0.66, o.n.y * 0.72 + (stain - 0.5) * 0.55 + slow * 0.5 + (h - 0.4) * 0.35 + damp * 0.36 * smoothstep(0.36, 0.68, stain)) * smoothstep(2.5, 9.0, P.y);
   o.col = mix(o.col, mix(vec3(0.070, 0.120, 0.020), vec3(0.200, 0.245, 0.044), smoothstep(0.2, 0.8, h + slow)), o.moss * 0.88);
   // Black where the sea keeps it wet, a pale line of salt above.
   float sea = P.y - 1.35 - slow * 1.7;
@@ -925,7 +926,8 @@ function makeShade(s: Survey) {
       sun.set(dir[0], dir[1], dir[2]).normalize();
       const turned = sun.distanceTo(at);
       // The hour has jumped, or the moon has taken over from the sun: a sixteenth of the map each frame, or that one frame would be a stumble.
-      if (rough === 0 && turned > 0.35) {
+      // And if it jumps again before that is done (somebody drags the hour), from the start: half a map of each would be stripes.
+      if (rough < 2 && turned > 0.35) {
         rough = 1;
         left = n;
         at.copy(sun);
