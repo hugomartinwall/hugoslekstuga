@@ -88,8 +88,10 @@ and phosphor, exists in one place: down in the cellar, on the old machines.
 ## Rules
 
 1. **The page works without the picture.** Every room is a link in the HTML and
-   every word is text. No WebGL, a lost context or an old machine leaves the
-   poster and the page, and nothing is missing but the show.
+   every word is text. No WebGL or an old machine leaves the poster and the
+   page, and nothing is missing but the show. (A phone takes the graphics card
+   from a page that is out of sight: the house is built again when the page is
+   looked at, `mend` in `Stage.tsx`.)
 2. **The words stay plain.** Two fonts (`app/(house)/fonts.ts`): Gasoek One for
    names, Familjen Grotesk for everything that is said. Short sentences. Hugo
    does this for fun, and the About page says that and stops.
@@ -98,8 +100,10 @@ and phosphor, exists in one place: down in the cellar, on the old machines.
 4. **It has to run on a phone.** `light` is the phone's version: half-size light
    maps, fewer flakes, no depth of field. The engine lowers its own resolution
    when frames get slow (`govern.ts`), and where there is no graphics card, or no
-   hope, it gives way to the poster. Look at a phone size before calling anything
-   done.
+   hope, it gives way to the poster. The picture is as high as the window is
+   without the browser's bars, so that it never changes size in a scroll, and
+   `heights()` in `Stage.tsx` says how much of it is behind them. Look at a phone
+   size before calling anything done.
 5. **Reduced motion means a still house.** Same light, same picture, no flights:
    the camera is simply there, and a small thing moves only when it is pressed.
 6. **Everything the engine makes, it can take away.** `destroy()` disposes and gives
