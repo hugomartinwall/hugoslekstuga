@@ -29,9 +29,18 @@ export const TUNE = {
 
   /** With no hands on the stick the board looks for the line that keeps its place on the wave. */
   trimRate: 1.9,
+  /** And when it has run ahead of the wave, out where the face lies down, it waits: from here (the wave's clock, B) to here, this hard, m/s2. */
+  waitFrom: -0.16,
+  waitTo: -0.36,
+  waitBrake: 6,
+
+  /** How long a board is for a wave to carry, m: a small wave does not pull all of it. */
+  boardLength: 1.5,
 
   jetSpeed: 14.5,
   jetPush: 8.5,
+  /** On a wave the jet helps up to this many times the wave's own speed. */
+  jetOnWave: 1.5,
   /** Hands off, the jet keeps the board moving at this. */
   idleSpeed: 5.5,
 

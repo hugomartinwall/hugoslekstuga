@@ -145,17 +145,18 @@ gain = np.ones((N, N))
 gain += 2.6 * bump(780, 810, 460, 250, -60, 2.6)
 gain += 0.5 * bump(-150, 450, 270, 170, 76)
 gain += 0.35 * bump(-600, -120, 260, 520)
-gain += 3.1 * bump(240, 100, 330, 110, 0, 4)
 hollow = np.full((N, N), 0.35)
 hollow = np.maximum(hollow, 1.0 * bump(-150, 450, 330, 170, 76, 4))
 hollow = np.maximum(hollow, 0.95 * bump(780, 810, 560, 330, -60, 4))
 hollow = np.maximum(hollow, 0.72 * bump(-600, -200, 330, 760, 0, 4))
 lag = bump(250, 90, 420, 150, 0, 4)
+# What comes over the barrier in pieces finds itself again in the lagoon: one clean swell, this high.
+again = 2.4 * bump(265, 110, 250, 165, 0, 6)
 hollow = hollow * (1 - lag) + 0.18 * lag
 
 
 @njit(parallel=True, cache=True)
-def rays(depth, c, cg, nx, nz, div, gain, hollow, H0, gamma, dx):
+def rays(depth, c, cg, nx, nz, div, gain, hollow, again, H0, gamma, dx):
     n = depth.shape[0]
     H = np.zeros((n, n)); B = np.full((n, n), -1.0); F = np.zeros((n, n)); K = np.zeros((n, n))
     ds = dx * 0.5
@@ -197,6 +198,10 @@ def rays(depth, c, cg, nx, nz, div, gain, hollow, H0, gamma, dx):
                 if d < 0.15:
                     land += ds
                     flux *= np.exp(-ds / 5.0)
+                want = again[iy, ix]
+                if want > 0.05 and not broken and d > 2.9:
+                    e = want / (H0 * ga)
+                    flux += (e * e * gg - flux) * (1 - np.exp(-ds / 14.0))
                 hh = H0 * ga * np.sqrt(max(flux / gg, 0.0))
                 dd = max(d, 0.25)
                 ratio = hh / (gamma * dd)
@@ -235,7 +240,7 @@ def rays(depth, c, cg, nx, nz, div, gain, hollow, H0, gamma, dx):
     return H, B, F, K
 
 
-H, B, F, K = rays(depth, cs, cg, nx, nz, div, gain, hollow, H0, GAMMA, DX)
+H, B, F, K = rays(depth, cs, cg, nx, nz, div, gain, hollow, again, H0, GAMMA, DX)
 
 # Where the state changes too fast along a crest there is no room for a lip: let it crumble.
 gB = np.gradient(ndi.gaussian_filter(B, 1.0), DX)

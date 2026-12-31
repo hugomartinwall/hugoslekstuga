@@ -60,6 +60,8 @@ export type Rider = {
   grab: number;
   /** Which way along the crest the ride goes: 1 along (-nz, nx), -1 the other. */
   line: -1 | 1;
+  /** 0..1: carried by a wave now or a moment ago. The jet keeps quiet. */
+  carried: number;
   /** White water under the board, 0..1. */
   foam: number;
   aground: number;
@@ -72,7 +74,7 @@ export function makeRider(): Rider {
   return {
     mode: "ride", modeTime: 0, a: 0, b: 0, p: [0, 0, 0], v: [0, 0, 0], f: [0, 0, -1], n: [0, 1, 0], speed: 0,
     rail: 0, turn: 0, weight: 0, crouch: 0, load: 0, pop: 0, jet: 0, balance: 1, barrel: 0, barrelTime: 0, roof: 99, wall: 0,
-    onFace: 0, shock: 0, spray: 0, spraySide: 1, spin: 0, grab: 0, line: 1, foam: 0, aground: 0, loose: 0, fallSize: 0,
+    onFace: 0, shock: 0, spray: 0, spraySide: 1, spin: 0, grab: 0, line: 1, carried: 0, foam: 0, aground: 0, loose: 0, fallSize: 0,
   };
 }
 
@@ -164,6 +166,7 @@ function rideStep(r: Rider, c: Controls, sea: Sea, t: number, dt: number, events
   const slope = Math.sqrt(Math.max(0, 1 - g.n[1] * g.n[1]));
   const face = smooth01(0.16, 0.42, slope) * smooth01(0.8, 1.6, w.H) * smooth01(-0.45, 0.05, w.sigma) * smooth01(2.7, 2.1, w.sigma);
   r.onFace = ease(r.onFace, face, 10, dt);
+  r.carried = ease(r.carried, face, face > r.carried ? 6 : 0.5, dt);
 
   // ---------- turning ----------
   const quick = Math.min(1, speed / 2.5);
@@ -177,6 +180,7 @@ function rideStep(r: Rider, c: Controls, sea: Sea, t: number, dt: number, events
   // Hands off on a face, the board finds the heading that keeps its place on
   // the wave: enough across-and-down to fall as fast as the water climbs.
   const free = 1 - smooth01(0.08, 0.35, Math.abs(c.steer));
+  let waits = 0;
   if (r.onFace > 0.05 && free > 0) {
     const nLen = len(g.tn);
     const eLen = len(g.te);
@@ -201,6 +205,8 @@ function rideStep(r: Rider, c: Controls, sea: Sea, t: number, dt: number, events
     cross(r.f, g.n, right);
     const err = Math.atan2(dot(tmp, right), dot(tmp, r.f));
     turn += Math.max(-1, Math.min(1, err * 2.6)) * TUNE.trimRate * free * r.onFace * quick;
+    // And it waits for the wave: out on the shoulder, where the face lies down, it lets some of its speed go.
+    waits = free * smooth01(TUNE.waitFrom, TUNE.waitTo, w.B) * smooth01(1.12, 1.35, speed / w.c);
   }
   yaw(r.f, g.n, turn * dt);
   r.turn = ease(r.turn, turn / TUNE.turnSlow, 12, dt);
@@ -222,13 +228,18 @@ function rideStep(r: Rider, c: Controls, sea: Sea, t: number, dt: number, events
   if (r.weight < 0) cd += TUNE.stallDrag * -r.weight;
   // White water is half air: it holds nothing and tears at the board.
   cd += 0.02 * r.foam;
-  let push = -cd * uf * Math.abs(uf) - TUNE.dragSlow * uf;
+  let push = -cd * uf * Math.abs(uf) - TUNE.dragSlow * uf - TUNE.waitBrake * waits;
+  // A board is as long as a small wave is wide: it bridges the steepest of it and is pulled by what is left.
+  const bridge = 1 / (1 + (TUNE.boardLength / Math.max(w.W, 0.5)) ** 2);
+  push += TUNE.pull * r.f[1] * (1 - bridge) * r.carried;
   if (r.weight < 0) push -= TUNE.stallBrake * -r.weight * Math.sign(uf) * Math.min(1, Math.abs(uf) / 3);
 
   // The jet: all of it on the flat, little on a face. The wave is the engine there.
-  const wantSpeed = c.lean > 0.05 ? TUNE.jetSpeed * (0.55 + 0.45 * c.lean) : c.lean < -0.05 ? 0 : TUNE.idleSpeed;
+  let wantSpeed = c.lean > 0.05 ? TUNE.jetSpeed * (0.55 + 0.45 * c.lean) : c.lean < -0.05 ? 0 : TUNE.idleSpeed;
+  // There it only helps up to the pace of the wave itself: it gets you out of trouble, not away from a slow one.
+  wantSpeed = Math.min(wantSpeed, wantSpeed + (TUNE.jetOnWave * w.c - wantSpeed) * r.carried);
   const need = Math.max(0, Math.min(1, (wantSpeed - uf) / 3));
-  const jet = need * (1 - 0.8 * r.onFace) * (1 - r.aground);
+  const jet = need * (1 - 0.8 * r.carried) * (1 - r.aground);
   r.jet = ease(r.jet, jet, 6, dt);
   push += r.jet * TUNE.jetPush;
 
