@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { ResolvingMetadata } from "next";
 import { describe, expect, it, vi } from "vitest";
 import sitemap from "../../app/sitemap";
+import { MEMORY_HALL, OLD_ABOUT, OLD_HOME } from "../../lib/archive";
 import { pathFor } from "../../lib/clusters";
 import {
   SITE_HEAD,
@@ -24,9 +25,9 @@ import { tools } from "../../lib/tools";
  * the homepage's canonical address and og:url, and a page inherits what
  * its layout says. Now each page says its own (lib/site.ts). This suite
  * holds what keeps that true: what the helper builds, what each page
- * exports (the fourteen from the registry, the homepage and /about),
- * that the layout stays out of it, and that nothing under app/ writes an
- * address by hand.
+ * exports (the fourteen from the registry, the homepage and the pages
+ * beside it, the new ones and the two old ones), that neither root layout
+ * has a say in it, and that nothing under app/ writes an address by hand.
  *
  * What a browser is finally served is Next's doing and is not tested
  * here; it was measured against the running site when this was written.
@@ -142,34 +143,42 @@ describe("what a page says about itself", () => {
     });
   });
 
-  it("the homepage says its own address, with the site's share text and image", async () => {
-    const page = await exportsOf(
-      "../../app/(archive)/page",
-      "../../components/HomeShell",
-    );
+  it("a homepage says its own address, with the site's share text and image", async () => {
+    // The new one, and the old one where it lives now.
+    const homes = [
+      {
+        page: await exportsOf("../../app/(house)/page", "../../app/(house)/Client"),
+        url: "https://hugoslekstuga.com",
+      },
+      {
+        page: await exportsOf(
+          "../../app/(archive)/memory-hall/old-playhouse/page",
+          "../../components/HomeShell",
+        ),
+        url: "https://hugoslekstuga.com/memory-hall/old-playhouse",
+      },
+    ];
     // Its share block replaces the layout's, so it is the layout's again
     // with the address added.
-    expect(await says(page.generateMetadata)).toEqual({
-      alternates: { canonical: "https://hugoslekstuga.com" },
-      openGraph: {
-        ...SITE_OPEN_GRAPH,
-        url: "https://hugoslekstuga.com",
-        images: [HANDED_ON],
-      },
-    });
-    expect(page.metadata).toBeUndefined();
+    for (const { page, url } of homes) {
+      expect(await says(page.generateMetadata), url).toEqual({
+        alternates: { canonical: url },
+        openGraph: { ...SITE_OPEN_GRAPH, url, images: [HANDED_ON] },
+      });
+      expect(page.metadata, url).toBeUndefined();
+    }
   });
 
-  it("/about says its own, and hands the site's image on", async () => {
+  it("the old About page says its own, and hands the site's image on", async () => {
     const page = await exportsOf(
-      "../../app/(archive)/about/page",
-      "../../app/(archive)/about/Client",
+      "../../app/(archive)/memory-hall/old-about/page",
+      "../../app/(archive)/memory-hall/old-about/Client",
     );
     // Its description is brand voice (AGENTS.md): not reworded in passing.
     const own = pageMetadata({
       title: "About",
       description: "lekstuga (n., Swedish). Potentially useful.",
-      path: "/about",
+      path: "/memory-hall/old-about",
     });
     expect(await says(page.generateMetadata)).toEqual({
       ...own,
@@ -178,14 +187,46 @@ describe("what a page says about itself", () => {
     expect(page.metadata).toBeUndefined();
   });
 
-  it("the root layout says what is true of every page, and no address", () => {
-    // Read as text: the module pulls in the fonts and the whole chrome.
-    // It says SITE_HEAD, the image with it, and that is all it says.
-    const layout = read("app/(archive)/layout.tsx");
-    expect(layout).toContain(
-      "\nexport const generateMetadata = withSiteImage(SITE_HEAD);\n",
+  it("so do the new site's own pages, whatever their words are", async () => {
+    for (const path of ["/about", MEMORY_HALL]) {
+      const dir = `../../app/(house)${path}`;
+      const page = await exportsOf(`${dir}/page`, `${dir}/Client`);
+      const head = (await says(page.generateMetadata)) as {
+        title: { absolute: string };
+        description: string;
+      };
+      // What the helper builds from the page's own words: the same title
+      // and description in all three places, at the page's address.
+      const [title, site] = head.title.absolute.split(" — ");
+      expect(site, path).toBe(SITE_NAME);
+      const own = pageMetadata({ title, description: head.description, path });
+      expect(head, path).toEqual({
+        ...own,
+        openGraph: { ...own.openGraph, images: [HANDED_ON] },
+      });
+      expect(page.metadata, path).toBeUndefined();
+    }
+  });
+
+  it("the sitemap lists every page once, at the address the page says", () => {
+    const listed = sitemap().map((entry) => entry.url);
+    expect(listed.toSorted()).toEqual(
+      ["/", "/about", MEMORY_HALL, OLD_HOME, OLD_ABOUT, ...tools.map((t) => pathFor(t.slug))]
+        .map((path) => `https://hugoslekstuga.com${path}`)
+        .toSorted(),
     );
-    expect(layout.match(/\bgenerateMetadata\b|\bmetadata\b/g)).toHaveLength(1);
+  });
+
+  it("a root layout says what is true of every page, and no address", () => {
+    // Read as text: the archive's pulls in the fonts and the whole chrome.
+    // It says SITE_HEAD, the image with it, and that is all it says.
+    for (const file of ["app/(archive)/layout.tsx", "app/(house)/layout.tsx"]) {
+      const layout = read(file);
+      expect(layout, file).toContain(
+        "\nexport const generateMetadata = withSiteImage(SITE_HEAD);\n",
+      );
+      expect(layout.match(/\bgenerateMetadata\b|\bmetadata\b/g), file).toHaveLength(1);
+    }
     // What a page that says nothing falls back on, and the homepage's
     // own title and description.
     expect(SITE_HEAD).toMatchObject({
@@ -232,6 +273,7 @@ describe("what a page says about itself", () => {
       .sort();
     // The walk sees the pages, the layouts and the files beside them.
     expect(files).toContain("app/(archive)/layout.tsx");
+    expect(files).toContain("app/(house)/layout.tsx");
     expect(files).toContain("app/sitemap.ts");
     const naming = (word: RegExp) => files.filter((file) => word.test(read(file)));
     // A canonical link comes from a helper in lib/site.ts, and the 404

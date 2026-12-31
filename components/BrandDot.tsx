@@ -14,6 +14,7 @@ import {
   hydrateFromStorage,
   useHugoState,
 } from "@/lib/hugo-state";
+import { OLD_HOME } from "@/lib/archive";
 import { COLOR_HEX } from "@/lib/colors";
 import { isPressable } from "@/lib/keyboard";
 import {
@@ -921,7 +922,7 @@ export default function BrandDot({
   // The game itself lives in components/hugo/HugoParkour.tsx; it hides
   // this dot through the hugo-stage event while it owns the character.
   const startParkour = () => {
-    if (window.location.pathname !== "/") return;
+    if (window.location.pathname !== OLD_HOME) return;
     if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches)
       return;
     hugoInteraction();

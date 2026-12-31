@@ -7,6 +7,7 @@ import PixelWordmark from "@/components/PixelWordmark";
 import HomeList from "@/components/HomeList";
 import PixelIcon from "@/components/PixelIcon";
 import Keycap from "@/components/ui/Keycap";
+import { OLD_ABOUT } from "@/lib/archive";
 import { tools } from "@/lib/tools";
 import { isGameSlug } from "@/lib/clusters";
 import { cabinetRow, ROOM_MEDIA } from "@/lib/home-layout";
@@ -418,7 +419,7 @@ function HomeKeys() {
           search
         </span>
       </Keycap>
-      <Keycap href="/about" prefetch={false} size="sm" className="min-h-11">
+      <Keycap href={OLD_ABOUT} prefetch={false} size="sm" className="min-h-11">
         <PixelIcon name="about" size={12} />
         <span className="font-pixel text-[10px] tracking-[0.1em] uppercase">
           about
