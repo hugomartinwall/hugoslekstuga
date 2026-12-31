@@ -1,0 +1,59 @@
+THE RECORDED SOUNDS OF DYNING
+
+The sea, the birds, the insects, the wind and the running water in this folder
+are real. They were recorded by the people named here, and all of them were
+changed for the game: cut, filtered, slowed, levelled with FFmpeg.
+
+
+OCEAN WAVES
+by Luftrum
+https://freesound.org/people/Luftrum/sounds/48412/
+Licence: Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+Edited for the app Blanket by Porrumentzio. Changed again for this game: cut,
+filtered, slowed, layered and levelled with FFmpeg.
+Used in: shore, roar, hiss, and in calls the biggest splash and both whooshes.
+
+
+BIRDS
+by kvgarlic (Kevin Garlic)
+https://freesound.org/people/kvgarlic/sounds/156826/
+Licence: CC0 1.0
+https://creativecommons.org/publicdomain/zero/1.0/
+Changed: cut, filtered, slowed, layered and levelled with FFmpeg.
+Used in: day, and in calls the three birds.
+
+
+WIND
+by felix.blume
+https://freesound.org/people/felix.blume/sounds/217506/
+Licence: CC0 1.0
+https://creativecommons.org/publicdomain/zero/1.0/
+Changed: cut, filtered, layered and levelled with FFmpeg.
+Used in: wind.
+
+
+CRICKETS CHIRPING AT NIGHT
+by Lisa Redfern
+https://soundbible.com/2083-Crickets-Chirping-At-Night.html
+Licence: public domain
+Changed: cut, filtered, slowed, layered and levelled with FFmpeg.
+Used in: night.
+
+
+STREAM
+by gluckose
+https://freesound.org/people/gluckose/sounds/333987/
+Licence: CC0 1.0
+https://creativecommons.org/publicdomain/zero/1.0/
+Changed: cut, filtered, slowed, layered and levelled with FFmpeg.
+Used in: brook, hiss.
+
+
+GULLS, SPLASHES, BUBBLES AND FROGS
+from the game-sound-effects collection, CC0 1.0, by authors on OpenGameArt
+https://www.npmjs.com/package/game-sound-effects
+Licence: CC0 1.0
+https://creativecommons.org/publicdomain/zero/1.0/
+Changed: cut, filtered, slowed and levelled with FFmpeg.
+Used in: calls.

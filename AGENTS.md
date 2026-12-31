@@ -122,6 +122,18 @@ scripts/house/poster.mjs` takes the still pictures (loading, share image, home
 screen icon) the same way: run it when a room, a lamp or a stop has changed.
 `test/house/` holds what can be held without a graphics card.
 
+## Dyning — the big wave one
+
+`/games/dyning` (Swedish for *swell*), behind the wave in the sitting room: one
+open tropical island, four waves, no levels. It is not one of the arcade's games:
+no entry in `lib/tools.ts`, no icon, no cabinet, no drawn share card, and a look of
+its own (every class begins with `dy-`; nothing is imported from `components/`).
+Its engine is in `lib/dyning/`, what it loads is in `public/dyning/`, and the
+scripts that made that are in `scripts/dyning/`. **Its guide is
+`lib/dyning/README.md`: read it before touching the water.** The shape of a wave is
+written twice, once for the board and once for the graphics card, and the two have
+to agree. The house's wave is another one, and simpler: `lib/house/engine/wave*.ts`.
+
 # Working in either
 
 ## Privacy audit (run before any network-adjacent commit)
@@ -135,6 +147,9 @@ rg -n 'fetch\(|gtag|analytics|googletagmanager|cdn\.|XMLHttpRequest' \
 Legitimate hits:
 - `lib/house/engine/assets.ts` fetching the house's own models from
   `/house/`, our own address.
+- `lib/dyning/load.ts`, `lib/dyning/audio/library.ts` and
+  `lib/dyning/ui/chart.tsx` — the big wave's own **same-origin** files: its
+  models, its island, its recordings (`public/dyning/`).
 - `app/(archive)/tools/strip/Client.tsx` reading a local `URL.createObjectURL` blob.
 - `app/(archive)/tools/sjokort/**` — map-tile fetches (OSM + OpenSeaMap) and the
   browser Geolocation calls. The one sanctioned runtime-fetch tool; see

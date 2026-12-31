@@ -1,0 +1,419 @@
+/**
+ * The words on the water.
+ *
+ *   const hud = createHud(root, { onPause, onMap });
+ *   hud.frame(state, frame)   once a drawn frame
+ *   hud.photo(print)          right after the frame that ended a ride, if somebody took a picture of it
+ *   hud.say(word)             a word in the corner: something was switched with a key that has no button here
+ *   hud.show(on)              gone behind a panel, and before the picture
+ *   hud.destroy()
+ *
+ * Plain page elements, made once. A frame only writes what has changed: a
+ * few transforms, a figure when it ticks. Everything that comes and goes
+ * by itself (a name, a result, a trick) is timed on the game's own clock,
+ * so it waits when the game does.
+ *
+ * The top left is one place for one number: how big the next wave is and
+ * when, or, once somebody is on it, what the ride is worth. The lower left
+ * is where a film puts its titles. The middle belongs to the surfer.
+ */
+import { BREAKS } from "../content/breaks";
+import { CORNER, FLOATS, HINTS, INCOMING, INSIDE, PICTURE as PHOTO, TRICK_WORD, bestWord, metresText, rideFacts, rideLine, rideSpoken, scoreText, type HintHands, type HintKey } from "../content/copy";
+import { PLACES } from "../content/places";
+import type { Frame, HudState, RideEvent } from "../types";
+import { ICON, spell } from "./glyphs";
+
+export type HudHooks = { onPause(): void; onMap(): void };
+
+export type Hud = {
+  frame(s: HudState, f: Frame): void;
+  photo(print: HTMLCanvasElement): void;
+  say(word: string): void;
+  show(on: boolean): void;
+  destroy(): void;
+};
+
+/** How long each stands there, s. */
+const STAY = { trick: 2.7, card: 6.4, best: 8, photo: 8.5, first: 5, again: 2.8, float: 3.6, wait: 12, leave: 0.55, read: 3.2 } as const;
+/** The most tricks that hang in the air at once. */
+const ROWS = 4;
+/** The tallest wave the scale has room for, m. */
+const TALLEST = 15;
+/** Waves come this far apart, s: the arc is empty one wave ahead and full when it is here. */
+const PERIOD = 13;
+
+type Low = { kind: "result" | "name" | "float"; html: string; spoken: string; stay: number; print?: HTMLCanvasElement };
+
+const escape = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+
+const PICTURE = `
+<div class="dy-veil"></div>
+<div class="dy-shade" data-of="now"></div><div class="dy-shade" data-of="low"></div><div class="dy-shade" data-of="hint"></div>
+<div class="dy-now" aria-hidden="true">
+<div class="dy-cue"><svg viewBox="-20 -20 40 40"><circle r="17.5"/><circle class="dy-cue-arc" r="17.5" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1" transform="rotate(-90)"/></svg><span class="dy-cue-size"></span><span class="dy-cue-when"></span></div>
+<div class="dy-live"><span class="dy-gauge"><i></i><b></b></span><span class="dy-score">0.00</span><ol class="dy-chain">${`<li><span></span><b></b></li>`.repeat(ROWS)}</ol></div>
+</div>
+<div class="dy-tube" aria-hidden="true"><span class="dy-tube-time"></span><span class="dy-tube-word">${INSIDE}</span></div>
+<div class="dy-low" aria-hidden="true"></div>
+<div class="dy-print" aria-hidden="true"><div class="dy-paper"></div></div>
+<p class="dy-hint" aria-hidden="true"></p>
+<div class="dy-corner"><button type="button" class="dy-round" data-do="map" aria-label="${CORNER.map}">${ICON.map}</button><button type="button" class="dy-round" data-do="pause" aria-label="${CORNER.pause}">${ICON.pause}</button></div>
+<p class="dy-said" aria-live="polite"></p>
+<p class="dy-sr" role="status"></p>`;
+
+/** The name of a wave or a place, as a film writes where we are. */
+function nameCard(id: string, name: string, first: boolean): Low {
+  const wave = BREAKS.find((b) => b.id === id);
+  const spot = PLACES.find((p) => p.id === id);
+  const gloss = wave ? `${wave.gloss[0].toUpperCase()}${wave.gloss.slice(1)}.` : "";
+  const line = [gloss, first ? (wave?.line ?? spot?.line ?? "") : ""].filter(Boolean).join(" ");
+  return {
+    kind: "name",
+    html: `<p class="dy-name"><span>${escape(name)}</span></p><i class="dy-hair"></i>${line ? `<p class="dy-name-line">${escape(line)}</p>` : ""}`,
+    spoken: `${name}. ${line}`,
+    stay: first ? STAY.first : STAY.again,
+  };
+}
+
+function floatCard(found: number, total: number, first: boolean): Low {
+  const dots = Array.from({ length: total }, (_, i) => `<i${i < found ? ` data-on${i === found - 1 ? ` data-new` : ""}` : ""}></i>`).join("");
+  const line = found >= total ? FLOATS.all : first ? FLOATS.first : "";
+  return {
+    kind: "float",
+    html: `<p class="dy-float">${FLOATS.name}<span>${FLOATS.count(found, total)}</span></p><p class="dy-dots">${dots}</p>${line ? `<p class="dy-name-line">${escape(line)}</p>` : ""}`,
+    spoken: `${FLOATS.name}, ${FLOATS.count(found, total)}. ${line}`,
+    stay: found >= total ? STAY.first + 2 : line ? STAY.first : STAY.float,
+  };
+}
+
+function resultCard(e: Extract<RideEvent, { k: "ride-over" }>): Low {
+  const r = e.ride;
+  const best = bestWord(r.best);
+  const facts = rideFacts(r)
+    .map((f) => `<li><b>${escape(f.figure)}</b>${f.of ? ` ${escape(f.of)}` : ""}</li>`)
+    .join("");
+  return {
+    kind: "result",
+    html: `${best ? `<p class="dy-best">${best}</p>` : ""}<p class="dy-result"><span>${scoreText(r.score)}</span></p><p class="dy-result-line">${escape(rideLine(r))}</p><ul class="dy-facts">${facts}</ul>`,
+    spoken: rideSpoken(r, best),
+    stay: best ? STAY.best : STAY.card,
+  };
+}
+
+export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
+  const home = document.createElement("div");
+  home.className = "dy-hud";
+  home.innerHTML = PICTURE;
+  root.append(home);
+  const get = <T extends Element = HTMLElement>(q: string): T => home.querySelector<T>(q)!;
+  const veil = get(".dy-veil");
+  const shades = { now: get('[data-of="now"]'), low: get('[data-of="low"]'), hint: get('[data-of="hint"]') };
+  const cue = get(".dy-cue");
+  const cueArc = get<SVGCircleElement>(".dy-cue-arc");
+  const cueSize = get(".dy-cue-size");
+  const cueWhen = get(".dy-cue-when");
+  const live = get(".dy-live");
+  const gauge = get(".dy-gauge");
+  const gaugeWord = get(".dy-gauge b");
+  const score = get(".dy-score");
+  const rows = [...home.querySelectorAll<HTMLElement>(".dy-chain li")];
+  const tube = get(".dy-tube");
+  const tubeTime = get(".dy-tube-time");
+  const low = get(".dy-low");
+  const print = get(".dy-print");
+  const paper = get(".dy-paper");
+  const hint = get(".dy-hint");
+  const status = get(".dy-sr");
+  const said = get(".dy-said");
+
+  /** On, off, and not said twice. */
+  const lit = new Map<Element, boolean>();
+  const light = (el: HTMLElement, on: boolean): void => {
+    if ((lit.get(el) ?? false) === on) return;
+    lit.set(el, on);
+    // "out" is how it leaves; without a word at all it has never been here.
+    el.dataset.at = on ? "in" : "out";
+  };
+  const write = (el: Element, last: string, now: string): string => {
+    if (now !== last) el.textContent = now;
+    return now;
+  };
+
+  // ---------- the corner ----------
+  const press = (e: Event): void => {
+    const what = (e.target as Element).closest<HTMLElement>("[data-do]")?.dataset.do;
+    if (what === "map") hooks.onMap();
+    else if (what === "pause") hooks.onPause();
+  };
+  home.addEventListener("click", press);
+  // A mouse that is used wakes the corner; one that lies still goes to sleep with it.
+  let sleep = 0;
+  const wake = (e: PointerEvent): void => {
+    if (e.pointerType !== "mouse") return;
+    root.dataset.awake = "1";
+    window.clearTimeout(sleep);
+    sleep = window.setTimeout(() => delete root.dataset.awake, 2400);
+  };
+  root.addEventListener("pointermove", wake, { passive: true });
+
+  let quiet = 0;
+
+  // ---------- the lower left ----------
+  let card: Low | null = null;
+  let cardFor = 0;
+  let leaving = 0;
+  let next: Low | null = null;
+  let nextFor = 0;
+  const offer = (c: Low): void => {
+    // A result is the news. A name can wait a little, and an old one is not said at all.
+    if (next?.kind === "result" && c.kind !== "result") return;
+    next = c;
+    nextFor = 0;
+    if (card && (c.kind === "result" || card.kind !== "result")) leave();
+  };
+  /** The result of the ride that has just ended: the picture that comes now is of that one. */
+  let fresh: Low | null = null;
+  const lay = (c: Low): void => {
+    paper.replaceChildren(...(c.print ? [c.print] : []));
+    home.toggleAttribute("data-print", !!c.print);
+  };
+  const leave = (): void => {
+    if (!card || leaving > 0) return;
+    leaving = STAY.leave;
+    low.dataset.at = "out";
+  };
+  function lower(dt: number, riding: boolean, lesson: boolean): void {
+    if (card) {
+      cardFor += dt;
+      if (leaving > 0) {
+        leaving -= dt;
+        if (leaving <= 0) {
+          card = null;
+          leaving = 0;
+          low.innerHTML = "";
+          paper.replaceChildren();
+        }
+      } else if (cardFor > card.stay || (riding && card.kind === "result" && cardFor > 1) || (lesson && card.kind === "name" && cardFor > STAY.read)) leave();
+    }
+    if (!next) return;
+    nextFor += dt;
+    if (nextFor > STAY.wait) next = null;
+    else if (!card && (next.kind !== "name" || !(riding || hintWas))) {
+      card = next;
+      next = null;
+      cardFor = 0;
+      low.innerHTML = card.html;
+      low.dataset.kind = card.kind;
+      low.dataset.at = "in";
+      lay(card);
+      status.textContent = card.spoken;
+    }
+  }
+
+  // ---------- tricks, rising ----------
+  /** Which row hangs lowest, and how long since the last one came. */
+  let newest = 0;
+  let trickAge = 99;
+  const hang = (e: Extract<RideEvent, { k: "trick" }>): void => {
+    newest = (newest + 1) % ROWS;
+    rows.forEach((r, i) => {
+      const slot = (newest - i + ROWS) % ROWS;
+      if (slot > 0 && r.dataset.slot !== undefined && r.dataset.slot !== "off") r.dataset.slot = slot === ROWS - 1 ? "off" : String(slot);
+    });
+    const row = rows[newest];
+    row.children[0].textContent = `${TRICK_WORD[e.name]}${e.count > 1 ? ` × ${e.count}` : ""}`;
+    row.children[1].textContent = e.points >= 0.01 ? `+${e.points.toFixed(2)}` : "";
+    // Taken down and hung up again, so that it comes from below whatever it was before.
+    delete row.dataset.slot;
+    void row.offsetWidth;
+    row.dataset.slot = "0";
+    trickAge = 0;
+    if (!root.closest("[data-calm]")) score.animate?.([{ transform: "scale(1)" }, { transform: "scale(1.055)", offset: 0.22 }, { transform: "scale(.996)", offset: 0.62 }, { transform: "scale(1)" }], { duration: 480, easing: "ease-out" });
+  };
+  const drop = (): void => {
+    for (const r of rows) if (r.dataset.slot !== undefined) r.dataset.slot = "off";
+    trickAge = 99;
+  };
+
+  // ---------- once a frame ----------
+  let list: RideEvent[] | null = null;
+  let read = 0;
+  let shown = 0;
+  let scoreWas = -1;
+  let high = 0;
+  let highWas = -1;
+  let highSaid = -1;
+  let inside = 0;
+  let insideFor = 0;
+  let lingers = 0;
+  let tubeWas = -1;
+  let veilWas = -1;
+  let cueWas = -1;
+  let cueGone = 9;
+  let sizeText = "";
+  let whenText = "";
+  let hintWas = "";
+  let ridden = false;
+  let wide: boolean | null = null;
+
+  function happen(events: RideEvent[]): void {
+    // The list is a new one whenever something is in it, and is handed over again while nothing moves: each thing once.
+    const from = events === list ? read : 0;
+    list = events;
+    read = events.length;
+    for (let i = from; i < events.length; i++) {
+      const e = events[i];
+      if (e.k === "trick") hang(e);
+      else if (e.k === "barrel-in") {
+        insideFor = 0;
+        inside = 1;
+      } else if (e.k === "barrel-out") {
+        inside = 0;
+        insideFor = Math.max(insideFor, e.seconds);
+        lingers = 1.5;
+      } else if (e.k === "fall") {
+        inside = 0;
+        lingers = 0;
+        drop();
+      } else if (e.k === "ride-over") {
+        drop();
+        fresh = e.ride.seconds >= 2 || e.ride.score >= 1 ? resultCard(e) : null;
+        if (fresh) offer(fresh);
+      } else if (e.k === "float") offer(floatCard(e.found, e.total, e.found === 1));
+      else if (e.k === "place") offer(nameCard(e.id, e.name, e.first));
+    }
+  }
+
+  return {
+    frame(s, f) {
+      const dt = f.dt;
+      happen(f.events);
+      const { ride } = s;
+      const riding = ride !== null;
+
+      // ---------- the ride, or what is coming ----------
+      if (ride) {
+        if (!ridden) {
+          shown = 0;
+          scoreWas = -1;
+          high = f.wave.H;
+        }
+        shown += (ride.score - shown) * (1 - Math.exp(-7 * dt));
+        const c = Math.round(shown * 100);
+        if (c !== scoreWas) {
+          scoreWas = c;
+          score.textContent = scoreText(c / 100);
+        }
+        high += (Math.min(TALLEST, f.wave.H) - high) * (1 - Math.exp(-3 * dt));
+        const step = Math.round(high * 40);
+        if (step !== highWas) {
+          highWas = step;
+          gauge.style.setProperty("--h", (high / TALLEST).toFixed(3));
+        }
+        // Said again only when it has really changed: a tenth that trembles is all anybody would look at.
+        if (Math.abs(high - highSaid) > 0.14) {
+          highSaid = high;
+          gaugeWord.textContent = `${metresText(high)} m`;
+        }
+      }
+      ridden = riding;
+      light(live, riding);
+      trickAge += dt;
+      if (trickAge > STAY.trick && trickAge < 90) drop();
+
+      const soon = !riding && s.incoming !== null && s.veil < 0.4 && s.incoming.seconds < PERIOD;
+      cueGone = soon ? 0 : cueGone + dt;
+      if (soon && s.incoming) {
+        const k = Math.round((1 - Math.min(1, s.incoming.seconds / PERIOD)) * 250);
+        if (k !== cueWas) {
+          cueWas = k;
+          cueArc.style.strokeDashoffset = (1 - k / 250).toFixed(3);
+        }
+        sizeText = write(cueSize, sizeText, INCOMING.size(Math.round(s.incoming.height * 2) / 2));
+        whenText = write(cueWhen, whenText, INCOMING.when(s.incoming.seconds));
+      }
+      light(cue, cueGone < 0.6 && !riding);
+
+      // ---------- the clock inside ----------
+      if (inside) insideFor += dt;
+      else lingers -= dt;
+      const covered = (inside === 1 && insideFor > 0.3) || lingers > 0;
+      if (covered) {
+        const t = Math.floor(insideFor * 10);
+        if (t !== tubeWas) {
+          tubeWas = t;
+          tubeTime.textContent = (t / 10).toFixed(1);
+          // The longer he is in there the more it weighs.
+          const k = Math.min(1, insideFor / 4.5);
+          tubeTime.style.fontWeight = String(Math.round(400 + 300 * k));
+          tubeTime.style.transform = `scale(${(0.5 + 0.5 * Math.sqrt(k)).toFixed(3)})`;
+        }
+      }
+      light(tube, covered);
+
+      // ---------- names, floats, results, and one thing to learn: one of them at a time ----------
+      const lesson = s.hint && s.hint in HINTS && !covered ? (s.hint as HintKey) : null;
+      lower(dt, riding, lesson !== null);
+      // It lies there as long as the result does, and is out of the way the moment there is a wave to look at instead.
+      light(print, !!card?.print && leaving <= 0 && !riding);
+      const key = card ? null : lesson;
+      const hands = (root.dataset.hands as HintHands | undefined) ?? "keys";
+      const want = key ? `${key} ${hands}` : "";
+      if (want !== hintWas) {
+        // The old one leaves with its words on; a new one takes its place at once.
+        if (key) {
+          hint.innerHTML = `<span>${spell(HINTS[key][hands], hands === "pad")}</span>`;
+          hint.dataset.at = "";
+          void hint.offsetWidth;
+        }
+        light(hint, false);
+        light(hint, key !== null);
+        hintWas = want;
+      }
+
+      // ---------- under water, and the shade under the words ----------
+      // The picture itself goes dim as he goes under (render/post.ts). This is for the deep end: teal, where that one ends in black.
+      const deep = Math.max(0, Math.min(1, (s.veil - 0.35) / 0.65));
+      const v = Math.round(deep * deep * (3 - 2 * deep) * 100);
+      if (v !== veilWas) {
+        veilWas = v;
+        veil.style.opacity = String(v / 100);
+      }
+      if (riding !== wide) {
+        wide = riding;
+        shades.now.toggleAttribute("data-small", !riding);
+      }
+      light(shades.now, riding || cueGone < 0.6);
+      light(shades.low, card !== null && leaving <= 0);
+      light(shades.hint, key !== null || covered);
+    },
+    photo(of) {
+      if (!fresh) return;
+      fresh.print = of;
+      fresh.stay = Math.max(fresh.stay, STAY.photo);
+      fresh.spoken += ` ${PHOTO.said}`;
+      if (card === fresh) {
+        lay(card);
+        status.textContent = card.spoken;
+      }
+      fresh = null;
+    },
+    say(word) {
+      said.textContent = word;
+      light(said, true);
+      window.clearTimeout(quiet);
+      quiet = window.setTimeout(() => light(said, false), 1800);
+    },
+    show(on) {
+      home.dataset.on = on ? "1" : "";
+      home.inert = !on;
+    },
+    destroy() {
+      window.clearTimeout(sleep);
+      window.clearTimeout(quiet);
+      root.removeEventListener("pointermove", wake);
+      delete root.dataset.awake;
+      home.remove();
+    },
+  };
+}

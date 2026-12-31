@@ -45,4 +45,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# blender and the bakers, run as modules
 __pycache__/
