@@ -7,6 +7,8 @@
  * y up, z south.
  */
 
+import type { World } from "./sea/field";
+
 export type V3 = [number, number, number];
 
 /** The player's hands, after keyboard, touch and gamepad are folded into one. */
@@ -192,9 +194,13 @@ export type DyningView = {
   quality: "auto" | QualityTier;
   touch: boolean;
   save: DyningSave;
+  /** The best ride on each wave as somebody in the channel saw it: data URLs, three wide and two high. */
+  photos: Photos;
   /** For the map: where the rider is, m, and which way the nose points (radians, 0 north, clockwise). */
   here: { x: number; z: number; heading: number };
 };
+
+export type Photos = Partial<Record<BreakId, string>>;
 
 export type BreakBest = { score: number; height: number; speed: number; barrel: number; metres: number; rides: number };
 
@@ -210,6 +216,8 @@ export type DyningSave = {
 };
 
 export type DyningHandle = {
+  /** The sea it is played on, unpacked: the chart draws the same one. */
+  readonly world: World;
   pause(): void;
   resume(): void;
   openMap(): void;
