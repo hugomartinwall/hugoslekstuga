@@ -22,7 +22,7 @@ import { createSky } from "./sky";
 import type { Ears, Knock } from "./sound";
 import { createToys, type Hooks, type Toy, type Toys } from "./toys";
 import { createWave, type Wave } from "./wave";
-import { INSIDES, OPENINGS, SPOUT, STOPS, TUBE, type RoomName, type StopName } from "../places";
+import { ASIDE, INSIDES, OPENINGS, SPOUT, STOPS, TUBE, type RoomName, type StopName } from "../places";
 
 export type Thing =
   | { kind: "room"; name: RoomName }
@@ -476,28 +476,33 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   /** Metres per CSS pixel, where the camera is focused. */
   const grain = () => (2 * Math.exp(now.far.x) * Math.tan((camera.fov * RAD) / 2)) / height;
   let toy: Toy | null = null;
-  function find(): Thing | null {
+  /** The nearest of the old things that the ray goes through. */
+  function exhibit(): string | null {
     const p = new THREE.Vector3();
-    // from outside, the ground is only seen where it is cut: not through the house
-    toy = toys.find(ray, grain(), pointer.touch, open);
+    let best: string | null = null;
+    let bestD = Infinity;
+    for (const b of boxes) {
+      const at = ray.intersectBox(b.box, p);
+      if (!at) continue;
+      const d = at.distanceTo(ray.origin);
+      if (d < bestD) {
+        bestD = d;
+        best = b.slug;
+      }
+    }
+    return best;
+  }
+  function find(): Thing | null {
+    const machine = inCellar() ? exhibit() : null;
+    // A finger finds a small thing from a little way off, but not from on top
+    // of a machine: on a phone the switch beside it is as wide as the machine.
+    toy = toys.find(ray, machine ? 0 : grain(), pointer.touch, open);
     if (toy?.find) return { kind: "find", name: toy.find };
     if (toy) return { kind: "toy", name: toy.name, room: toy.room };
-    if (inCellar()) {
-      let best: string | null = null;
-      let bestD = Infinity;
-      for (const b of boxes) {
-        const at = ray.intersectBox(b.box, p);
-        if (!at) continue;
-        const d = at.distanceTo(ray.origin);
-        if (d < bestD) {
-          bestD = d;
-          best = b.slug;
-        }
-      }
-      if (best) return { kind: "exhibit", name: best };
-    }
+    if (machine) return { kind: "exhibit", name: machine };
+    // from outside, the ground is only seen where it is cut: not through the house
     if (Math.abs(now.az.x + yaw.x) > 68) return null;
-    const at = onPlane(2.2, p);
+    const at = onPlane(2.2, new THREE.Vector3());
     if (!at) return null;
     for (const o of OPENINGS) {
       const [x0, x1, y0, y1] = o.box;
@@ -516,7 +521,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   /** Is this press for the house, or for something lying on top of it? */
   const mine = (e: Event) => !(e.target as Element | null)?.closest?.("a,button,input,textarea,select,dialog,[data-solid]");
   /** The words are read and marked: a press on them is not one on the room behind the letters. */
-  const onWords = (e: Event) => !!(e.target as Element | null)?.closest?.("[data-caption]");
+  const onWords = (e: Event) => !!(e.target as Element | null)?.closest?.("[data-caption], [data-through]")?.matches("[data-caption]");
 
   function onMove(e: PointerEvent): void {
     if (pointer.down && e.pointerId !== pointer.id) return; // a second finger is not a very fast first one
@@ -747,6 +752,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
         if (k === "x") now[k].target = mix(goal.x, ledTo.x, 0.86);
         else if (k === "y") now[k].target = mix(goal.y, ledTo.y, 0.45);
         else if (k === "far") now[k].target = goal.far + STEP_UP;
+        else if (k === "az") now[k].target = goal.az + (ASIDE[nudged!.name] ?? 0);
       }
       now[k].speed = speed;
       if (reduced) now[k].set(now[k].target);
@@ -1241,7 +1247,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       const box = boxes.find((x) => x.slug === t.name)?.box;
       const screen = models.get("cellar")?.parts.get(`screen:${t.name}`);
       const at = box ? box.getCenter(new THREE.Vector3()) : new THREE.Vector3(0, -2, 0);
-      const n = new THREE.Vector3(0, 0, 1);
+      const n = new THREE.Vector3(0, 0, 1).applyAxisAngle(camera.up, (ASIDE[t.name] ?? 0) * RAD);
       if (screen) {
         const b = new THREE.Box3().setFromObject(screen);
         b.getCenter(at);

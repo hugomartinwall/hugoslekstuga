@@ -29,6 +29,8 @@ import { isGameSlug } from "@/lib/clusters";
  *   data-go="surf"              this one only goes to that section
  *   data-follow                 a list that scrolls by itself (the memory hall
  *                               on a phone): the item being read leads the camera
+ *   data-through                an empty part of it, over the picture: a thumb
+ *                               there scrolls the list, and presses go to the house
  */
 
 const START: Record<string, StopName> = { "/": "house", "/about": "about", "/memory-hall": "hall" };
@@ -317,13 +319,24 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
 
     // ------------------------------------------------ what the page says
     let queued = 0;
-    const onScroll = () => {
+    let noted = 0;
+    let led = false; // by the list
+    const onScroll = (e: Event) => {
+      const own = e.target;
+      if (own instanceof HTMLElement && own.matches("[data-follow]")) {
+        // a list that scrolls by itself: the browser forgets where it was, so the page's place in the history keeps it
+        window.clearTimeout(noted);
+        noted = window.setTimeout(() => history.replaceState({ ...history.state, list: own.scrollTop }, ""), 150);
+      }
       if (queued) return;
       queued = requestAnimationFrame(() => {
         queued = 0;
         sync(house, false);
         const list = document.querySelector<HTMLElement>("[data-follow]");
-        if (list && list.scrollHeight > list.clientHeight + 8) house?.wake(reading(list));
+        const leads = !!list && list.scrollHeight > list.clientHeight + 8;
+        if (leads) house?.wake(reading(list));
+        else if (led) house?.wake(null);
+        led = leads;
       });
     };
     const onMove = (e: PointerEvent) => {
@@ -387,6 +400,7 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
       stay.current = null;
       window.clearTimeout(late);
       window.clearTimeout(soon);
+      window.clearTimeout(noted);
       document.removeEventListener("visibilitychange", mend);
       cancelAnimationFrame(queued);
       window.removeEventListener("scroll", onScroll, { capture: true });
@@ -413,6 +427,8 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
   useEffect(() => {
     stay.current?.();
     handle.current?.wake(null); // the link that was pointed at is gone
+    const list = document.querySelector<HTMLElement>("[data-follow]");
+    if (list && history.state?.list) list.scrollTop = history.state.list;
     const id = requestAnimationFrame(() => sync(handle.current, true));
     return () => cancelAnimationFrame(id);
   }, [start]);
@@ -448,10 +464,11 @@ function nameOf(thing: Thing): [string, string] | null {
   return (thing.kind === "find" ? FIND_NAMES : ROOM_NAMES)[thing.name] ?? null;
 }
 
-/** The item of a list that is being read: a third of the way down. */
+/** The item of a list that is being read: a third of the way down what one sees of it. */
 function reading(list: HTMLElement): Thing | null {
   const box = list.getBoundingClientRect();
-  const line = box.top + box.height * 0.34;
+  const over = list.querySelector<HTMLElement>("[data-through]")?.offsetHeight ?? 0;
+  const line = box.top + over + (box.height - over) * 0.34;
   let best: HTMLElement | null = null;
   let bestD = Infinity;
   for (const a of list.querySelectorAll<HTMLElement>("[data-wake]")) {

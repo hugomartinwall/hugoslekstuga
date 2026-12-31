@@ -39,6 +39,7 @@ export default function MemoryHall() {
       <main className="page">
         <section className="hall" data-stop="hall">
           <div className="caption" data-caption="left" data-follow>
+            <div className="over" data-through aria-hidden="true" />
             <h1 className="name">Memory hall</h1>
             <p>Everything from before the house was built. It all still works.</p>
             <h2>Games</h2>

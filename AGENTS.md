@@ -76,7 +76,7 @@ and phosphor, exists in one place: down in the cellar, on the old machines.
 | `lib/house/rooms.ts` | the registry: what is in the house. The front page makes a scene of every entry, the sitemap lists it. `ready: false` until its page is there |
 | `lib/house/places.ts` | where each room is and how the camera looks at it (stops, openings) |
 | `components/house/Stage.tsx` | the house behind the pages. It lives in the layout, so changing page is a camera move. It reads the page's attributes, never the other way round |
-| `app/(house)/*` | the pages: plain HTML with `data-stop`, `data-caption`, `data-wake`, `data-enter`, `data-go`, `data-follow` (explained at the top of `Stage.tsx`) |
+| `app/(house)/*` | the pages: plain HTML with `data-stop`, `data-caption`, `data-wake`, `data-enter`, `data-go`, `data-follow`, `data-through` (explained at the top of `Stage.tsx`) |
 | `lib/house/engine/house.ts` | `createHouse(canvas, options)`: loads, lights, moves, draws, and `destroy()`s |
 | `lib/house/engine/life.ts`, `toys.ts` | the small things: what each does by itself, and what it answers when it is pressed. `toys.ts` has what hangs, and finds what is under the pointer |
 | `lib/house/names.ts` | what the small tag at the pointer says |

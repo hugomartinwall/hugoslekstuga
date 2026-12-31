@@ -613,7 +613,11 @@ html[data-live] .scene:not([data-here]) .caption {
 }
 
 .hall .caption {
-  width: min(33rem, 100%);
+  width: min(33rem, 50vw);
+}
+
+.hall .over {
+  display: none;
 }
 
 .hall .name {
@@ -776,14 +780,27 @@ html[data-live] .scene:not([data-here]) .caption {
   }
 
   .hall .caption {
+    --top: 46svh;
     position: absolute;
-    inset: 46svh 0 0;
+    inset: 0;
     width: auto;
-    padding: 1.4rem var(--edge) max(3rem, env(safe-area-inset-bottom));
+    padding: 0 var(--edge) max(3rem, env(safe-area-inset-bottom));
     overflow-y: auto;
     overscroll-behavior: contain;
-    -webkit-mask-image: linear-gradient(transparent, #000 1.6rem);
-    mask-image: linear-gradient(transparent, #000 1.6rem);
+    scroll-padding-top: calc(var(--top) + 1.6rem);
+    touch-action: pan-y pinch-zoom;
+    -webkit-mask-image: linear-gradient(transparent var(--top), #000 calc(var(--top) + 1.6rem));
+    mask-image: linear-gradient(transparent var(--top), #000 calc(var(--top) + 1.6rem));
+  }
+
+  /* what has gone by is under this: out of sight, and out of reach of a finger */
+  .hall .over {
+    display: block;
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    height: var(--top);
+    margin: 0 calc(-1 * var(--edge)) 1.4rem;
   }
 }
 
