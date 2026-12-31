@@ -236,7 +236,7 @@ def snow_field():
         out[-1] = x1
         return out
 
-    left, right = beat(-16, -2.88), beat(2.88, 16)
+    left, right = beat(-16, -2.80), beat(2.80, 16)
     l, r, b = HOLE
     ring = [(x, FRONT) for x in left] + run((l, FRONT), (l, b)) + run((l, b), (r, b)) + run((r, b), (r, FRONT)) + [(r, FRONT)] + [(x, FRONT) for x in right]
     ring += run((16, FRONT), (16, -15))[1:] + run((16, -15), (-16, -15)) + run((-16, -15), (-16, FRONT))
@@ -317,7 +317,8 @@ def snow_field():
 # little to the left, the hard ones standing out, the soft ones worn back.
 
 BOTTOM = -9.0
-CELLAR = [(-4.6, -3.45), (4.6, -3.45), (4.6, -0.45), (2.88, -0.45), (2.88, 0.6), (-2.88, 0.6), (-2.88, -0.45), (-4.6, -0.45)]
+# a hair inside the bricks and the footing: whoever looks through a gap here sees the sky under the house
+CELLAR = [(-4.6, -3.45), (4.6, -3.45), (4.6, -0.506), (2.79, -0.506), (2.79, 0.6), (-2.79, 0.6), (-2.79, -0.506), (-4.6, -0.506)]
 DENTS = []  # (x, y, rx, ry, depth): a find is dug free, a stone pushes out (-)
 HOLES = []  # polygons left open for something built on its own
 
@@ -784,7 +785,7 @@ def rubble():
     # over the shoulders of the vault: slate laid flat
     for s in (-1, 1):
         for x, w in ((3.18, 0.52), (3.72, 0.60), (4.32, 0.66)):
-            M.box((w, 0.055, 0.16), (s * x, -0.425 + R.uniform(-0.008, 0.012), 2.15), "land_rock", rot=(0, R.gauss(0, 3), R.gauss(0, 1.6)), bevel=0.012, tint=R.choice(("#8f8d92", "#a19c98", "#7f7f88")), skip="k")
+            M.box((w, 0.055, 0.16), (s * x, -0.468 + R.uniform(-0.006, 0.012), 2.15), "land_rock", rot=(0, R.gauss(0, 3), R.gauss(0, 1.6)), bevel=0.012, tint=R.choice(("#8f8d92", "#a19c98", "#7f7f88")), skip="k")
 
 
 def plan_stones():
