@@ -48,6 +48,8 @@ import bmesh
 import numpy as np
 from mathutils import Euler, Matrix, Vector
 
+from outward import face_out
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 PUBLIC = os.path.join(ROOT, "public", "house")
@@ -161,10 +163,13 @@ class Module:
         return self.parts[name]
 
     @contextlib.contextmanager
-    def part(self, name, origin=(0, 0, 0), baked=True):
-        """Geometry made inside moves on its own, about `origin`."""
+    def part(self, name, origin=(0, 0, 0), baked=True, moves=False):
+        """Geometry made inside moves on its own, about `origin`. `moves`: it
+        goes right away from where it was made, so what stays is lit as if it
+        were not there, and no shadow of it is left behind."""
         before = self._part
         self._part = self._get_part(name, self._m() @ Vector(origin), baked)
+        self._part.moves = moves
         try:
             yield
         finally:
@@ -631,6 +636,7 @@ class Module:
     def build(self):
         self.mat_objs = {n: self._material(n) for n in sorted(self.used)}
         self.objects = []
+        face_out(self.parts.values(), self.name)
         for p in self.parts.values():
             if not p.faces:
                 continue
@@ -654,6 +660,7 @@ class Module:
             ob.location = to_blender(p.origin)
             bpy.context.scene.collection.objects.link(ob)
             ob["baked"] = p.baked
+            ob["moves"] = getattr(p, "moves", False)
             self.objects.append(ob)
         tris = sum(len(q.vertices) - 2 for o in self.objects for q in o.data.polygons)
         print(f"[{self.name}] {len(self.objects)} parts, {tris} triangles, {len(self.used)} materials")
@@ -803,21 +810,46 @@ class Module:
             b.use_pass_direct = b.use_pass_indirect = True
             b.use_pass_color = False
             b.margin, b.margin_type = 3 if draft else 6, "EXTEND"
-            bpy.ops.object.select_all(action="DESELECT")
-            for o in obs:
-                o.select_set(True)
-            bpy.context.view_layer.objects.active = obs[0]
             t = time.time()
-            bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}, uv_layer="Light")
-            px = np.empty(res * res * 4, np.float32)
-            img.pixels.foreach_get(px)
-            a = px.reshape(res, res, 4)[::-1, :, :3].copy()
+
+            def shoot(some):
+                bpy.ops.object.select_all(action="DESELECT")
+                for o in some:
+                    o.select_set(True)
+                bpy.context.view_layer.objects.active = some[0]
+                bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}, uv_layer="Light")
+                px = np.empty(res * res * 4, np.float32)
+                img.pixels.foreach_get(px)
+                return px.reshape(res, res, 4)[::-1, :, :3].copy()
+
+            goes = [o for o in obs if o["moves"]]
+            stays = [o for o in obs if not o["moves"]]
+            for o in goes:
+                o.hide_render = True
+            a = shoot(stays or goes)
+            for o in goes:
+                o.hide_render = False
+            if goes and stays:
+                own = self._covered(goes, res) | (a.max(axis=2) <= 0)      # and the margin round it
+                a = np.where(own[..., None], shoot(goes), a)
             a = denoise(np.nan_to_num(np.clip(a, 0, 1e3)))
             self._save_map(group, a)
             print(f"[{self.name}] {group} {res} @{spp} in {time.time() - t:.0f}s, peak {self.maps[group]:.2f}")
             for m, n in nodes:
                 m.node_tree.nodes.remove(n)
             bpy.data.images.remove(img)
+
+    def _covered(self, obs, res):
+        """Which texels of the light map belong to these parts."""
+        from PIL import Image, ImageDraw
+
+        im = Image.new("L", (res, res), 0)
+        d = ImageDraw.Draw(im)
+        for o in obs:
+            uv = o.data.uv_layers["Light"].data
+            for f in o.data.polygons:
+                d.polygon([(uv[i].uv[0] * res - 0.5, (1 - uv[i].uv[1]) * res - 0.5) for i in f.loop_indices], fill=255, outline=255)
+        return np.asarray(im) > 0
 
     def _save_map(self, group, a):
         from PIL import Image
