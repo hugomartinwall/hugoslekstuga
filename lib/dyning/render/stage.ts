@@ -16,7 +16,7 @@ import { paintBoard } from "./board-art";
 import { createCreatures } from "./creatures";
 import type { Cut } from "./foam";
 import { createGlass } from "./glass";
-import { createIsland } from "./island";
+import { buildIsland } from "./island";
 import { air, dress, setHour } from "./light";
 import { createPost } from "./post";
 import { createSky } from "./sky";
@@ -96,7 +96,7 @@ export async function createStage(o: StageOptions, onStep: (k: number) => void =
   onStep(0.3);
   await breath();
 
-  const island = createIsland({ world: assets.world, flora: assets.flora, places: assets.places, quality });
+  const island = await buildIsland({ world: assets.world, flora: assets.flora, places: assets.places, quality }, breath);
   done.push(island.dispose);
   scene.add(island.group);
   onStep(0.65);

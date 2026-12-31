@@ -50,15 +50,10 @@ function* islandWork(opts: IslandOptions): Work<Island> {
   const houses = yield* buildingsWork(opts.world, opts.places.scene, opts.quality);
   const shower = createShower(opts.world);
   group.add(ground.mesh, plants.group, houses.group, shower.group);
-  let lent = false;
   return {
     group,
     stats: { ground: ground.stats, plants: plants.stats, buildings: houses.stats },
     update(camera, light, time, dt) {
-      if (!lent && group.parent) {
-        lent = true;
-        lendBed(group.parent);
-      }
       ground.update(camera, light, time);
       houses.update(camera, light, time, dt);
       shower.update(camera, time);
@@ -79,19 +74,6 @@ function* islandWork(opts: IslandOptions): Work<Island> {
       group.clear();
     },
   };
-}
-
-/**
- * The maps of the sea bed are made here, and the water reads them too: it
- * draws the bottom one sees through it (dySeabed). A material that has the
- * code and not the maps would read whatever picture lies in the first slot,
- * so before the first frame each of those in the scene is handed them.
- */
-function lendBed(scene: THREE.Object3D): void {
-  scene.traverse((o) => {
-    const m = (o as THREE.Mesh).material;
-    if (m instanceof THREE.ShaderMaterial && !("uBedMap" in m.uniforms) && m.fragmentShader.includes("DY_SEABED")) Object.assign(m.uniforms, SEABED_UNIFORMS);
-  });
 }
 
 // ---------------------------------------------------------------- the models

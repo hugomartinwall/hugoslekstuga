@@ -23,7 +23,7 @@ import { CHOP_TILES, createChop, type Chop } from "./chop";
 import { createWake, drawFoamTile, type Cut, type Wake } from "./foam";
 import { air, AIR_GLSL } from "./light";
 import { floatTarget } from "./pass";
-import { SEABED_GLSL } from "./seabed";
+import { SEABED_GLSL, SEABED_UNIFORMS } from "./seabed";
 
 type Tier = { rings: number; spokes: number; chop: number; foam: number; wake: number; steps: number; fine: number };
 const TIERS: Record<QualityTier, Tier> = {
@@ -517,6 +517,8 @@ export function createWater(renderer: THREE.WebGLRenderer, sea: SeaUniforms, qua
   const uniforms: Record<string, THREE.IUniform> = {
     ...sea,
     ...air,
+    // The bottom that is seen through it: filled when the island is built.
+    ...SEABED_UNIFORMS,
     uEye: { value: new THREE.Vector4(0, 0, 0, 1) },
     uRider: { value: new THREE.Vector2() },
     uBody: { value: new THREE.Vector4(0, -99, 0, 0) },
