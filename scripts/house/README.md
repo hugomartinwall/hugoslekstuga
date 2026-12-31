@@ -90,9 +90,31 @@ visible bulb or shade uses a material with `emit` (such as "bulb"); it gives no
 light by itself, so always pair it with a light. Do not place a light inside a
 closed solid.
 
+A solid that is modelled inside out is black in the bake and invisible in the
+browser, which draws only the front of a face. The kit looks for them
+(`outward.py`) and turns them round; what it says on the way (`turned n pieces`)
+is worth reading, because an open piece is yours to turn.
+
+## What moves
+
 Anything that should move in the browser goes in a `with M.part("name",
 origin=pivot):` block. Everything else stays in the static part. `M.anchor()`
-tells the browser where things are (steam, sparks, a screen, a pivot).
+tells the browser where things are (steam, sparks, a screen, a pivot), and an
+anchor with a part's own name says how that part moves (`axis`, `degrees`, a
+`path` to follow).
+
+A part is baked where it was made, and so is its shadow. That is right for a
+lamp that sways and wrong for a porch that swings away with the wall: give such
+a part `moves=True`, and what stays behind is lit as if it had never been there.
+
+What a part does with itself, and what it does when it is pressed, is written in
+`lib/house/engine/life.ts`, one function for each room: `r.give("cat", …)` gives
+a part its ways if it was built, `r.toy(…)` makes it something a finger can
+find, `r.shows` lists what the room shows by itself when somebody stands and
+looks for a while. What only hangs is one line in `toys.ts`. Every sound is a
+recipe in `sound.ts`. Two rules: under reduced motion a thing is still until it
+is pressed, and whatever happens to it, it comes home again.
+`test/house/life.test.ts` presses all of them for minutes and holds them to both.
 
 ## Budgets
 
@@ -134,4 +156,6 @@ anchor it does not find is skipped, so a half-built house runs too.
    `components/house/Lift.tsx`, and an entry in `lib/house/rooms.ts`. The front
    page makes a scene of the entry by itself.
 5. Put its page in `app/(house)/`. Leaving it leads back to `/`.
-6. Take the pictures again (`poster.mjs`), run `npx vitest run test/house`.
+6. Give what moves in it a life (`lib/house/engine/life.ts`): what it does when
+   nobody looks, and what it answers when it is pressed.
+7. Take the pictures again (`poster.mjs`), run `npx vitest run test/house`.

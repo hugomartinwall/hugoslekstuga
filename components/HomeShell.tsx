@@ -259,15 +259,17 @@ export default function HomeShell() {
             className="screen-flicker pointer-events-none fixed inset-0 z-20"
           />
         )}
+        {/* Beside the mascot, where the room has it too. First in the
+            markup, and it scrolls away with the page. */}
+        <div className="absolute left-[76px] top-6 z-10 pt-1">
+          <WayBack />
+        </div>
         <HomeList
           powerOn={powerOn && layout === "list"}
           jolt={explodeTrigger}
           notice={retiredNotice}
         >
-          <div className="mt-9">
-            <WayBack />
-          </div>
-          <div className="mt-3 flex items-end justify-between gap-3">
+          <div className="mt-9 flex items-end justify-between gap-3">
             <HomeKeys />
             <ExplodeButton onClick={press} />
           </div>

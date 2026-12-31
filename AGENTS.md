@@ -78,6 +78,8 @@ and phosphor, exists in one place: down in the cellar, on the old machines.
 | `components/house/Stage.tsx` | the house behind the pages. It lives in the layout, so changing page is a camera move. It reads the page's attributes, never the other way round |
 | `app/(house)/*` | the pages: plain HTML with `data-stop`, `data-caption`, `data-wake`, `data-enter`, `data-go`, `data-follow` (explained at the top of `Stage.tsx`) |
 | `lib/house/engine/house.ts` | `createHouse(canvas, options)`: loads, lights, moves, draws, and `destroy()`s |
+| `lib/house/engine/life.ts`, `toys.ts` | the small things: what each does by itself, and what it answers when it is pressed. `toys.ts` has what hangs, and finds what is under the pointer |
+| `lib/house/names.ts` | what the small tag at the pointer says |
 | `lib/house/engine/wave*.ts` | the wave. Its shape is a table made in `wave-shape.ts`, read by the shader and by whoever rides it |
 | `lib/house/engine/sound.ts`, `tune.ts` | the sound, made in the browser. Off until somebody presses the key, and never remembered |
 | `scripts/house/` | the workshop: `kit.py`, one module for each part of the house, the bake, the index and the photographer |
@@ -98,7 +100,7 @@ and phosphor, exists in one place: down in the cellar, on the old machines.
    when frames get slow (`govern`). Look at a phone size before calling anything
    done.
 5. **Reduced motion means a still house.** Same light, same picture, no flights:
-   the camera is simply there.
+   the camera is simply there, and a small thing moves only when it is pressed.
 6. **Everything the engine makes, it can take away.** `destroy()` disposes and gives
    the context back; StrictMode mounts twice.
 7. **A thing is not a category.** There are no sections, filters or tags until there
