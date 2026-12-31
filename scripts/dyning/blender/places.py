@@ -533,7 +533,8 @@ def write_glb(path, pieces, surface=SURFACE, second_uv=WINDY, fine=FINE, note="d
         for g in piece.g:
             wide = g.m in fine
             pos = np.round(g.p, 4).astype("<f4")
-            nq = np.round(np.clip(unit(g.n), -1, 1) * (32767 if wide else 127)).astype("<i2" if wide else "i1")
+            up = unit(g.n); up[np.linalg.norm(up, axis=1) < 0.5] = (0, 1, 0)  # where two slopes meet head on they cancel, and a normal of nothing is NaN on the card
+            nq = np.round(np.clip(up, -1, 1) * (32767 if wide else 127)).astype("<i2" if wide else "i1")
             cq = np.round(np.clip(g.c, 0, 1) * 255).astype("u1")
             two = second_uv is True or g.m in second_uv
             uq = np.round(np.clip(g.w, 0, 1) * 65535).astype("<u2") if two else np.zeros((len(pos), 0), "<u2")
