@@ -1,0 +1,62 @@
+<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:#c9a678}canvas{display:block}</style><canvas id=c></canvas>
+<script>
+const S=2,W=1024,H=512,cv=document.getElementById('c');cv.width=W*S;cv.height=H*S;cv.style.width=W+'px';cv.style.height=H+'px';
+const g=cv.getContext('2d');g.scale(S,S);
+let seed=5;const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};const R=(a,b)=>a+(b-a)*rnd();
+const wood=new Image();wood.src=new URLSearchParams(location.search).get('wood')||'attic_plank.webp';
+const layer=(w,h)=>{const c=document.createElement('canvas');c.width=w*S;c.height=h*S;const q=c.getContext('2d');q.scale(S,S);return [c,q]};
+// one stroke of a flat brush: a body and many bristles, dry at the end
+function brush(q,pts,w,col,dry=.5){
+  const P=[];for(let i=0;i<pts.length-1;i++){const n=10;for(let k=0;k<n;k++){const t=k/n,p0=pts[Math.max(0,i-1)],p1=pts[i],p2=pts[i+1],p3=pts[Math.min(pts.length-1,i+2)];
+    const c=j=>pts.length<3?p1[j]+(p2[j]-p1[j])*t:.5*((2*p1[j])+(p2[j]-p0[j])*t+(2*p0[j]-5*p1[j]+4*p2[j]-p3[j])*t*t+(3*p1[j]-p0[j]-3*p2[j]+p3[j])*t*t*t);P.push([c(0),c(1)])}}P.push(pts[pts.length-1]);
+  const N=P.map((p,i)=>{const a=P[Math.max(0,i-1)],b=P[Math.min(P.length-1,i+1)],dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1;return [-dy/l,dx/l,dx/l,dy/l]});
+  q.strokeStyle=col;q.lineCap='butt';q.lineJoin='round';q.lineWidth=w*.84;q.beginPath();P.forEach((p,i)=>i?q.lineTo(...p):q.moveTo(...p));q.stroke();
+  const M=34,rgb=[1,3,5].map(i=>parseInt(col.slice(i,i+2),16));for(let b=0;b<M;b++){const o=(b/(M-1)-.5)*w*.99,mid=1-Math.abs(o/w)*1.1,e0=R(-w*.02,w*.20)*mid,e1=R(0,w*(.16+.32*dry))*mid;const l=R(-16,20);q.strokeStyle=`rgb(${rgb.map(c=>Math.max(0,Math.min(255,c+l))).join(',')})`;q.globalAlpha=R(.45,.95);q.lineCap=rnd()<.5?'round':'butt';q.lineWidth=w/M*R(.9,2.1);q.beginPath();
+    P.forEach((p,i)=>{const n=N[i],k=i==0?-e0:i==P.length-1?e1:0;const wob=Math.sin(i*.5+b)*.35;const x=p[0]+n[0]*(o+wob)+n[2]*k,y=p[1]+n[1]*(o+wob)+n[3]*k;i?q.lineTo(x,y):q.moveTo(x,y)});q.stroke()}
+  q.globalAlpha=1}
+const F={
+ N:[[[0,1],[.02,0]],[[.03,.03],[.97,.97]],[[1,1],[.98,-.02]]],
+ E:[[[.03,0],[0,1]],[[.02,.03],[.92,-.02]],[[.02,.49],[.74,.46]],[[.0,.98],[.96,.95]]],
+ X:[[[.02,0],[.98,1.02]],[[.98,-.02],[0,1]]],
+ T:[[[-.03,.05],[1.04,-.02]],[[.51,.02],[.48,1.02]]],
+ R:[[[.03,1.02],[.02,0]],[[.02,.04],[.62,-.01],[.93,.25],[.60,.52],[.06,.55]],[[.40,.54],[1.0,1.02]]],
+ O:[[[.56,.0],[.12,.16],[.0,.55],[.22,.96],[.60,1.0],[.95,.70],[.94,.28],[.62,.0],[.42,.02]]],
+ M:[[[0,1.02],[.07,0]],[[.09,.02],[.49,.80]],[[.50,.80],[.92,.0]],[[.93,-.02],[1.0,1.0]]]};
+function word(q,items,w){for(const pass of [0,1])for(const [ch,x,y,lw,lh,rot] of items)for(const st of F[ch]){
+  const p=st.map(([a,b])=>{const u=(a-.5)*lw,v=(b-.5)*lh,c=Math.cos(rot),s=Math.sin(rot);return [x+lw/2+u*c-v*s,y+lh/2+u*s+v*c]});
+  brush(q,pass?p:p.map(([a,b])=>[a+7,b+8]),w*(pass?1:.96),pass?'#1d3658':'#d8593a')}}
+function star(q,x,y,r,n,k,rot,f){q.fillStyle=f;q.beginPath();for(let i=0;i<n*2;i++){const a=rot+i*Math.PI/n,z=i%2?r*k:r;q.lineTo(x+Math.sin(a)*z,y-Math.cos(a)*z)}q.fill()}
+function plank(x,y,w,h,draw,paint='#f3e7cc',worn=1){
+  g.save();g.beginPath();g.rect(x,y,w,h);g.clip();g.translate(x,y);
+  // wood, its grain along the plank
+  g.save();g.translate(0,h);g.rotate(-Math.PI/2);g.filter='saturate(.9) brightness(.86)';g.drawImage(wood,0,0,1024,1024,-40,R(-200,0),560,1126);g.filter='none';g.restore();
+  const [c,q]=layer(w,h);
+  // two thin coats of paint, put on with a wide brush
+  q.fillStyle=paint;q.globalAlpha=.90;q.fillRect(0,0,w,h);q.globalAlpha=1;
+  for(let i=0;i<70;i++){q.globalAlpha=R(.03,.12);q.fillStyle=rnd()<.5?'#ffffff':'#cbb58c';const yy=R(0,h);q.fillRect(R(-60,w*.6),yy,R(120,w),R(.6,2.6))}q.globalAlpha=1;
+  draw(q,w,h);
+  // worn through at the edges, along the grain
+  q.globalCompositeOperation='destination-out';
+  for(let i=0;i<150*worn;i++){const top=rnd()<.5;const yy=top?R(-1,5)*R(.2,1.3):h-R(-1,5)*R(.2,1.3);q.globalAlpha=R(.3,.95);q.fillRect(R(-20,w),yy,R(12,110),R(.7,2.8))}
+  for(let i=0;i<60*worn;i++){const l=rnd()<.5;q.globalAlpha=R(.35,.95);const len=R(6,26);q.fillRect(l?0:w-len,R(0,h),len,R(.7,2.4))}
+  for(let i=0;i<70*worn;i++){q.globalAlpha=R(.12,.5);q.fillRect(R(0,w),R(0,h),R(14,90),R(.4,1.1))}
+  for(let i=0;i<9;i++){q.globalAlpha=.9;q.beginPath();q.ellipse(R(0,w),R(0,h),R(2,6),R(1,2.6),0,0,7);q.fill()}
+  q.globalCompositeOperation='source-over';q.globalAlpha=1;
+  g.setTransform(1,0,0,1,0,0);g.drawImage(c,x*S,y*S);g.restore()}
+wood.onload=()=>{
+  plank(0,0,819,241,(q,w,h)=>{
+    word(q,[['N',108,46,114,150,-.03],['E',296,40,102,152,.02],['X',460,46,122,148,-.02],['T',630,42,122,152,.03]],34);
+    star(q,54,92,24,5,.45,-.15,'#e3a42e');star(q,50,158,10,5,.45,.2,'#d8593a');star(q,776,170,15,5,.45,.2,'#e3a42e')});
+  plank(0,254,1024,251,(q,w,h)=>{
+    word(q,[['R',132,50,124,154,.02],['O',320,46,146,156,0],['O',528,52,150,152,0],['M',740,48,166,156,-.02]],34);
+    // a small house whose upper floor is still dotted
+    q.strokeStyle='#d8593a';q.lineWidth=6;q.lineCap='round';q.lineJoin='round';q.strokeRect(38,140,52,44);q.setLineDash([9,9]);q.beginPath();q.moveTo(38,140);q.lineTo(38,98);q.lineTo(64,70);q.lineTo(90,98);q.lineTo(90,140);q.stroke();q.setLineDash([]);
+    star(q,966,86,17,5,.45,.15,'#e3a42e');star(q,972,146,9,5,.45,-.3,'#d8593a')});
+  // the plate on the crate
+  plank(828,0,196,241,(q,w,h)=>{const ink='#2a2320';q.fillStyle=ink;
+    const ring=(cx,cy,r0,r1,a0,a1)=>{q.beginPath();q.arc(cx,cy,r1,a0,a1);q.arc(cx,cy,r0,a1,a0,true);q.closePath();q.fill()};
+    ring(98,84,27,55,-2.85,-1.68);ring(98,84,27,55,-1.44,.62);q.beginPath();q.moveTo(121,99);q.lineTo(145,116);q.quadraticCurveTo(114,136,112,160);q.lineTo(84,160);q.quadraticCurveTo(84,122,121,99);q.fill();q.beginPath();q.arc(98,189,17,0,7);q.fill();
+    for(const s of [18,178]){q.beginPath();q.moveTo(s,196);q.lineTo(s-11,212);q.lineTo(s-4,212);q.lineTo(s-4,230);q.lineTo(s+4,230);q.lineTo(s+4,212);q.lineTo(s+11,212);q.fill()}
+    for(let i=0;i<900;i++){q.globalAlpha=R(.02,.2);q.fillRect(R(0,w),R(0,h),R(.6,1.6),R(.6,1.6))}q.globalAlpha=1},'rgba(0,0,0,0)',0);
+  document.title='ready'};
+</script>
