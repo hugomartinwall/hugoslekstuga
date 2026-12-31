@@ -305,10 +305,14 @@ void main() {
   // The face is water being drawn up it: everything in it is pulled into long streaks towards the lip.
   float drawn = 0.0;
   if (standing > 0.01) {
-    for (int i = 0; i < 4; i++) drawn += texture(uFoamTile, (q + n * (float(i) * 3.3 - 5.0)) / 11.0 + 0.13).g;
-    drawn = clamp((drawn * 0.25 - 0.42) * 3.2 + 0.5, 0.0, 1.0);
+    float fine = 0.0;
+    for (int i = 0; i < 4; i++) {
+      drawn += texture(uFoamTile, (q + n * (float(i) * 3.3 - 5.0)) / 11.0 + 0.13).g;
+      fine += texture(uFoamTile, (q + n * (float(i) * 0.9 - 1.35)) / 3.1 + 0.57).g;
+    }
+    drawn = clamp((drawn * 0.25 - 0.42) * 3.2 + 0.5 + (fine * 0.25 - 0.42) * 1.8 * dySm(26.0, 6.0, dist), 0.0, 1.0);
   }
-  path *= mix(1.0, (0.45 + 0.95 * grain) * mix(1.5, 0.55, drawn), standing);
+  path *= mix(1.0, (0.45 + 0.95 * grain) * mix(1.65, 0.45, drawn), standing);
   vec3 through = exp(-(EXT + 0.012) * path);
   // Each ripple is a small lens for the light behind it.
   through *= 1.0 + clamp(dot(slope, n) * -1.5 + cn.w * 0.012, -0.32, 0.5) * standing;
@@ -450,6 +454,8 @@ void main() {
       vec3 amb = mix(skyUp, dySky(normalize(vec3(Nf.x, max(Nf.y, 0.08), Nf.z)), 1.0), 0.45) * mix(0.6, 1.0, Nf.y * 0.5 + 0.5) * openSky + inTube * (roof * 0.5 + mouthSky * fromMouth * 0.7);
       // White is white to an eye that has got used to the blue.
       amb = mix(amb, vec3(dot(amb, vec3(0.3, 0.5, 0.2))) * vec3(0.96, 1.0, 1.05), 0.38);
+      // On a wave with the sun behind it even the froth takes the colour of the light that comes through.
+      amb += uKey * through * tint * behind * standing * 0.3;
       // Froth on the roof is a paper lamp: the light is behind it.
       amb += ceiling * exp(-body3 * 0.35) * (uKey * (0.10 + 0.30 * max(-NL, 0.0) + 0.22 * toward * toward) + skyUp * 0.55) * mix(0.72, 1.12, drawn);
       // Foam is thick with light: the sun behind a lip or a boiling front comes out of it, warm.
