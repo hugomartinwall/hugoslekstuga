@@ -67,7 +67,7 @@ const STEP_UP = Math.log(0.66);
 /** How far up the name goes, metres. */
 const NAME_UP = 15;
 /** The top of the roof, with a little air over it. */
-const RIDGE = 12;
+const RIDGE = 11.45;
 /** How far the lamps are on when the first picture comes. The poster under it
  *  is a photograph of the same moment (scripts/house/poster.mjs). */
 const ASLEEP = 0.16;
@@ -340,7 +340,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     const W = H * aspect;
     const left = p.x - (p.sx * W) / 2 - W / 2;
     const topY = p.y + Math.tan(p.el * RAD) * (z - p.z) - (p.sy * H) / 2 + H / 2;
-    const head = topY - H * (tall ? 0.075 : 0.08); // under the row of links
+    const head = topY - H * (tall ? Math.max(0.075, 62 / height) : 0.08); // under the row of links, which is as high in a low window
     // in a tall window it hangs over the house, and stops short of the ridge
     const s = tall ? Math.min((W * 0.8) / w, Math.max(head - RIDGE, 2) / h) : Math.min((W * 0.322) / w, (H * 0.335) / h);
     const x = tall ? left + W / 2 : left + W * 0.06 + (w * s) / 2;
