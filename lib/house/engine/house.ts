@@ -52,6 +52,9 @@ export type HouseOptions = {
   onProgress?: (done: number) => void;
   /** The first real picture is on the canvas. */
   onReady?: () => void;
+  /** Somebody went on to a page whose rooms have not come yet: the still
+   *  picture has them. `onReady` again when they are here. */
+  onWait?: () => void;
   /** There will be no picture, or no more of them. `taken`: the browser took
    *  the graphics card away, and another house may well get it back. */
   onLost?: (taken: boolean) => void;
@@ -502,7 +505,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   }
   const same = (a: Thing | null, b: Thing | null) => a === b || (!!a && !!b && a.kind === b.kind && a.name === b.name);
   function point(): void {
-    const next = pointer.on && !pointer.down ? find() : pointer.down ? pointed : null;
+    const next = !ready || flight ? null : pointer.on && !pointer.down ? find() : pointer.down ? pointed : null;
     if (!same(next, pointed)) {
       pointed = next;
       opts.onPoint?.(next);
@@ -569,7 +572,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     idle = 0;
     // let go of, it turns on; taken over by the browser (a scroll, a pinch), it does not
     yawSpeed = e.type === "pointerup" ? clamp(pointer.vx, -6, 6) * 60 : 0;
-    if (e.type === "pointerup" && pointer.moved < 8 && !pointer.idle) {
+    if (e.type === "pointerup" && pointer.moved < 8 && !pointer.idle && ready) {
       aimRay(pointer.x, pointer.y);
       const pushed = toys.brush(ray, 0, 0, true, (room) => room !== "out" && open(room));
       const t = find();
@@ -611,6 +614,10 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     if (lost) return;
     lost = true;
     cancelAnimationFrame(raf);
+    // and nobody points at a house that is not there
+    pointed = null;
+    opts.onPoint?.(null);
+    for (const c of cleanups.splice(0)) c();
     opts.onLost?.(taken);
   }
   const onLost = (e: Event) => {
@@ -645,7 +652,9 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   let time = 0; // for all that moves by itself: in a house that holds still it does not pass
   let ran = 0; // and for what is over in a second: this one does
   let last = 0;
-  let ready = false;
+  let ready = false; // there is a picture, and nothing is missing in it
+  let begun = false; // there has been one
+  let left = false; // somebody went on to a page without the house before it was all here
   let allHere = false;
   const governor = createGovernor();
   let settled = 0; // seconds since the last room arrived
@@ -773,6 +782,11 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
 
     // rooms
     lamps(dt);
+    // the About page is in the workshop: that door does not wait for the rest of the house
+    if (want.a === "about" && models.has("workshop")) {
+      if (reduced) opened.workshop.set(1);
+      else opened.workshop.target = 1;
+    }
     opened.surf.step(dt);
     opened.workshop.step(dt);
     rise.step(dt);
@@ -963,6 +977,40 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   }
 
   // ------------------------------------------------------------- loading
+  /** The page somebody is on. (Its scroll may be at a room: that is still the front page.) */
+  const page = (): StopName => (want.a === "about" || want.a === "hall" || want.a === opts.start ? want.a : "house");
+  /** What that page must not be without, and has not come yet. */
+  const missing = (): string[] => FIRST[page()].filter((n) => n in opts.models && !(n === "spruce" ? forest?.parent : models.has(n)));
+  /**
+   * How the house is when it is first seen. On the front page it is asleep and
+   * shut, like the still picture under it, and wakes while one walks up to it.
+   * Anywhere else, or when it was here a moment ago, one is there already.
+   */
+  function greet(): void {
+    const asleep = page() === "house" && !reduced && !opts.again;
+    lit.set(asleep ? ASLEEP : 1);
+    lit.target = 1;
+    arrive.set(asleep ? 1 : 0);
+    arrive.target = 0;
+    opened.workshop.set(!asleep && models.has("workshop") ? 1 : 0);
+    refit = true;
+    tick(0); // puts the camera where the page wants it, before anybody sees it
+    hoist.set(hoist.target);
+    ready = true;
+    last = 0;
+    tick(0);
+    draw();
+    opts.onReady?.();
+  }
+  /** Whoever goes on to another page while the house is still arriving gets the still picture of it, until it is whole there too. */
+  function recount(): void {
+    if (!begun || dead || lost || ready === !missing().length) return;
+    if (!ready) return greet();
+    ready = false;
+    point();
+    opts.onWait?.();
+  }
+
   /** Once somebody is looking, a picture between every two pieces of work: then nothing holds up the scrolling. */
   const breath = () =>
     new Promise<void>((go) => {
@@ -974,6 +1022,14 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       });
     });
   const sent = new Set<THREE.Texture>();
+  /** three asks every few milliseconds if a shader is done, and it may not be taken away before it has its answer. */
+  const asking = new Set<Promise<unknown>>();
+  async function compile(what: THREE.Object3D, among?: THREE.Scene): Promise<void> {
+    const p = renderer.compileAsync(what, camera, among);
+    asking.add(p);
+    await p;
+    asking.delete(p);
+  }
 
   async function bring(names: readonly string[]): Promise<void> {
     await Promise.all(
@@ -985,7 +1041,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
         const panes = dress(m);
         m.root.updateMatrixWorld(true);
         // everything it needs goes to the graphics card before it is shown, a piece at a time
-        await Promise.all([renderer.compileAsync(m.root, camera, world), renderer.compileAsync(panes, camera, clearThings)]);
+        await Promise.all([compile(m.root, world), compile(panes, clearThings)]);
         const pictures = [m.maps?.lamp, m.maps?.aux, m.maps?.sky, m.maps?.key, ...Object.values(info.materials).flatMap((s) => [s.c && loader.surfaces.get(s.c), s.n && loader.surfaces.get(s.n)])];
         for (const t of new Set(pictures)) {
           if (!t || sent.has(t)) continue;
@@ -1014,13 +1070,14 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     const spruce = models.get("spruce");
     if (land && spruce && !forest) {
       forest = plant(land, spruce);
-      await renderer.compileAsync(forest, camera, world);
+      await compile(forest, world);
       if (dead || lost) return;
       world.add(forest);
     }
     toys = createToys(models, hooks);
     refit = true;
     idle = 0;
+    recount();
   }
 
   async function start(): Promise<void> {
@@ -1052,26 +1109,17 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     capture("land", new THREE.Vector3(0.5, 6, 9), (n) => n === "land" || n === "forest", true);
     for (const n of ["shell", "leaves", "spruce", "letters"]) roomOf(n).uEnv.value = roomOf("land").uEnv.value;
     resize();
-    lit.target = 1;
-    const away = opts.start !== "house";
-    arrive.target = 0;
-    if (away || reduced || opts.again) {
-      lit.set(1);
-      if (models.has("workshop")) opened.workshop.set(1);
-    }
-    await renderer.compileAsync(world, camera);
+    await compile(world);
+    // somebody may have gone on to another page meanwhile, where one sees other rooms
+    for (let more = missing(); more.length && !dead && !lost; more = missing()) await bring(more);
     if (dead || lost) return;
-    tick(0); // puts the camera where the page wants it, before anybody sees it
-    ready = true;
-    last = 0;
-    tick(0);
-    draw();
-    opts.onReady?.();
+    begun = true;
+    greet();
 
     // then the rooms, behind closed doors. One that does not come stays shut.
     const rest = known.filter((n) => !models.has(n));
     await Promise.allSettled(rest.map((n) => bring([n])));
-    if (dead || lost) return;
+    if (dead || lost || left) return;
     const peg = models.get("rider");
     if (peg) rider = createRider(peg);
     if (models.has("surf")) {
@@ -1079,7 +1127,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       const sea = createWave(shared, roomOf("surf"), foam, ripple, !light);
       sea.uniforms.uAwake.value = 0;
       for (const [i, part] of [sea.thickness, sea.water].entries()) {
-        await renderer.compileAsync(part, camera);
+        await compile(part);
         if (dead || lost) return sea.dispose();
         if (i) clearThings.add(part);
       }
@@ -1092,7 +1140,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       if (dead || lost) return;
       capture(n, new THREE.Vector3().fromArray(INSIDES[n].at), (root) => root === n, false);
     }
-    await renderer.compileAsync(world, camera);
+    await compile(world);
     if (dead || lost) return;
     allHere = true;
     idle = 0;
@@ -1110,7 +1158,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
 
   raf = requestAnimationFrame(loop);
   const started = start().catch((e) => {
-    if (dead || lost) return;
+    if (dead || lost || left) return;
     console.error("the house did not open:", e);
     // something that never came. What is there already goes on living; before
     // that the still picture has it all
@@ -1139,6 +1187,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       }
       if (moved && flying) yawRaw = 0;
       refit = true;
+      recount();
     },
     /** The page points at something: a link has focus. */
     wake(t: Thing | null): void {
@@ -1200,6 +1249,18 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       const to = at.clone().addScaledVector(n, screen ? 0.42 : 0.55);
       flight = { t: 0, length: 1.7, turnAt: 1.0, from, mid: { p: mid, q: face(mid, at), fov: 34 }, to: { p: to, q: face(to, at), fov: 40 }, white: false, done, told: false };
     },
+    /**
+     * Somebody goes on to a page without the house. What has not come yet is
+     * not fetched any more: that page has files of its own, and they would
+     * stand in line behind sixty of these. True if there was anything: then
+     * this house will never be finished, and whoever stays needs another.
+     */
+    leave(): boolean {
+      if (allHere || dead || lost) return false;
+      left = true;
+      loader.halt();
+      return true;
+    },
     /** Back out again: the browser showed a page it had put away. */
     home(): void {
       flight = null;
@@ -1221,21 +1282,26 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       dead = true;
       cancelAnimationFrame(raf);
       for (const c of cleanups) c();
-      for (const s of [world, clearThings])
-        s.traverse((o) => {
-          const m = o as THREE.Mesh;
-          if (!m.isMesh) return;
-          m.geometry.dispose();
-          (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => x.dispose());
-        });
-      for (const m of models.values()) for (const t of [m.maps?.lamp, m.maps?.aux, m.maps?.sky, m.maps?.key]) t?.dispose();
-      wave?.dispose();
-      sky.dispose();
-      post.dispose();
       loader.dispose();
-      screens.texture.dispose();
-      for (const c of cubes) c.dispose();
-      renderer.dispose();
+      const free = () => {
+        for (const s of [world, clearThings])
+          s.traverse((o) => {
+            const m = o as THREE.Mesh;
+            if (!m.isMesh) return;
+            m.geometry.dispose();
+            (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => x.dispose());
+          });
+        for (const m of models.values()) for (const t of [m.maps?.lamp, m.maps?.aux, m.maps?.sky, m.maps?.key]) t?.dispose();
+        wave?.dispose();
+        sky.dispose();
+        post.dispose();
+        screens.texture.dispose();
+        for (const c of cubes) c.dispose();
+        renderer.dispose();
+      };
+      if (asking.size) void Promise.race([Promise.allSettled([...asking]), new Promise((r) => setTimeout(r, 1000))]).then(free);
+      else free();
+      // the graphics card is given back at once, whoever is still asking
       renderer.forceContextLoss();
     },
     /** For the tests and the bench: stop the clock and turn it by hand. */

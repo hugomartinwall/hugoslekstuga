@@ -181,7 +181,9 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
     // room, or another page, while the camera is still flying does not end up
     // where it was going.
     let going = "";
+    let arrive: (() => void) | null = null;
     let late = 0;
+    let halted = false;
     const enter = (thing: Thing, href: string) => {
       if (going === href) return;
       const flying = going !== "";
@@ -191,10 +193,14 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
         if (gone || going !== href) return;
         window.clearTimeout(late);
         going = "";
+        arrive = null;
+        // a page without the house has files of its own to fetch, and has the line to itself
+        if (!(href in START)) halted = !house || house.leave();
         go.current(thing, href);
         // it was called off on the way (Esc, or no line): nobody is left in the dark
-        late = window.setTimeout(() => stay.current?.(), 12_000);
+        late = window.setTimeout(() => stay.current?.(), halted ? 30_000 : 12_000);
       };
+      arrive = out;
       if (!house || flying) return out();
       late = window.setTimeout(out, 4000);
       house.enter(thing, out);
@@ -203,8 +209,10 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
     stay.current = () => {
       window.clearTimeout(late);
       going = "";
+      arrive = null;
       house?.home();
       back.current();
+      if (halted) anew.current(); // half a house is no house
     };
 
     // A phone takes the graphics card from a page that is out of sight, and
@@ -256,9 +264,9 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
     const goTo = (section: HTMLElement) => section.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
 
     (async () => {
-      const [{ createHouse }, { MODELS, STAMPS }] = await Promise.all([import("@/lib/house/engine/house"), import("@/lib/house/models")]);
-      if (gone || !canvas.current) return;
       try {
+        const [{ createHouse }, { MODELS, STAMPS }] = await Promise.all([import("@/lib/house/engine/house"), import("@/lib/house/models")]);
+        if (gone || halted || !canvas.current) return;
         house = createHouse(canvas.current, {
           base: "/house/",
           models: MODELS,
@@ -271,7 +279,9 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
           games: GAMES,
           onProgress: (d) => setDone((was) => Math.max(was, d)),
           onReady: () => setPhase("here"),
+          onWait: () => setPhase("loading"),
           onLost: (taken) => {
+            arrive?.(); // whoever was on the way in goes in
             setPhase("still");
             if (taken) onTaken();
           },
@@ -289,8 +299,10 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
           onKnock: (what, pitch, force, side) => sound?.knock(what, pitch, force, side),
           onRadio: () => listening.set(!listening.get()),
         });
-      } catch {
-        setPhase("still"); // no WebGL here: the picture stays
+      } catch (e) {
+        // no WebGL here, or the engine never came: the picture stays
+        if (process.env.NODE_ENV !== "production") console.error(e);
+        if (!gone) setPhase("still");
         return;
       }
       handle.current = house;
@@ -339,12 +351,13 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
     };
     const onClick = (e: MouseEvent) => {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return;
+      const a = target(e, "data-enter") as HTMLAnchorElement | null;
+      if (going && !a && target(e, "href")) stay.current?.(); // somewhere else after all
       const section = document.getElementById(target(e, "data-go")?.dataset.go ?? "");
       if (section) {
         e.preventDefault();
         return goTo(section);
       }
-      const a = target(e, "data-enter") as HTMLAnchorElement | null;
       if (!a) return;
       const thing = parse(a.dataset.enter);
       if (!thing) return;
@@ -453,6 +466,7 @@ function sync(house: HouseHandle | null, flying: boolean): void {
   if (!sections.length) return;
   document.documentElement.toggleAttribute("data-live", true);
   const { h } = heights();
+  if (!h || !window.innerWidth) return; // folded away: there is nothing to look at, and nothing to divide by
   const line = window.scrollY + h / 2;
   const mids = sections.map((s) => {
     const r = s.getBoundingClientRect();

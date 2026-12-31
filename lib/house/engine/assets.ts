@@ -34,17 +34,61 @@ export type LoaderOptions = {
   onStep: (done: number, total: number) => void;
 };
 
+/** So long without a single byte, milliseconds, and the line is dead. */
+const QUIET = 25_000;
+
 export function createLoader({ base, stamps = {}, small, anisotropy, onStep }: LoaderOptions) {
   const at = (file: string) => `${base}${file}${stamps[file] ? `?v=${stamps[file]}` : ""}`;
   /** Whoever leaves while the house is still arriving takes the line along: the next page has files of its own. */
   const stop = new AbortController();
+  /**
+   * A phone goes from one network to another, and what was on its way may hang
+   * there for ever. As long as anything at all comes in, the line is only slow.
+   * When nothing has for a long while, all that is open is let go, and asked
+   * for again.
+   */
+  const open = new Set<AbortController>();
+  let heard = 0;
+  let watch = 0;
+  const listen = () => {
+    if (performance.now() - heard < QUIET) return;
+    heard = performance.now();
+    for (const one of open) one.abort();
+  };
+  async function once<T>(url: string, read: (file: Blob) => Promise<T>): Promise<T> {
+    const own = new AbortController();
+    const end = () => own.abort();
+    stop.signal.addEventListener("abort", end);
+    if (!open.size) {
+      heard = performance.now();
+      watch = window.setInterval(listen, 4000);
+    }
+    open.add(own);
+    try {
+      const res = await fetch(url, { signal: own.signal });
+      heard = performance.now();
+      if (!res.ok) throw Object.assign(new Error(`${url}: ${res.status}`), { sure: res.status < 500 });
+      const from = res.body!.getReader();
+      const parts: BlobPart[] = [];
+      for (;;) {
+        const { done, value } = await from.read();
+        heard = performance.now();
+        if (done) break;
+        parts.push(value);
+      }
+      return await read(new Blob(parts, { type: res.headers.get("content-type") ?? "" }));
+    } finally {
+      stop.signal.removeEventListener("abort", end);
+      open.delete(own);
+      if (!open.size) window.clearInterval(watch);
+    }
+  }
   /** A phone goes through a tunnel: two more tries before something is missing. */
-  async function get<T>(url: string, read: (res: Response) => Promise<T>): Promise<T> {
+  async function get<T>(url: string, read: (file: Blob) => Promise<T>): Promise<T> {
     for (let again = 1; ; again++) {
+      if (stop.signal.aborted) throw new DOMException("the visitor went on", "AbortError");
       try {
-        const res = await fetch(url, { signal: stop.signal });
-        if (!res.ok) throw Object.assign(new Error(`${url}: ${res.status}`), { sure: res.status < 500 });
-        return await read(res);
+        return await once(url, read);
       } catch (e) {
         if (stop.signal.aborted || again > 2 || (e as { sure?: boolean }).sure) throw e;
         await new Promise((r) => setTimeout(r, 900 * again));
@@ -68,7 +112,7 @@ export function createLoader({ base, stamps = {}, small, anisotropy, onStep }: L
   };
 
   async function image(url: string, kind: "color" | "data" | "grey", wrap: boolean): Promise<THREE.Texture> {
-    const bmp = await get(url, async (res) => createImageBitmap(await res.blob(), { premultiplyAlpha: "none", colorSpaceConversion: "none" }));
+    const bmp = await get(url, (file) => createImageBitmap(file, { premultiplyAlpha: "none", colorSpaceConversion: "none" }));
     const t = new THREE.Texture(bmp as unknown as HTMLImageElement);
     // once the graphics card has it, the copy here is only in the way: 60 MB of them on a phone
     t.onUpdate = () => {
@@ -106,7 +150,7 @@ export function createLoader({ base, stamps = {}, small, anisotropy, onStep }: L
 
   /** Models are stored zipped; a server that unzipped one already is fine too. */
   async function unzipped(url: string): Promise<ArrayBuffer> {
-    const raw = await get(url, (res) => res.arrayBuffer());
+    const raw = await get(url, (file) => file.arrayBuffer());
     const head = new Uint8Array(raw, 0, 2);
     if (head[0] !== 0x1f || head[1] !== 0x8b) return raw;
     return new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
@@ -154,6 +198,10 @@ export function createLoader({ base, stamps = {}, small, anisotropy, onStep }: L
     async extra(file: string, kind: "color" | "data") {
       const t = await count(image(at(`tex/${file}.webp`), kind, true));
       return t;
+    },
+    /** Nothing more is fetched. What is here stays. */
+    halt() {
+      stop.abort();
     },
     dispose() {
       stop.abort();
