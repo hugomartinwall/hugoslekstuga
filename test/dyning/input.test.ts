@@ -4,11 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BREAKS } from "../../lib/dyning/content/breaks";
 import * as copy from "../../lib/dyning/content/copy";
 import { PLACES } from "../../lib/dyning/content/places";
-import { PAD, RAMP, STICK, fold, padStick, ramp, thumb } from "../../lib/dyning/input/hands";
+import { HELD, LOOK, PAD, PADLOOK, RAMP, STICK, STROLL, fold, foldSteps, noSteps, padLook, padStick, padStroll, ramp, stroll, thumb, thumbLook } from "../../lib/dyning/input/hands";
+import { KEY_NAMES, isMark, keyFor, mark } from "../../lib/dyning/input/marks";
 import { unpackWorld } from "../../lib/dyning/sea/field";
 import { planChart, shapeOf, type Box } from "../../lib/dyning/ui/chart-plan";
 import { legend, spell } from "../../lib/dyning/ui/glyphs";
-import type { Controls } from "../../lib/dyning/types";
+import type { Controls, Mode, Steps } from "../../lib/dyning/types";
 
 /**
  * The hands of Dyning: what a key, a thumb and a stick become, and who is
@@ -48,7 +49,16 @@ class El extends EventTarget {
     return this.parts.get(q)!;
   }
   closest(q: string): El | null {
-    return q.split(",").includes(this.tagName.toLowerCase()) ? this : null;
+    const mine = q.split(",").some((one) => one === this.tagName.toLowerCase() || (/^\[data-\w+\]$/.test(one) && one.slice(6, -1) in this.dataset));
+    return mine ? this : null;
+  }
+  toggleAttribute(): void {}
+  /** What the browser says when the game asks for the pointer. */
+  requestPointerLock(): Promise<void> {
+    if (!grants) return Promise.reject(new Error("not now"));
+    doc.pointerLockElement = this;
+    doc.dispatchEvent(new Event("pointerlockchange"));
+    return Promise.resolve();
   }
   setAttribute(): void {}
   getAttribute(): string | null {
@@ -74,6 +84,10 @@ const W = 800;
 const H = 400;
 
 let win: EventTarget & Record<string, unknown>;
+let doc: EventTarget & Record<string, unknown>;
+/** Whether the browser gives the pointer away. */
+let grants: boolean;
+let mode: Mode;
 let pads: unknown[];
 let root: El;
 /** What the hooks were asked for, in order. */
@@ -83,13 +97,22 @@ let playing: boolean;
 beforeEach(() => {
   win = new EventTarget() as typeof win;
   win.matchMedia = () => ({ matches: false });
+  doc = new EventTarget() as typeof doc;
+  doc.createElement = () => new El();
+  doc.pointerLockElement = null;
+  doc.exitPointerLock = () => {
+    doc.pointerLockElement = null;
+    doc.dispatchEvent(new Event("pointerlockchange"));
+  };
+  grants = true;
+  mode = "surf";
   pads = [];
   asked = [];
   playing = true;
   root = new El();
   vi.stubGlobal("window", win);
   vi.stubGlobal("navigator", { getGamepads: () => pads });
-  vi.stubGlobal("document", { createElement: () => new El() });
+  vi.stubGlobal("document", doc);
   vi.stubGlobal("Element", El);
   vi.stubGlobal("HTMLElement", El);
   vi.stubGlobal("HTMLInputElement", Input);
@@ -104,6 +127,8 @@ async function hands() {
     onBack: () => asked.push("back"),
     onMute: () => asked.push("mute"),
     playing: () => playing,
+    mode: () => mode,
+    onLook: () => asked.push("look"),
   });
 }
 type Hands = Awaited<ReturnType<typeof hands>>;
@@ -126,9 +151,26 @@ function finger(type: string, pointerId: number, clientX: number, clientY: numbe
 }
 /** Hold still for this long, at 60 frames a second. */
 function after(h: Hands, seconds: number): Controls {
-  let c = h.read(0);
-  for (let t = 0; t < seconds; t += 1 / 60) c = h.read(1 / 60);
+  let c = h.read(0).surf;
+  for (let t = 0; t < seconds; t += 1 / 60) c = h.read(1 / 60).surf;
   return { ...c };
+}
+/** One frame more, on the board. */
+const surf = (h: Hands): Controls => ({ ...h.read(1 / 60).surf });
+
+/** One frame more, on his feet. */
+const foot = (h: Hands, dt = 1 / 60): Steps => ({ ...h.read(dt).foot });
+/** And so many seconds of it: the last frame, with every turn of the view in between added up. */
+function walk(h: Hands, seconds: number): Steps {
+  let f = foot(h);
+  let x = f.lookX;
+  let y = f.lookY;
+  for (let t = 1 / 60; t < seconds - 1e-6; t += 1 / 60) {
+    f = foot(h);
+    x += f.lookX;
+    y += f.lookY;
+  }
+  return { ...f, lookX: x, lookY: y };
 }
 
 // ---------------------------------------------------------------- arithmetic
@@ -364,16 +406,16 @@ describe("two thumbs", () => {
     finger("pointerdown", 1, 120, 300);
     finger("pointerdown", 2, 700, 280);
     expect(h.touch.active).toBe(true);
-    expect(h.read(1 / 60)).toEqual({ steer: 0, lean: 0, crouch: true });
+    expect(surf(h)).toEqual({ steer: 0, lean: 0, crouch: true });
     finger("pointermove", 1, 120 + STICK.reach, 300);
     expect(h.read(1 / 60).steer).toBe(1);
     // The right one can wander: it only holds.
     finger("pointermove", 2, 500, 100);
-    expect(h.read(1 / 60)).toEqual({ steer: 1, lean: 0, crouch: true });
+    expect(surf(h)).toEqual({ steer: 1, lean: 0, crouch: true });
     finger("pointerup", 2, 500, 100);
-    expect(h.read(1 / 60)).toEqual({ steer: 1, lean: 0, crouch: false });
+    expect(surf(h)).toEqual({ steer: 1, lean: 0, crouch: false });
     finger("pointerup", 1, 0, 0);
-    expect(h.read(1 / 60)).toEqual({ steer: 0, lean: 0, crouch: false });
+    expect(surf(h)).toEqual({ steer: 0, lean: 0, crouch: false });
     expect(h.touch.active).toBe(false);
     expect(root.captured).toEqual([1, 2]);
     expect(root.dataset.hands).toBe("touch");
@@ -414,7 +456,7 @@ describe("two thumbs", () => {
     finger("pointerdown", 2, 700, 200);
     finger("pointercancel", 1, 0, 0);
     finger("lostpointercapture", 2, 0, 0);
-    expect(h.read(1 / 60)).toEqual({ steer: 0, lean: 0, crouch: false });
+    expect(surf(h)).toEqual({ steer: 0, lean: 0, crouch: false });
     h.detach();
   });
 
@@ -465,16 +507,16 @@ describe("a gamepad", () => {
   it("steers, jets, slows and springs", async () => {
     const h = await hands();
     pads = [null, pad([1, 0])];
-    expect(h.read(1 / 60)).toEqual({ steer: 1, lean: 0, crouch: false });
+    expect(surf(h)).toEqual({ steer: 1, lean: 0, crouch: false });
     expect(root.dataset.hands).toBe("pad");
     pads = [pad([0, 0], { 7: 0.6 })];
     expect(h.read(1 / 60).lean).toBeCloseTo(0.6);
     pads = [pad([0, 0], { 6: 1, 0: 1 })];
-    expect(h.read(1 / 60)).toEqual({ steer: 0, lean: -1, crouch: true });
+    expect(surf(h)).toEqual({ steer: 0, lean: -1, crouch: true });
     pads = [pad([0, 0], { 1: 1 })];
     expect(h.read(1 / 60).lean).toBe(-1);
     pads = [];
-    expect(h.read(1 / 60)).toEqual({ steer: 0, lean: 0, crouch: false });
+    expect(surf(h)).toEqual({ steer: 0, lean: 0, crouch: false });
     h.detach();
   });
 
@@ -500,6 +542,585 @@ describe("a gamepad", () => {
     for (let i = 0; i < 30; i++) h.read(1 / 60);
     expect(root.dataset.hands).toBe("keys");
     h.detach();
+  });
+});
+
+// ---------------------------------------------------------------- on his feet
+
+describe("a stick under a thumb, on land", () => {
+  it("is as fast as it is held far out, and a run past the rim", () => {
+    expect(stroll(4, 4)).toEqual({ x: 0, y: 0, past: false });
+    const half = stroll(0, -26);
+    expect(half.y).toBeGreaterThan(0.3);
+    expect(half.y).toBeLessThan(0.55);
+    expect(stroll(0, -STROLL.reach)).toEqual({ x: 0, y: 1, past: false });
+    expect(stroll(0, STROLL.reach).y).toBe(-1);
+    const slant = stroll(60, -60);
+    expect(Math.hypot(slant.x, slant.y)).toBeCloseTo(1, 6);
+    expect(slant.x).toBeCloseTo(slant.y, 6);
+    expect(slant.past).toBe(true);
+    expect(stroll(STROLL.run - 2, 0).past).toBe(false);
+  });
+  it("fits a run in what is left of the glass", () => {
+    const edge = { left: 42, right: 700, up: 200, down: 200 };
+    expect(stroll(-30, 0, edge)).toEqual({ x: -1, y: 0, past: false });
+    expect(stroll(-37, 0, edge)).toEqual({ x: -1, y: 0, past: true });
+    expect(stroll(37, 0, edge).past).toBe(false);
+  });
+  it("turns half round across half a phone, more carefully when it goes slowly", () => {
+    expect(thumbLook(390, 450) * 195).toBeGreaterThan(Math.PI * 0.6);
+    expect(thumbLook(390, 900) * 195).toBeLessThan(Math.PI * 1.2);
+    expect(thumbLook(390, 30)).toBeLessThan(thumbLook(390, 900) * 0.6);
+  });
+});
+
+describe("two sticks, on land", () => {
+  it("walks round and looks slowly in the middle, quickly at the rim", () => {
+    expect(padStroll(0.1, 0.1)).toEqual({ x: 0, y: 0 });
+    const d = padStroll(0.7, -0.7);
+    expect(Math.hypot(d.x, d.y)).toBeCloseTo(1, 2);
+    expect(d.y).toBeGreaterThan(0.6);
+    expect(padLook(0.1, 0, 0)).toEqual({ yaw: 0, pitch: 0 });
+    expect(padLook(0.5, 0, 0).yaw).toBeLessThan(PADLOOK.yaw * 0.3);
+    expect(padLook(1, 0, 0).yaw).toBeCloseTo(PADLOOK.yaw, 6);
+    expect(padLook(1, 0, 2).yaw).toBeCloseTo(PADLOOK.yaw + PADLOOK.more, 6);
+    expect(padLook(0, -1, 0).pitch).toBeGreaterThan(0);
+  });
+});
+
+describe("several pairs of hands, on land", () => {
+  it("goes his way who means it most, and turns the view by all of them", () => {
+    const a = { ...noSteps(), x: 0.2, y: 0.1, lookX: 0.1, jump: true };
+    const b = { ...noSteps(), x: -3, y: 4, lookX: 0.2, lookY: -0.1, run: true };
+    const out = foldSteps(noSteps(), [a, b, noSteps()]);
+    expect(out).toEqual({ ...noSteps(), x: expect.closeTo(-0.6, 9), y: expect.closeTo(0.8, 9), lookX: expect.closeTo(0.3, 9), lookY: -0.1, jump: true, run: true });
+  });
+});
+
+describe("the keyboard, on foot", () => {
+  beforeEach(() => {
+    mode = "foot";
+  });
+
+  it("goes where the keys say at once, and no faster on the slant", async () => {
+    const h = await hands();
+    expect(foot(h)).toEqual(noSteps());
+    down("KeyW");
+    expect(foot(h)).toMatchObject({ x: 0, y: 1, run: false });
+    down("ArrowRight");
+    const f = foot(h);
+    expect(f.x).toBeCloseTo(Math.SQRT1_2, 9);
+    expect(f.y).toBeCloseTo(Math.SQRT1_2, 9);
+    down("KeyA");
+    expect(foot(h).x).toBeLessThan(0);
+    up("KeyA");
+    expect(foot(h).x).toBeGreaterThan(0);
+    up("ArrowRight");
+    up("KeyW");
+    expect(foot(h)).toEqual(noSteps());
+    // And the board hears none of it.
+    expect(h.read(1 / 60).surf).toMatchObject({ steer: 0, lean: 0, crouch: false });
+    h.detach();
+  });
+
+  it("does everything with a key of its own", async () => {
+    const h = await hands();
+    for (const [code, key, deed] of [["Space", " ", "jump"], ["KeyC", "c", "down"], ["KeyX", "x", "down"], ["ControlLeft", "Control", "down"], ["ShiftLeft", "Shift", "run"], ["KeyE", "e", "act"], ["KeyB", "b", "board"], ["KeyQ", "q", "board"]] as const) {
+      expect(down(code, key).defaultPrevented, code).toBe(true);
+      expect(foot(h), code).toEqual({ ...noSteps(), [deed]: true });
+      expect(foot(h)[deed], code).toBe(true);
+      up(code);
+      expect(foot(h), code).toEqual(noSteps());
+    }
+    for (const [code, key] of [["KeyM", "m"], ["KeyR", "r"], ["KeyP", "p"], ["Escape", "Escape"]]) down(code, key);
+    expect(asked).toEqual(["map", "back", "pause", "pause"]);
+    h.detach();
+  });
+
+  it("counts a tap that came and went between two frames", async () => {
+    const h = await hands();
+    foot(h);
+    down("Space", " ");
+    up("Space");
+    expect(foot(h).jump).toBe(true);
+    expect(foot(h).jump).toBe(false);
+    h.detach();
+  });
+
+  it("runs after two taps forward, until he stops", async () => {
+    const h = await hands();
+    down("KeyW");
+    walk(h, 0.1);
+    up("KeyW");
+    walk(h, 0.08);
+    down("KeyW");
+    expect(walk(h, 1).run).toBe(true);
+    // From one key to the next there is a moment with none: he does not stop for that.
+    up("KeyW");
+    walk(h, 0.1);
+    down("KeyD");
+    expect(foot(h).run).toBe(true);
+    up("KeyD");
+    walk(h, 0.4);
+    down("KeyD");
+    expect(foot(h).run).toBe(false);
+    // Two that are further apart are two walks.
+    up("KeyD");
+    down("KeyW");
+    walk(h, 0.3);
+    up("KeyW");
+    walk(h, 0.2);
+    down("KeyW");
+    expect(foot(h).run).toBe(false);
+    h.detach();
+  });
+
+  it("can have Shift for a switch", async () => {
+    const h = await hands();
+    h.prefer({ latch: true });
+    foot(h);
+    down("KeyW");
+    down("ShiftLeft", "Shift");
+    up("ShiftLeft");
+    expect(walk(h, 1).run).toBe(true);
+    down("ShiftLeft", "Shift");
+    up("ShiftLeft");
+    expect(walk(h, 0.1).run).toBe(false);
+    h.detach();
+  });
+
+  it("asks before Ctrl and W take the page away, and only while Ctrl is down", async () => {
+    const h = await hands();
+    const leave = (): boolean => {
+      const e = new Event("beforeunload", { cancelable: true });
+      win.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    foot(h);
+    expect(leave()).toBe(false);
+    down("ControlLeft", "Control", { ctrlKey: true });
+    expect(down("KeyW", "w", { ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(foot(h)).toMatchObject({ y: 1, down: true });
+    // What Ctrl means to the browser with other keys is still the browser's.
+    expect(down("KeyR", "r", { ctrlKey: true }).defaultPrevented).toBe(false);
+    expect(leave()).toBe(true);
+    up("ControlLeft");
+    expect(leave()).toBe(false);
+    down("ControlLeft", "Control", { ctrlKey: true });
+    h.detach();
+    expect(leave()).toBe(false);
+  });
+
+  it("lets nothing leak from the one life into the other", async () => {
+    const h = await hands();
+    mode = "surf";
+    foot(h);
+    down("KeyW");
+    down("Space", " ");
+    expect(after(h, 0.4)).toEqual({ steer: 0, lean: 1, crouch: true });
+    mode = "foot";
+    expect(foot(h)).toEqual(noSteps());
+    down("KeyW", "w", { repeat: true });
+    down("Space", " ", { repeat: true });
+    expect(foot(h)).toEqual(noSteps());
+    up("KeyW");
+    down("KeyW");
+    expect(foot(h)).toMatchObject({ y: 1, jump: false });
+    mode = "surf";
+    expect(after(h, 0.4)).toEqual({ steer: 0, lean: 0, crouch: false });
+    h.detach();
+  });
+
+  it("hears on the water too that he wants off the board", async () => {
+    const h = await hands();
+    mode = "surf";
+    down("KeyE");
+    expect(foot(h)).toEqual({ ...noSteps(), act: true });
+    up("KeyE");
+    down("KeyB");
+    expect(foot(h)).toEqual({ ...noSteps(), board: true });
+    h.detach();
+  });
+
+  it("forgets what a Mac never says was let go of", async () => {
+    const h = await hands();
+    down("KeyW");
+    happen("keydown", { code: "MetaLeft", key: "Meta", metaKey: true });
+    happen("keyup", { code: "MetaLeft", key: "Meta" });
+    expect(foot(h).y).toBe(0);
+    h.detach();
+  });
+});
+
+describe("a mouse, on foot", () => {
+  beforeEach(() => {
+    mode = "foot";
+  });
+  const mouse = (type: string, x: number, y: number, more: Record<string, unknown> = {}): void => finger(type, 1, x, y, { pointerType: "mouse", button: 0, ...more });
+  const click = (): void => {
+    mouse("pointerdown", 300, 200);
+    mouse("pointerup", 301, 200);
+  };
+  const slide = (movementX: number, movementY: number): void => {
+    const e = new Event("mousemove");
+    Object.defineProperty(e, "movementX", { value: movementX });
+    Object.defineProperty(e, "movementY", { value: movementY });
+    doc.dispatchEvent(e);
+  };
+  const wheel = (deltaX: number, deltaY: number, more: Record<string, unknown> = {}): Event => {
+    const e = new Event("wheel", { cancelable: true });
+    for (const [k, v] of Object.entries({ deltaX, deltaY, deltaMode: 0, ...more })) Object.defineProperty(e, k, { value: v });
+    root.dispatchEvent(e);
+    return e;
+  };
+
+  it("is taken by a click on the picture, and turns the view from then on", async () => {
+    const h = await hands();
+    foot(h);
+    slide(100, 0);
+    expect(foot(h).lookX).toBe(0);
+    click();
+    expect(doc.pointerLockElement).toBe(root);
+    slide(100, 0);
+    slide(20, -40);
+    const f = foot(h);
+    expect(f.lookX).toBeCloseTo(120 * LOOK.mouse, 9);
+    expect(f.lookY).toBeCloseTo(40 * LOOK.mouse, 9);
+    expect(foot(h).lookX).toBe(0);
+    // Once: a view that has been turned needs no hint.
+    slide(200, 0);
+    foot(h);
+    expect(asked).toEqual(["look"]);
+    h.detach();
+    expect(doc.pointerLockElement).toBe(null);
+  });
+
+  it("pauses when the browser takes the pointer back, and not when the game gives it", async () => {
+    const h = await hands();
+    foot(h);
+    click();
+    (doc.exitPointerLock as () => void)();
+    expect(asked).toEqual(["pause"]);
+    // After the pause it is taken again: he had asked for it.
+    h.rest();
+    expect(doc.pointerLockElement).toBe(root);
+    down("KeyM");
+    expect(doc.pointerLockElement).toBe(null);
+    expect(asked).toEqual(["pause", "map"]);
+    h.rest();
+    mode = "surf";
+    foot(h);
+    expect(doc.pointerLockElement).toBe(null);
+    mode = "foot";
+    foot(h);
+    expect(doc.pointerLockElement).toBe(root);
+    expect(asked).toEqual(["pause", "map"]);
+    h.detach();
+  });
+
+  it("needs no lock: it drags, and a refusal is no error", async () => {
+    const h = await hands();
+    grants = false;
+    foot(h);
+    click();
+    await Promise.resolve();
+    expect(doc.pointerLockElement).toBe(null);
+    mouse("pointerdown", 300, 200);
+    mouse("pointermove", 310, 200);
+    foot(h);
+    mouse("pointermove", 410, 180);
+    const f = foot(h);
+    expect(f.lookX).toBeCloseTo(100 * LOOK.drag, 9);
+    expect(f.lookY).toBeCloseTo(20 * LOOK.drag, 9);
+    // It lies still, and still has the view.
+    expect(foot(h).lookX).toBe(HELD);
+    mouse("pointerup", 410, 180);
+    expect(foot(h).lookX).toBe(0);
+    h.detach();
+  });
+
+  it("goes where two fingers go on a trackpad, and leaves a wheel with teeth alone", async () => {
+    const h = await hands();
+    foot(h);
+    const e = wheel(-30, 12);
+    expect(e.defaultPrevented).toBe(true);
+    const f = foot(h);
+    expect(f.lookX).toBeCloseTo(30 * LOOK.wheel, 9);
+    expect(f.lookY).toBeCloseTo(12 * LOOK.wheel, 9);
+    const later = new Event("x").timeStamp + 1e4;
+    wheel(0, 120, { timeStamp: later });
+    expect(foot(h)).toEqual(noSteps());
+    mode = "surf";
+    foot(h);
+    expect(wheel(-30, 0).defaultPrevented).toBe(false);
+    expect(foot(h)).toEqual(noSteps());
+    h.detach();
+  });
+
+  it("is nobody's at sea", async () => {
+    const h = await hands();
+    mode = "surf";
+    foot(h);
+    click();
+    expect(doc.pointerLockElement).toBe(null);
+    h.detach();
+  });
+});
+
+describe("two thumbs, on foot", () => {
+  beforeEach(() => {
+    mode = "foot";
+  });
+  /** The keys lie where a phone on its side has them. */
+  const lay = (): Record<string, El> => {
+    const layer = root.children[0];
+    const at = { jump: [690, 290, 86, 86], down: [610, 300, 64, 64], board: [700, 216, 64, 64], act: [600, 150, 160, 58] };
+    const out: Record<string, El> = {};
+    for (const [k, [x, y, w, hh]] of Object.entries(at)) {
+      const el = layer.querySelector(`[data-key="${k}"]`);
+      Object.assign(el, { offsetLeft: x, offsetTop: y, offsetWidth: w, offsetHeight: hh });
+      out[k] = el;
+    }
+    return out;
+  };
+
+  it("walks with the left as fast as it is held out, and runs past the rim until he stops", async () => {
+    const h = await hands();
+    foot(h);
+    finger("pointerdown", 1, 120, 250);
+    finger("pointermove", 1, 120, 224);
+    let f = foot(h);
+    expect(f.y).toBeGreaterThan(0.3);
+    expect(f.y).toBeLessThan(0.6);
+    expect(f.run).toBe(false);
+    finger("pointermove", 1, 120, 180);
+    expect(foot(h)).toMatchObject({ y: 1, run: true });
+    // Back inside the rim he still runs; in the middle he does not.
+    finger("pointermove", 1, 135, 210);
+    f = foot(h);
+    expect(f.run).toBe(true);
+    expect(f.x).toBeGreaterThan(0);
+    finger("pointermove", 1, 120, 246);
+    expect(foot(h).run).toBe(false);
+    finger("pointerup", 1, 120, 246);
+    expect(foot(h)).toEqual(noSteps());
+    h.detach();
+  });
+
+  it("turns the view with the right: half round for half a phone, and out in a glide", async () => {
+    const h = await hands();
+    foot(h);
+    finger("pointerdown", 2, 420, 200);
+    let x = 420;
+    let sum = 0;
+    for (let i = 0; i < 24; i++) {
+      x += 15;
+      finger("pointermove", 2, x, 200);
+      sum += foot(h).lookX;
+    }
+    // 360 of the 400 px that half of this glass is.
+    expect(sum).toBeGreaterThan(Math.PI * 0.75);
+    expect(sum).toBeLessThan(Math.PI * 1.25);
+    finger("pointerup", 2, x, 200);
+    const glide = walk(h, 1).lookX;
+    expect(glide).toBeGreaterThan(0.2);
+    expect(glide).toBeLessThan(LOOK.most * LOOK.glide * 1.02);
+    expect(foot(h).lookX).toBe(0);
+    // One that is put down and lies there holds the view, and turns nothing.
+    finger("pointerdown", 2, 600, 100);
+    expect(foot(h).lookX).toBe(HELD);
+    expect(walk(h, 1).lookX).toBeLessThan(1e-6);
+    finger("pointerup", 2, 600, 100);
+    expect(walk(h, 0.2).lookX).toBe(0);
+    h.detach();
+  });
+
+  it("presses the keys, and slides off them to look without letting go", async () => {
+    const h = await hands();
+    const keys = lay();
+    foot(h);
+    finger("pointerdown", 2, 733, 333);
+    expect(keys.jump.dataset.at).toBe("on");
+    expect(foot(h)).toEqual({ ...noSteps(), jump: true });
+    finger("pointermove", 2, 728, 331);
+    expect(foot(h).lookX).toBe(0);
+    finger("pointermove", 2, 710, 330);
+    finger("pointermove", 2, 670, 330);
+    const f = foot(h);
+    expect(f.jump).toBe(true);
+    expect(f.lookX).toBeLessThan(-0.05);
+    finger("pointerup", 2, 670, 330);
+    expect(walk(h, 0.6).jump).toBe(false);
+    expect(keys.jump.dataset.at).toBe("rest");
+    // Beside the round of it is still on it; between two of them is the nearer.
+    finger("pointerdown", 3, 642, 297);
+    expect(foot(h)).toEqual({ ...noSteps(), down: true });
+    finger("pointerup", 3, 642, 297);
+    finger("pointerdown", 4, 732, 248);
+    finger("pointerup", 4, 732, 248);
+    expect(foot(h)).toEqual({ ...noSteps(), board: true });
+    expect(foot(h)).toEqual(noSteps());
+    h.detach();
+  });
+
+  it("has a key for the thing here only while there is a thing here, on the water as well", async () => {
+    const h = await hands();
+    const keys = lay();
+    foot(h);
+    finger("pointerdown", 2, 660, 178);
+    expect(foot(h).act).toBe(false);
+    finger("pointerup", 2, 660, 178);
+    root.dataset.act = "Climb on";
+    walk(h, 0.5);
+    expect(keys.act.dataset.here).toBe("1");
+    expect(root.children[0].querySelector(".dy-tap-word")).toHaveProperty("textContent", "Climb on");
+    finger("pointerdown", 2, 610, 178);
+    expect(foot(h).act).toBe(true);
+    finger("pointerup", 2, 610, 178);
+    mode = "surf";
+    root.dataset.act = "Off the board";
+    foot(h);
+    finger("pointerdown", 2, 610, 178);
+    expect(h.read(1 / 60)).toMatchObject({ surf: { crouch: false }, foot: { act: true } });
+    finger("pointerup", 2, 610, 178);
+    delete root.dataset.act;
+    foot(h);
+    expect(keys.act.dataset.here).toBe("");
+    // The other keys are not there at sea: their place is the ring's.
+    finger("pointerdown", 2, 733, 333);
+    expect(h.read(1 / 60)).toMatchObject({ surf: { crouch: true }, foot: { jump: false } });
+    h.detach();
+  });
+
+  it("changes sides for somebody who is left-handed", async () => {
+    const h = await hands();
+    h.prefer({ lefty: true });
+    foot(h);
+    finger("pointerdown", 1, 700, 250);
+    finger("pointermove", 1, 700, 190);
+    expect(foot(h).y).toBe(1);
+    finger("pointerdown", 2, 100, 200);
+    finger("pointermove", 2, 160, 200);
+    expect(foot(h).lookX).toBeGreaterThan(0.1);
+    h.prefer({ lefty: false });
+    expect("lefty" in root.dataset).toBe(false);
+    h.detach();
+  });
+
+  it("goes on from where the thumb is when he steps ashore", async () => {
+    const h = await hands();
+    mode = "surf";
+    foot(h);
+    finger("pointerdown", 1, 120, 250);
+    finger("pointermove", 1, 170, 250);
+    finger("pointerdown", 2, 700, 200);
+    expect(h.read(1 / 60).surf).toMatchObject({ crouch: true });
+    mode = "foot";
+    expect(foot(h)).toEqual(noSteps());
+    finger("pointermove", 1, 170, 195);
+    const f = foot(h);
+    expect(f.y).toBe(1);
+    expect(f.x).toBe(0);
+    // The one that held the ring does nothing until it comes down again.
+    finger("pointermove", 2, 600, 200);
+    expect(foot(h).lookX).toBe(0);
+    h.detach();
+  });
+});
+
+describe("a gamepad, on foot", () => {
+  const pad = (axes: number[], on: Record<number, number> = {}) => ({ connected: true, axes, buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: (on[i] ?? 0) > 0.5, value: on[i] ?? 0 })) });
+  beforeEach(() => {
+    mode = "foot";
+  });
+
+  it("walks with the one stick and looks with the other", async () => {
+    const h = await hands();
+    pads = [pad([0, -1, 0, 0])];
+    expect(foot(h)).toEqual({ ...noSteps(), y: 1 });
+    expect(root.dataset.hands).toBe("pad");
+    pads = [pad([0, 0, 1, 0])];
+    const f = foot(h);
+    expect(f.lookX).toBeCloseTo(PADLOOK.yaw / 60, 6);
+    pads = [pad([0, 0, 0, -1])];
+    expect(foot(h).lookY).toBeGreaterThan(0.02);
+    h.detach();
+  });
+
+  it("has a button for each thing", async () => {
+    const h = await hands();
+    foot(h);
+    for (const [button, deed] of [[0, "jump"], [1, "down"], [2, "act"], [3, "board"], [5, "run"], [4, "run"], [7, "run"]] as const) {
+      pads = [pad([0, 0, 0, 0], { [button]: 1 })];
+      expect(foot(h), String(button)).toEqual({ ...noSteps(), [deed]: true });
+      pads = [pad([0, 0, 0, 0])];
+      expect(foot(h), String(button)).toEqual(noSteps());
+    }
+    // Y is the way back to the wave at sea, and the board on land.
+    expect(asked).toEqual([]);
+    mode = "surf";
+    foot(h);
+    pads = [pad([0, 0, 0, 0], { 3: 1 })];
+    foot(h);
+    expect(asked).toEqual(["back"]);
+    h.detach();
+  });
+
+  it("runs from a press on the stick until he stops, and forgets what was held at sea", async () => {
+    const h = await hands();
+    pads = [pad([0, -1, 0, 0])];
+    foot(h);
+    pads = [pad([0, -1, 0, 0], { 10: 1 })];
+    foot(h);
+    pads = [pad([0, -1, 0, 0])];
+    expect(foot(h).run).toBe(true);
+    pads = [pad([0, 0, 0, 0])];
+    expect(foot(h).run).toBe(false);
+    mode = "surf";
+    foot(h);
+    pads = [pad([0, -1, 0, 0], { 0: 1 })];
+    expect(h.read(1 / 60).surf).toMatchObject({ lean: 1, crouch: true });
+    mode = "foot";
+    foot(h);
+    expect(foot(h)).toEqual(noSteps());
+    pads = [pad([0, -0.1, 0, 0])];
+    foot(h);
+    pads = [pad([0, -1, 0, 0], { 0: 1 })];
+    expect(foot(h)).toMatchObject({ y: 1, jump: true });
+    h.detach();
+  });
+});
+
+describe("what a visitor may want otherwise", () => {
+  it("is how far the view turns, and which way is up", async () => {
+    const h = await hands();
+    mode = "foot";
+    pads = [{ connected: true, axes: [0, 0, 0, -1], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }];
+    const plain = foot(h).lookY;
+    h.prefer({ sense: 2 });
+    expect(foot(h).lookY).toBeCloseTo(plain * 2, 9);
+    h.prefer({ flip: true, sense: 1 });
+    expect(foot(h).lookY).toBeCloseTo(-plain, 9);
+    h.prefer({ flip: false, sense: 99 });
+    expect(foot(h).lookY).toBeCloseTo(plain * 2.5, 9);
+    h.detach();
+  });
+});
+
+describe("the names of the keys", () => {
+  it("can all be drawn, for every pair of hands", () => {
+    for (const [hands, deeds] of Object.entries(KEY_NAMES)) {
+      for (const [deed, names] of Object.entries(deeds)) {
+        expect(names.length, `${hands} ${deed}`).toBeGreaterThan(0);
+        // Under thumbs every one is a drawing: there is nothing to read on a key without a letter.
+        if (hands === "touch") for (const n of names) expect(isMark(n), n).toBe(true);
+      }
+    }
+    for (const k of ["jump", "down", "act", "board", "walk", "run", "look", "mouse"]) expect(mark(k)).toMatch(/^<svg class="dy-tap-mark"[^>]*>.*(path|rect|circle).*<\/svg>$/);
+    expect(keyFor("down", "keys")).toBe("[C]");
+    expect(keyFor("jump", "touch")).toBe("[jump]");
+    // Nobody is taught to hold Ctrl beside W.
+    expect(JSON.stringify(KEY_NAMES)).not.toMatch(/Ctrl/i);
   });
 });
 
@@ -554,7 +1175,11 @@ describe("the words", () => {
 
   it("credit the recording as its licence asks", () => {
     expect(copy.CREDITS.lines.join(" ")).toContain("Ocean recording: Luftrum (freesound.org/s/48412), CC BY 4.0, changed");
-    expect(copy.CREDITS.href).toBe("/dyning/sound/credits.txt");
+    // And the one that asks for these words and no others.
+    expect(copy.CREDITS.lines.join(" ")).toContain("The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.");
+    // The whole lists are where the page says they are.
+    expect(copy.CREDITS.lists.map((l) => l.href)).toEqual(["/dyning/credits.txt", "/dyning/sound/credits.txt"]);
+    for (const { href } of copy.CREDITS.lists) expect(readFileSync(join(__dirname, "..", "..", "public", href), "utf8").length, href).toBeGreaterThan(1000);
   });
 
   it("count one second as one", () => {

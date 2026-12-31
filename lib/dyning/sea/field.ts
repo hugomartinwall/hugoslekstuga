@@ -76,8 +76,3 @@ export function readPlane(p: Plane, size: number, x: number, z: number): number 
   const d = p.data;
   return (d[o] * (1 - fu) + d[o + 1] * fu) * (1 - fv) + (d[o + n] * (1 - fu) + d[o + n + 1] * fu) * fv;
 }
-
-/** Ground height, m: positive on land, negative under water. */
-export function groundAt(w: World, x: number, z: number): number {
-  return readPlane(w.height, w.size, x, z);
-}

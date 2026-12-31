@@ -7,6 +7,7 @@ import { createSpray, drawAtlas, SPRAY_BUDGET, type Spray, type SprayBurst } fro
 import { unpackWorld, type World } from "../../lib/dyning/sea/field";
 import { createSea, makeWater, type Sea } from "../../lib/dyning/sea/sea";
 import type { BreakId, Frame, QualityTier, V3 } from "../../lib/dyning/types";
+import { aboard } from "../../lib/dyning/sim/afoot";
 
 /**
  * Spray is only pictures, but it is thousands of them a frame: it must stay
@@ -47,6 +48,7 @@ function frameAt(pos: V3, time = 100): Frame {
     },
     wave: { riding: false, H: 0, B: -1, K: 0, sigma: 0, nx: 0, nz: -1, c: 10, lipDistance: 999, lipSize: 0, barrel: 0 },
     camera: { pos, forward: [0, 0, -1], up: [0, 1, 0], fov: 62, under: 0 },
+    ...aboard({ pos, vel: [0, 0, 0], forward: [0, 0, -1], up: [0, 1, 0] }),
     events: [],
   };
 }
@@ -271,8 +273,8 @@ describe("where it meets the water", () => {
     run(spray, f, 13, 60, (i) => {
       if (i % 60 !== 0) return;
       for (const s of drawn(spray)) {
-        // The pictures of mist (3 to 6) and of the torn veil (12 and on).
-        if (s.picture < 3 || (s.picture > 6 && s.picture < 12) || Math.hypot(s.x - f.camera.pos[0], s.z - f.camera.pos[2]) > 60) continue;
+        // The pictures of mist (3 to 5) and of the torn veil (13 to 15).
+        if (s.picture < 3 || (s.picture > 5 && s.picture < 13) || s.picture > 15 || Math.hypot(s.x - f.camera.pos[0], s.z - f.camera.pos[2]) > 60) continue;
         const { nx, nz, s: ahead, W, H, B } = sea.at(s.x, s.z, f.time, water);
         if (B < -0.9) continue;
         // The nearest piece of the wave, found the slow way: all along the way it runs.
@@ -311,6 +313,35 @@ describe("the board", () => {
     }
   });
 
+  it("throws a wing and not a splash: it hangs together, it climbs away from him, and it leaves him free to be seen from behind", () => {
+    const spray = createSpray(sea, "high");
+    const f = carving();
+    run(spray, f, 2, 60, () => glide(f, 1 / 60));
+    const [x0, y0, z0] = f.rider.pos;
+    const [, ey, ez] = f.camera.pos;
+    const fan = drawn(spray).filter((s) => s.alpha > 0.15);
+    expect(fan.length).toBeGreaterThan(200);
+    // A slice of it, some metres behind him and across his way (positive to the outside, which is west of him here): low by his track, high outside.
+    const cut = fan.filter((s) => Math.abs(s.z - z0 - 4.5) < 0.6).map((s) => ({ out: x0 - s.x, up: s.y - y0 }));
+    expect(cut.length).toBeGreaterThan(30);
+    const mean = (from: number, to: number): number => {
+      const part = cut.filter((p) => p.out >= from && p.out < to);
+      return part.reduce((sum, p) => sum + p.up, 0) / part.length;
+    };
+    expect(mean(1.6, 3.4)).toBeGreaterThan(mean(-0.5, 1) + 0.5);
+    // It is thin: how far they stray from the straight line through them.
+    const n = cut.length;
+    const [ox, oy] = [cut.reduce((a, p) => a + p.out, 0) / n, cut.reduce((a, p) => a + p.up, 0) / n];
+    const slope = cut.reduce((a, p) => a + (p.out - ox) * (p.up - oy), 0) / cut.reduce((a, p) => a + (p.out - ox) ** 2, 0);
+    expect(top(cut.map((p) => Math.abs(p.up - oy - slope * (p.out - ox)) / Math.hypot(1, slope)), 0.8)).toBeLessThan(0.4);
+    // The eye is behind him: next to nothing of it lies on the way from there to him.
+    const inWay = fan.filter((s) => {
+      const u = (s.z - z0) / (ez - z0);
+      return u > 0.15 && u < 1 && Math.hypot(s.x - x0, s.y - (y0 + 0.75 + (ey - y0 - 0.75) * u)) < 0.5;
+    });
+    expect(inWay.length).toBeLessThan(fan.length * 0.04);
+  });
+
   it("never hides him while he rides; a wave that has him may", () => {
     const spray = createSpray(sea, "high");
     const f = carving();
@@ -319,6 +350,13 @@ describe("the board", () => {
     const [x, y, z] = f.rider.pos;
     expect(uHim.value.w).toBeGreaterThan(0.9);
     expect(Math.hypot(uHim.value.x - x, uHim.value.y - y - 0.85, uHim.value.z - z)).toBeLessThan(0.4);
+    // In a turn he lies down on the inside of it, and that is where the gap has to be: to his right, going north, is east.
+    for (const side of [1, -1] as const) {
+      Object.assign(f.rider.pose, { rail: side, turn: side });
+      run(spray, f, 1, 60, () => glide(f, 1 / 60));
+      expect((uHim.value.x - f.rider.pos[0]) * side).toBeGreaterThan(0.5);
+      expect(uHim.value.y - f.rider.pos[1]).toBeLessThan(0.6);
+    }
     f.rider.pose.mode = "fall";
     run(spray, f, 1, 60);
     expect(uHim.value.w).toBeLessThan(0.01);
@@ -353,6 +391,14 @@ describe("the board", () => {
     }
   });
 
+  it("throws nothing for a man on his feet", () => {
+    const spray = createSpray(sea, "high");
+    const f = carving(7);
+    f.rider.pose.mode = "off";
+    run(spray, f, 1, 60, () => glide(f, 1 / 60));
+    expect(spray.count).toBe(0);
+  });
+
   it("does not smear a teleport across the sea", () => {
     const spray = createSpray(sea, "high");
     const f = carving();
@@ -366,6 +412,82 @@ describe("the board", () => {
     expect(between).toEqual([]);
     run(spray, f, 0.2, 60, () => glide(f, 1 / 60));
     expect(drawn(spray).some((s) => s.z < from - 54)).toBe(true);
+  });
+});
+
+describe("under water", () => {
+  /** How many clouds of beaten air there are, and how far from him the furthest is. */
+  const sunk = (spray: Spray, f: Frame): { many: number; far: number } => {
+    const [x, y, z] = f.rider.pos;
+    const all = drawn(spray).filter((s) => s.off > 500);
+    return { many: all.length, far: Math.max(0, ...all.map((s) => Math.hypot(s.x - x, s.y - y, s.z - z))) };
+  };
+  /** He is under a big wave, and stays under the front of it. */
+  const drowning = (under: number): Frame => {
+    const f = at("mormor", 107.1);
+    Object.assign(f.rider.pose, { mode: "fall", speed: 0 });
+    f.camera.under = under;
+    let [a, b] = [f.camera.pos[0], f.camera.pos[2]];
+    for (let q = 0; q < 8; q++) {
+      const { nx, nz, s, W } = sea.state(a, b, f.time, water);
+      a += nx * (0.6 * W - s);
+      b += nz * (0.6 * W - s);
+    }
+    const { x, y, z } = sea.at(a, b, f.time, water);
+    Object.assign(f.rider, { rest: [a, b], pos: [x, y - 1.5, z] });
+    f.camera.pos = [x, y - 1.2, z + 4];
+    return f;
+  };
+
+  it("it is white all round him while the wave is over him, and clears when it has gone", () => {
+    const spray = createSpray(sea, "high");
+    const f = drowning(1);
+    run(spray, f, 0.8, 60);
+    const wild = sunk(spray, f);
+    expect(wild.many).toBeGreaterThan(12);
+    expect(wild.far).toBeLessThan(9);
+    // The wave runs on, and he does not.
+    run(spray, f, 5, 60);
+    expect(sunk(spray, f).many).toBe(0);
+    expect(spray.count).toBeLessThanOrEqual(SPRAY_BUDGET.high);
+  });
+
+  it("somebody who dives under a wave has it over him as well, round the middle of him", () => {
+    const spray = createSpray(sea, "high");
+    const f = drowning(1);
+    // On foot he is told by his feet, and he hangs under them.
+    f.rider.pose.mode = "off";
+    f.rider.pos[1] -= 1.1;
+    run(spray, f, 0.5, 60);
+    const all = drawn(spray).filter((s) => s.off > 500);
+    expect(all.length).toBeGreaterThan(8);
+    const mid = all.reduce((sum, s) => sum + s.y, 0) / all.length;
+    expect(Math.abs(mid - (f.rider.pos[1] + 1.1))).toBeLessThan(1);
+  });
+
+  it("nobody pays for it who is not down there", () => {
+    const spray = createSpray(sea, "high");
+    const f = drowning(0);
+    run(spray, f, 0.8, 60);
+    expect(sunk(spray, f).many).toBe(0);
+    // On a calm sea there is no wave to beat it.
+    const calm = carving();
+    Object.assign(calm.rider.pose, { mode: "fall", speed: 0 });
+    calm.camera.under = 1;
+    run(spray, calm, 1, 60);
+    expect(sunk(spray, calm).many).toBe(0);
+    // Unless he fell just now: he takes the air down with him.
+    spray.burst("fall", calm.rider.pos, 6);
+    run(spray, calm, 0.1, 60);
+    expect(sunk(spray, calm).many).toBeGreaterThan(15);
+  });
+
+  it("he comes out of the white again: it gives way for him down there too", () => {
+    const spray = createSpray(sea, "low");
+    const f = drowning(1);
+    const { uHim } = ((spray.group.children[0] as THREE.Mesh).material as THREE.ShaderMaterial).uniforms;
+    run(spray, f, 1, 60);
+    expect(uHim.value.w).toBeGreaterThan(0.6);
   });
 });
 
@@ -389,6 +511,35 @@ describe("the bursts", () => {
     expect(Math.max(...all.map((s) => s.y)) - here[1]).toBeGreaterThan(0.7);
     run(spray, f, 9, 60);
     expect(spray.count).toBe(0);
+  });
+
+  it("a step in the shallows is a step, and not a board coming down", () => {
+    const thrown = (size: number): { many: number; high: number; big: number } => {
+      const { spray, f } = calmly();
+      spray.burst("splash", here, size);
+      const many = spray.count;
+      let high = 0;
+      let big = 0;
+      for (let q = 0; q < 24; q++) {
+        run(spray, f, 1 / 60, 60);
+        for (const s of drawn(spray)) {
+          high = Math.max(high, s.y - here[1]);
+          big = Math.max(big, s.size);
+        }
+      }
+      return { many, high, big };
+    };
+    // He wades, swims and jumps in (game.ts): these come several times a second.
+    const step = thrown(0.1);
+    expect(step.many).toBeGreaterThan(8);
+    expect(step.many).toBeLessThan(40);
+    expect(step.high).toBeLessThan(0.55);
+    expect(step.big).toBeLessThan(0.3);
+    const hop = thrown(0.3);
+    expect(hop.high).toBeGreaterThan(step.high * 1.5);
+    const board = thrown(1);
+    expect(board.high).toBeGreaterThan(1.8);
+    expect(board.many).toBeGreaterThan(120);
   });
 
   it("a big wave's lip comes down harder than a small one's", () => {
@@ -448,7 +599,7 @@ describe("what it is drawn with", () => {
   });
 
   it("every picture has something in it and a clear rim, so none bleeds into the next", () => {
-    const [w, h, cell] = [512, 512, 128];
+    const [w, h, cell] = [640, 512, 128];
     const sheet = drawAtlas();
     expect(sheet).toHaveLength(w * h * 4);
     for (let row = 0; row < h / cell; row++)
@@ -460,7 +611,7 @@ describe("what it is drawn with", () => {
             ink += a;
             if (j === 0 || k === 0 || j === cell - 1 || k === cell - 1) expect(a).toBe(0);
           }
-        expect(ink / (cell * cell * 255), `picture ${row * 4 + col}`).toBeGreaterThan(0.015);
+        expect(ink / (cell * cell * 255), `picture ${(row * w) / cell + col}`).toBeGreaterThan(0.015);
       }
   });
 

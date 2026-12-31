@@ -123,6 +123,8 @@ describe("how many pixels", () => {
       expect(2560 * 1440 * d * d).toBeLessThan(4.5e6);
     }
     expect(pixelsFor("medium", 1, 390, 844, 3)).toBeCloseTo(1.7);
+    // An iPhone on its side, and the largest there is.
+    for (const [w, h] of [[844, 390], [956, 440]]) expect(pixelsFor("low", 1, w, h, 3)).toBeCloseTo(1.5);
     expect(pixelsFor("low", 0.55, 3840, 2160, 1)).toBe(0.5);
   });
 });

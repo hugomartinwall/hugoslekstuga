@@ -256,28 +256,76 @@ html.game-open:has(.dy) body {
     letter-spacing: -0.01em;
   }
 }
-.dy-door-status {
+/* What is being done meanwhile. It has the far end of the line, and the ways in have the near one. */
+.dy-door-step {
   position: absolute;
-  left: max(24px, 5.5vw, env(safe-area-inset-left));
+  right: max(24px, 5.5vw, env(safe-area-inset-right));
   bottom: max(3.4vh, 14px, env(safe-area-inset-bottom));
   font-size: 17px;
-  line-height: 24px;
-  height: 24px;
-}
-.dy-door-step {
-  display: block;
+  line-height: 48px;
+  white-space: nowrap;
   opacity: 0.86;
   animation: dy-surface 0.7s var(--dy-out) both;
 }
-.dy-door-go {
-  display: block;
+/* Two ways in, side by side and alike: nobody has to look for the other one. */
+.dy-door-in {
+  position: absolute;
+  left: max(24px, 5.5vw, env(safe-area-inset-left));
+  bottom: max(3.4vh, 14px, env(safe-area-inset-bottom));
+  display: flex;
+  column-gap: clamp(30px, 3.6vw, 64px);
+  font-size: clamp(24px, 2.5vw, 42px);
+  line-height: 48px;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+/* The nearest swell passes right behind them, and its foam is as pale as they are. */
+.dy-door-in,
+.dy-door-step {
+  text-shadow:
+    0 0 3px rgb(4 40 50 / 0.7),
+    0 0 14px rgb(4 40 50 / 0.7);
+}
+.dy-door-way {
+  position: relative;
+  min-height: 48px;
+  text-decoration: underline 1.5px rgb(255 248 236 / 0.5);
+  text-underline-offset: 0.27em;
+  transition:
+    color 0.2s ease,
+    text-decoration-color 0.2s ease;
   animation: dy-surface 0.8s var(--dy-out) both;
 }
-/* The whole sea is the button. */
-.dy-door-go::before {
+.dy-door-way + .dy-door-way {
+  animation-delay: 0.1s;
+}
+/* A finger may miss them by a little: what is between them is theirs too. */
+.dy-door-way::after {
   content: "";
-  position: fixed;
-  inset: 0;
+  position: absolute;
+  inset: -8px -14px;
+}
+.dy-door-way:is(:focus, [aria-pressed="true"]) {
+  color: var(--dy-coral);
+  text-decoration-color: currentColor;
+}
+@media (hover: hover) {
+  .dy-door-way:hover {
+    color: var(--dy-coral);
+    text-decoration-color: currentColor;
+  }
+}
+/* It has been heard, and the sun beside it waits with him. */
+.dy-door-way .dy-mark {
+  top: 24px;
+  left: -19px;
+  width: 9px;
+  height: 9px;
+  margin-top: -4px;
+}
+.dy-door-way[aria-pressed="true"] .dy-mark {
+  transform: none;
+  animation: dy-waits 1.5s ease-in-out infinite alternate;
 }
 @keyframes dy-surface {
   from {
@@ -286,16 +334,56 @@ html.game-open:has(.dy) body {
   }
 }
 
-.dy-door-failed {
-  position: absolute;
-  left: max(24px, 5.5vw, env(safe-area-inset-left));
-  right: max(24px, env(safe-area-inset-right));
-  bottom: max(6vh, 20px, env(safe-area-inset-bottom));
-  max-width: 34rem;
-}
+/* No waves: the words stand in the water at two thirds of the height, and what is said about it under them. Where
+   that takes more than the last third they stand higher. */
 .dy-door[data-state="failed"] {
-  --dy-size: clamp(46px, min(11.6vw, 21vh), 190px);
-  --dy-line: 66%;
+  --dy-size: clamp(38px, min(11.6vw, 21vh), 190px);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.dy-door[data-state="failed"] .dy-door-title {
+  position: relative;
+  top: auto;
+  left: auto;
+  flex: none;
+  align-self: flex-start;
+  margin: 0 0 0 calc(max(24px, 5.5vw, env(safe-area-inset-left)) - 0.032em);
+}
+.dy-door-failed {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  min-height: 34%;
+  max-width: calc(34rem + max(24px, 5.5vw, env(safe-area-inset-left)));
+  padding: clamp(10px, 3.2vh, 34px) max(24px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(24px, 5.5vw, env(safe-area-inset-left));
+}
+.dy-door-failed > p {
+  text-wrap: pretty;
+}
+/* Nothing here has begun to run, and after this long it is not going to: scripts are off, or do not mean anything to this browser. */
+.dy-door-asleep {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 28px;
+  padding: 12px max(24px, 5.5vw, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(24px, 5.5vw, env(safe-area-inset-left));
+  background: #06262e;
+  cursor: auto;
+  visibility: hidden;
+  animation: dy-asleep 0.6s ease 14s forwards;
+}
+@keyframes dy-asleep {
+  from {
+    opacity: 0;
+    visibility: visible;
+  }
+  to {
+    opacity: 1;
+    visibility: visible;
+  }
 }
 .dy-door-ways {
   display: flex;
@@ -329,9 +417,28 @@ html.game-open:has(.dy) body {
       linear-gradient(#115462 0, #2e7c83 12%, #70aaa0 23.5%, #baccac 33%, #f0dba8 40%, #ffd48e 46.9%, #d8c896 47.1%, #6aa595 52%, #1c727b 64%, #0b4350 82%, #062a33 100%);
   }
   .dy-door-title,
-  .dy-door-status,
-  .dy-door-failed {
+  .dy-door-in {
     left: 22px;
+  }
+  .dy-door-in {
+    column-gap: clamp(22px, 7vw, 44px);
+    font-size: clamp(20px, 6.2vw, 34px);
+  }
+  /* There is no far end here: it stands over them. */
+  .dy-door-step {
+    left: 22px;
+    right: auto;
+    bottom: calc(max(3.4vh, 14px, env(safe-area-inset-bottom)) + 52px);
+    line-height: 22px;
+  }
+  .dy-door[data-state="failed"] {
+    --dy-size: clamp(38px, 12.6vw, 120px);
+  }
+  .dy-door[data-state="failed"] .dy-door-title {
+    margin-left: calc(22px - 0.032em);
+  }
+  .dy-door-failed {
+    padding-left: 22px;
   }
   .dy-door:not([data-state="failed"]) .dy-door-title {
     width: min-content;
@@ -450,13 +557,20 @@ html.game-open:has(.dy) body {
   /* Deeper than the others: most rides end in white water, and this is where they are written up. */
   background: radial-gradient(farthest-side at 0 100%, rgb(3 34 50 / 0.86), rgb(3 34 50 / 0.8) 22%, rgb(3 34 50 / 0.6) 46%, rgb(3 34 50 / 0.24) 72%, rgb(3 34 50 / 0));
 }
+/* On land a name, a post and a medal are read against sand and painted walls and not against foam: with an edge of their own on
+   every small word a lighter shade carries them, and the street stays as sunny as it is. */
+@media (min-aspect-ratio: 1/1) {
+  .dy-hud[data-mode="foot"] > .dy-shade[data-of="low"]:not([data-for="result"]) {
+    background: radial-gradient(farthest-side at 0 100%, rgb(3 34 54 / 0.66), rgb(3 34 54 / 0.57) 24%, rgb(3 34 54 / 0.38) 48%, rgb(3 34 54 / 0.13) 74%, rgb(3 34 54 / 0));
+  }
+}
 .dy-shade[data-of="hint"] {
   bottom: -14vh;
   left: 50%;
   width: min(110vw, 1100px);
   height: 44vh;
   margin-left: calc(min(110vw, 1100px) / -2);
-  background: radial-gradient(farthest-side, var(--dy-dusk));
+  background: radial-gradient(farthest-side, rgb(3 34 54 / 0.3), rgb(3 34 54 / 0.25) 26%, rgb(3 34 54 / 0.15) 50%, rgb(3 34 54 / 0.05) 76%, rgb(3 34 54 / 0));
 }
 
 .dy-now {
@@ -468,9 +582,7 @@ html.game-open:has(.dy) body {
 
 /* Small words over a white cloud need more of it, and closer. */
 .dy-now :is(.dy-cue, .dy-gauge b, .dy-chain) {
-  text-shadow:
-    0 0 3px rgb(3 34 54 / 0.42),
-    0 0 18px rgb(3 34 54 / 0.62);
+  text-shadow: var(--dy-small-dark);
 }
 
 /* What is coming: an arc that closes as it nears. */
@@ -637,9 +749,7 @@ html.game-open:has(.dy) body {
 }
 /* The small words keep a little of the night close to them, for the times when the sea is white. */
 .dy-low > :is(.dy-best, .dy-result-line, .dy-facts, .dy-name-line, .dy-float) {
-  text-shadow:
-    0 0 3px rgb(3 34 50 / 0.5),
-    0 0 16px rgb(3 34 50 / 0.6);
+  text-shadow: var(--dy-small-dark);
 }
 .dy-low[data-at="in"],
 .dy-low[data-at="out"] {
@@ -709,10 +819,10 @@ html.game-open:has(.dy) body {
   color: var(--dy-coral);
 }
 /* Coral is no lighter than foam is dark: it has to bring its own evening. */
-.dy-low > .dy-best {
+.dy-low > .dy-best,
+.dy-bell .dy-best {
   text-shadow:
-    0 0 2px rgb(3 34 50 / 0.72),
-    0 0 7px rgb(3 34 50 / 0.72),
+    var(--dy-small-dark),
     0 0 20px rgb(3 34 50 / 0.86),
     0 0 34px rgb(3 34 50 / 0.7);
 }
@@ -799,6 +909,19 @@ html.game-open:has(.dy) body {
     linear-gradient(0deg, rgb(6 38 46 / 0.07), rgb(6 38 46 / 0) 18%);
   pointer-events: none;
 }
+/* Taken before a view: what it is of, in ink on the paper itself, where the margin is wide enough for a name. */
+.dy-paper > p {
+  margin: 0;
+  padding: 0.42em 0.1em 0.12em;
+  color: #0c4a55;
+  font-size: clamp(16px, 0.62 * var(--dy-print, 300px) * 0.1, 26px);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+.dy-paper > p:empty {
+  display: none;
+}
 .dy-hud {
   --dy-print: clamp(230px, min(29vw, 47vh), 580px);
 }
@@ -854,18 +977,28 @@ html.game-open:has(.dy) body {
 .dy-hud[data-print] .dy-low {
   right: calc(var(--dy-right) + var(--dy-print) + 40px);
 }
-/* On an upright page it lies up in the sky, under the corner: the surfer is below it and the words below him. */
+/* On an upright page it lies up in the sky, beside the corner and what he has in his pocket: the surfer is below it and the words below him. */
 @media (max-aspect-ratio: 1/1) {
   .dy-hud {
-    /* What the corner, the words and the thumbs leave of the height, and never wider than looks well. */
-    --dy-print: clamp(118px, calc((100 * var(--dy-1vh) - 520px) * 1.4), min(58vw, 420px));
+    /* What the words and the thumbs leave of the height, what the corner leaves of the width, and never wider than looks well. */
+    --dy-print: clamp(118px, calc((100 * var(--dy-1vh) - 400px) * 1.2), min(100vw - var(--dy-left) - var(--dy-mini-right) - var(--dy-mini) - 26px, 440px));
   }
   .dy-print {
-    top: calc(var(--dy-mini-top) + var(--dy-mini) + 20px);
+    top: calc(var(--dy-top) + 4px);
+    right: auto;
     bottom: auto;
+    left: var(--dy-left);
   }
   .dy-hud[data-print] .dy-low {
     right: var(--dy-right);
+  }
+  /* What it paid keeps to the corner's own width: the print begins right beside it. */
+  .dy-hud[data-print] .dy-gain {
+    max-width: calc(var(--dy-mini) + 22px);
+  }
+  .dy-hud[data-print] .dy-gain > * {
+    display: block;
+    margin: 0;
   }
   /* The words stand in the middle of the page here, over the thumbs, and the shade behind them and not under them. */
   .dy-shade[data-of="low"] {
@@ -885,6 +1018,22 @@ html.game-open:has(.dy) body {
     bottom: auto;
   }
   .dy-hud[data-print] .dy-low {
+    right: var(--dy-right);
+  }
+}
+
+/* On a big page under two thumbs the lower right is a thumb's: beside the corner here as well. */
+@media (min-height: 521px) and (min-aspect-ratio: 1/1) {
+  .dy-hud[data-hands="touch"],
+  [data-hands="touch"] .dy-hud {
+    --dy-print: clamp(230px, min(27vw, 34vh), 420px);
+  }
+  [data-hands="touch"] .dy-print {
+    top: calc(var(--dy-top) + 4px);
+    right: calc(var(--dy-mini-right) + var(--dy-mini) + 30px);
+    bottom: auto;
+  }
+  [data-hands="touch"] .dy-hud[data-print] .dy-low {
     right: var(--dy-right);
   }
 }
@@ -942,7 +1091,16 @@ html.game-open:has(.dy) body {
   line-height: 1.55;
   text-align: center;
   text-wrap: balance;
-  text-shadow: 0 1px 10px rgb(6 38 46 / 0.5);
+  text-shadow: var(--dy-small-dark);
+}
+
+/* What is drawn among the words has the same edge as they have. */
+.dy-hint :is(.dy-key, .dy-thumb) {
+  filter: drop-shadow(0 0 1.5px rgb(3 34 54 / 0.8)) drop-shadow(0 0 4px rgb(3 34 54 / 0.4));
+}
+.dy-hint .dy-key {
+  background: rgb(3 34 54 / 0.34);
+  text-shadow: none;
 }
 
 /* A key, a button, a thumb: thin lines in the colour of the words. */
@@ -962,7 +1120,9 @@ html.game-open:has(.dy) body {
   line-height: 1;
   letter-spacing: 0;
   white-space: nowrap;
-  vertical-align: -0.33em;
+  /* The middle of the key by the middle of the words, whatever is on it. */
+  vertical-align: middle;
+  translate: 0 -0.1em;
 }
 .dy-key svg {
   width: 1.1em;
@@ -988,6 +1148,10 @@ html.game-open:has(.dy) body {
   height: 1.75em;
   margin-right: 0.3em;
   vertical-align: -0.55em;
+}
+/* These are as wide as they are high. */
+.dy-thumb-key {
+  width: 1.75em;
 }
 
 /*
@@ -1165,9 +1329,7 @@ html.game-open:has(.dy) body {
   right: calc(var(--dy-mini-right) + 8px);
   font-size: 15px;
   line-height: 1.2;
-  text-shadow:
-    0 0 3px rgb(3 34 54 / 0.42),
-    0 0 18px rgb(3 34 54 / 0.62);
+  text-shadow: var(--dy-small-dark);
   --dy-lift: -8px;
 }
 
@@ -1179,114 +1341,937 @@ html.game-open:has(.dy) body {
   background: radial-gradient(115% 100% at 50% 42%, rgb(20 104 114 / 0.62), rgb(12 74 85 / 0.86) 48%, rgb(6 38 46 / 0.98) 100%);
 }
 
-/* ------------------------------------------------------------ two thumbs */
+/* ------------------------------------------------------------ what is in his pocket (pocket.ts) */
 
-.dy-thumbs {
+/*
+ * A sum and five small hands, under the middle of the small map. Every line
+ * is as wide as the room on both sides of that middle and so stands in it;
+ * a longer one grows to the left, where there is room.
+ */
+.dy-hud {
+  /*
+   * What makes small words legible on a white wall at noon and on foam is a dark edge right at the letters. It is as
+   * thin as a hair and soft, and it is all that is needed: at 5.2 to 1 on the brightest wall there is, where a cloud of
+   * dusk behind them came to 3.1 and looked like smoke on the plaster.
+   */
+  --dy-small-dark: 0 0 1.5px rgb(3 34 54), 0 0 2px rgb(3 34 54 / 0.95), 0 0 4px rgb(3 34 54 / 0.75), 0 0 8px rgb(3 34 54 / 0.5), 0 1px 18px rgb(3 34 54 / 0.35);
+}
+.dy-pocket {
   position: absolute;
-  inset: 0;
-  z-index: 1;
-  overflow: hidden;
-  pointer-events: none;
+  top: calc(var(--dy-mini-top) + var(--dy-mini) + 13px);
+  right: 12px;
+  text-shadow: var(--dy-small-dark);
+  transition: opacity 0.6s ease;
+}
+/* And a breath of dusk behind all of it, so that it keeps together on a street full of things. */
+.dy-pocket::before,
+.dy-line::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -26px -34px;
+  background: radial-gradient(closest-side, rgb(3 34 54 / 0.18), rgb(3 34 54 / 0.14) 40%, rgb(3 34 54 / 0.05) 74%, rgb(3 34 54 / 0));
+}
+/* What somebody says is read once and quickly, to its very ends. */
+.dy-line::before {
+  inset: -40px -84px;
+  background: radial-gradient(closest-side, rgb(3 34 54 / 0.24), rgb(3 34 54 / 0.21) 34%, rgb(3 34 54 / 0.14) 56%, rgb(3 34 54 / 0.05) 80%, rgb(3 34 54 / 0));
+}
+.dy-pocket[data-quiet] {
+  opacity: 0.72;
+}
+.dy-pocket > p {
+  width: max-content;
+  min-width: calc(2 * (var(--dy-mini-right) + var(--dy-mini) / 2 - 12px));
+  max-width: min(62vw, 420px);
+  margin-left: auto;
+  text-align: center;
+}
+.dy-sum {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+  transition: color 0.4s ease;
+}
+.dy-sum b {
+  font-weight: inherit;
+}
+.dy-sum[data-up] {
+  color: var(--dy-sun);
+  transition-duration: 0.08s;
+}
+.dy-stoke {
+  display: flex;
+  justify-content: center;
+  gap: 2px;
+  margin-top: 5px;
+}
+.dy-shaka {
+  width: 23px;
+  height: 23px;
+  opacity: 0.5;
+  /* Those that are not lit have to be seen as well, or nobody knows of how many the lit ones are. */
+  filter: drop-shadow(0 0 1px rgb(3 34 54)) drop-shadow(0 0 3px rgb(3 34 54 / 0.6));
+  transform-origin: 50% 88%;
+  transition:
+    opacity 0.5s ease,
+    color 0.5s ease;
+}
+.dy-shaka[data-on] {
+  color: var(--dy-sun);
+  opacity: 1;
+}
+/* What somebody waits for: a dot in the colour of whoever asked, how it stands, and what is left of the time where it has one. */
+.dy-pocket > .dy-errand {
+  max-width: 236px;
+  margin-top: 9px;
+  font-size: 16px;
+  line-height: 1.26;
+  text-wrap: balance;
+  transition: opacity 0.4s ease;
+  --dy-lift: -9px;
+}
+.dy-errand[hidden],
+.dy-errand > [hidden],
+.dy-errand > span:empty {
   display: none;
 }
-[data-hands="touch"] > .dy-thumbs {
+.dy-errand b {
   display: block;
-  transition: opacity 0.3s ease;
+  font-weight: 600;
 }
-/* Nothing to hold while the water waits. */
-[data-hands="touch"][inert] > .dy-thumbs {
+.dy-errand b::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 0.55em;
+  border-radius: 50%;
+  background: var(--dye);
+  box-shadow: 0 0 0 1.6px #fff8ec;
+  vertical-align: 0.08em;
+}
+.dy-errand span {
+  display: block;
+  font-size: 0.94em;
+}
+.dy-errand i {
+  display: block;
+  width: 104px;
+  height: 3px;
+  margin: 6px auto 0;
+  border-radius: 2px;
+  background: rgb(255 248 236 / 0.34);
+  overflow: hidden;
+}
+.dy-errand i::before {
+  content: "";
+  display: block;
+  height: 100%;
+  background: #fff8ec;
+  transform: scaleX(var(--left, 1));
+  transform-origin: 0 50%;
+}
+.dy-errand i[data-late]::before {
+  background: var(--dy-coral);
+}
+.dy-errand[data-at="in"] {
+  animation: dy-rise 0.42s var(--dy-spring) both;
+}
+.dy-errand[data-away],
+.dy-hud[data-print] .dy-errand {
   opacity: 0;
 }
-.dy-stick {
+/* What came in and what for; and when the island has more to say about him, that. */
+.dy-gain {
+  margin-top: 9px;
+  font-size: 16px;
+  line-height: 1.3;
+  text-wrap: balance;
+  visibility: hidden;
+  --dy-lift: -9px;
+}
+.dy-gain b {
+  color: var(--dy-sun);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+.dy-gain:not([data-kind="stoke"]) b {
+  font-size: 1.16em;
+}
+.dy-gain span {
+  margin-left: 0.5em;
+}
+.dy-gain[data-kind="stoke"] > * {
+  display: block;
+  margin: 0;
+}
+.dy-gain[data-at="in"] {
+  visibility: visible;
+  animation: dy-rise 0.42s var(--dy-spring) both;
+}
+.dy-gain[data-at="out"] {
+  visibility: visible;
+  animation: dy-sink 0.24s ease-in both;
+}
+/* In the air. */
+.dy-air {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.dy-coin {
+  position: absolute;
+  top: -13px;
+  left: -13px;
+  width: 26px;
+  height: 26px;
+  filter: drop-shadow(0 2px 4px rgb(3 34 50 / 0.45));
+  will-change: transform;
+}
+.dy-coin svg {
+  width: 100%;
+  height: 100%;
+}
+.dy-hud:has(> .dy-pocket:not([hidden])) > .dy-said {
+  top: calc(var(--dy-mini-top) + var(--dy-mini) + 76px);
+}
+@media (max-width: 640px), (max-height: 520px) {
+  .dy-pocket {
+    top: calc(var(--dy-mini-top) + var(--dy-mini) + 9px);
+  }
+  .dy-sum {
+    font-size: 18px;
+  }
+  .dy-shaka {
+    width: 18px;
+    height: 18px;
+  }
+  .dy-stoke {
+    gap: 1px;
+    margin-top: 3px;
+  }
+  .dy-gain {
+    margin-top: 5px;
+    font-size: 15px;
+  }
+  .dy-pocket > .dy-errand {
+    max-width: min(43vw, 200px);
+    margin-top: 5px;
+    font-size: 14.5px;
+  }
+}
+
+/* A low page under two thumbs: the thumb's own key stands right under the five hands, so what is written there stands beside them. */
+@media (max-height: 520px) {
+  [data-hands="touch"] .dy-hud:not([data-print]) > .dy-pocket > :is(.dy-errand, .dy-gain) {
+    position: absolute;
+    top: 1px;
+    right: calc(var(--dy-mini-right) + var(--dy-mini) + 4px);
+    min-width: 0;
+    margin: 0;
+    text-align: right;
+  }
+  [data-hands="touch"] .dy-hud:not([data-print]) > .dy-pocket > .dy-gain {
+    top: auto;
+    bottom: calc(100% + 8px);
+  }
+  [data-hands="touch"] .dy-hud:not([data-print]) > .dy-pocket > :is(.dy-errand, .dy-gain)::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: -24px -40px;
+    background: radial-gradient(closest-side, rgb(3 34 54 / 0.42), rgb(3 34 54 / 0.32) 44%, rgb(3 34 54 / 0.1) 76%, rgb(3 34 54 / 0));
+  }
+  [data-hands="touch"] .dy-errand i {
+    margin-right: 0;
+  }
+}
+
+/* ------------------------------------------------------------ on foot (afoot.ts) */
+
+.dy-afoot {
+  position: absolute;
+  inset: 0;
+}
+.dy-afoot > :is(.dy-do, .dy-tag, .dy-run, .dy-gate, .dy-post, .dy-flow, .dy-line) {
+  visibility: hidden;
+}
+.dy-afoot > [data-at="in"] {
+  visibility: visible;
+}
+
+/* What the key does here. It is there at once, and it does not travel: it is read in the corner of an eye. */
+.dy-do {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--dy-bottom) + 1.4vh);
+  width: max-content;
+  max-width: min(88vw, 720px);
+  translate: -50% 0;
+  font-size: clamp(19px, 1.6vw, 24px);
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: -0.02em;
+  text-align: center;
+  text-shadow: var(--dy-small-dark);
+}
+/* That line at the foot of the page is the key's, whatever else is written on land: a name of a place or a medal stands over it, and does not run into it. */
+.dy-water:not([data-hands="touch"]) .dy-hud[data-mode="foot"] :is(.dy-low, .dy-post) {
+  bottom: calc(var(--dy-bottom) + 1.4vh + 50px);
+}
+.dy-do .dy-key {
+  margin-right: 0.5em;
+  background: rgb(255 248 236 / 0.94);
+  border-color: transparent;
+  color: var(--dy-deep);
+  font-weight: 700;
+  text-shadow: none;
+  box-shadow: 0 1px 8px rgb(3 34 54 / 0.34);
+}
+.dy-do[data-at="in"] {
+  animation: dy-show 0.12s ease both;
+}
+.dy-do[data-at="out"] {
+  visibility: visible;
+  animation: dy-hide 0.16s ease both;
+}
+
+/* The tag: thick paper with two corners off, on a string round the thing it is about. */
+.dy-string {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: #f1e4c8;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  opacity: 0;
+  filter: drop-shadow(0 1px 1px rgb(3 34 50 / 0.6));
+  transition: opacity 0.16s ease;
+}
+.dy-string[data-on] {
+  opacity: 1;
+}
+.dy-tag {
   position: absolute;
   top: 0;
   left: 0;
-  opacity: 0;
-  transition: opacity 0.3s ease;
+  width: 252px;
+  padding: 17px 20px 16px 36px;
+  color: #0b3f49;
+  filter: drop-shadow(0 1px 1px rgb(4 28 35 / 0.4)) drop-shadow(0 10px 18px rgb(4 28 35 / 0.32));
+  will-change: transform;
 }
-.dy-stick[data-at="on"] {
+.dy-tag::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(128deg, #fffaf0, #f3e8d2 82%);
+  clip-path: polygon(20px 0, calc(100% - 3px) 0, 100% 3px, 100% calc(100% - 3px), calc(100% - 3px) 100%, 20px 100%, 0 calc(100% - 22px), 0 22px);
+}
+.dy-tag[data-side="left"] {
+  padding: 17px 36px 16px 22px;
+}
+.dy-tag[data-side="left"]::before {
+  scale: -1 1;
+}
+.dy-tag-hole {
+  position: absolute;
+  top: 10px;
+  left: 9px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #0b3f49;
+  box-shadow:
+    0 0 0 2.5px #d9b56f,
+    inset 0 1px 2px rgb(0 0 0 / 0.5);
+}
+.dy-tag[data-side="left"] .dy-tag-hole {
+  left: auto;
+  right: 9px;
+}
+.dy-tag h3 {
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.045em;
+  overflow-wrap: anywhere;
+}
+.dy-tag-price {
+  margin-top: 5px;
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+}
+.dy-tag-price small {
+  font-size: 0.76em;
+}
+.dy-tag-line {
+  margin-top: 7px;
+  font-size: 15px;
+  line-height: 1.32;
+  text-wrap: pretty;
+}
+.dy-tag-state {
+  position: relative;
+  margin-top: 11px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+/* What is missing is the one thing on it that matters. Coral as it is printed: the light one cannot be read on paper. */
+.dy-tag-state[data-short] {
+  color: #b8371b;
+}
+.dy-tag-now {
+  margin-top: 7px;
+  font-size: 13.5px;
+  line-height: 1.3;
+  opacity: 0.85;
+}
+.dy-tag-now::before {
+  content: "";
+  display: inline-block;
+  width: 2.5px;
+  height: 11px;
+  margin-right: 7px;
+  border-radius: 1px;
+  background: currentColor;
+  vertical-align: -1px;
+}
+.dy-tag[data-at="in"] {
+  animation: dy-show 0.16s ease both;
+}
+.dy-tag[data-at="out"] {
+  visibility: visible;
+  animation: dy-hide 0.14s ease both;
+}
+.dy-tag[data-kind="wear"] {
+  width: 212px;
+  padding-block: 14px 13px;
+}
+.dy-tag[data-kind="wear"] h3 {
+  font-size: 23px;
+}
+.dy-tag[data-kind="wear"] .dy-tag-price {
+  font-size: 18px;
+}
+/* No room beside anything: it lies in the upper corner, across from the map. */
+.dy-tag[data-fixed] {
+  top: var(--dy-top);
+  left: var(--dy-left);
+  width: min(236px, calc(100vw - var(--dy-left) - var(--dy-mini) - var(--dy-mini-right) - 16px));
+  padding: 14px 14px 13px 30px;
+}
+.dy-tag[data-fixed] h3 {
+  font-size: 25px;
+}
+.dy-tag[data-fixed] :is(.dy-tag-line, .dy-tag-state) {
+  font-size: 14.5px;
+}
+
+/* Four measures, and a mark where the one he has now stands. */
+.dy-bars {
+  margin-top: 11px;
+}
+.dy-bars > div {
+  display: grid;
+  grid-template-columns: 4.3em 1fr;
+  align-items: center;
+  font-size: 14px;
+  line-height: 20px;
+}
+.dy-bars dd {
+  position: relative;
+  height: 5px;
+  border-radius: 3px;
+  background: rgb(11 63 73 / 0.17);
+}
+.dy-bars dd::before {
+  content: "";
+  position: absolute;
+  inset: 0 calc(100% - 100% * var(--v)) 0 0;
+  border-radius: 3px;
+  background: #1f8f8b;
+}
+.dy-bars dd[data-his]::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  left: calc(100% * var(--his) - 1.25px);
+  width: 2.5px;
+  border-radius: 1px;
+  background: #0b3f49;
+}
+
+/* On the way: the clock where the score of a ride is, for it is the same kind of number. */
+.dy-run {
+  position: absolute;
+  top: var(--dy-top);
+  left: var(--dy-left);
+  text-shadow: var(--dy-small-dark);
+}
+.dy-run > b {
+  display: block;
+  font-size: clamp(46px, 5vw, 76px);
+  font-weight: 500;
+  line-height: 0.86;
+  letter-spacing: -0.055em;
+  /* It is written anew sixty times a second, and it is large: two of the five are enough. */
+  text-shadow:
+    0 0 3px rgb(3 34 54 / 0.8),
+    0 0 14px rgb(3 34 54 / 0.45);
+}
+.dy-run > p {
+  display: flex;
+  align-items: center;
+  gap: 1.1em;
+  margin-top: 12px;
+  font-size: 18px;
+  line-height: 1.2;
+}
+.dy-run-gate {
+  transform-origin: 0 50%;
+}
+.dy-run-coins {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+}
+.dy-run-coins[hidden] {
+  display: none;
+}
+.dy-run-coins i {
+  font-style: normal;
+}
+.dy-run-coins svg {
+  width: 18px;
+  height: 18px;
+  filter: drop-shadow(0 1px 3px rgb(3 34 54 / 0.5));
+}
+.dy-run[data-at="in"] {
+  animation: dy-rise 0.5s var(--dy-spring) both;
+  --dy-lift: -16px;
+}
+.dy-run[data-at="out"] {
+  visibility: visible;
+  animation: dy-sink 0.3s ease-in both;
+}
+
+/* The next gate: a ring round where it is, and on the edge of the picture when it is not in it. */
+.dy-gate {
+  position: absolute;
+  top: 0;
+  left: 0;
+  will-change: transform;
+}
+.dy-gate > i {
+  position: absolute;
+  translate: -50% -50%;
+  border: 3.5px solid var(--dy-coral);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1.5px rgb(3 34 50 / 0.42),
+    inset 0 0 0 1.5px rgb(3 34 50 / 0.42),
+    0 0 18px rgb(3 34 50 / 0.22);
+}
+.dy-gate > svg {
+  position: absolute;
+  top: -12px;
+  left: -12px;
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: var(--dy-foam);
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+}
+.dy-gate > span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-shadow: var(--dy-small-dark);
+}
+.dy-gate[data-rim] > i {
+  width: 40px !important;
+  height: 40px !important;
+  background: var(--dy-coral);
+  border-color: rgb(255 248 236 / 0.94);
+  border-width: 2px;
+}
+.dy-gate[data-rim] > svg {
   opacity: 1;
 }
-.dy-stick-rim,
-.dy-stick-nub {
+.dy-gate[data-at="in"] {
+  animation: dy-show 0.2s ease both;
+}
+.dy-gate[data-at="out"] {
+  visibility: visible;
+  animation: dy-hide 0.14s ease both;
+}
+
+/* At a post: a title, as a film has one, and what it takes. */
+.dy-post {
   position: absolute;
+  left: var(--dy-left);
+  right: var(--dy-right);
+  bottom: var(--dy-bottom);
+}
+.dy-post > :is(.dy-name-line, .dy-grade, .dy-times, .dy-post-best) {
+  text-shadow: var(--dy-small-dark);
+}
+.dy-post[data-at="in"] > * {
+  animation: dy-rise 0.6s var(--dy-spring) both;
+}
+.dy-post[data-at="in"] > .dy-name {
+  animation: none;
+}
+.dy-post[data-at="in"] > .dy-name > span {
+  animation: dy-emerge 0.72s var(--dy-out) both;
+}
+.dy-post[data-at="in"] > .dy-hair {
+  animation: dy-draw 0.8s 0.1s var(--dy-out) both;
+}
+.dy-post[data-at="in"] > :is(.dy-name-line, .dy-grade) {
+  animation-delay: 0.16s;
+}
+.dy-post[data-at="in"] > :is(.dy-times, .dy-post-best) {
+  animation-delay: 0.26s;
+}
+.dy-post[data-at="out"] {
+  visibility: visible;
+  animation: dy-sink 0.22s ease-in both;
+}
+.dy-grade {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 9px;
+  font-size: 16px;
+}
+.dy-grade i {
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 1.5px rgb(255 248 236 / 0.78),
+    0 0 6px rgb(3 34 54 / 0.4);
 }
-.dy-stick-rim {
-  inset: -58px;
-  width: 116px;
-  height: 116px;
-  border: 1.5px solid rgb(255 248 236 / 0.5);
-  background: rgb(6 38 46 / 0.14);
+.dy-grade i[data-on] {
+  background: var(--dy-sun);
+  box-shadow: 0 0 6px rgb(3 34 54 / 0.4);
 }
-.dy-stick-nub {
-  width: 46px;
-  height: 46px;
-  margin: -23px;
-  background: rgb(255 248 236 / 0.72);
+.dy-grade span {
+  margin-left: 8px;
 }
-.dy-ring {
+.dy-times {
+  display: flex;
+  gap: 24px;
+  margin-top: 14px;
+}
+.dy-times li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.dy-times b {
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+.dy-times canvas {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  box-shadow: 0 2px 7px rgb(3 34 50 / 0.45);
+}
+.dy-post-best {
+  margin-top: 11px;
+  font-size: 16px;
+}
+
+/* At the bell: struck metal on its ribbon, and the time beside it. */
+.dy-bell {
+  display: flex;
+  align-items: flex-end;
+  gap: clamp(16px, 1.9vw, 30px);
+}
+.dy-bell .dy-result {
+  font-size: clamp(76px, 8.6vw, 132px);
+}
+.dy-medal {
+  --dy-round: clamp(96px, 9.4vw, 148px);
+  position: relative;
+  flex: none;
+  width: var(--dy-round);
+  height: calc(var(--dy-round) * 1.36);
+  perspective: 700px;
+}
+/* The ribbon, folded over the ring: the lagoon, with foam down each side of it. */
+.dy-medal::before,
+.dy-medal::after {
+  content: "";
   position: absolute;
-  right: max(26px, calc(env(safe-area-inset-right) + 18px));
-  bottom: max(30px, calc(env(safe-area-inset-bottom) + 22px));
-  width: 112px;
-  height: 112px;
+  top: 0;
+  left: 50%;
+  width: 30%;
+  height: 46%;
+  margin-left: -15%;
+  background: linear-gradient(90deg, rgb(3 34 50 / 0.3), rgb(3 34 50 / 0) 22% 70%, rgb(3 34 50 / 0.34)), linear-gradient(90deg, #fff4dd 0 13%, #1f8f8b 13% 42%, #fff4dd 42% 58%, #1f8f8b 58% 87%, #fff4dd 87%);
+  box-shadow: 0 2px 6px rgb(3 34 50 / 0.35);
+}
+.dy-medal::before {
+  transform: skewX(24deg) translateX(-14%);
+  filter: brightness(0.74);
+}
+.dy-medal::after {
+  z-index: 0;
+  transform: skewX(-24deg) translateX(14%);
+}
+.dy-medal > .dy-medal-face {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  bottom: 0;
+  width: var(--dy-round);
+  height: var(--dy-round);
   border-radius: 50%;
-  /* As the two in the corner have: on dark water nobody sees it, on white water it is what is seen. */
-  background: radial-gradient(closest-side, rgb(3 34 50 / 0.3), rgb(3 34 50 / 0.44) 84%, rgb(3 34 50 / 0));
-  opacity: 0.52;
+  box-shadow:
+    0 2px 3px rgb(3 34 50 / 0.5),
+    0 10px 24px rgb(3 34 50 / 0.42);
+}
+.dy-low[data-at="in"] .dy-medal {
+  transform-origin: 50% 0;
+  animation: dy-swing 1.5s 0.1s ease-out both;
+}
+.dy-low[data-at="in"] .dy-medal-face {
+  animation: dy-turn 1.15s 0.1s var(--dy-out) both;
+}
+@keyframes dy-swing {
+  from {
+    opacity: 0;
+    transform: translateY(-26px) rotate(13deg);
+  }
+  14% {
+    opacity: 1;
+  }
+  36% {
+    transform: rotate(-7deg);
+  }
+  60% {
+    transform: rotate(3.6deg);
+  }
+  82% {
+    transform: rotate(-1.3deg);
+  }
+}
+@keyframes dy-turn {
+  from {
+    transform: rotateY(-220deg);
+  }
+}
+
+/* One move into the next: at the side, and only when there are three of them. */
+.dy-flow {
+  position: absolute;
+  top: 38%;
+  left: var(--dy-left);
+  height: 5.4em;
+  font-size: 18px;
+  line-height: 1.3;
+  text-shadow: var(--dy-small-dark);
+}
+.dy-flow li {
+  position: absolute;
+  bottom: 1.5em;
+  left: 0;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateY(0.9em);
+  transform-origin: 0 100%;
+}
+.dy-flow li[data-slot] {
   transition:
     transform 0.42s var(--dy-spring),
     opacity 0.25s ease;
 }
-.dy-ring[data-at="on"] {
+.dy-flow li[data-slot="0"] {
   opacity: 1;
-  transition-duration: 0.16s, 0.1s;
+  transform: none;
 }
-.dy-ring svg {
-  width: 100%;
-  height: 100%;
-  fill: none;
+.dy-flow li[data-slot="1"] {
+  opacity: 0.8;
+  transform: translateY(-1.25em) scale(0.88);
 }
-.dy-ring-rim {
-  stroke: rgb(255 248 236 / 0.7);
-  stroke-width: 1.6;
+.dy-flow li[data-slot="2"] {
+  opacity: 0.55;
+  transform: translateY(-2.3em) scale(0.78);
 }
-.dy-ring-core {
-  fill: rgb(255 248 236 / 0.13);
-  transition:
-    transform 0.3s var(--dy-spring),
-    fill 0.2s ease;
+.dy-flow li.dy-flow-count {
+  bottom: 0;
+  opacity: 1;
+  transform: none;
+  color: var(--dy-sun);
+  font-weight: 600;
 }
-.dy-ring[data-at="on"] .dy-ring-core {
-  fill: rgb(255 248 236 / 0.26);
-  transform: scale(0.84);
+.dy-flow[data-at="in"] {
+  animation: dy-show 0.2s ease both;
 }
-.dy-ring-arc {
-  stroke: var(--dy-foam);
-  stroke-width: 5;
-  stroke-linecap: round;
+.dy-flow[data-at="out"] {
+  visibility: visible;
+  animation: dy-hide 0.4s ease both;
 }
-.dy-ring[data-full="1"] .dy-ring-arc {
-  stroke: var(--dy-sun);
-}
-.dy-ring-wave {
+
+/* What somebody says: over them, or at the foot of the picture when they are not in it. */
+.dy-line {
   position: absolute;
-  inset: 5px;
-  border: 2px solid var(--dy-foam);
-  border-radius: 50%;
-  opacity: 0;
+  left: 50%;
+  bottom: calc(var(--dy-bottom) + 1.4vh + 3.1em);
+  width: max-content;
+  max-width: min(86vw, 560px);
+  translate: -50% 0;
+  font-size: clamp(18px, 1.45vw, 22px);
+  line-height: 1.36;
+  text-align: center;
+  text-wrap: balance;
+  text-shadow: var(--dy-small-dark);
 }
+.dy-line b {
+  display: block;
+  color: color-mix(in srgb, var(--dye, #ffc65c) 46%, #fff8ec);
+  font-size: 0.84em;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.dy-line[data-there] {
+  top: 0;
+  bottom: auto;
+  left: 0;
+  max-width: 16.2em;
+  translate: none;
+  font-size: clamp(18px, 1.3vw, 25px);
+  will-change: transform;
+}
+.dy-line[data-at="in"] {
+  animation: dy-show 0.16s ease both;
+}
+.dy-line[data-at="out"] {
+  visibility: visible;
+  animation: dy-hide 0.3s ease both;
+}
+/* With keys, what a sign says is read under his feet and not across his shins: in the last line, where the key stood that asked for
+   it. The key comes back when it is read; and if there is something else to press meanwhile the words make room for that. */
+.dy-afoot:has(> .dy-line[data-sign][data-at="in"]) > .dy-do[data-read] {
+  visibility: hidden;
+}
+.dy-water:not([data-hands="touch"]) .dy-afoot:not(:has(> .dy-do[data-at="in"]:not([data-read]))) > .dy-line[data-sign] {
+  bottom: calc(var(--dy-bottom) + 1.4vh);
+}
+.dy-water:not([data-hands="touch"]) .dy-line[data-sign][data-at="out"] {
+  animation-duration: 0.1s;
+}
+
+/* Under two thumbs what is said is written over him: he stands in the middle, and below him are the thumbs. His head is at 43
+   hundredths of a page that lies down and at 46 of one that stands up (render/follow.ts). */
+[data-hands="touch"] .dy-line:not([data-there]) {
+  bottom: calc(60 * var(--dy-1vh));
+}
+@media (max-aspect-ratio: 1/1) {
+  [data-hands="touch"] .dy-line:not([data-there]) {
+    bottom: calc(56 * var(--dy-1vh));
+  }
+}
+/* The corner is close on a narrow page: it keeps clear of what he has in his pocket. */
+@media (max-width: 720px) and (max-aspect-ratio: 1/1) {
+  [data-hands="touch"] .dy-line:not([data-there]) {
+    left: var(--dy-left);
+    width: auto;
+    max-width: calc(100vw - var(--dy-left) - var(--dy-mini-right) - var(--dy-mini) - 14px);
+    text-align: left;
+    text-wrap: wrap;
+    translate: none;
+  }
+  /* The words begin at the left here, and with a name: the shade as well. */
+  [data-hands="touch"] .dy-line:not([data-there])::before {
+    inset: -70px -60px -60px -90px;
+    background: radial-gradient(58% 50% at 42% 50%, rgb(3 34 54 / 0.34), rgb(3 34 54 / 0.3) 38%, rgb(3 34 54 / 0.2) 60%, rgb(3 34 54 / 0.06) 84%, rgb(3 34 54 / 0));
+  }
+}
+[data-hands="touch"] .dy-flow {
+  top: 30%;
+}
+@media (max-height: 520px) {
+  [data-hands="touch"] .dy-line:not([data-there]) {
+    max-width: 42vw;
+    font-size: 17px;
+  }
+  .dy-bars > div {
+    line-height: 17px;
+  }
+}
+@media (max-width: 640px), (max-height: 520px) {
+  .dy-run > b {
+    font-size: 44px;
+  }
+  .dy-run > p {
+    margin-top: 8px;
+    font-size: 16px;
+  }
+  .dy-flow,
+  .dy-line {
+    font-size: 17px;
+  }
+  .dy-times {
+    gap: 14px;
+  }
+  .dy-times li {
+    gap: 6px;
+  }
+  .dy-times canvas {
+    width: 32px;
+    height: 32px;
+  }
+  .dy-times b {
+    font-size: 17px;
+  }
+  .dy-bell .dy-result {
+    font-size: 66px;
+  }
+}
+
+/* ------------------------------------------------------------ two thumbs */
 
 /* Under two thumbs nothing can be read: the words move up out of their way. */
 [data-hands="touch"] .dy-low {
   bottom: max(150px, calc(env(safe-area-inset-bottom) + 146px));
 }
-[data-hands="touch"] .dy-tube {
-  bottom: calc(22 * var(--dy-1vh));
+@media (max-aspect-ratio: 1/1) {
+  [data-hands="touch"] .dy-tube {
+    bottom: calc(22 * var(--dy-1vh));
+  }
+  /* Under his feet, which are at seven tenths of the height when he is at his lowest. */
+  [data-hands="touch"] .dy-hint {
+    bottom: clamp(150px, calc(25 * var(--dy-1vh)), 300px);
+  }
 }
-[data-hands="touch"] .dy-hint {
-  bottom: clamp(150px, calc(28 * var(--dy-1vh)), 300px);
+/* Where a page is narrow the ring is close under them as well: the lesson has what is between the two. */
+@media (max-width: 720px) and (max-aspect-ratio: 1/1) {
+  [data-hands="touch"] .dy-hint {
+    bottom: calc(max(30px, calc(env(safe-area-inset-bottom) + 22px)) + 124px);
+  }
 }
 /* A short phone held upright: the surfer's feet are close above. */
 @media (max-height: 640px) and (max-aspect-ratio: 1/1) {
@@ -1300,8 +2285,10 @@ html.game-open:has(.dy) body {
     font-size: 15px;
   }
 }
-[data-hands="touch"] .dy-shade[data-of="hint"] {
-  bottom: 6vh;
+@media (max-aspect-ratio: 1/1) {
+  [data-hands="touch"] .dy-shade[data-of="hint"] {
+    bottom: 0;
+  }
 }
 @media (max-height: 520px) {
   [data-hands="touch"] .dy-low {
@@ -1338,6 +2325,97 @@ html.game-open:has(.dy) body {
   /* Two words in the air are what there is height for. */
   .dy-chain li[data-slot="2"] {
     opacity: 0;
+  }
+}
+/* On a page that lies down he walks a little left of the middle: what is written on land has the four tenths before him. */
+@media (min-aspect-ratio: 1/1) {
+  .dy-hud[data-mode="foot"] :is(.dy-low, .dy-post) > .dy-name {
+    max-width: calc(43vw - var(--dy-left));
+    font-size: clamp(42px, min(6.6vw, 13vh), 112px);
+    text-wrap: balance;
+  }
+  .dy-hud[data-mode="foot"] :is(.dy-low, .dy-post) > .dy-name-line {
+    max-width: calc(41vw - var(--dy-left));
+  }
+}
+/* On land and under two thumbs. He has the middle of the page, down to 75 hundredths of the height or 88; the right thumb's
+   keys have the corner below him, and the left thumb the other one. What is free is the sky: so the name of a place, a post
+   and its times, and the medal at the bell stand up there beside the small map, and nothing is written across his back. The
+   score of a ride that has just ended is the one that stays where it began. */
+[data-hands="touch"] .dy-hud[data-mode="foot"] :is(.dy-low:not([data-kind="result"]), .dy-post) {
+  top: var(--dy-top);
+  right: calc(var(--dy-mini-right) + var(--dy-mini) + 14px);
+  bottom: auto;
+}
+/* While a route is run its clock has that corner. */
+[data-hands="touch"] .dy-hud[data-mode="foot"]:has(.dy-run[data-at="in"]) .dy-low:not([data-kind="result"]) {
+  top: calc(var(--dy-top) + 88px);
+}
+[data-hands="touch"] .dy-hud[data-mode="foot"] > .dy-shade[data-of="low"]:not([data-for="result"]) {
+  top: 0;
+  bottom: auto;
+  width: min(100%, 900px);
+  height: 78vh;
+  background: radial-gradient(farthest-side at 0 0, rgb(3 34 54 / 0.6), rgb(3 34 54 / 0.5) 26%, rgb(3 34 54 / 0.28) 54%, rgb(3 34 54 / 0.09) 78%, rgb(3 34 54 / 0));
+}
+[data-hands="touch"] .dy-hud[data-mode="foot"] > .dy-shade[data-of="low"][data-for="post"] {
+  /* Its times are read to their very end. */
+  background: radial-gradient(84% 78% at 14% 20%, rgb(3 34 54 / 0.56), rgb(3 34 54 / 0.5) 34%, rgb(3 34 54 / 0.34) 62%, rgb(3 34 54 / 0.1) 84%, rgb(3 34 54 / 0));
+}
+/* A low page has one row for both: the name stays, and what is said comes before what is written under it. */
+@media (max-height: 520px) {
+  [data-hands="touch"] .dy-hud[data-mode="foot"]:has(.dy-afoot[data-line]) > .dy-low > .dy-name-line {
+    opacity: 0;
+    animation: none;
+  }
+}
+/* A post before what he is on his way with. */
+[data-hands="touch"] .dy-hud[data-mode="foot"]:has(.dy-post[data-at="in"]) > .dy-pocket > .dy-errand {
+  opacity: 0;
+  animation: none;
+}
+@media (max-aspect-ratio: 1/1) {
+  [data-hands="touch"] .dy-hud[data-mode="foot"] :is(.dy-low, .dy-post) > .dy-name {
+    font-size: clamp(33px, 11vw, 84px);
+    letter-spacing: -0.04em;
+  }
+  [data-hands="touch"] .dy-hud[data-mode="foot"] :is(.dy-low, .dy-post) > .dy-name-line {
+    margin-top: 10px;
+  }
+  [data-hands="touch"] .dy-hud[data-mode="foot"] .dy-bell {
+    gap: clamp(10px, 3.4vw, 24px);
+  }
+  [data-hands="touch"] .dy-hud[data-mode="foot"] .dy-medal {
+    --dy-round: clamp(62px, 20vw, 132px);
+  }
+  [data-hands="touch"] .dy-hud[data-mode="foot"] .dy-bell .dy-result {
+    margin-top: 12px;
+    font-size: clamp(42px, 13.6vw, 104px);
+  }
+  [data-hands="touch"] .dy-hud[data-mode="foot"] .dy-low > .dy-result-line {
+    font-size: clamp(17px, 4.6vw, 24px);
+    text-wrap: balance;
+  }
+  [data-hands="touch"] .dy-hud[data-mode="foot"] > .dy-shade[data-of="low"]:not([data-for="result"]) {
+    height: 50vh;
+  }
+  /* His feet are among the keys here: a lesson stands over him as well, and waits while somebody speaks. */
+  [data-hands="touch"] .dy-hud[data-mode="foot"] > .dy-hint {
+    bottom: calc(56 * var(--dy-1vh));
+  }
+  [data-hands="touch"] .dy-hud[data-mode="foot"] > .dy-shade[data-of="hint"] {
+    display: none;
+  }
+  [data-hands="touch"] .dy-hud[data-mode="foot"] > .dy-hint::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: -34px -56px;
+    background: radial-gradient(closest-side, rgb(3 34 54 / 0.3), rgb(3 34 54 / 0.26) 36%, rgb(3 34 54 / 0.16) 60%, rgb(3 34 54 / 0.05) 82%, rgb(3 34 54 / 0));
+  }
+  [data-hands="touch"] .dy-hud[data-mode="foot"]:has(.dy-afoot[data-line]) > .dy-hint {
+    opacity: 0;
+    animation: none;
   }
 }
 /* A narrow page has the small map where the tricks would hang: there they go under the score, and sink. */
@@ -1439,6 +2517,17 @@ html.game-open:has(.dy) body {
 .dy-go:is(:hover, :focus) .dy-mark {
   transform: none;
 }
+/* The picture is being made again: the sun waits as well, and breathes. */
+.dy-go[data-waits] .dy-mark {
+  transform: none;
+  animation: dy-waits 1.5s ease-in-out infinite alternate;
+}
+@keyframes dy-waits {
+  to {
+    opacity: 0.35;
+    transform: scale(0.62);
+  }
+}
 /* The sun beside it is where the keyboard is: a ring as well would be shouting. */
 .dy .dy-go:focus-visible {
   outline: none;
@@ -1523,8 +2612,7 @@ html.game-open:has(.dy) body {
     grid-template-columns: 69px 1fr;
   }
 }
-.dy-choice > legend {
-  float: left;
+.dy-choice > p {
   grid-column: 1;
   opacity: 0.8;
 }
@@ -1594,6 +2682,10 @@ html.game-open:has(.dy) body {
   grid-template-columns: 66px 1fr;
   align-items: center;
   min-height: 34px;
+}
+/* W A S D in one row. */
+.dy-legend[data-wide] > div {
+  grid-template-columns: 106px 1fr;
 }
 .dy-legend dt {
   display: flex;
@@ -1745,6 +2837,11 @@ html.game-open:has(.dy) body {
 .dy-credits p + p {
   margin-top: 5px;
 }
+.dy-credits-lists {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 28px;
+}
 
 /* Somebody is moving the sun: everything else steps out of the way of the view. */
 .dy-map::before,
@@ -1785,6 +2882,11 @@ html.game-open:has(.dy) body {
   display: block;
   width: 100%;
   height: 100%;
+}
+/* What has been built lies printed on it. */
+.dy-map-picture > .dy-map-built {
+  position: absolute;
+  inset: 0;
 }
 .dy-map-ink {
   display: block;
@@ -1876,6 +2978,12 @@ html.game-open:has(.dy) body {
   fill: var(--dy-sun);
   stroke: rgb(6 38 46 / 0.75);
   transform: scale(1.5);
+}
+/* Where somebody waits. */
+.dy-map-wanted circle:first-child {
+  fill: #fff8ec;
+  stroke: rgb(5 40 49 / 0.6);
+  stroke-width: 1.4;
 }
 .dy-map-you path {
   fill: var(--dy-sun);
@@ -2007,6 +3115,13 @@ html.game-open:has(.dy) body {
 }
 .dy-map-wall .dy-paper[data-empty]::after {
   display: none;
+}
+/* There is no paper under these, so they are not in ink. */
+.dy-map-wall .dy-paper[data-empty] > p {
+  padding: 0;
+  color: rgb(255 248 236 / 0.86);
+  font: inherit;
+  letter-spacing: 0;
 }
 .dy-map-wall figcaption {
   display: flex;
@@ -2225,11 +3340,22 @@ html.game-open:has(.dy) body {
   line-height: 1.2;
   letter-spacing: -0.03em;
 }
+/* What the name means: whole, or not at all. Where there is no room for it beside the name it goes to a second row that nobody sees. */
 .dy-map-row i {
   grid-area: gloss;
+  display: flex;
+  flex-wrap: wrap;
+  height: 1.3em;
+  overflow: hidden;
   font-style: normal;
   font-size: 15px;
+  line-height: 1.3;
+  white-space: nowrap;
   opacity: 0.8;
+}
+.dy-map-row i::before {
+  content: "\200b";
+  width: 1px;
 }
 .dy-map-row span {
   grid-area: line;
@@ -2260,7 +3386,7 @@ html.game-open:has(.dy) body {
     display: none;
   }
   .dy-map[data-shape="tall"] .dy-map-row > i {
-    padding-top: 4px;
+    margin-top: 4px;
   }
 }
 @media (max-width: 760px) {
@@ -2271,6 +3397,685 @@ html.game-open:has(.dy) body {
     width: 58px;
     height: 41px;
   }
+}
+
+/* ------------------------------------------------------------ the phone (phone.tsx) */
+
+/*
+ * A sheet of glass as thin as paper: the lagoon through it, a bright hair
+ * along its edge, and nothing else that would tell who made it.
+ */
+.dy {
+  /* How long it takes to be put down (PUT in chart.tsx takes it out of the page then). */
+  --dy-put: 0.3s;
+  --dy-glass: linear-gradient(152deg, rgb(28 121 128 / 0.97), rgb(11 74 86 / 0.98) 30%, rgb(6 44 54 / 0.985) 78%);
+  --dy-glass-edge: inset 0 0 0 1px rgb(255 248 236 / 0.34), inset 0 1.5px 0 rgb(255 248 236 / 0.62), inset 1.5px 0 0 rgb(255 248 236 / 0.24);
+}
+.dy-phone-top {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.dy-phone-last {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  align-items: start;
+  font-size: 15px;
+  line-height: 1.3;
+  text-align: left;
+}
+.dy-phone-last > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  /* Who it is, and three lines of what he says. */
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+}
+.dy-phone-last b {
+  font-weight: 700;
+}
+/* Somebody without a picture: their colour and their letter. */
+.dy-face {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--dye);
+  color: #06262e;
+  font-size: 17px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0;
+}
+
+/* As it lies on the chart, on the open sea beside the column: the upper half of it, the rest is off the edge of the table. */
+.dy-map {
+  --dy-lies: calc(var(--dy-room) + clamp(290px, 22.6vw, 340px) + 18px);
+}
+.dy-phone-lying {
+  position: absolute;
+  left: var(--dy-lies);
+  bottom: 0;
+  width: clamp(212px, 15.4vw, 252px);
+  height: 150px;
+  padding: 15px 17px;
+  border-radius: 22px 22px 0 0;
+  background: var(--dy-glass);
+  box-shadow:
+    var(--dy-glass-edge),
+    0 -2px 6px rgb(3 34 50 / 0.24),
+    0 -12px 40px rgb(3 34 50 / 0.42);
+  rotate: -4deg;
+  transform: translateY(16px);
+  transform-origin: 40% 100%;
+  transition:
+    transform 0.42s var(--dy-spring),
+    rotate 0.42s var(--dy-spring);
+}
+.dy-phone-lying .dy-phone-last {
+  margin-top: 12px;
+}
+.dy-phone-lying:is(:hover, :focus-visible) {
+  rotate: -1deg;
+  transform: translateY(2px);
+}
+.dy .dy-phone-lying:focus-visible {
+  border-radius: 22px 22px 0 0;
+}
+/* In a drawer it is a row like the others. */
+.dy-phone-row {
+  display: grid;
+  gap: 9px;
+  width: 100%;
+  margin: 8px 0 10px;
+  padding: 12px 15px 13px;
+  border-radius: 16px;
+  background: var(--dy-glass);
+  box-shadow: var(--dy-glass-edge);
+}
+.dy-phone-row .dy-phone-last > span {
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+/* Picked up. */
+.dy-phone-back {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: rgb(3 34 50 / 0.46);
+  animation: dy-show 0.3s ease both;
+}
+.dy-phone-back[data-leaving] {
+  animation: dy-hide var(--dy-put) ease both;
+}
+.dy-phone {
+  position: absolute;
+  z-index: 3;
+  left: var(--dy-lies);
+  bottom: 24px;
+  display: flex;
+  flex-direction: column;
+  width: 372px;
+  height: min(720px, calc(100% - 48px));
+  border-radius: 34px;
+  background: var(--dy-glass);
+  box-shadow:
+    var(--dy-glass-edge),
+    1.5px 2px 0 -0.5px rgb(140 214 206 / 0.4),
+    0 3px 8px rgb(3 34 50 / 0.4),
+    0 30px 80px rgb(3 34 50 / 0.6);
+  transform-origin: 34% 100%;
+  animation: dy-pick 0.46s var(--dy-spring) both;
+}
+@keyframes dy-pick {
+  from {
+    opacity: 0;
+    transform: translateY(46%) rotate(-5deg) scale(0.8);
+  }
+  35% {
+    opacity: 1;
+  }
+}
+.dy-phone[data-leaving] {
+  animation: dy-lay var(--dy-put) ease-in both;
+}
+@keyframes dy-lay {
+  to {
+    opacity: 0;
+    transform: translateY(52%) rotate(-3deg) scale(0.86);
+  }
+}
+.dy .dy-phone:focus-visible {
+  outline: none;
+}
+.dy-phone > .dy-phone-top {
+  padding: 19px 72px 0 26px;
+}
+.dy-phone-close {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+}
+.dy-phone > h2 {
+  padding: 18px 26px 12px;
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.045em;
+}
+.dy-phone-page {
+  flex: 1;
+  min-height: 0;
+  padding: 2px 26px 26px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  mask-image: linear-gradient(transparent, #000 10px calc(100% - 26px), transparent);
+  animation: dy-show 0.22s ease both;
+}
+.dy-phone-page::-webkit-scrollbar {
+  display: none;
+}
+.dy .dy-phone-page:focus-visible {
+  outline-offset: -4px;
+  border-radius: 14px;
+}
+.dy-phone-page h3 {
+  margin: 24px 0 8px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+}
+.dy-phone-page > h3:first-child {
+  margin-top: 4px;
+}
+.dy-phone-page :is(.dy-phone-line, .dy-phone-quiet) {
+  font-size: 16px;
+  line-height: 1.35;
+}
+.dy-phone-page .dy-phone-small {
+  margin-top: 10px;
+  font-size: 14.5px;
+  line-height: 1.35;
+  opacity: 0.82;
+}
+.dy-phone-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 0 12px max(10px, env(safe-area-inset-bottom));
+  box-shadow: 0 -1px 0 rgb(255 248 236 / 0.2);
+}
+.dy-phone-tabs button {
+  position: relative;
+  min-height: 52px;
+  font-size: 16px;
+  text-align: center;
+  opacity: 0.74;
+  transition:
+    opacity 0.2s ease,
+    color 0.2s ease;
+}
+.dy-phone-tabs button:is(:hover, [aria-selected="true"]) {
+  opacity: 1;
+}
+.dy-phone-tabs button[aria-selected="true"] {
+  font-weight: 600;
+}
+.dy-phone-tabs button::after {
+  content: "";
+  position: absolute;
+  top: -1.5px;
+  left: 50%;
+  width: 26px;
+  height: 3px;
+  margin-left: -13px;
+  border-radius: 2px;
+  background: var(--dy-sun);
+  transform: scaleX(0);
+  transition: transform 0.36s var(--dy-spring);
+}
+.dy-phone-tabs button[aria-selected="true"]::after {
+  transform: none;
+}
+
+/* What they say. */
+.dy-posts li {
+  position: relative;
+  padding: 0 0 17px 46px;
+}
+.dy-posts .dy-face {
+  position: absolute;
+  top: 2px;
+  left: 0;
+}
+.dy-posts p {
+  font-size: 16px;
+  line-height: 1.34;
+}
+.dy-posts p:nth-of-type(1) {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 15px;
+}
+.dy-posts b {
+  font-weight: 600;
+}
+.dy-posts time {
+  flex: none;
+  opacity: 0.74;
+}
+.dy-posts p:nth-of-type(3) {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 3px;
+  font-size: 14px;
+  opacity: 0.82;
+}
+.dy-posts svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+/* What he was on his way with, before everything else. */
+.dy-wanted {
+  position: relative;
+  margin: 2px 0 15px;
+  padding: 0 0 14px 46px;
+  box-shadow: 0 1px 0 rgb(255 248 236 / 0.2);
+}
+.dy-wanted .dy-face {
+  position: absolute;
+  top: 2px;
+  left: 0;
+}
+.dy-wanted p {
+  font-size: 16px;
+  line-height: 1.34;
+}
+.dy-wanted p,
+.dy-posts p {
+  text-wrap: pretty;
+}
+.dy-wanted b {
+  font-weight: 600;
+}
+.dy-wanted p + p {
+  margin-top: 2px;
+  font-size: 15px;
+  opacity: 0.86;
+}
+
+/* The radio, over what people say: what is on the air, the three stations under it, and a thread below. */
+.dy-radio {
+  position: relative;
+  margin: 0 0 17px;
+  padding-bottom: 3px;
+  box-shadow: 0 1px 0 rgb(255 248 236 / 0.2);
+}
+.dy-radio > .dy-pick {
+  grid-template-columns: 1fr;
+}
+.dy-radio > .dy-pick > p {
+  line-height: 24px;
+}
+.dy-radio > .dy-pick > div {
+  grid-column: 1;
+  justify-content: space-between;
+  gap: 0 10px;
+}
+.dy-radio .dy-pick label {
+  min-width: 0;
+  font-size: 15.5px;
+}
+/* The words are short: what a finger presses is wider than they are. */
+.dy-radio .dy-pick input {
+  left: -12px;
+  width: calc(100% + 24px);
+}
+.dy-phone-page .dy-radio > .dy-phone-small {
+  position: absolute;
+  top: 0;
+  right: 0;
+  max-width: calc(100% - 64px);
+  margin: 0;
+  overflow: hidden;
+  line-height: 24px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* His boards, all on their tails and to scale. */
+.dy-planks {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 -10px 8px;
+}
+.dy-planks label {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: end;
+  /* Five in a row: the nine of them are two. */
+  width: 20%;
+  padding: 6px 0 6px;
+  border-radius: 12px;
+  opacity: 0.72;
+  transition: opacity 0.2s ease;
+}
+.dy-planks label:is(:hover, :has(:checked)) {
+  opacity: 1;
+}
+.dy-planks input,
+.dy-pick input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+}
+.dy-planks svg {
+  height: 96px;
+  width: auto;
+  filter: drop-shadow(0 3px 5px rgb(3 34 50 / 0.4));
+  transition: transform 0.4s var(--dy-spring);
+}
+.dy-planks label:has(:checked) svg {
+  transform: translateY(-5px);
+}
+.dy-planks span {
+  position: relative;
+  padding-top: 11px;
+  font-size: 13.5px;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+.dy-planks span::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  border-radius: 50%;
+  background: var(--dy-sun);
+  transform: scale(0);
+  transition: transform 0.36s var(--dy-spring);
+}
+.dy-planks label:has(:checked) span::before {
+  transform: none;
+}
+.dy-planks label:has(:focus-visible) {
+  outline: 3px solid var(--dy-sun);
+  outline-offset: -1px;
+}
+.dy-phone .dy-bars dd {
+  background: rgb(255 248 236 / 0.2);
+}
+.dy-phone .dy-bars dd::before {
+  background: var(--dy-lagoon);
+}
+
+/* What he has on: a word each, and what it costs where it is not his yet. */
+.dy-pick {
+  /* The line under the one that is chosen is as wide as its word. */
+  --dy-room: 0px;
+  display: grid;
+  grid-template-columns: 4.1em 1fr;
+  align-items: start;
+}
+.dy-pick > p {
+  grid-column: 1;
+  line-height: 44px;
+}
+.dy-pick > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 15px;
+  margin: 0;
+}
+.dy-pick label {
+  position: relative;
+  min-width: 40px;
+  min-height: 44px;
+  padding: 0;
+}
+.dy-pick label[data-short] {
+  opacity: 0.55;
+}
+.dy-pick small {
+  font-size: 0.86em;
+  opacity: 0.86;
+}
+.dy .dy-dyes > div {
+  gap: 0;
+  margin-left: -9px;
+}
+.dy-dyes label {
+  display: grid;
+  place-items: center;
+  width: 44px;
+}
+.dy .dy-dyes span {
+  display: block;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--dye);
+  opacity: 1;
+  box-shadow: inset 0 0 0 1px rgb(255 248 236 / 0.36);
+  transition: box-shadow 0.2s ease;
+}
+.dy .dy-dyes span::after {
+  display: none;
+}
+.dy-dyes :checked + span {
+  box-shadow:
+    0 0 0 3px #0b4a56,
+    0 0 0 5.5px var(--dy-sun);
+}
+
+/* What is coming: the train from the side, and a sun over the next big one. */
+.dy-coming li {
+  padding: 4px 0 16px;
+}
+.dy-coming p {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.dy-coming b {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+}
+.dy-coming em {
+  margin-left: 0.5em;
+  font-style: normal;
+  opacity: 0.84;
+}
+.dy-coming svg {
+  display: block;
+  width: 100%;
+  height: 46px;
+  margin-top: 4px;
+  overflow: visible;
+}
+.dy-coming path {
+  fill: rgb(55 183 176 / 0.34);
+  stroke: var(--dy-foam);
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+}
+.dy-coming circle {
+  fill: var(--dy-sun);
+}
+
+/* So far. */
+.dy-phone-sum {
+  font-size: 46px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.05em;
+}
+.dy-phone-sum small {
+  font-size: 0.5em;
+  letter-spacing: -0.03em;
+}
+.dy-stoke[data-of="phone"] {
+  align-items: center;
+  justify-content: flex-start;
+  gap: 3px;
+  margin-top: 14px;
+  font-size: 15px;
+}
+.dy-stoke[data-of="phone"] i {
+  display: grid;
+}
+.dy-stoke[data-of="phone"] i[data-on] .dy-shaka {
+  color: var(--dy-sun);
+  opacity: 1;
+}
+.dy-stoke[data-of="phone"] span {
+  margin-left: 10px;
+}
+.dy-facts-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  font-size: 16px;
+}
+.dy-facts-list li + li {
+  border-top: 1px solid rgb(255 248 236 / 0.16);
+}
+.dy-facts-list li > span {
+  flex: 1;
+}
+.dy-facts-list small {
+  font-size: 14px;
+  opacity: 0.78;
+}
+.dy-facts-list span small {
+  margin-left: 0.7em;
+}
+.dy-facts-list :is(b, i) {
+  font-size: 19px;
+  font-weight: 500;
+  font-style: normal;
+  letter-spacing: -0.02em;
+}
+.dy-facts-list i {
+  font-size: 15px;
+  opacity: 0.74;
+}
+
+/* On a small page it is all there is, and comes up from below. */
+.dy-map:not([data-shape="wide"]) .dy-phone {
+  inset: max(10px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right)) 0 max(6px, env(safe-area-inset-left));
+  width: auto;
+  max-width: 520px;
+  height: auto;
+  margin-inline: auto;
+  border-radius: 28px 28px 0 0;
+  /* There are words behind it here, and they would shine through. */
+  background: linear-gradient(152deg, #1b767d, #0b4a56 30%, #062c36 78%);
+}
+.dy-map[data-shape="low"] .dy-phone {
+  max-width: 460px;
+  margin-right: 0;
+}
+.dy-map[data-shape="low"] .dy-phone > .dy-phone-top {
+  display: none;
+}
+.dy-map[data-shape="low"] .dy-phone > h2 {
+  padding: 16px 70px 8px 26px;
+  font-size: 27px;
+}
+.dy-map[data-shape="low"] .dy-phone-tabs button {
+  min-height: 46px;
+}
+
+/* On the chart: the flags, his own door, and the one with the boards behind it. */
+.dy-map-town path {
+  stroke: #0b3f49;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  paint-order: stroke;
+}
+.dy-map-town [data-flag] {
+  fill: var(--dy-foam);
+  stroke-width: 1.3;
+}
+.dy-map-town .dy-map-mark {
+  fill: var(--dy-foam);
+  stroke-width: 2.6;
+  transition: fill 0.25s ease;
+}
+.dy-map-town .dy-map-leader {
+  fill: none;
+  stroke: rgb(255 248 236 / 0.72);
+  stroke-width: 1.1;
+}
+.dy-map-door text {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  transition: fill 0.25s ease;
+}
+.dy-map-door[data-on] :is(text, .dy-map-mark) {
+  fill: var(--dy-sun);
+}
+.dy-map-ink .dy-map-door[data-on] text {
+  stroke: rgb(6 58 70 / 0.72);
+}
+.dy-map-door[data-on] .dy-map-leader {
+  stroke: var(--dy-sun);
+}
+/* The boards that are behind a door, on the paper where a wave has its picture. */
+.dy-stand {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 1.2%;
+  aspect-ratio: 3 / 2;
+  padding: 5% 3% 4%;
+  background: linear-gradient(#e9f0e8 0 78%, #d9cdb4 78%);
+}
+.dy-stand > svg {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 100%;
+}
+.dy-map-town [data-flag="gold"] {
+  fill: #f0b63e;
+}
+.dy-map-town [data-flag="silver"] {
+  fill: #c9d3d8;
+}
+.dy-map-town [data-flag="bronze"] {
+  fill: #c07d48;
+}
+.dy-legend-on {
+  margin: 12px 0 4px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
 }
 
 /* ------------------------------------------------------------ less motion */
@@ -2301,7 +4106,7 @@ html.game-open:has(.dy) body {
 .dy[data-calm] .dy-mini:active {
   opacity: 0.8;
 }
-.dy[data-calm] :is(.dy-cue, .dy-live, .dy-tube, .dy-hint, .dy-said, .dy-low > *, .dy-fold, .dy-map-lead, .dy-door-step, .dy-door-go) {
+.dy[data-calm] :is(.dy-cue, .dy-live, .dy-tube, .dy-hint, .dy-said, .dy-low > *, .dy-fold, .dy-map-lead, .dy-door-step, .dy-door-way) {
   animation-duration: 0.22s !important;
   animation-delay: 0s !important;
 }
@@ -2309,7 +4114,7 @@ html.game-open:has(.dy) body {
 .dy[data-calm] .dy-low[data-at="in"] > .dy-hair {
   animation: dy-show 0.22s ease both;
 }
-.dy[data-calm] :is(.dy-door-step, .dy-door-go, .dy-print[data-at="in"], .dy-map-wall .dy-paper) {
+.dy[data-calm] :is(.dy-door-step, .dy-door-way, .dy-print[data-at="in"], .dy-map-wall .dy-paper) {
   animation: dy-show 0.22s ease both;
 }
 .dy[data-calm] .dy-print::before {
@@ -2321,9 +4126,29 @@ html.game-open:has(.dy) body {
 .dy[data-calm] .dy-dots i[data-new] {
   animation: none;
 }
+.dy[data-calm] :is(.dy-gain, .dy-errand, .dy-run, .dy-post > *, .dy-post > .dy-name > span, .dy-post > .dy-hair, .dy-phone)[data-at="in"],
+.dy[data-calm] .dy-post[data-at="in"] > *,
+.dy[data-calm] .dy-post[data-at="in"] > .dy-name > span,
+.dy[data-calm] .dy-low[data-at="in"] :is(.dy-medal, .dy-medal-face),
+.dy[data-calm] .dy-phone {
+  animation: dy-show 0.22s ease both;
+}
+.dy[data-calm] .dy-phone[data-leaving] {
+  animation: dy-hide var(--dy-put) ease both;
+}
+.dy[data-calm] :is(.dy-phone-lying, .dy-planks svg, .dy-planks span::before, .dy-phone-tabs button::after, .dy-flow li) {
+  transition: opacity 0.16s ease;
+}
+.dy[data-calm] .dy-phone-lying:is(:hover, :focus-visible) {
+  rotate: -4deg;
+  transform: translateY(16px);
+}
 .dy[data-calm] :is(.dy-chain li, .dy-mark, .dy-choice span, .dy-choice span::after, .dy-ring, .dy-ring-core, .dy-map-peak, .dy-round, .dy-round::before) {
   transition-property: opacity, fill, stroke, background-color;
   transition-duration: 0.16s;
+}
+.dy[data-calm] .dy-go[data-waits] .dy-mark {
+  animation: none;
 }
 .dy[data-calm] .dy-map-pulse {
   animation: none;
@@ -2344,13 +4169,15 @@ html.game-open:has(.dy) body {
 }
 /* Nothing said quietly. */
 @media (prefers-contrast: more) {
-  .dy :is(.dy-choice span, .dy-choice > legend, .dy-legend dd, .dy-credits p, .dy-folds button, .dy-map-floats b, .dy-cue-when, .dy-chain b, .dy-facts, .dy-round) {
+  .dy :is(.dy-choice span, .dy-choice > p, .dy-legend dd, .dy-credits p, .dy-folds button, .dy-map-floats b, .dy-cue-when, .dy-chain b, .dy-facts, .dy-round, .dy-pocket, .dy-phone-small, .dy-posts p, .dy-posts time, .dy-planks label, .dy-phone-tabs button, .dy-coming em, .dy-facts-list small, .dy-facts-list i) {
     opacity: 1;
   }
   .dy .dy-now,
   .dy .dy-low,
   .dy .dy-hint,
-  .dy .dy-tube {
+  .dy .dy-tube,
+  .dy .dy-pocket,
+  .dy :is(.dy-do, .dy-run, .dy-post > *, .dy-flow, .dy-line) {
     text-shadow:
       0 0 4px rgb(3 34 54 / 0.8),
       0 0 20px rgb(3 34 54 / 0.9);
@@ -2399,6 +4226,9 @@ html.game-open:has(.dy) body {
   .dy-map-row {
     border: 1px solid ButtonText;
   }
+  .dy-map-spot:is(:hover, :focus-visible) {
+    outline: 2px solid Highlight;
+  }
   .dy-paper {
     forced-color-adjust: none;
   }
@@ -2408,6 +4238,46 @@ html.game-open:has(.dy) body {
   }
   .dy-map .dy-side {
     background: Canvas;
+  }
+  /* Paper and metal are what they are; a glass is a plate with an edge. */
+  .dy-tag,
+  .dy-medal,
+  .dy-coin,
+  .dy-gate,
+  .dy-shaka,
+  .dy-face,
+  .dy-planks svg,
+  .dy-dyes span,
+  .dy-coming svg,
+  .dy-map-town,
+  .dy-errand b::before,
+  .dy-errand i {
+    forced-color-adjust: none;
+  }
+  .dy-errand i {
+    border: 1px solid CanvasText;
+    background: Canvas;
+  }
+  .dy-errand i::before {
+    background: CanvasText;
+  }
+  .dy-phone,
+  .dy-phone-lying,
+  .dy-phone-row {
+    border: 1px solid CanvasText;
+    background: Canvas;
+  }
+  .dy-phone-tabs button[aria-selected="true"]::after,
+  .dy-planks span::before,
+  .dy-bars dd::before {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+  .dy-bars dd {
+    border: 1px solid CanvasText;
+  }
+  .dy-planks label:has(:focus-visible) {
+    outline: 3px solid Highlight;
   }
 }
 

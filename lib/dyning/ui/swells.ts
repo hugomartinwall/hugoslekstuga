@@ -157,8 +157,10 @@ export function createSwells(host: HTMLElement, opts: SwellsOptions = {}): Swell
     if (!heading) return;
     const turn = ++asked;
     const font = getComputedStyle(heading);
-    // The type may still be on its way: the picture has to be taken in the right one.
-    void Promise.resolve(document.fonts?.load(`${font.fontWeight} 40px ${font.fontFamily}`, heading.textContent ?? ""))
+    // The type may still be on its way: the picture has to be taken in the right one. Only the first family is
+    // asked for: the ones after it are the reader's own, and a browser that lacks one of those says no to them all.
+    const family = font.fontFamily.split(",")[0];
+    void Promise.resolve(document.fonts?.load(`${font.fontWeight} 40px ${family}`, heading.textContent ?? ""))
       .catch(() => {})
       .then(async () => {
         if (done || turn !== asked || !heading.isConnected) return;

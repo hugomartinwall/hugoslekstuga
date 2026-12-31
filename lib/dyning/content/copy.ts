@@ -4,10 +4,13 @@
  * The owner has the last say on each of them.
  *
  * What a thing is called lives here; where it is lives in breaks.ts and
- * places.ts. test/dyning/input.test.ts reads this file for exclamation
- * marks and for dashes that ought to have been full stops.
+ * places.ts. What there is to buy has its words beside its numbers
+ * (boards.ts, wardrobe.ts), and what people say is in feed.ts.
+ * test/dyning/input.test.ts reads this file for exclamation marks and for
+ * dashes that ought to have been full stops.
  */
-import type { BreakId, DyningView, RideResult, TrickName } from "../types";
+import type { BreakId, DyningView, HudState, Look, Medal, Move, RideResult, StationId, TrickName, Ware } from "../types";
+import { itemById, WARDROBE } from "./wardrobe";
 
 /** One word. Where there is no room for it on one line it breaks between these two (ui/door.tsx). */
 export const TITLE_PARTS = ["Surfer", "dude"] as const;
@@ -16,7 +19,7 @@ export const TAGLINE = "Big waves. Warm water. Nowhere to be.";
 
 /** The root's label for a screen reader: what this is and how to play it, in a breath. */
 export const ROOT_LABEL =
-  "Surferdude, a surfing game. You stand on a board off a small island, and the waves come from the south. Left and right turn, up goes faster, down slows, Space crouches and springs. M opens the map, R takes you back to the line-up, Escape pauses.";
+  "Surferdude, a surfing game on a small island with four waves and a town. On the board: left and right turn, up goes faster, down slows, Space crouches and springs, R takes you back to the line-up. Ride up on a beach and you walk: W, A, S and D, Shift to run, Space to jump, E for the thing in front of you, B for the board. M opens the map and pauses.";
 
 // ---------------------------------------------------------------- the front door
 
@@ -24,7 +27,10 @@ export const ROOT_LABEL =
 export const LOADING: readonly string[] = ["Filling the sea", "Warming it up", "Planting palms", "Waking the birds", "Waxing the board"];
 /** For a screen reader. */
 export const LOADING_LABEL = "Loading Surferdude";
-export const READY = "Tap or press any key";
+/** The two ways in, said alike: out where the waves are, or a morning at home with the town outside. */
+export const WAYS = { sea: "Go surfing", town: "Walk into town" } as const;
+/** Said while his street is put up. */
+export const SWEEPING = "Sweeping the porch";
 
 /** When there is nothing to play. `noWebgl` is the browser's doing, `broken` is ours or the network's, `lost` is the graphics card's. */
 export const FAILED = {
@@ -34,6 +40,8 @@ export const FAILED = {
   lost: "The picture went under and did not come up. Trying again usually helps.",
   again: "Try again",
   leave: "Back to the house",
+  /** On the door for as long as nothing of this page has begun to run: no scripts, or a browser that does not understand them. */
+  asleep: "The sea needs scripts, and a browser from the last three years or so.",
 } as const;
 export type FailedWhy = "noWebgl" | "broken" | "lost";
 
@@ -59,6 +67,22 @@ export type Hint = Readonly<Record<HintHands, string>>;
  *   out     the end of a wave is near, or a long ride is running out
  *   back    after the first fall, or washed up inside
  *   map     after the first ride
+ *
+ * And on land (sim/life/teach.ts decides when):
+ *
+ *   ashore  still at sea: there is a town, and one can go there
+ *   look    the view is his to turn
+ *   walk    he has come ashore and stands there
+ *   jump    he walks, and has not jumped yet
+ *   run     he has walked for a while, and never ran
+ *   hands   he wants to climb with the board under his arm
+ *   put     he has carried it about for a good while
+ *   whistle it is far away
+ *   water   he stands by the water with it
+ *   flag    the post of a route is near
+ *   shop    he can pay for a board, at sea as well
+ *   dive    he stands high over deep water
+ *   lost    washed up on a shore where nobody lives
  */
 export const HINTS = {
   steer: {
@@ -107,9 +131,79 @@ export const HINTS = {
     pad: "[Y] takes you back out",
   },
   map: {
-    keys: "[M] for the map. There are four waves out here.",
-    touch: "There are four waves out here. They are on the map.",
-    pad: "[View] for the map. There are four waves out here.",
+    keys: "[M] for the map. There are four waves out here, and a town.",
+    touch: "Four waves and a town. They are on the map.",
+    pad: "[View] for the map. There are four waves out here, and a town.",
+  },
+  ashore: {
+    keys: "The town is worth a walk. [M], and the map takes you there.",
+    touch: "The town is worth a walk. The map takes you there.",
+    pad: "The town is worth a walk. [View], and the map takes you there.",
+  },
+  look: {
+    keys: "[mouse] Click, and the mouse looks around",
+    touch: "[look] Your right thumb looks around",
+    pad: "[rstick] looks around",
+  },
+  walk: {
+    keys: "[W] [A] [S] [D] to walk",
+    touch: "[walk] Your left thumb walks",
+    pad: "[stick] to walk",
+  },
+  jump: {
+    keys: "[Space] to jump. Hold it for a higher one.",
+    touch: "[jump] to jump. Hold it for a higher one.",
+    pad: "[A] to jump. Hold it for a higher one.",
+  },
+  run: {
+    keys: "Hold [Shift] to run. Edges and walls take care of themselves.",
+    touch: "[run] Push past the rim to run. Edges and walls take care of themselves.",
+    pad: "Hold [RB] to run. Edges and walls take care of themselves.",
+  },
+  hands: {
+    keys: "That takes two hands. [B] puts the board down.",
+    touch: "That takes two hands. [board] puts the board down.",
+    pad: "That takes two hands. [Y] puts the board down.",
+  },
+  put: {
+    keys: "[B] puts the board down. It will wait.",
+    touch: "[board] puts the board down. It will wait.",
+    pad: "[Y] puts the board down. It will wait.",
+  },
+  whistle: {
+    keys: "[B] to whistle. The board finds its own way to you.",
+    touch: "[board] to whistle. The board finds its own way to you.",
+    pad: "[Y] to whistle. The board finds its own way to you.",
+  },
+  water: {
+    keys: "Run into the water, and you are up on it",
+    touch: "Run into the water, and you are up on it",
+    pad: "Run into the water, and you are up on it",
+  },
+  flag: {
+    keys: "The flag is where it begins. Follow the coins to the bell.",
+    touch: "The flag is where it begins. Follow the coins to the bell.",
+    pad: "The flag is where it begins. Follow the coins to the bell.",
+  },
+  shop: {
+    keys: "You can afford a board. [M], and the map takes you to the shop.",
+    touch: "You can afford a board. The map takes you to the shop.",
+    pad: "You can afford a board. [View], and the map takes you to the shop.",
+  },
+  dive: {
+    keys: "Deep water down there. Run, and jump.",
+    touch: "Deep water down there. Run, and jump.",
+    pad: "Deep water down there. Run, and jump.",
+  },
+  lost: {
+    keys: "Nobody lives out here. [M], and the map takes you home.",
+    touch: "Nobody lives out here. The map takes you home.",
+    pad: "Nobody lives out here. [View], and the map takes you home.",
+  },
+  moped: {
+    keys: "[W] gas, [S] brake, [A] [D] turn. [E] gets off.",
+    touch: "[walk] Ahead is gas, back is brake. To the side it turns.",
+    pad: "[stick] gas, brake and turn. [X] gets off.",
   },
 } as const satisfies Record<string, Hint>;
 
@@ -202,6 +296,198 @@ export const FLOATS = {
   all: "All of them. The nets can go home.",
 } as const;
 
+// ---------------------------------------------------------------- on land
+
+/** 1,900: the way it is painted on a price tag. */
+export const kronor = (n: number): string => `${Math.round(n)}`.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+export const MONEY = {
+  unit: "kr",
+  plus: (n: number): string => `+${kronor(n)} kr`,
+  run: (n: number): string => `${n} in a row`,
+  spoken: (n: number, what: string, have: number): string => `${kronor(n)} kronor. ${what}. You have ${kronor(have)}.`,
+} as const;
+
+/** How the island takes it, by how much it talks about him, and what that does to his pay. Nothing is said about nothing. */
+export const STOKE_WORDS: readonly { says: string; pays: string }[] = [
+  { says: "They are back to the weather.", pays: "It pays as usual" },
+  { says: "Somebody looked up.", pays: "It pays a quarter more" },
+  { says: "They know which one you are.", pays: "It pays half as much again" },
+  { says: "The harbour is talking.", pays: "It pays double" },
+  { says: "It was on the radio.", pays: "It pays two and a half times" },
+  { says: "Party on the beach.", pays: "It pays three times" },
+];
+export const STOKE_LABEL = (level: number): string => `Stoke ${level} of 5. ${STOKE_WORDS[Math.max(0, Math.min(5, level))].pays}.`;
+
+/** From here to there a hammock is for the evening, and outside of it for the morning, as a share of the day (sim/life/island.ts lets him sleep by the same two). */
+const EVENING = [0.268, 0.732] as const;
+
+/**
+ * What the action key does where he stands. `short` is for the thumb's own
+ * key, which has room for about four words. `day`: the hour, 0..1.
+ */
+export function promptWords(p: NonNullable<HudState["prompt"]>, ware: Ware | null, day = 0.5): { line: string; short: string } {
+  const same = (line: string): { line: string; short: string } => ({ line, short: line });
+  switch (p.key) {
+    case "buy":
+      // Whoever has not saved up for it is told how far he is from it. That is an answer, and not a purchase.
+      if (ware && !ware.can) return { line: `Ask about ${p.name}`, short: "Ask" };
+      return { line: ware ? `Buy ${p.name}, ${kronor(ware.price)} kr` : `Buy ${p.name}`, short: `Buy ${p.name}` };
+    case "ride":
+      return same(`Take ${p.name}`);
+    case "wear":
+      return same(ware?.using ? "Take it off" : "Put it on");
+    case "off":
+      return same(p.name === "up" ? "Climb up" : p.name === "sand" ? "Step off" : "Slide in");
+    case "talk":
+      return { line: p.name ? `Talk to ${p.name}` : "Say something", short: "Talk" };
+    case "sleep":
+      return same(day > EVENING[0] && day < EVENING[1] ? "Sleep till evening" : "Sleep till morning");
+    case "photo":
+      return { line: PROMPTS.photo, short: "Picture" };
+    case "borrow":
+      // Nobody steals on this island.
+      return { line: p.name ? `Borrow ${p.name}` : "Borrow it", short: "Borrow" };
+    case "do":
+      // An errand has its own words for what is done where he stands. The thumb's key has room for the short ones, and for the first word of the others.
+      return { line: p.name || "Do it", short: p.name.length > 0 && p.name.length <= 20 ? p.name : (p.name.split(" ")[0] || "Do it") };
+    default:
+      return same(PROMPTS[p.key] ?? "Do it");
+  }
+}
+/** The ones that are always the same. */
+export const PROMPTS: Readonly<Record<string, string>> = {
+  ring: "Ring it",
+  pick: "Pick up the board",
+  put: "Put the board down",
+  mount: "Climb on",
+  photo: "Have your picture taken",
+  radio: "Try another station",
+  read: "Read it",
+  knock: "Knock",
+  /** A moped on its side. */
+  lift: "Stand it up",
+};
+
+/** The tag on a thing in the shop. */
+export const TAG = {
+  yours: "Yours",
+  riding: "The one you have",
+  wearing: "You have it on",
+  missing: (kr: number): string => `${kronor(kr)} kr to go`,
+  /** Beside the small mark on the bars. */
+  now: (name: string): string => `${name}, now`,
+  /** For somebody who hears it. */
+  spoken: (name: string, line: string, w: Ware, missing: number): string =>
+    `${name}. ${line} ${w.using ? "It is the one you have." : w.owned ? "It is yours." : `${kronor(w.price)} kronor.${missing > 0 ? ` You are ${kronor(missing)} short.` : ""}`}`,
+} as const;
+
+/** 48.2 or 1:12.4: a clock that is looked at while running. */
+export function clockText(seconds: number): string {
+  const t = Math.max(0, Math.floor(seconds * 10 + 1e-6));
+  const m = Math.floor(t / 600);
+  const s = (t - m * 600) / 10;
+  return m > 0 ? `${m}:${s.toFixed(1).padStart(4, "0")}` : s.toFixed(1);
+}
+
+export const MEDAL_WORD: Readonly<Record<Medal, string>> = { gold: "Gold", silver: "Silver", bronze: "Bronze" };
+
+export const ROUTE = {
+  /** What to expect, by its grade. */
+  grade: ["", "A stroll", "A detour", "A workout", "Bring your knees", "Tell somebody where you are"],
+  gradeSpoken: (g: number): string => `Grade ${g} of 5.`,
+  gate: (done: number, all: number): string => `${done} of ${all}`,
+  best: (seconds: number, medal: Medal | null): string => `Your best ${clockText(seconds)}${medal ? `, ${medal}` : ""}`,
+  coins: "coins",
+  newBest: "Your best yet",
+  /** How far it was to the next one. */
+  from: (medal: Medal): string => `from ${medal}`,
+  lost: "The clock has stopped. The flag is still there.",
+  spoken: (name: string, seconds: number, medal: Medal | null, best: boolean): string => `${name}, ${clockText(seconds)} seconds. ${medal ? `${MEDAL_WORD[medal]}.` : ""}${best ? " Your best yet." : ""}`,
+} as const;
+
+/** Under the name of something that is his from now on. */
+export const BOUGHT = { board: "Yours. It wants to see the water." } as const;
+
+/** One dry line at the bell. */
+export function routeLine(name: string, medal: Medal | null, first: boolean): string {
+  if (medal === "gold") return first ? `${name}, and nobody has a thing to add.` : `${name}, again, as if it were nothing.`;
+  if (medal === "silver") return `${name}. The bell was impressed. It is a bell.`;
+  if (medal === "bronze") return `${name}, all of it, in one piece.`;
+  return `${name}. A walk with a bell at the end.`;
+}
+
+/** What his body did, in a chain of it. Whatever is not here is only a step on the way. */
+export const FLOW_WORD: Readonly<Partial<Record<Move, string>>> = {
+  roll: "Roll",
+  slide: "Slide",
+  wallrun: "Along the wall",
+  wallup: "Up the wall",
+  hang: "Hang",
+  mantle: "Over the edge",
+  vault: "Vault",
+  climb: "Climb",
+  balance: "Balance",
+  zip: "Zip",
+  swing: "Swing",
+};
+export const FLOW = { from: 3, count: (n: number): string => `${n} in one go` } as const;
+
+// ---------------------------------------------------------------- the phone
+
+export const PHONE = {
+  label: "The phone",
+  open: "Pick up the phone",
+  close: "Put it down",
+  tabs: { talk: "Talk", bag: "Bag", sea: "Sea", me: "You" },
+  titles: { talk: "Saltvik says", bag: "What is yours", sea: "What is coming", me: "So far" },
+  quiet: "Nobody has said a thing yet. Give them something.",
+  /** Three stations that go on by themselves, and none. */
+  radio: "Radio",
+  silent: "Off",
+  stations: { surf: "Saltvik", kvall: "Kvällsvågen", natt: "Småtimmarna" } satisfies Record<StationId, string>,
+  /** Under the one that is on. A radio has no pause: it goes on, and he is not listening. */
+  onAir: (tune: string | null): string => (tune ? `Now: ${tune}` : "Somebody is talking"),
+  noMusic: "The music is turned off.",
+  hearts: (n: number): string => `${n} ${n === 1 ? "heart" : "hearts"}`,
+  boards: "Boards",
+  /** Under a board that is his. */
+  rides: "Under your feet",
+  take: "Take this one next",
+  more: (n: number): string => (n <= 0 ? "You have all of them. Barbro has a wall to paint." : `${n} more at Brädgården`),
+  clothes: "Clothes",
+  bare: "Nothing",
+  shopClothes: "The rest hangs at Brädgården, on hooks.",
+  parts: { hair: "Hair", dye: "Colour", top: "Top", legs: "Legs", feet: "Feet", head: "Head", eyes: "Eyes" } satisfies Record<keyof Look, string>,
+  cost: (kr: number): string => `${kronor(kr)} kr`,
+  next: "The next big ones",
+  size: (m: number): string => `${metresText(m)} m`,
+  train: "Each line is a wave, the first of them the next one.",
+  pocket: "In your pocket",
+  earned: (kr: number): string => `${kronor(kr)} kr, all told`,
+  waves: "Waves",
+  routes: "Routes",
+  /** Before the first bell. */
+  noRoutes: "No bell has been rung. Look for a post with a flag.",
+  moreRoutes: (n: number): string => (n <= 0 ? "Every bell has been rung. They can be rung faster." : `${n} more ${n === 1 ? "post" : "posts"} with a flag. The map has them.`),
+  runs: (n: number): string => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`),
+  found: "Found",
+  places: (n: number): string => `${n} ${n === 1 ? "place" : "places"}`,
+  unridden: "Not yet",
+} as const;
+
+/** How long until something, the way it is said: a figure one can count by when it is near, and none when it is not. */
+export function inTime(seconds: number): string {
+  if (seconds < 1.5) return "now";
+  if (seconds < 90) return `in ${Math.round(seconds)} s`;
+  const m = Math.round(seconds / 60);
+  return `in ${m} min`;
+}
+
+/** What he has on, by its name. */
+export const wornName = (id: string | null): string => (id ? (itemById(id)?.name ?? "") : PHONE.bare);
+/** How many things hang in the shop. */
+export const HANGS = WARDROBE.length;
+
 // ---------------------------------------------------------------- panels
 
 /** What the small map in the corner is called, being a button, and what is said under it when a key has turned the sound off or on. */
@@ -211,6 +497,10 @@ export const CORNER = { map: "Map and pause", hushed: "Sound off", heard: "Sound
 export const PAUSE = {
   label: "Map. The game is paused.",
   back: "Back to the water",
+  /** The same where he stands in a street, or on a mountain. */
+  on: "Carry on",
+  /** The picture is being made again behind the page (DyningView.mending). A press on it is remembered. */
+  moment: "One moment",
   leave: "Back to the house",
 } as const;
 
@@ -227,7 +517,19 @@ export const SETTINGS = {
   off: "Off",
   pictures: { auto: "Auto", low: "Low", medium: "Medium", high: "High" } satisfies Record<DyningView["quality"], string>,
   motions: { auto: "Auto", full: "Full", calm: "Calm" },
+  /** How somebody wants the keys and the thumbs (HandsPrefs). */
+  run: "Running",
+  runs: { hold: "Hold Shift", latch: "Press once" },
+  stick: "Walk with",
+  sticks: { left: "Left thumb", right: "Right thumb" },
+  sense: "Looking",
+  senses: { slow: "Slow", even: "Even", quick: "Quick" },
+  flip: "Look up",
+  flips: { up: "Push up", down: "Pull down" },
 } as const;
+
+/** The same words for whoever has the stick under the right thumb. */
+export const mirrored = (words: string): string => words.replace(/\b(left|right)( thumb)/gi, (_, side: string, rest: string) => `${side === "left" ? "right" : side === "right" ? "left" : side === "Left" ? "Right" : "Left"}${rest}`);
 
 /** The hour in words, from the share of the day that has gone. */
 export function hourWord(day: number): string {
@@ -249,38 +551,64 @@ export function hourText(day: number): string {
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 }
 
+/** Over the two lists of keys, and the few that are the same in both. */
+export const LEGEND_PARTS = { sea: "On the board", land: "On foot", both: "Anywhere" } as const;
+
 /** What to press and what it does, for each pair of hands. The names in `keys` are drawn, as in the hints. */
-export const LEGEND: Readonly<Record<HintHands, { title: string; rows: readonly { keys: readonly string[]; does: string }[] }>> = {
+export const LEGEND: Readonly<Record<HintHands, { title: string; rows: readonly { on: "sea" | "land" | "both"; keys: readonly string[]; does: string }[] }>> = {
   keys: {
     title: "Keyboard",
     rows: [
-      { keys: ["left", "right"], does: "Turn" },
-      { keys: ["up"], does: "Jet, lean forward" },
-      { keys: ["down"], does: "Slow down, lean back" },
-      { keys: ["Space"], does: "Hold to crouch, let go to spring" },
-      { keys: ["R"], does: "Back to the line-up" },
-      { keys: ["M", "Esc"], does: "Map and pause" },
-      { keys: ["N"], does: "Sound" },
+      { on: "sea", keys: ["left", "right"], does: "Turn" },
+      { on: "sea", keys: ["up"], does: "Jet, lean forward" },
+      { on: "sea", keys: ["down"], does: "Slow down, lean back" },
+      { on: "sea", keys: ["Space"], does: "Hold to crouch, let go to spring" },
+      { on: "sea", keys: ["E"], does: "Off the board, when it is slow" },
+      { on: "land", keys: ["W", "A", "S", "D"], does: "Walk" },
+      { on: "land", keys: ["Shift"], does: "Run" },
+      { on: "land", keys: ["Space"], does: "Jump, and hold on" },
+      { on: "land", keys: ["C"], does: "Down: slide, let go, dive" },
+      { on: "land", keys: ["E"], does: "The thing in front of you" },
+      { on: "land", keys: ["B"], does: "The board: down, up, or whistle" },
+      { on: "land", keys: ["mouse"], does: "Look around" },
+      { on: "land", keys: ["W", "S"], does: "On a moped: gas, brake" },
+      { on: "both", keys: ["R"], does: "Back to the line-up" },
+      { on: "both", keys: ["M", "Esc"], does: "Map and pause" },
+      { on: "both", keys: ["N"], does: "Sound" },
     ],
   },
   touch: {
     title: "Thumbs",
     rows: [
-      { keys: ["slide"], does: "Left thumb, sideways: turn" },
-      { keys: ["push"], does: "Up: jet" },
-      { keys: ["pull"], does: "Down: slow down" },
-      { keys: ["hold"], does: "Right thumb: hold to crouch, let go to spring" },
+      { on: "sea", keys: ["slide"], does: "Left thumb, sideways: turn" },
+      { on: "sea", keys: ["push"], does: "Up: jet" },
+      { on: "sea", keys: ["pull"], does: "Down: slow down" },
+      { on: "sea", keys: ["hold"], does: "Right thumb: hold to crouch, let go to spring" },
+      { on: "land", keys: ["walk"], does: "Left thumb: walk. Past the rim: run." },
+      { on: "land", keys: ["look"], does: "Right thumb: look around" },
+      { on: "land", keys: ["jump"], does: "Jump, and hold on" },
+      { on: "land", keys: ["duck"], does: "Down: slide, let go, dive" },
+      { on: "land", keys: ["board"], does: "The board: down, up, or whistle" },
+      { on: "land", keys: ["walk"], does: "On a moped: ahead is gas, back is brake" },
     ],
   },
   pad: {
     title: "Gamepad",
     rows: [
-      { keys: ["stick"], does: "Turn, lean" },
-      { keys: ["RT"], does: "Jet" },
-      { keys: ["LT"], does: "Slow down" },
-      { keys: ["A"], does: "Hold to crouch, let go to spring" },
-      { keys: ["Y"], does: "Back to the line-up" },
-      { keys: ["View"], does: "Map and pause" },
+      { on: "sea", keys: ["stick"], does: "Turn, lean" },
+      { on: "sea", keys: ["RT"], does: "Jet" },
+      { on: "sea", keys: ["LT"], does: "Slow down" },
+      { on: "sea", keys: ["A"], does: "Hold to crouch, let go to spring" },
+      { on: "land", keys: ["stick"], does: "Walk" },
+      { on: "land", keys: ["rstick"], does: "Look around" },
+      { on: "land", keys: ["RB"], does: "Run" },
+      { on: "land", keys: ["A"], does: "Jump, and hold on" },
+      { on: "land", keys: ["B"], does: "Down: slide, let go, dive" },
+      { on: "both", keys: ["X"], does: "The thing in front of you" },
+      { on: "land", keys: ["Y"], does: "The board: down, up, or whistle" },
+      { on: "land", keys: ["stick"], does: "On a moped: gas, brake and turn" },
+      { on: "sea", keys: ["Y"], does: "Back to the line-up" },
+      { on: "both", keys: ["View"], does: "Map and pause" },
     ],
   },
 };
@@ -291,18 +619,23 @@ export const CREDITS = {
   lines: [
     "Ocean recording: Luftrum (freesound.org/s/48412), CC BY 4.0, changed.",
     "Birds: kvgarlic. Wind: felix.blume. Crickets: Lisa Redfern. Stream: gluckose. All of it given away by them, and changed here.",
+    // The two sentences in the middle are the ones they ask for, to the letter.
+    "His moves on land, and everybody's, began as recordings of real people. The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.",
+    "Bodies: grown from MakeHuman's base mesh. Walls and bark: with photographs from Poly Haven and ambientCG. All given to everybody by their makers (CC0).",
     "Type: Familjen Grotesk, by Familjen in Stockholm, under the SIL Open Font License.",
     "Drawn with three.js, under the MIT licence.",
   ],
-  all: "The full list",
-  href: "/dyning/sound/credits.txt",
+  /** Each lies beside the files it is about. */
+  lists: [
+    { name: "The full list of what you see", href: "/dyning/credits.txt" },
+    { name: "The full list of what you hear", href: "/dyning/sound/credits.txt" },
+  ],
 } as const;
 
 // ---------------------------------------------------------------- the chart
 
 export const MAP = {
-  lead: "Pick a wave and you are there.",
-  close: "Back to the water",
+  lead: "Pick a wave or a door and you are there.",
   best: (score: number): string => `Best ${scoreText(score)}`,
   unridden: "Not ridden yet",
   /** A place nobody has been to. */
@@ -314,6 +647,16 @@ export const MAP = {
   lagoon: "Lagunen",
   /** For a screen reader, on a break's button. */
   carry: (name: string, gloss: string, line: string, best: string): string => `Go to ${name}, ${gloss}. ${line} ${best}.`,
+  /** The two doors on land that he can be carried to as well. */
+  doors: {
+    shop: { name: "The board shop", line: "Brädgården. Eight boards, and Barbro knows which one is yours.", carry: "Go to the board shop." },
+    home: { name: "Home", line: "The shack on the beach. What you are not riding stands outside.", carry: "Go home." },
+  } satisfies Record<"home" | "shop", { name: string; line: string; carry: string }>,
+} as const;
+
+/** Somebody took his picture before a view: what it is of stands under it. */
+export const SNAP = {
+  said: (name: string): string => (name ? `A picture of you, and of ${name}.` : "A picture of you."),
 } as const;
 
 /** The picture somebody in the channel took of the best ride on a wave. */
@@ -322,7 +665,7 @@ export const PICTURE = {
   save: "Save picture",
   /** For a screen reader, where the picture itself is the link. */
   saveOf: (name: string, score: number): string => `Save picture. Your best ride at ${name}, ${scoreText(score)}`,
-  file: (id: BreakId, score: number): string => `dyning-${id}-${score.toFixed(2)}.jpg`,
+  file: (id: BreakId, score: number): string => `surferdude-${id}-${score.toFixed(2)}.jpg`,
   /** Where one could hang. */
   none: "The photographer is waiting.",
   /** After the result, for somebody who cannot see that there is one. */
@@ -340,11 +683,8 @@ export function compass(heading: number): string {
   return COMPASS[((Math.round(turn * 8) % 8) + 8) % 8];
 }
 
-/** What the chart says to somebody who cannot see it. */
-export function chartLabel(near: string, far: boolean, heading: number, found: number, total: number, places: readonly string[]): string {
+/** What the chart says to somebody who cannot see it. Nobody is "off" a square: `ashore` has another word for not quite there. */
+export function chartLabel(near: string, far: boolean, heading: number, found: number, total: number, places: readonly string[], ashore = false): string {
   const been = places.length > 0 ? ` You have been to ${places.join(", ")}.` : "";
-  return `A chart of the island. You are ${far ? "somewhere off" : "at"} ${near}, facing ${compass(heading)}. ${found} of ${total} glass floats found.${been}`;
+  return `A chart of the island. You are ${!far ? "at" : ashore ? "not far from" : "somewhere off"} ${near}, facing ${compass(heading)}. ${found} of ${total} glass floats found.${been}`;
 }
-
-/** The names of the four again, for sentences built from an id alone. */
-export type NameOf = (id: BreakId) => string;

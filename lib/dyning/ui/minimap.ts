@@ -8,6 +8,7 @@
  *   mini.sea(world);          once the sea is unpacked (until then it is a dish of plain water)
  *   mini.know(places, floats) what has been seen and found
  *   mini.mark(list)           other things that have a place: his home, the shop, flags
+ *   mini.town(town)           the houses from above, once somebody has laid them out (town.ts)
  *   mini.frame(state, frame)  once a drawn frame; it draws itself every other one at the most
  *   mini.destroy();
  *
@@ -22,7 +23,9 @@ import { FLOATS } from "../content/floats";
 import { PLACES } from "../content/places";
 import { readPlane, type World } from "../sea/field";
 import type { Frame, HudState } from "../types";
+import { keep, type Kept } from "./again";
 import { NOISE, SMOOTHLY, TINTS, build, soften } from "./map";
+import type { Town } from "./town";
 
 export type MarkKind = "home" | "shop" | "flag" | "bell" | "board";
 export type Mark = { kind: MarkKind; x: number; z: number; name?: string };
@@ -31,6 +34,7 @@ export type MiniMap = {
   sea(world: World): void;
   know(places: readonly string[], floats: readonly number[]): void;
   mark(list: readonly Mark[]): void;
+  town(t: Town | null): void;
   frame(s: HudState, f: Frame): void;
   destroy(): void;
 };
@@ -320,13 +324,14 @@ export function createMiniMap(button: HTMLElement, calm: () => boolean): MiniMap
   const pen = ink.getContext("2d");
 
   let world: World | null = null;
-  let dish: Drawn | null = null;
+  let dish: Kept<Drawn> | null = null;
   let d = dishOf(168);
   let dpr = 1;
   let face = "sans-serif";
   let seen: readonly string[] = [];
   let found: readonly number[] = [];
   let marks: readonly Mark[] = [];
+  let built: Town | null = null;
 
   let turn = 0;
   let range: number = MINI.near;
@@ -346,7 +351,7 @@ export function createMiniMap(button: HTMLElement, calm: () => boolean): MiniMap
     dpr = Math.min(3, window.devicePixelRatio || 1);
     const px = Math.round(size * dpr);
     ink.width = ink.height = px;
-    dish?.size(px);
+    dish?.is?.size(px);
     face = getComputedStyle(button).fontFamily;
     if (last) picture(last.s, last.f);
   };
@@ -441,6 +446,18 @@ export function createMiniMap(button: HTMLElement, calm: () => boolean): MiniMap
     g.clip();
     const at = (px: number, pz: number): [number, number] => toGlass(d, scale, turn, px - x, pz - z);
     const inside = (q: readonly [number, number], room = 0): boolean => Math.hypot(q[0], q[1]) < d.map - room;
+    if (built) {
+      // The same turn and the same measure as `at`, with a metre for a unit.
+      const c = Math.cos(turn) * scale;
+      const e = Math.sin(turn) * scale;
+      g.save();
+      g.transform(c, -e, e, c, 0, d.mid);
+      g.translate(-x, -z);
+      g.imageSmoothingQuality = "medium";
+      if (scale * dpr > 0.75) built.draw(g, x, z, range * 1.35);
+      else built.far(g);
+      g.restore();
+    }
     for (const i of found) {
       const b = FLOATS[i];
       if (!b) continue;
@@ -547,6 +564,14 @@ export function createMiniMap(button: HTMLElement, calm: () => boolean): MiniMap
       if (!inside(q, 6)) q = onRim(d, d.map - 5, q[0], q[1]);
       ringed(g, q[0], q[1], small ? 3.2 : 4.2, small ? 1.8 : 2.2, CORAL, "rgba(6,44,54,.5)");
     }
+    // Where somebody waits for what he carries: full, and in the colour of whoever asked.
+    const wish = s.errand;
+    if (wish?.at) {
+      let q = at(wish.at[0], wish.at[2]);
+      if (!inside(q, 6)) q = onRim(d, d.map - 5, q[0], q[1]);
+      ringed(g, q[0], q[1], small ? 5 : 6.2, small ? 1.2 : 1.4, "rgba(5,40,49,.62)", FOAM);
+      ringed(g, q[0], q[1], small ? 3 : 3.9, 0.6, "rgba(5,40,49,.4)", wish.dye);
+    }
 
     // ---------- north ----------
     {
@@ -559,7 +584,8 @@ export function createMiniMap(button: HTMLElement, calm: () => boolean): MiniMap
 
     // ---------- and he ----------
     const [fx, , fz] = f.rider.forward;
-    const nose = Math.atan2(fx, -fz) - turn;
+    // On his feet 0 looks south and it grows towards the east; here 0 is north, and clockwise.
+    const nose = (foot && f.man ? Math.PI - f.man.yaw : Math.atan2(fx, -fz)) - turn;
     g.save();
     g.translate(0, d.mid);
     // What he can see of it: a little light, the way the picture looks.
@@ -594,15 +620,19 @@ export function createMiniMap(button: HTMLElement, calm: () => boolean): MiniMap
 
   function picture(s: HudState & Later, f: Frame): void {
     const light = lightAt(f.day);
-    dish?.draw(d, dpr, { x, z, turn, range, time: f.time, meant, glow, light });
+    dish?.is?.draw(d, dpr, { x, z, turn, range, time: f.time, meant, glow, light });
     paint(s, f, light);
   }
 
   return {
     sea(w) {
       world = w;
-      dish = createDish(water, w);
-      button.toggleAttribute("data-plain", !dish);
+      // Taken away and made again (again.ts), it is a dish of plain water in between, with everything on it that has a place.
+      dish = keep(water, (c) => createDish(c, w), (is) => {
+        button.toggleAttribute("data-plain", !is);
+        if (is) fit();
+      });
+      button.toggleAttribute("data-plain", !dish.is);
       fit();
     },
     know(places, floats) {
@@ -611,6 +641,9 @@ export function createMiniMap(button: HTMLElement, calm: () => boolean): MiniMap
     },
     mark(list) {
       marks = list;
+    },
+    town(t) {
+      built = t;
     },
     frame(s, f) {
       const now = performance.now();
@@ -649,8 +682,9 @@ export function createMiniMap(button: HTMLElement, calm: () => boolean): MiniMap
     },
     destroy() {
       watch.disconnect();
+      const sheet = dish?.canvas ?? water;
       dish?.destroy();
-      water.remove();
+      sheet.remove();
       ink.remove();
     },
   };
