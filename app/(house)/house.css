@@ -229,6 +229,11 @@ html:not([data-live]) .lighting {
   text-shadow: 0 2px 0 #b59a74, 0 4px 0 #8a7150, 0 10px 26px rgb(5 9 22 / 0.7);
 }
 
+/* one long word cannot break: it stays inside a phone, and off most of the picture */
+.name[data-long] {
+  font-size: min(14.1vw, clamp(3.4rem, 1.35rem + 5.6vw, 7.4rem));
+}
+
 .small {
   font-size: 0.86em;
   color: var(--soft);
@@ -689,6 +694,7 @@ html[data-live] .scene:not([data-here]) .caption {
   }
 
   .name,
+  .name[data-long],
   .about .name,
   .hall .name {
     font-size: 2.6rem;

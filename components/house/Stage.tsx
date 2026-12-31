@@ -107,6 +107,7 @@ function House({ start, leave }: { start: StopName; leave: (thing: Thing, href: 
   const [done, setDone] = useState(0);
   const go = useRef(leave);
   const at = useRef(start);
+  const stay = useRef<(() => void) | null>(null);
   useEffect(() => {
     go.current = leave;
     at.current = start;
@@ -141,16 +142,31 @@ function House({ start, leave }: { start: StopName; leave: (thing: Thing, href: 
     });
     if (listening.get()) void listen();
 
+    // On the way in somewhere. The last wish counts: whoever asks for another
+    // room, or another page, while the camera is still flying does not end up
+    // where it was going.
+    let going = "";
+    let late = 0;
     const enter = (thing: Thing, href: string) => {
-      let left = false;
+      if (going === href) return;
+      const flying = going !== "";
+      window.clearTimeout(late);
+      going = href;
       const out = () => {
-        if (left || gone) return;
-        left = true;
+        if (gone || going !== href) return;
+        window.clearTimeout(late);
+        going = "";
         go.current(thing, href);
       };
-      if (!house) return out();
+      if (!house || flying) return out();
+      late = window.setTimeout(out, 4000);
       house.enter(thing, out);
-      window.setTimeout(out, 4000);
+    };
+    stay.current = () => {
+      if (!going) return;
+      window.clearTimeout(late);
+      going = "";
+      house?.home();
     };
 
     const point = (thing: Thing | null) => {
@@ -262,7 +278,9 @@ function House({ start, leave }: { start: StopName; leave: (thing: Thing, href: 
     };
     // the browser may keep this page and show it again on Back: come out
     const onShow = (e: PageTransitionEvent) => {
-      if (e.persisted) house?.home();
+      if (!e.persisted) return;
+      going = "";
+      house?.home();
     };
     window.addEventListener("scroll", onScroll, { passive: true, capture: true });
     window.addEventListener("resize", onScroll);
@@ -275,6 +293,8 @@ function House({ start, leave }: { start: StopName; leave: (thing: Thing, href: 
     document.addEventListener("focusout", onOut);
     return () => {
       gone = true;
+      stay.current = null;
+      window.clearTimeout(late);
       cancelAnimationFrame(queued);
       window.removeEventListener("scroll", onScroll, { capture: true });
       window.removeEventListener("resize", onScroll);
@@ -296,6 +316,7 @@ function House({ start, leave }: { start: StopName; leave: (thing: Thing, href: 
 
   // another page, same house: fly there
   useEffect(() => {
+    stay.current?.();
     const id = requestAnimationFrame(() => sync(handle.current, true));
     return () => cancelAnimationFrame(id);
   }, [start]);

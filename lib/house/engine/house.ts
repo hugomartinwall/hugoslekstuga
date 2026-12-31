@@ -565,8 +565,11 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   listen("pointercancel", onUp);
   document.documentElement.addEventListener("pointerleave", onLeave);
   cleanups.push(() => document.documentElement.removeEventListener("pointerleave", onLeave));
+  // the graphics card was taken away: the still picture stays, and nothing is drawn over it
+  let lost = false;
   const onLost = (e: Event) => {
     e.preventDefault();
+    lost = true;
     cancelAnimationFrame(raf);
     opts.onLost?.();
   };
@@ -642,7 +645,8 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       const r = roomOf(name);
       r.uLampGain.value = g;
       r.uEnvGain.value = 1;
-      r.uAuxGain.value = l.auxGain * all * rise.x;
+      // the sea shines through the shut French door from the start; on everything else once it has risen
+      r.uAuxGain.value = l.auxGain * all * (name === "leaves" ? 1 : rise.x);
     }
   }
 
@@ -889,7 +893,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   }
 
   function loop(ms: number): void {
-    if (dead) return;
+    if (dead || lost) return;
     raf = requestAnimationFrame(loop);
     const dt = last ? Math.min((ms - last) / 1000, 0.1) : 1 / 60;
     const real = last ? ms - last : 16;
@@ -910,7 +914,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
         const info = opts.models[n];
         if (!info || models.has(n)) return;
         const m = await loader.model(info);
-        if (dead) return;
+        if (dead || lost) return;
         dress(m);
         models.set(n, m);
         m.root.updateMatrixWorld(true);
@@ -926,7 +930,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
             }
       }),
     );
-    if (dead) return;
+    if (dead || lost) return;
     const land = models.get("land");
     const spruce = models.get("spruce");
     if (land && spruce && !world.getObjectByName("forest")) plant(land, spruce);
@@ -940,19 +944,19 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     const watch = new ResizeObserver(() => {
       if (canvas.clientWidth === width && canvas.clientHeight === height) return;
       resize();
-      if (!ready || dead) return;
+      if (!ready || dead || lost) return;
       tick(0);
       draw();
     });
     watch.observe(canvas);
     cleanups.push(() => watch.disconnect());
     const [foam, ripple] = await Promise.all([loader.extra("foam", "data"), loader.extra("ripple", "data")]);
-    if (dead) return;
+    if (dead || lost) return;
     shared.uFoam.value = foam;
     const known = Object.keys(opts.models);
     const first = (FIRST[opts.start] ?? OUTSIDE).filter((n) => known.includes(n));
     await bring(first);
-    if (dead) return;
+    if (dead || lost) return;
     const at = (m: string, a: string) => models.get(m)?.info.anchors[a]?.at ?? opts.models[m]?.anchors[a]?.at;
     particles = createParticles(shared, look, { smoke: at("shell", "smoke"), steam: at("workshop", "steam"), fire: at("workshop", "fire"), splash: at("land", "splash"), drip: at("cellar", "drip") }, !light);
     particles.uniforms.uSnowOn.value = 1;
@@ -975,7 +979,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       rise.set(1);
     }
     await renderer.compileAsync(world, camera);
-    if (dead) return;
+    if (dead || lost) return;
     ready = true;
     last = 0;
     tick(0);
@@ -984,7 +988,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
 
     // then the rooms, behind closed doors
     await bring(known.filter((n) => !models.has(n)));
-    if (dead) return;
+    if (dead || lost) return;
     const peg = models.get("rider");
     if (peg) rider = createRider(peg);
     if (models.has("surf")) {
@@ -995,7 +999,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     for (const n of Object.keys(INSIDES) as RoomName[])
       if (models.has(n)) capture(n, new THREE.Vector3().fromArray(INSIDES[n].at), (root) => root === n, false);
     await renderer.compileAsync(world, camera);
-    if (dead) return;
+    if (dead || lost) return;
     allHere = true;
     // and open them, one storey after the other
     if (!away && !reduced) {
@@ -1052,8 +1056,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     },
     /** Go in. `done` is called when nothing but light is left to see. */
     enter(t: Thing, done: () => void): void {
-      if (flight) return;
-      if (reduced || !ready) {
+      if (reduced || !ready || lost || flight) {
         done();
         return;
       }

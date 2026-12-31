@@ -42,7 +42,9 @@ export default function Home() {
           <section className="scene" data-stop={w.room} id={w.room} key={w.slug}>
             <div className="hold">
               <div className="caption" data-caption="left">
-                <h2 className="name">{w.title}</h2>
+                <h2 className="name" data-long={/\S{9}/.test(w.title) || undefined}>
+                  {w.title}
+                </h2>
                 <p>{w.line}</p>
                 {w.ready ? (
                   <div className="keys">
