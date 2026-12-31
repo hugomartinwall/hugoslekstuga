@@ -348,7 +348,7 @@ void main() {
   float shore = (1.0 - smoothstep(0.02, 0.35 + 0.5 * lap, level)) * smoothstep(-0.6, -0.05, level) * 0.85 + 0.5 * exp(-pow((level - 0.55 - 0.5 * lap) / 0.12, 2.0)) * dySm(1.4, 0.4, level);
   float cover = 1.0 - (1.0 - own) * (1.0 - left) * (1.0 - clamp(wake.r * 0.72, 0.0, 0.9)) * (1.0 - shore * 0.8);
   float boil = own * smoothstep(0.75, 1.4, B);
-  float foam = 0.0, lump = 0.5; vec2 lumpG = vec2(0.0); float airy = 0.0;
+  float foam = 0.0, lump = 0.5, room = 0.6; vec2 lumpG = vec2(0.0); float airy = 0.0;
   if (cover > 0.004) {
     vec2 uv1 = q / 6.4, uv2 = q / 23.0 + 0.21;
     float soft = mix(0.09, 0.5, smoothstep(-6.0, -1.0, lodOf(uv1) + 4.0));
@@ -359,10 +359,15 @@ void main() {
       vec4 b1 = mix(texture(uFoamTile, (q - go * f0) / 7.7), texture(uFoamTile, (q - go * f1) / 7.7 + 0.43), abs(1.0 - 2.0 * f0));
       vec4 b2 = mix(texture(uFoamTile, (q - go * f0) / 19.0), texture(uFoamTile, (q - go * f1) / 19.0 + 0.71), abs(1.0 - 2.0 * f0));
       t1 = mix(t1, b1, boil); t2 = mix(t2, b2, boil);
+      // Hollows the size of a room: from far off, and from behind, they are what tells it from a sandbank.
+      vec4 b3 = mix(texture(uFoamTile, (q - go * f0) / 67.0 + 0.19), texture(uFoamTile, (q - go * f1) / 67.0 + 0.55), abs(1.0 - 2.0 * f0));
+      room = mix(0.6, smoothstep(0.12, 0.7, b3.g), boil); lumpG = (b3.ba - 0.5) * 1.6 * boil;
+      // On its back it has had time to thin, and the water shows through.
+      cover *= 1.0 - boil * smoothstep(0.25, -0.95, sigma) * (0.62 - 0.5 * room);
     }
     float v = mix(t1.r, t2.r, 0.38);
     foam = lace(v, clamp(cover, 0.0, 1.0), soft);
-    lump = mix(t2.g, t1.g, 0.45); lumpG = (t1.ba - 0.5) * 0.9 + (t2.ba - 0.5) * 1.1;
+    lump = mix(t2.g, t1.g, 0.45); lumpG += (t1.ba - 0.5) * 0.9 + (t2.ba - 0.5) * 1.1;
     airy = smoothstep(0.0, 0.75, cover);
     milk = airy * 0.75;
   }
@@ -449,8 +454,9 @@ void main() {
       vec2 fg = lumpG * mix(1.4, 3.4, boil);
       vec3 Nf = normalize(N - (dot(fg, n) * Tn / sqrt(stretch) + dot(fg, vec2(-n.y, n.x)) * Te / sqrt(wide)));
       float wrap = clamp((dot(Nf, L) + 0.35) / 1.35, 0.0, 1.0);
-      float hole = mix(0.62, 1.0, smoothstep(0.12, 0.62, lump));
-      vec3 white = vec3(0.90, 0.93, 0.94);
+      float hole = mix(0.62, 1.0, smoothstep(0.12, 0.62, lump)) * mix(1.0, mix(0.58, 1.0, room), boil);
+      // Under a high sun it is the whitest thing there is, and a little blue with it; a low one may gild it.
+      vec3 white = mix(vec3(0.90, 0.93, 0.94), vec3(0.80, 0.87, 0.91), smoothstep(0.45, 0.85, L.y));
       vec3 amb = mix(skyUp, dySky(normalize(vec3(Nf.x, max(Nf.y, 0.08), Nf.z)), 1.0), 0.45) * mix(0.6, 1.0, Nf.y * 0.5 + 0.5) * openSky + inTube * (roof * 0.5 + mouthSky * fromMouth * 0.7);
       // White is white to an eye that has got used to the blue.
       amb = mix(amb, vec3(dot(amb, vec3(0.3, 0.5, 0.2))) * vec3(0.96, 1.0, 1.05), 0.38);
