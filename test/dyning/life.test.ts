@@ -915,6 +915,28 @@ describe("in the shop", () => {
     adds(g, 500);
   });
 
+  it("a key pressed twice in a hurry pays once, and does not take off him what he has just paid for", () => {
+    for (const between of [0.15, 0.4, 0.8]) {
+      const g = inside({ money: 500, earned: 500 });
+      const { s } = g;
+      g.walk(22, -54.9, 0.3);
+      g.wait(0.4);
+      g.press("act", between);
+      // While he puts his money away nothing is asked about it: he has it on, and that is what the tag says.
+      expect(s.hud(), `${between}`).toMatchObject({ prompt: null });
+      g.press("act", 0.2);
+      expect(s.life.wears.head, `${between}`).toBe("keps");
+      expect(s.outfit.head).toBe("keps");
+      expect([g.all("bought").length, g.all("wore").length]).toEqual([1, 1]);
+      g.wait(1.2 - between);
+      expect(s.hud()).toMatchObject({ prompt: { key: "wear", name: "Keps" }, ware: { id: "keps", using: true } });
+      // From then on the key does what it says.
+      g.press("act");
+      expect(s.life.wears.head).toBeNull();
+      adds(g, 500);
+    }
+  });
+
   it("another board of his is taken for nothing, in the shop and at home, and the one he had goes to its rack", () => {
     const g = inside({ boards: ["gamla", "bordet", "sillen"] });
     const { s } = g;

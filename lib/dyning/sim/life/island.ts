@@ -26,6 +26,8 @@ export const ISLAND = {
   /** A ware: so near, m, and no further off his nose than this, radians. */
   wareReach: 1.3,
   wareWide: Math.PI / 3,
+  /** What has just been paid for the key leaves alone for so long, s: two presses in a hurry are one. */
+  rests: 1,
   /** Racks this near his hammock are his own, m. */
   yard: 16,
   /** He sleeps until this hour: the evening when he lies down by day, the morning when he does not. */
@@ -165,6 +167,8 @@ export function createIsland(w: IslandWorld): Island {
   let sinceFlow = 99;
   let greet = 0;
   let nights = 0;
+  /** What the key leaves alone, and until when (`clock`). */
+  const rests = { what: "", until: 0 };
   /** Where he was set down, until he has gone a few steps from it. */
   let step0: V3 | null = null;
   const inside = new Set<string>();
@@ -231,6 +235,12 @@ export function createIsland(w: IslandWorld): Island {
     );
   }
 
+  const rest = (what: string): void => {
+    rests.what = what;
+    rests.until = clock + ISLAND.rests;
+  };
+  const resting = (what: string | undefined): boolean => what === rests.what && clock < rests.until;
+
   function wear(id: string): void {
     const g = garmentOf(id);
     if (!g) return;
@@ -238,6 +248,7 @@ export function createIsland(w: IslandWorld): Island {
       if (!purse.spend(g.price)) return short(g.price - purse.life.money);
       purse.change({ owns: [...purse.life.owns, id] });
       purse.wear(g.part, id);
+      rest(id);
       tell.push({ k: "bought", what: id, price: g.price }, { k: "wore", what: id });
       roam.gesture("pay", 0.9);
       purse.stir(STOKE.bought * 0.4, w.seen(), tell);
@@ -328,6 +339,7 @@ export function createIsland(w: IslandWorld): Island {
     const it = wareOf(s);
     if (!it) return null;
     if (!it.owned) return "buy";
+    if (resting(it.id)) return null;
     if (it.kind === "board") return it.using ? null : "ride";
     return it.using && needed(garmentOf(it.id)!.part) ? null : "wear";
   }
@@ -426,6 +438,7 @@ export function createIsland(w: IslandWorld): Island {
         look = 0;
         read();
       }
+      if (act && resting(here.now?.spot?.note)) return true;
       if (!act || !here.now?.key || roam.busy) return false;
       const paid = here.now.key === "buy";
       here.now.use();
