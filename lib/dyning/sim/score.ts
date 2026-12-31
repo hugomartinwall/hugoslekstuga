@@ -10,9 +10,16 @@
  * before. A tube only counts if you come out of it.
  *
  * All of it adds up to one number, `credit`, and the score is how far that
- * is up a curve that never quite gets to the top: the first good turn is
- * worth a point, and the last tenth of a ten is as much work as the first
- * seven.
+ * is up a curve that bends twice: slow to begin with, so that being taken
+ * along by a wave is a two or a three and no more, and slow again at the
+ * end, so that there is always something left to come back for. In between
+ * lies what a surfer does. Nothing gets to the top by itself: standing there,
+ * turning, and the tube each have a limit to what they can bring, and a nine
+ * takes two of them on the same wave and coming out of it on your feet.
+ *
+ * The numbers were set by sending the robots of lib/dyning/bots out and
+ * asking what each of them ought to get (scripts/dyning-balance.ts holds the
+ * table and says who is outside it).
  */
 import { smooth01, type Water } from "../sea/sea";
 import type { BreakId, HudState, RideEvent, RideResult, TrickName, V3 } from "../types";
@@ -30,18 +37,27 @@ export const JUDGE = {
   least: 2.5,
   /** What a fall leaves of the score. */
   fell: 0.7,
-  /** What is left of a tube nobody came out of. */
-  shut: 0.22,
+  /** This much of the time in a tube nobody came out of counts. */
+  shut: 0.55,
 
-  /** What standing on a full-size wave is worth, given all the time in the world, and how soon most of it is had, s. */
-  ride: 0.8,
-  rideTime: 14,
-  /** The same for the tube: seconds at its back wall count in full, at its mouth for this much. */
-  tube: 1.9,
-  tubeTime: 3.6,
-  tubeMouth: 0.34,
+  /** What standing on a full-size wave is worth, however long, and how soon most of it is had, s. After that it is up to him. */
+  ride: 1.1,
+  rideTime: 4,
+  /** A second anywhere on the face is worth at least this much of one in the pocket. */
+  edge: 0.5,
+  /** The most the time in the tube can bring, how long it takes, s, and how late it comes: a look inside is a barrel in the list below, a long one is this. */
+  tube: 3.8,
+  tubeTime: 25,
+  tubeLate: 2.4,
+  /** At its mouth, where the lip still falls past him, a second counts for this much. */
+  tubeMouth: 0.45,
+  /** The most that turns can bring, however many: he has seen turns. And the most that leaving the water can. */
+  turns: 1.15,
+  airs: 1.5,
+  /** A small wave is turned on nearly as well as a big one: this much of its size counts there. */
+  turnSize: 0.3,
   /** The same thing again, and again. */
-  stale: 0.42,
+  stale: 0.3,
   /** Another kind of thing: this much more for everything, up to so many kinds. */
   variety: 0.09,
   kinds: 5,
@@ -52,29 +68,36 @@ export const JUDGE = {
 
 /** What each is worth done well, once, on a wave of full size. */
 export const WORTH: Readonly<Record<TrickName, number>> = {
-  "bottom turn": 0.055,
-  "top turn": 0.1,
-  snap: 0.21,
-  cutback: 0.23,
-  floater: 0.22,
-  drop: 0.2,
-  air: 0.28,
-  "air 180": 0.4,
-  "air 360": 0.62,
-  "air 540": 0.9,
-  barrel: 0.12,
-  "deep barrel": 0.3,
+  "bottom turn": 0.13,
+  "top turn": 0.24,
+  snap: 0.5,
+  cutback: 0.55,
+  floater: 0.5,
+  drop: 0.45,
+  air: 0.62,
+  "air 180": 0.95,
+  "air 360": 1.45,
+  "air 540": 2,
+  barrel: 0.16,
+  "deep barrel": 0.27,
 };
+
+/** What is done with the face of the wave, and what is done over it. Each of the two has a limit to what it brings, however often. */
+const TURNS: ReadonlySet<TrickName> = new Set(["bottom turn", "top turn", "snap", "cutback", "floater", "drop"]);
+const AIRS: ReadonlySet<TrickName> = new Set(["air", "air 180", "air 360", "air 540"]);
 
 /** The curve: credit to a score out of ten. It reaches the top only for a ride in a thousand. */
 export function scoreOf(credit: number): number {
-  return Math.min(10, 10.1 * (1 - Math.exp(-Math.max(0, credit))));
+  return Math.min(10, 10.1 * (1 - Math.exp(-0.53 * Math.max(0, credit) ** 1.25)));
 }
 
 /** How much what is done on a wave this high is worth: 1 at about six metres, and a little one is not nothing. */
 export function sizeWorth(H: number): number {
-  return 0.5 + 0.5 * smooth01(0.8, 6, H) + 0.42 * smooth01(5.5, 13, H);
+  return 0.42 + 0.58 * smooth01(0.8, 6, H) + 0.24 * smooth01(5.5, 13, H);
 }
+
+/** On the way to `most`, and never there. */
+const upTo = (most: number, v: number): number => most * (1 - Math.exp(-v / most));
 
 /** One sweep of the nose across the face, from one turning point to the next. */
 type Sweep = {
@@ -108,12 +131,15 @@ type Ride = {
   near: number;
   /** The wave's worth over the ride, by where it counted. */
   size: number;
-  /** Credit for turns and jumps. */
-  tricks: number;
-  /** Seconds of tube, weighed by how deep and how big: come out of, and in now. And by the clock, in now. */
+  /** Credit for turns and for airs, before their limits, and for having come out of tubes. */
+  turns: number;
+  airs: number;
+  tubes: number;
+  /** Seconds of tube, weighed by how deep and how big: come out of, and in now. And by the clock, in now, and of those at the back wall. */
   tube: number;
   inside: number;
   insideFor: number;
+  deepFor: number;
   counts: Map<TrickName, number>;
   sinceTrick: number;
   chain: { name: TrickName; points: number; count: number }[];
@@ -160,7 +186,7 @@ export function headingOnFace(r: Rider, w: Water, line: number): number {
 function nearness(w: Water, r: Rider): number {
   const pocket = smooth01(-0.62, 0.02, w.B) * (1 - 0.65 * smooth01(1.9, 2.7, w.B));
   const steep = 0.45 + 0.55 * smooth01(0.95, 0.72, r.n[1]);
-  return pocket * steep * (1 - 0.7 * r.foam) * smooth01(0.1, 0.6, r.onFace);
+  return pocket * steep;
 }
 
 export function createScorer(): Scorer {
@@ -187,10 +213,13 @@ export function createScorer(): Scorer {
   let height = 0;
   let dropped = false;
 
-  // The first seconds of anything are worth the most: nobody gets a ten by standing still for a minute.
+  // The first seconds on a wave are worth the most: nobody gets a ten by standing still for a minute.
+  // In the tube it is the other way round. Everybody is in there for a moment; it is the one who stays that they talk about.
   const credit = (q: Ride): number =>
-    q.tricks +
-    JUDGE.tube * (1 - Math.exp(-(q.tube + q.inside) / JUDGE.tubeTime)) +
+    q.tubes +
+    upTo(JUDGE.turns, q.turns) +
+    upTo(JUDGE.airs, q.airs) +
+    JUDGE.tube * (1 - Math.exp(-(((q.tube + q.inside) / JUDGE.tubeTime) ** JUDGE.tubeLate))) +
     (q.near > 0 ? (q.size / q.near) * JUDGE.ride * (1 - Math.exp(-q.near / JUDGE.rideTime)) : 0);
 
   function forget(): void {
@@ -205,7 +234,7 @@ export function createScorer(): Scorer {
   function begin(r: Rider, w: Water, where: BreakId | null, events: RideEvent[]): void {
     forget();
     ride = {
-      break: where, k: w.k, seconds: JUDGE.begin, height: w.H, topSpeed: 0, metres: 0, barrel: 0, near: 0, size: 0, tricks: 0, tube: 0, inside: 0, insideFor: 0,
+      break: where, k: w.k, seconds: JUDGE.begin, height: w.H, topSpeed: 0, metres: 0, barrel: 0, near: 0, size: 0, turns: 0, airs: 0, tubes: 0, tube: 0, inside: 0, insideFor: 0, deepFor: 0,
       counts: new Map(), sinceTrick: 99, chain: [],
     };
     const side: V3 = [-w.nz, 0, w.nx];
@@ -250,9 +279,13 @@ export function createScorer(): Scorer {
     for (const k of q.counts.keys()) if (k !== "bottom turn") kinds++;
     const various = 1 + JUDGE.variety * Math.min(JUDGE.kinds, Math.max(0, kinds - 1));
     const linked = q.sinceTrick < JUDGE.flowTime ? 1 + JUDGE.flow : 1;
-    const worth = (WORTH[name] * quality * sizeWorth(H) * various * linked) / (1 + JUDGE.stale * (n - 1));
+    const turn = TURNS.has(name);
+    const big = turn ? 1 + JUDGE.turnSize * (sizeWorth(H) - 1) : sizeWorth(H);
+    const worth = (WORTH[name] * quality * big * various * linked) / (1 + JUDGE.stale * (n - 1));
     const before = scoreOf(credit(q));
-    q.tricks += worth;
+    if (turn) q.turns += worth;
+    else if (AIRS.has(name)) q.airs += worth;
+    else q.tubes += worth;
     const points = Math.round((scoreOf(credit(q)) - before) * 100) / 100;
     q.sinceTrick = 0;
     const last = q.chain[q.chain.length - 1];
@@ -402,15 +435,17 @@ export function createScorer(): Scorer {
       flying = false;
     } else if (!flying) {
       flying = true;
-      jump = sinceFace < 0.5 && w.H > 1.1 && w.sigma < 1.05 && w.sigma > -0.6 ? { H: w.H } : null;
+      // Off the lip, or sprung from the face. A board that skips off the bulge half way up has only hit a bump.
+      const from = r.pop > 0.6 ? 1.05 : 0.58;
+      jump = sinceFace < 0.5 && w.H > 1.1 && w.sigma < from && w.sigma > -0.6 ? { H: w.H } : null;
     }
   }
 
   function tubes(q: Ride, r: Rider, w: Water, dt: number, events: RideEvent[]): void {
     if (r.barrelTime > 0 && r.mode === "ride") {
-      // At the mouth the lip is still falling past him; at the back wall it closes.
-      const deep = smooth01(0.55, 1.75, w.B);
-      q.inside += (JUDGE.tubeMouth + (1 - JUDGE.tubeMouth) * deep) * r.barrel * sizeWorth(w.H) * dt;
+      // At the mouth the lip is still falling past him. From where it lands he is in there, and at the back wall it closes.
+      q.inside += (JUDGE.tubeMouth + (1 - JUDGE.tubeMouth) * smooth01(0.35, 1, w.B)) * r.barrel * sizeWorth(w.H) * dt;
+      q.deepFor += smooth01(0.55, 1.75, w.B) * r.barrel * dt;
       q.insideFor += dt * r.barrel;
       q.barrel += dt * r.barrel;
       q.sinceTrick = 0;
@@ -419,10 +454,11 @@ export function createScorer(): Scorer {
     if (q.insideFor === 0) return;
     // Out, one way or the other: a fall has been dealt with before this.
     const secs = q.insideFor;
-    const deep = q.inside / secs / sizeWorth(w.H) > 0.5;
+    const deep = q.deepFor / secs > 0.24;
     q.tube += q.inside;
     q.inside = 0;
     q.insideFor = 0;
+    q.deepFor = 0;
     if (secs < 0.6) return;
     tell(q, secs > 2.6 && deep ? "deep barrel" : "barrel", 0.5 + 0.5 * smooth01(0.6, 3.5, secs), w.H, events);
   }
@@ -458,7 +494,8 @@ export function createScorer(): Scorer {
         offFor = Math.max(0, offFor - dt);
         return;
       }
-      const near = nearness(w, r) * (0.75 + 0.25 * smooth01(8, 17, flat)) * dt;
+      const on = (1 - 0.7 * r.foam) * smooth01(0.1, 0.6, r.onFace);
+      const near = Math.max(JUDGE.edge, nearness(w, r) * (0.75 + 0.25 * smooth01(8, 17, flat))) * on * dt;
       q.near += near;
       q.size += sizeWorth(w.H) * near;
       if (r.onFace > 0.4) q.height = Math.max(q.height, w.H);

@@ -11,6 +11,7 @@
  *   npx tsx scripts/dyning-balance.ts --roam=600      the cruiser for ten minutes
  *   npx tsx scripts/dyning-balance.ts --open          which clocks make a good opening (STATE.opening)
  *
+ * Beside the middle score stands what it ought to be, with a mark when it is not.
  * Nothing in it is random: the same sea, the same clocks, the same hands.
  */
 import { readFileSync } from "node:fs";
@@ -31,7 +32,21 @@ const flag = (name: string): string | null => {
 
 const mean = (v: number[]): number => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0);
 const at = (v: number[], q: number): number => (v.length ? [...v].sort((a, b) => a - b)[Math.min(v.length - 1, Math.floor(q * v.length))] : 0);
+const middle = (v: number[]): number => (v.length ? (at(v, 0.5) + [...v].sort((a, b) => a - b)[(v.length - 1) >> 1]) / 2 : 0);
 const f = (v: number, d = 1, w = 5): string => v.toFixed(d).padStart(w);
+
+/**
+ * What the middle one of their rides ought to get, from and to: what the
+ * judge's numbers (sim/score.ts) were set by. Of all of these together about
+ * one in fifteen should be over nine, and one in fifty over nine and a half.
+ * The flyer has learned everything there is: he is what is left to come back for.
+ */
+const ASKED: Readonly<Record<string, Readonly<Record<string, readonly [number, number]>>>> = {
+  plask: { idle: [1.5, 2.5], beginner: [2, 3.5], trimmer: [2.5, 4], carver: [4.5, 6], flyer: [5, 6.8] },
+  langdans: { idle: [2, 3], beginner: [3, 4.5], trimmer: [3.5, 5], carver: [6, 7.5], flyer: [7.6, 8.8], hunter: [5.5, 7.5] },
+  strupen: { idle: [2.5, 4], beginner: [3.5, 5], trimmer: [4, 5.5], carver: [6.5, 8], flyer: [6.5, 8.5], hunter: [7, 8.5] },
+  mormor: { idle: [3, 4], beginner: [4, 5.5], trimmer: [5, 6.5], carver: [7, 8.5], flyer: [8, 9.2], hunter: [7.5, 8.5] },
+};
 
 async function main(): Promise<void> {
   const bin = readFileSync(join(__dirname, "../public/dyning/world.v1.bin"));
@@ -70,7 +85,8 @@ async function main(): Promise<void> {
     return;
   }
 
-  console.log("break     bot       took   wait  seconds (longest)   score: low  mid high best   fell   barrel s (longest)  top m/s  tricks");
+  const all: number[] = [];
+  console.log("break     bot       took   wait  seconds (longest)   score: low  mid  (asked)    high best   fell   barrel s (longest)  top m/s  tricks");
   for (const b of BREAKS) {
     if (only && b.id !== only) continue;
     for (const make of BOTS) {
@@ -80,12 +96,16 @@ async function main(): Promise<void> {
       for (let i = 0; i < starts; i++) outs.push(sendOut(sea, SOLIDS, b.id, 40 + i * 6.7, make()));
       const rides = outs.flatMap((o) => (o.ride ? [o.ride] : []));
       const scores = rides.map((r) => r.score);
+      const asked = ASKED[b.id]?.[name];
+      if (asked) all.push(...scores);
+      const mid = middle(scores);
+      const mark = !asked ? "" : `${mid < asked[0] ? "<" : mid > asked[1] ? ">" : " "}(${asked[0]}-${asked[1]})`;
       const tricks = new Map<string, number>();
       for (const r of rides) for (const t of r.tricks) tricks.set(t.name, (tricks.get(t.name) ?? 0) + t.count);
       const waits = outs.flatMap((o) => (o.wait === null ? [] : [o.wait]));
       console.log(
         `${b.id.padEnd(9)} ${name.padEnd(9)} ${String(rides.length).padStart(2)}/${String(starts).padEnd(3)}${f(mean(waits))}  ${f(mean(rides.map((r) => r.seconds)))} (${f(at(rides.map((r) => r.seconds), 1), 0, 3)})        ` +
-          `${f(at(scores, 0.1), 2)}${f(at(scores, 0.5), 2)}${f(at(scores, 0.9), 2)}${f(at(scores, 1), 2)}   ${f((100 * rides.filter((r) => !r.made).length) / Math.max(1, rides.length), 0, 3)}%   ` +
+          `${f(at(scores, 0.1), 2)}${f(mid, 2)} ${mark.padEnd(11)}${f(at(scores, 0.9), 2)}${f(at(scores, 1), 2)}   ${f((100 * rides.filter((r) => !r.made).length) / Math.max(1, rides.length), 0, 3)}%   ` +
           `${f(mean(rides.map((r) => r.barrel)))} (${f(at(rides.map((r) => r.barrel), 1))})     ${f(at(rides.map((r) => r.topSpeed), 1))}   ` +
           [...tricks].map(([n, c]) => `${n} ${(c / rides.length).toFixed(1)}`).join(", "),
       );
@@ -101,6 +121,8 @@ async function main(): Promise<void> {
       }
     }
   }
+  const over = (s: number): string => `${((100 * all.filter((v) => v > s).length) / Math.max(1, all.length)).toFixed(1)} %`;
+  if (all.length > 0) console.log(`of these ${all.length} rides over 9: ${over(9)}, over 9.5: ${over(9.5)}`);
 }
 
 void main();

@@ -1,5 +1,5 @@
 /**
- * Seven surfers made of rules of thumb. They are here to show that the game
+ * Eight surfers made of rules of thumb. They are here to show that the game
  * can be played: that doing nothing is a ride, that doing it badly is not a
  * punishment, that the good things can be done on purpose, and what each of
  * the four waves is worth to whom. scripts/dyning-balance.ts sends them out
@@ -38,12 +38,23 @@ export function beginner(): Bot {
   };
 }
 
-/** Lets the board find its line, and leans forward when the curtain comes near. */
+/**
+ * The wave has come down ahead of him as well: there is no light at the end
+ * of this one. Up it and out over the back, while there is a face to go up.
+ */
+function kickOut(s: Sight): Controls | null {
+  if (!s.onFace || s.w.B > 0 || s.g.rider.barrel > 0.2) return null;
+  return s.ahead(20) > 0.05 && s.ahead(45) > 0.05 ? { steer: hold(s, 1.25), lean: 0, crouch: false } : null;
+}
+
+/** Lets the board find its line, leans forward in good time to stay out in the light, and leaves before it all comes down. */
 export function trimmer(): Bot {
   return {
     name: "trimmer",
     hands(s) {
-      if (!s.onFace || s.w.B < -0.08) return nothing;
+      const over = kickOut(s);
+      if (over) return over;
+      if (!s.onFace || s.w.B < -0.3) return nothing;
       return { steer: race(s), lean: 1, crouch: false };
     },
   };
@@ -75,6 +86,8 @@ export function carver(): Bot {
         cutting = 0;
         return { steer: race(s), lean: 1, crouch: false };
       }
+      const over = kickOut(s);
+      if (over) return over;
       const wide = Math.max(0, Math.min(1, (room - 0.12) / 0.3));
       if (up && w.sigma < 0.95 - 0.12 * wide) up = false;
       else if (!up && w.sigma > 1.03 + 0.12 * wide) up = true;
@@ -92,18 +105,51 @@ export function carver(): Bot {
   };
 }
 
-/** Waits for the lip to come over, and leaves when the back wall comes. */
+/** A carver who has learned to let go at the top: up along the face with bent knees, off the lip, and down on the same wave. */
+export function flyer(): Bot {
+  const carve = carver();
+  let low = false;
+  let up = false;
+  let last = -99;
+  return {
+    name: "flyer",
+    hands(s) {
+      const { w } = s;
+      if (!s.onFace) {
+        up = false;
+        return carve.hands(s);
+      }
+      low ||= w.sigma > 1.04;
+      const room = -w.B;
+      up ||= low && s.t - last > 14 && w.sigma > 0.9 && s.g.rider.speed > 1.3 * w.c && room > 0.1 && room < 0.45;
+      if (!up) return carve.hands(s);
+      if (w.sigma < 0.55 || room < 0) {
+        up = low = false;
+        last = s.t;
+        return nothing;
+      }
+      // Along the face and not up it, the water does that: whoever goes straight up comes down behind the wave.
+      return { steer: hold(s, 0, 4), lean: 0, crouch: w.sigma < 1 };
+    },
+  };
+}
+
+/** Stands on the tail until the lip comes over, has his three seconds in there, and then goes for the light as fast as it goes. */
 export function hunter(): Bot {
+  let leave = false;
   return {
     name: "hunter",
     hands(s) {
-      if (!s.onFace && s.g.rider.barrel < 0.3) return nothing;
-      const { w } = s;
       const { rider } = s.g;
-      // The back wall is near, or the roof is: go.
-      if (w.B > 1.05 || (rider.barrelTime > 0 && rider.roof < 1.2)) return { steer: race(s, 0.92), lean: 1, crouch: false };
-      if (w.B > 0.45) return { steer: hold(s, -0.6, 2), lean: 0.2, crouch: false };
-      // Ahead of it: stand on the tail until it catches up.
+      if (!s.onFace && rider.barrel < 0.3) return nothing;
+      const { w } = s;
+      const inside = rider.barrelTime;
+      // Long enough, or the back wall is near, or the roof is: whoever waits for more than that stays in there.
+      if (inside > 3 || w.B > 0.5 || (inside > 0 && rider.roof < 1.2)) leave = true;
+      else if (inside === 0 && w.B < 0.1) leave = false;
+      if (leave) return { steer: race(s), lean: 1, crouch: false };
+      if (w.B > 0.1) return { steer: hold(s, -0.6, 2), lean: 0.2, crouch: false };
+      // Ahead of it: wait until it catches up.
       if (w.B > -0.6) return { steer: hold(s, -0.75, 2), lean: -0.55, crouch: false };
       return nothing;
     },
@@ -228,4 +274,4 @@ export function cruiser(): Bot {
   };
 }
 
-export const BOTS: readonly (() => Bot)[] = [idle, beginner, trimmer, carver, hunter, charger, cruiser];
+export const BOTS: readonly (() => Bot)[] = [idle, beginner, trimmer, carver, flyer, hunter, charger, cruiser];

@@ -335,7 +335,7 @@ describe("the judge: what is done on it", () => {
     const long = tube(4, 1.6);
     expect(long.after).toEqual(["deep barrel"]);
     expect(long.ride.barrel).toBeGreaterThan(3.9);
-    expect(long.ride.score).toBeGreaterThan(short.ride.score + 3);
+    expect(long.ride.score).toBeGreaterThan(2 * short.ride.score);
     expect(tube(0.3, 0.8).after).toEqual([]);
   });
 
@@ -409,7 +409,7 @@ describe("the judge: what it is worth", () => {
       return f.judge.live()!.score;
     };
     expect(score(6, 0)).toBeGreaterThan(1.3 * score(2, 0));
-    expect(score(6, 0)).toBeGreaterThan(2 * score(6, -0.5));
+    expect(score(6, 0)).toBeGreaterThan(1.25 * score(6, -0.5));
   });
 
   it("gives little for a tube nobody came out of", () => {
@@ -425,7 +425,9 @@ describe("the judge: what it is worth", () => {
       } else f.fall();
       return f.over()!.score;
     };
-    expect(tube(true)).toBeGreaterThan(7);
+    // A good one and no more: for a nine he has to do something else on the same wave.
+    expect(tube(true)).toBeGreaterThan(4.5);
+    expect(tube(true)).toBeLessThan(7);
     expect(tube(false)).toBeLessThan(0.6 * tube(true));
   });
 
