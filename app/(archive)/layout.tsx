@@ -1,17 +1,9 @@
-import type { Metadata } from "next";
 import { Chivo_Mono, Jersey_15, Silkscreen } from "next/font/google";
 import BrandCorner from "@/components/BrandCorner";
 import ConditionalFooter from "@/components/ConditionalFooter";
 import { SearchPalette, SearchProvider } from "@/components/Search";
 import TravelingDot from "@/components/TravelingDot";
-import {
-  SITE_OPEN_GRAPH,
-  SITE_TAGLINE,
-  SITE_TITLE,
-  SITE_TWITTER,
-  SITE_URL,
-  TITLE_TEMPLATE,
-} from "@/lib/site";
+import { SITE_HEAD, SITE_JSON_LD, withSiteImage } from "@/lib/site";
 import "./globals.css";
 
 /* Nattöppet type: Jersey 15 does the shouting (big display only),
@@ -36,70 +28,14 @@ const pixel = Silkscreen({
 });
 
 /**
- * What is true of every page; the words live in lib/site.ts. The
- * homepage's own address (the canonical link and og:url) is set in
- * app/page.tsx and not here: a page inherits whatever its layout says,
- * and with those two here every tool, the 404 and the lab said they were
- * the homepage. A page that describes itself builds its own block with
- * `pageMetadata` / `toolMetadata`.
+ * What is true of every page, and nothing else: the words live in
+ * lib/site.ts. A page inherits whatever its layout says, so no address is
+ * said here: with the homepage's canonical link and og:url in this block
+ * every tool, the 404 and the lab said they were the homepage. A page
+ * that describes itself builds its own with `pageMetadata` /
+ * `toolMetadata`.
  */
-export const metadata: Metadata = {
-  // Brand visual is the unspaced wordmark "hugoslekstuga"; the
-  // searchable name is the spaced form "Hugos Lekstuga". Both
-  // appear in titles/descriptions so Google matches either query.
-  title: {
-    default: SITE_TITLE,
-    template: TITLE_TEMPLATE,
-  },
-  description: SITE_TAGLINE,
-  metadataBase: new URL(SITE_URL),
-  keywords: [
-    "Hugos Lekstuga",
-    "hugoslekstuga",
-    "hugo lekstuga",
-    "hugo's playground",
-    "browser tools",
-    "free online tools",
-    "no upload tools",
-    "privacy-friendly tools",
-    "playhouse",
-  ],
-  authors: [{ name: "Hugo", url: "https://oogywawa.se" }],
-  creator: "Hugo",
-  publisher: "Hugo",
-  openGraph: SITE_OPEN_GRAPH,
-  twitter: SITE_TWITTER,
-};
-
-/**
- * Structured data — JSON-LD for the WebSite and the Person who runs
- * it. Lets Google attach the entity "Hugos Lekstuga" to its rich-card
- * understanding of the site and disambiguates the brand against the
- * unspaced wordmark.
- */
-const SITE_JSON_LD = {
-  "@context": "https://schema.org",
-  "@graph": [
-    {
-      "@type": "WebSite",
-      "@id": "https://hugoslekstuga.com/#website",
-      name: "Hugos Lekstuga",
-      alternateName: ["hugoslekstuga", "Hugo's Lekstuga", "Hugo's Playground"],
-      url: "https://hugoslekstuga.com",
-      description:
-        "A small playhouse of useful, playful browser tools. No accounts, no uploads, no analytics.",
-      inLanguage: "en",
-      publisher: { "@id": "https://hugoslekstuga.com/#person" },
-    },
-    {
-      "@type": "Person",
-      "@id": "https://hugoslekstuga.com/#person",
-      name: "Hugo",
-      url: "https://oogywawa.se",
-      sameAs: ["https://oogywawa.se", "https://hugoslekstuga.com"],
-    },
-  ],
-};
+export const generateMetadata = withSiteImage(SITE_HEAD);
 
 export default function RootLayout({
   children,
