@@ -208,6 +208,20 @@ function cubic(xs: number[], ys: number[], x: number): number {
   return (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * ys[i + 1] + (t3 - t2) * m1;
 }
 
+/**
+ * Half way to the next wave this one ends and that one begins: the shape is
+ * flat there, or there is a step in the sea, all along the line where they
+ * meet. A swell is so wide that this lies at sigma 3.45; as it stands up
+ * (or has died: the end of the break) it narrows, and the line moves out.
+ */
+function seamAt(b: number): number {
+  const s = (lo: number, hi: number): number => {
+    const t = Math.min(1, Math.max(0, (b - lo) / (hi - lo)));
+    return t * t * (3 - 2 * t);
+  };
+  return 3.44 + (SIGMA_MAX - 3.44) * s(-0.95, -0.5) * (1 - s(4, 5));
+}
+
 function bake(keys: Key[]): { shape: Float32Array; slope: Float32Array } {
   const out = new Float32Array(PROFILE_W * PROFILE_H * PROFILE_CH);
   const slope = new Float32Array(PROFILE_W * PROFILE_H * SLOPE_CH);
@@ -229,10 +243,17 @@ function bake(keys: Key[]): { shape: Float32Array; slope: Float32Array } {
       for (let k = 0; k < keys.length; k++) col[k] = keys[k].foam[i];
       pf[i] = Math.min(1, Math.max(0, cubic(bs, col, b)));
     }
+    const seam = seamAt(b);
+    const left = (s: number): number => {
+      const t = Math.min(1, Math.max(0, (Math.abs(s) - seam + 0.85) / 0.85));
+      return 1 - t * t * (3 - 2 * t);
+    };
+    const across = (s: number): number => s + (cubic(KNOTS, px, s) - s) * left(s);
+    const up = (s: number): number => cubic(KNOTS, py, s) * left(s);
     for (let i = 0; i < PROFILE_W; i++) {
       const s = sigmaOfU(i / (PROFILE_W - 1));
-      const x = cubic(KNOTS, px, s);
-      const y = cubic(KNOTS, py, s);
+      const x = across(s);
+      const y = up(s);
       xs[i] = x;
       ys[i] = y;
       const o = (j * PROFILE_W + i) * PROFILE_CH;
@@ -243,8 +264,8 @@ function bake(keys: Key[]): { shape: Float32Array; slope: Float32Array } {
       // of two texels on the GPU is all rounding, and it shows as facets.
       const d = 0.006;
       const q = (j * PROFILE_W + i) * SLOPE_CH;
-      slope[q] = (cubic(KNOTS, px, s + d) - cubic(KNOTS, px, s - d)) / (2 * d) - 1;
-      slope[q + 1] = (cubic(KNOTS, py, s + d) - cubic(KNOTS, py, s - d)) / (2 * d);
+      slope[q] = (across(s + d) - across(s - d)) / (2 * d) - 1;
+      slope[q + 1] = (up(s + d) - up(s - d)) / (2 * d);
     }
     // How much water is behind each bit of the surface: the distance to the
     // far side of the sheet, looking straight in. Thin at the lip, deep at
