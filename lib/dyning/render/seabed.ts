@@ -71,6 +71,36 @@ vec3 dySeabed(vec2 p, float h) {
 #endif
 `;
 
+// ---------------------------------------------------------------- long sums
+
+/**
+ * Work that can be put down and picked up again: it yields every few
+ * milliseconds. There is two or three seconds of it before the island
+ * stands (more on a phone), and a loading picture that freezes for that
+ * long looks broken.
+ */
+export type Work<T> = Generator<void, T, void>;
+
+/** All of it now. */
+export function atOnce<T>(w: Work<T>): T {
+  for (;;) {
+    const step = w.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** A few milliseconds of it at a time, and a breath between: whatever lets the page draw. */
+export async function inPieces<T>(w: Work<T>, breath: () => Promise<unknown>, ms = 8): Promise<T> {
+  let from = performance.now();
+  for (;;) {
+    const step = w.next();
+    if (step.done) return step.value;
+    if (performance.now() - from < ms) continue;
+    await breath();
+    from = performance.now();
+  }
+}
+
 // ---------------------------------------------------------------- noise
 
 /** A small seeded generator (mulberry32): the island is the same island every time. */
@@ -167,27 +197,34 @@ function envelope(f: Float32Array, n: number, d: Float32Array, v: Int32Array, z:
   }
 }
 
-function distance(n: number, inside: (i: number) => boolean): Float32Array {
+function* distance(n: number, inside: (i: number) => boolean): Work<Float32Array> {
   const g = new Float32Array(n * n);
   for (let i = 0; i < g.length; i++) g[i] = inside(i) ? 0 : 1e9;
   const f = new Float32Array(n);
   const d = new Float32Array(n);
   const v = new Int32Array(n + 1);
   const z = new Float32Array(n + 2);
-  for (let x = 0; x < n; x++) {
+  const column = (x: number) => {
     for (let y = 0; y < n; y++) f[y] = g[y * n + x];
     envelope(f, n, d, v, z);
     for (let y = 0; y < n; y++) g[y * n + x] = d[y];
-  }
-  for (let y = 0; y < n; y++) {
+  };
+  const row = (y: number) => {
     for (let x = 0; x < n; x++) f[x] = g[y * n + x];
     envelope(f, n, d, v, z);
     for (let x = 0; x < n; x++) g[y * n + x] = Math.sqrt(d[x]);
-  }
+  };
+  for (const line of [column, row])
+    for (let i = 0; i < n; i++) {
+      line(i);
+      if (i % 64 === 63) yield;
+    }
   return g;
 }
 
-export function shoreOf(world: World): Shore {
+export const shoreOf = (world: World): Shore => shores.get(world) ?? atOnce(shoreWork(world));
+
+export function* shoreWork(world: World): Work<Shore> {
   const had = shores.get(world);
   if (had) return had;
   const n = 512;
@@ -200,8 +237,9 @@ export function shoreOf(world: World): Shore {
       const o = j * 2 * N + i * 2;
       h[j * n + i] = (src[o] + src[o + 1] + src[o + N] + src[o + N + 1]) / 4;
     }
-  const toLand = distance(n, (i) => h[i] > 0);
-  const toSea = distance(n, (i) => h[i] <= 0);
+  yield;
+  const toLand = yield* distance(n, (i) => h[i] > 0);
+  const toSea = yield* distance(n, (i) => h[i] <= 0);
   const data = new Float32Array(n * n);
   // Half a cell off each: the line runs between the two kinds, not through either.
   for (let i = 0; i < data.length; i++) data[i] = (h[i] > 0 ? toSea[i] - 0.5 : 0.5 - toLand[i]) * cell;
@@ -214,7 +252,12 @@ export function shoreOf(world: World): Shore {
 
 type Blob = readonly [x: number, z: number, rx: number, rz: number];
 /** 1 well inside an ellipse, 0 outside, soft between. */
-const within = (b: Blob, x: number, z: number): number => 1 - ramp(0.7, 1.1, Math.hypot((x - b[0]) / b[2], (z - b[1]) / b[3]));
+const within = (b: Blob, x: number, z: number): number => {
+  const u = (x - b[0]) / b[2];
+  const v = (z - b[1]) / b[3];
+  const q = u * u + v * v;
+  return q > 1.21 ? 0 : 1 - ramp(0.7, 1.1, Math.sqrt(q));
+};
 
 /** Behind the barrier reef: calm, sandy. Outlines as in scripts/dyning/terrain.py, roughly. */
 const LAGOON: readonly Blob[] = [
@@ -232,30 +275,39 @@ const MEADOWS: readonly Blob[] = [
   [-235, 120, 70, 60],
 ];
 
-function layout(world: World): THREE.DataTexture {
+function* layout(world: World): Work<THREE.DataTexture> {
   const n = 512;
   const cell = world.size / n;
   const half = world.size / 2;
   const N = world.height.n;
   const src = world.height.data;
-  const shore = shoreOf(world);
+  const shore = yield* shoreWork(world);
   const h = new Float32Array(n * n);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) h[j * n + i] = (src[j * 2 * N + i * 2] + src[(j * 2 + 1) * N + i * 2 + 1]) / 2;
+  yield;
 
-  // Which way is down, a few cells wide so a groove does not turn round every stone.
+  // Which way is down and how steep, a few cells wide so a groove does not turn round every stone.
   const R = 2;
-  const down = (i: number, j: number, o: { x: number; z: number; s: number }) => {
-    const x0 = Math.max(0, i - R);
-    const x1 = Math.min(n - 1, i + R);
+  const downX = new Float32Array(n * n);
+  const downZ = new Float32Array(n * n);
+  const steep = new Float32Array(n * n);
+  for (let j = 0; j < n; j++) {
     const y0 = Math.max(0, j - R);
     const y1 = Math.min(n - 1, j + R);
-    const gx = (h[j * n + x1] - h[j * n + x0]) / ((x1 - x0) * cell);
-    const gz = (h[y1 * n + i] - h[y0 * n + i]) / ((y1 - y0) * cell);
-    o.s = Math.hypot(gx, gz);
-    o.x = -gx / (o.s + 1e-6);
-    o.z = -gz / (o.s + 1e-6);
-  };
-  const g = { x: 0, z: 0, s: 0 };
+    for (let i = 0; i < n; i++) {
+      const o = j * n + i;
+      if (h[o] < -50 || h[o] > 8) continue;
+      const x0 = Math.max(0, i - R);
+      const x1 = Math.min(n - 1, i + R);
+      const gx = (h[j * n + x1] - h[j * n + x0]) / ((x1 - x0) * cell);
+      const gz = (h[y1 * n + i] - h[y0 * n + i]) / ((y1 - y0) * cell);
+      const s = Math.sqrt(gx * gx + gz * gz);
+      steep[o] = s;
+      downX[o] = -gx / (s + 1e-6);
+      downZ[o] = -gz / (s + 1e-6);
+    }
+  }
+  yield;
 
   // Under a cliff the bottom is what fell off it: every steep bit of shore throws its stones a little way out.
   const fallen = new Float32Array(n * n);
@@ -271,9 +323,10 @@ function layout(world: World): THREE.DataTexture {
           if (v > fallen[q]) fallen[q] = v;
         }
     }
+  yield;
 
   const px = new Uint8Array(n * n * 4);
-  for (let j = 0; j < n; j++) {
+  const row = (j: number) => {
     for (let i = 0; i < n; i++) {
       const o = j * n + i;
       const y = h[o];
@@ -292,8 +345,7 @@ function layout(world: World): THREE.DataTexture {
       // The open side: a flat of coral under the surf, spurs running down from it, then dust.
       let reef = 0.72 + 0.42 * broad + 0.25 * fine;
       reef *= ramp(-42, -20, y);
-      down(i, j, g);
-      const slope = g.s;
+      const slope = steep[o];
       if (calm < 0.95 && y < -2.2 && y > -30 && slope > 0.02) {
         // Follow the fall of the slope and add up noise on the way: streaks that run downhill, spurs and grooves.
         let sum = 0;
@@ -302,13 +354,11 @@ function layout(world: World): THREE.DataTexture {
           let a = i;
           let b = j;
           for (let s = 0; s < 9; s++) {
-            const ai = Math.min(n - 1, Math.max(0, Math.round(a)));
-            const bi = Math.min(n - 1, Math.max(0, Math.round(b)));
-            down(ai, bi, g);
+            const q = Math.min(n - 1, Math.max(0, Math.round(b))) * n + Math.min(n - 1, Math.max(0, Math.round(a)));
             sum += noise(a * 0.36 + 5, b * 0.36 + 71);
             w++;
-            a += g.x * way * 1.5;
-            b += g.z * way * 1.5;
+            a += downX[q] * way * 1.5;
+            b += downZ[q] * way * 1.5;
           }
         }
         const groove = ramp(-0.02, 0.2, sum / w);
@@ -325,7 +375,7 @@ function layout(world: World): THREE.DataTexture {
 
       let meadow = 0;
       for (const b of MEADOWS) meadow = Math.max(meadow, within(b, x, z));
-      meadow *= ramp(-1.7, -2.6, y) * ramp(-7, -5.6, y) * (1 - bar) * (0.6 + 0.85 * fbm(x / 58 + 90, z / 58 + 12, 3));
+      if (meadow > 0) meadow *= ramp(-1.7, -2.6, y) * ramp(-7, -5.6, y) * (1 - bar) * (0.6 + 0.85 * fbm(x / 58 + 90, z / 58 + 12, 3));
 
       // Dips collect what is dark and fine, crests are swept white.
       const around = (h[Math.max(0, o - 6)] + h[Math.min(h.length - 1, o + 6)] + h[Math.max(0, o - 6 * n)] + h[Math.min(h.length - 1, o + 6 * n)]) / 4;
@@ -336,6 +386,10 @@ function layout(world: World): THREE.DataTexture {
       px[k + 2] = 255 * Math.min(1, Math.max(0, tone));
       px[k + 3] = 255 * Math.min(1, Math.max(0, rock));
     }
+  };
+  for (let j = 0; j < n; j++) {
+    row(j);
+    if (j % 8 === 7) yield;
   }
   const t = new THREE.DataTexture(px, n, n);
   t.minFilter = THREE.LinearMipmapLinearFilter;
@@ -346,7 +400,7 @@ function layout(world: World): THREE.DataTexture {
 }
 
 /** Coral heads, ripples, two noises: one square that repeats. */
-function tile(): THREE.DataTexture {
+function* tile(): Work<THREE.DataTexture> {
   const n = 512;
   const head = new Float32Array(n * n);
   const r = dice(7);
@@ -376,11 +430,13 @@ function tile(): THREE.DataTexture {
       put(cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.8, (7 + 17 * r()) * size * (i ? 1 : 1.35), (0.55 + 0.45 * r()) * (1 - (0.25 * d) / 44));
     }
   }
+  yield;
   for (let i = 0; i < 260; i++) put(r() * n, r() * n, 2.5 + 6 * r() * r(), 0.3 + 0.35 * r());
+  yield;
 
   const px = new Uint8Array(n * n * 4);
   const count = new Uint32Array(1024);
-  for (let y = 0; y < n; y++) {
+  const row = (y: number) => {
     for (let x = 0; x < n; x++) {
       const o = y * n + x;
       const u = x / n;
@@ -397,6 +453,10 @@ function tile(): THREE.DataTexture {
       px[o * 4 + 2] = 255 * Math.min(1, Math.max(0, 0.5 + 0.62 * slow));
       px[o * 4 + 3] = 255 * Math.min(1, Math.max(0, grain));
     }
+  };
+  for (let y = 0; y < n; y++) {
+    row(y);
+    if (y % 16 === 15) yield;
   }
   // Evened out, so that "this much of the ground is coral" is a plain threshold and the outlines stay.
   const rank = new Float32Array(1025);
@@ -422,14 +482,24 @@ let held: { world: World; users: number } | null = null;
  * Fill SEABED_UNIFORMS for this world. Everybody who needs them may call
  * it: the work is done once, and the last dispose() lets go of it.
  */
-export function makeSeabedTextures(world: World): { dispose(): void } {
+export const makeSeabedTextures = (world: World): { dispose(): void } => atOnce(seabedWork(world));
+
+export function* seabedWork(world: World): Work<{ dispose(): void }> {
   if (held?.world !== world) {
-    SEABED_UNIFORMS.uBedMap.value?.dispose();
-    SEABED_UNIFORMS.uBedTile.value?.dispose();
-    SEABED_UNIFORMS.uBedMap.value = layout(world);
-    SEABED_UNIFORMS.uBedTile.value = tile();
-    SEABED_UNIFORMS.uBedSize.value = world.size;
-    held = { world, users: 0 };
+    const map = yield* layout(world);
+    const small = yield* tile();
+    if (held?.world === world) {
+      // Somebody else asked for them while this was put down, and has them already.
+      map.dispose();
+      small.dispose();
+    } else {
+      SEABED_UNIFORMS.uBedMap.value?.dispose();
+      SEABED_UNIFORMS.uBedTile.value?.dispose();
+      SEABED_UNIFORMS.uBedMap.value = map;
+      SEABED_UNIFORMS.uBedTile.value = small;
+      SEABED_UNIFORMS.uBedSize.value = world.size;
+      held = { world, users: 0 };
+    }
   }
   const mine = held;
   mine.users++;
