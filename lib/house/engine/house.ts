@@ -12,6 +12,7 @@ import { bakedMaterial, blackCubeTexture, roomUniforms, type RoomUniforms, type 
 import { between, dwell, eye, frame, NO_PADS, POSE_KEYS, resist, type Pads, type Pose } from "./camera";
 import { createSpill, glassMaterial, glowMaterial, iceMaterial, lookUniforms, screenMaterial } from "./clear";
 import { createLoader, type LoadedModel, type ModelInfo } from "./assets";
+import { createGovernor } from "./govern";
 import { clamp, gust, mix, smooth, Spring } from "./motion";
 import { createParticles, DRIP } from "./particles";
 import { createPost } from "./post";
@@ -232,6 +233,9 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     }
   }
 
+  /** Trees of one kind: where each stands, and which of them were in the last picture. */
+  type Stand = { meshes: THREE.InstancedMesh[]; put: Float32Array[]; balls: THREE.Sphere[]; seen: boolean[] };
+  const stands: Stand[] = [];
   function plant(land: LoadedModel, spruce: LoadedModel): void {
     const spots: Record<string, { at: number[]; scale: number; turn: number }[]> = { a: [], b: [], c: [] };
     for (const [n, a] of Object.entries(land.info.anchors)) {
@@ -244,12 +248,18 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     const put = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
+    const put3 = new THREE.Vector3();
     for (const kind of ["a", "b", "c"]) {
       const tree = spruce.parts.get(`tree_${kind}`);
       if (!tree || !spots[kind].length) continue;
       const list = light ? spots[kind].filter((_, i) => i % 3 !== 2) : spots[kind];
       const origin = tree.position.clone();
       tree.updateMatrixWorld(true);
+      const ball = new THREE.Box3().setFromObject(tree).getBoundingSphere(new THREE.Sphere());
+      ball.center.sub(origin);
+      const stand: Stand = { meshes: [], put: [], balls: [], seen: list.map(() => true) };
+      for (const s of list) stand.balls.push(new THREE.Sphere(ball.center.clone().applyAxisAngle(up, s.turn).multiplyScalar(s.scale).add(put3.fromArray(s.at)), ball.radius * s.scale));
+      stands.push(stand);
       tree.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh) return;
@@ -260,10 +270,33 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
           inst.setMatrixAt(i, put);
         });
         inst.frustumCulled = false;
+        stand.meshes.push(inst);
+        stand.put.push(new Float32Array(inst.instanceMatrix.array));
         group.add(inst);
       });
     }
     world.add(group);
+  }
+
+  /** Only the trees in the picture are drawn: a phone held upright sees a third of them. */
+  function thin(): void {
+    for (const s of stands) {
+      let same = true;
+      s.balls.forEach((ball, i) => {
+        const seen = frustum.intersectsSphere(ball);
+        if (seen !== s.seen[i]) same = false;
+        s.seen[i] = seen;
+      });
+      if (same) continue;
+      s.meshes.forEach((m, k) => {
+        let n = 0;
+        s.seen.forEach((seen, i) => {
+          if (seen) m.instanceMatrix.array.set(s.put[k].subarray(i * 16, i * 16 + 16), n++ * 16);
+        });
+        m.count = n;
+        m.instanceMatrix.needsUpdate = true;
+      });
+    }
   }
 
   /**
@@ -330,7 +363,6 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   // ------------------------------------------------------------- size
   let width = 1;
   let height = 1;
-  let scale = 1;
   const top = light ? 1.5 : 1.75;
   function resize(): void {
     const w = Math.max(1, canvas.clientWidth);
@@ -341,7 +373,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     const dpr = Math.min(window.devicePixelRatio || 1, top);
     const most = light ? 1.5e6 : 3.4e6;
     const fit = Math.min(1, Math.sqrt(most / (w * h * dpr * dpr)));
-    const k = dpr * fit * scale;
+    const k = dpr * fit * governor.scale;
     renderer.setPixelRatio(1);
     renderer.setSize(Math.round(w * k), Math.round(h * k), false);
     const W = renderer.domElement.width;
@@ -567,8 +599,8 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   let last = 0;
   let ready = false;
   let allHere = false;
-  let slow = 0;
-  let fast = 0;
+  const governor = createGovernor();
+  let settled = 0; // seconds since the last room arrived
   let scrollRest = 0;
   let quiet = 0; // seconds since anybody did anything
   let heard = false;
@@ -826,6 +858,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       const m = models.get(name);
       if (m) m.root.visible = frustum.intersectsBox(box) && (name !== "letters" || hoist.x < 0.97);
     }
+    thin();
     const surfSeen = !!wave && !!models.get("surf")?.root.visible;
     sky.aim(camera);
     renderer.setRenderTarget(post.scene);
@@ -865,27 +898,9 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     tick(dt);
     draw();
     opts.onFrame?.();
-    govern(real);
-  }
-  /** Too slow: fewer dots. Fast for a good while: some back. */
-  function govern(ms: number): void {
-    if (ms > 200 || flight) return;
-    if (ms > 24) {
-      slow++;
-      fast = 0;
-    } else {
-      if (ms < 14) fast++;
-      slow = Math.max(0, slow - 0.5);
-    }
-    if (slow > 24 && scale > 0.5) {
-      scale = Math.max(0.5, scale * 0.84);
-      slow = 0;
-      resize();
-    } else if (fast > 900 && scale < 1) {
-      scale = Math.min(1, scale * 1.1);
-      fast = 0;
-      resize();
-    }
+    // while the rooms arrive, and in a flight, every machine is slow
+    settled = allHere && !flight ? settled + dt : 0;
+    if (settled > 2 && governor.frame(real)) resize();
   }
 
   // ------------------------------------------------------------- loading
@@ -1132,7 +1147,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
       rooms: roomOf,
       /** Every small thing that answers: press one by its name. */
       toys: () => toys.toys,
-      stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, scale, w: renderer.domElement.width, h: renderer.domElement.height, all: allHere }),
+      stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, scale: governor.scale, w: renderer.domElement.width, h: renderer.domElement.height, all: allHere }),
       THREE,
       camera,
       models,
