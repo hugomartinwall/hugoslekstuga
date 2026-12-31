@@ -460,6 +460,40 @@ describe("his board when he is not on it", () => {
     expect(Number.isFinite(pos[0] + pos[1] + pos[2])).toBe(true);
   });
 
+  it("comes down on the sand with him when he flies up on the beach, and not under it", () => {
+    for (const [from, way] of [
+      [[-564, 1.4, 28.5], [7, 4, -3.5]],
+      [[-564, 2.2, 28.5], [9, 5, -4]],
+      [[-562, 1.6, 27.5], [4, 2, -2]],
+      [[-566, 3, 30], [10, 6, -4]],
+    ] as [V3, V3][]) {
+      const g = play({ at: "langdans" });
+      const { s } = g;
+      for (let i = 0; i < 100; i++) g.step();
+      const flat = Math.hypot(way[0], way[2]);
+      Object.assign(s.rider, { p: [...from], v: [...way], f: [way[0] / flat, 0, way[2] / flat], n: [0, 1, 0], mode: "air", modeTime: 0 });
+      const heard: RideEvent[] = [];
+      let flew = 0;
+      for (let i = 0; i < 240; i++) {
+        g.step();
+        heard.push(...s.events);
+        if (s.mode === "surf" && s.rider.mode === "air") flew++;
+        for (const [who, p] of [["he", g.pos()], ["his board", s.board().pos]] as const) {
+          const sand = survey.groundAt(p[0], p[2]);
+          if (sand > 0.05) expect(p[1] - sand, `${who} at ${(i / 60).toFixed(2)} s, ${s.mode}, board ${s.board().at}`).toBeGreaterThan(-0.12);
+        }
+      }
+      expect(flew, "steps in the air").toBeGreaterThan(35);
+      // One step, and he stands there with it, as when he has ridden all the way in.
+      expect(s.mode).toBe("foot");
+      expect(survey.groundAt(g.pos()[0], g.pos()[2])).toBeGreaterThan(0.3);
+      expect(s.board().at).toBe("arm");
+      expect(heard.filter((e) => e.k === "land")).toHaveLength(1);
+      expect(heard.some((e) => e.k === "touch-down" && e.on === "sand")).toBe(true);
+      expect(heard.some((e) => e.k === "splash"), "splash on dry sand").toBe(false);
+    }
+  });
+
   it("from the board he gets up on a pier that is beside him, and it says so before", () => {
     const g = play();
     const says = (): boolean => g.s.hud().prompt !== null;

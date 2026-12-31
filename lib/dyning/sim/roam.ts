@@ -346,7 +346,10 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
     if (!solid || !man || mode !== "surf" || r.mode !== "ride" || Math.hypot(r.v[0], r.v[2]) > ROAM.glide) return null;
     now = t;
     const deep = sea.depth(r.p[0], r.p[2]) + r.p[1];
-    return upFrom(r) ?? (deep < ROAM.stand ? sandFrom(r) : null) ?? besideOf(r);
+    const up = upFrom(r);
+    // A steep beach is nothing to climb: he takes one step on it like on any other, and the board comes with him.
+    const beach = up !== null && Math.abs(up.p[1] - solid.ground(up.p[0], up.p[2])) < 0.05;
+    return (up && !beach ? up : null) ?? (deep < ROAM.stand ? sandFrom(r) : null) ?? up ?? besideOf(r);
   }
 
   function leave(r: Rider, to: Exit, t: number, out: RideEvent[]): boolean {
@@ -775,7 +778,9 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
     exit,
     leave,
     beached(r, lean) {
-      if (!man || r.mode !== "ride" || aboardFor < ROAM.grace) return false;
+      if (!man || r.mode !== "ride") return false;
+      if (r.ashore) return true;
+      if (aboardFor < ROAM.grace) return false;
       if (sea.depth(r.p[0], r.p[2]) + r.p[1] > ROAM.shallow || Math.hypot(r.v[0], r.v[2]) > ROAM.glide) return false;
       // Whoever leans on the jet with the open water before him is on his way out.
       const e = 4;
