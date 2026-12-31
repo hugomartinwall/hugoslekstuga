@@ -193,7 +193,8 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   let rider: ReturnType<typeof createRider> = null;
   const boxes: { slug: string; box: THREE.Box3 }[] = [];
 
-  function dress(m: LoadedModel): void {
+  /** Gives a room its materials. What comes back is its glass, for the other scene. */
+  function dress(m: LoadedModel): THREE.Group {
     const name = m.info.name;
     const room = roomOf(name);
     const lamp = m.info.anchors.lamp?.at ?? m.info.anchors.lantern?.at;
@@ -237,14 +238,16 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     });
     // glass is drawn after the solid world: it moves to its own scene and
     // follows the part it belongs to
+    const panes = new THREE.Group();
     for (const mesh of clear) {
       const holder = mesh.parent as THREE.Object3D;
       const twin = new THREE.Group();
       twin.matrixAutoUpdate = false;
       twin.add(mesh);
-      clearThings.add(twin);
+      panes.add(twin);
       clones.push({ from: holder, to: twin });
     }
+    return panes;
   }
 
   /** Trees of one kind: where each stands, and which of them were in the last picture. */
@@ -745,10 +748,8 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     pitch.step(dt);
     const come = arrive.step(dt);
     const az = now.az.x + yaw.x - lean.x.x * 3.4 * inside - come * (width < height ? 8 : 19);
-    if (dt > 0) {
-      spin = (az - azWas) / dt;
-      azWas = az;
-    }
+    if (dt > 0) spin = (az - azWas) / dt;
+    azWas = az; // (also when no time has passed: the first picture is not a turn from nowhere)
 
     // the name is only in the picture of the whole house
     const away = dwell(want.t);
@@ -965,10 +966,10 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
         if (!info || models.has(n)) return;
         const m = await loader.model(info);
         if (dead || lost) return;
-        dress(m);
+        const panes = dress(m);
         m.root.updateMatrixWorld(true);
         // everything it needs goes to the graphics card before it is shown, a piece at a time
-        await renderer.compileAsync(m.root, camera, world);
+        await Promise.all([renderer.compileAsync(m.root, camera, world), renderer.compileAsync(panes, camera, clearThings)]);
         const pictures = [m.maps?.lamp, m.maps?.aux, m.maps?.sky, m.maps?.key, ...Object.values(info.materials).flatMap((s) => [s.c && loader.surfaces.get(s.c), s.n && loader.surfaces.get(s.n)])];
         for (const t of new Set(pictures)) {
           if (!t || sent.has(t)) continue;
@@ -982,6 +983,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
         if (n !== "rider") bounds.set(n, new THREE.Box3().setFromObject(m.root).expandByScalar(n === "leaves" || n === "attic" ? 4 : 0.4));
         if (n === "spruce") return;
         world.add(m.root);
+        clearThings.add(panes);
         if (n === "cellar")
           for (const [a, v] of Object.entries(info.anchors))
             if (a.startsWith("exhibit:")) {

@@ -31,7 +31,7 @@ import { isGameSlug } from "@/lib/clusters";
 
 const START: Record<string, StopName> = { "/": "house", "/about": "about", "/memory-hall": "hall" };
 /** The room a page stands in: nobody has to be shown the way there. */
-const HERE: Partial<Record<StopName, RoomName>> = { about: "workshop", hall: "cellar" };
+const HERE: Partial<Record<StopName, RoomName>> = { about: "workshop", hall: "cellar", attic: "attic" };
 /** Stops that have a still picture of their own. */
 const POSTERS: Partial<Record<StopName, string>> = { house: "house", about: "about", hall: "hall", attic: "attic" };
 const NONE: Pads = { l: 0, r: 0, t: 0, b: 0 };

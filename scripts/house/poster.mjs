@@ -66,11 +66,12 @@ for (const p of PICTURES) {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: Math.min(1.5, 2400 / Math.max(width, height)) });
   page.on("pageerror", (e) => console.error(String(e)));
   await page.goto(address + p.page, { waitUntil: "load" });
-  await page.waitForFunction(() => window.__house?.dev.stats().all, null, { timeout: 170_000, polling: 500 });
+  await page.waitForFunction(() => window.__house, null, { timeout: 60_000, polling: 200 });
+  await page.evaluate(() => window.__house.dev.hold()); // the clock stands still while the rooms arrive: drawing them takes seconds here
+  await page.waitForFunction(() => window.__house.dev.stats().all, null, { timeout: 170_000, polling: 500 });
   const png = await page.evaluate(
     ({ state, look }) => {
       const { dev, view } = window.__house;
-      dev.hold();
       if (look) view(look, look, 0, { l: 0, r: 0, t: 0, b: 0 }, { l: 0, r: 0, t: 0, b: 0 }, true);
       dev.at(21);
       dev.set(state);
