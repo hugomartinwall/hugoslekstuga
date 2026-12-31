@@ -11,6 +11,8 @@ light baked with Cycles, exported for the browser. `kit.py` is the bench,
     python scripts/house/modules/<room>.py --preview /tmp/look.png --cam 0,2,9 --look 0,1.6,0 --fov 28
     python scripts/house/modules/<room>.py --draft    # quarter-cost bake
     python scripts/house/modules/<room>.py            # the real one
+    node scripts/house/index.mjs                      # after every bake: tells the site
+    node scripts/house/poster.mjs                     # the still pictures, last of all
 
 ## The picture
 
@@ -101,3 +103,33 @@ tints are free (vertex colour), new materials cost a draw call. A picture
 (poster, wallpaper, label) is a .webp in `public/house/tex/`, at most 1024 px,
 drawn by you as SVG or HTML and rasterised with Playwright's Chromium, or made
 with numpy. No downloads. No real brands, no real artworks.
+
+## From here to the page
+
+A bake leaves `public/house/<room>.glb`, its light maps `<room>_*.webp` (and
+half-size `.s.webp` ones for phones) and `lib/house/models/<room>.json`, which
+says what the room is made of, which parts move and where the anchors are.
+`index.mjs` then packs the model (`.glb.gz`, unpacked in the browser), points
+the materials at the surfaces in `public/house/tex/` and writes
+`lib/house/models/index.ts`. The site knows only what that file lists.
+
+The engine is `lib/house/engine/`. It gives every material the baked light, the
+sky, the visitor's small lamp and the reflections of its room; it hangs what
+hangs, and it draws the wave, the snow, the smoke and the fire. A part or an
+anchor it does not find is skipped, so a half-built house runs too.
+
+## A new room, step by step
+
+1. Decide where it goes. A big thing gets a room made for it, a small one can
+   share: a shelf, a drawer, a corner of the attic. The attic is the next room,
+   so when it is taken the roof goes up one storey (move the attic's and the
+   roof's coordinates, add its storey to the table above).
+2. Build `modules/<room>.py` on top of `kit.py`, look at it with `--preview`
+   from the angles a visitor has, bake it, run `index.mjs`.
+3. Tell the camera: a stop, an opening and an inside in `lib/house/places.ts`,
+   and how its lamps rest and wake in `LAMPS` (`lib/house/engine/house.ts`).
+4. Give it a name for the pointer in `lib/house/names.ts`, a storey in
+   `components/house/Lift.tsx`, and an entry in `lib/house/rooms.ts`. The front
+   page makes a scene of the entry by itself.
+5. Put its page in `app/(house)/`. Leaving it leads back to `/`.
+6. Take the pictures again (`poster.mjs`), run `npx vitest run test/house`.

@@ -347,6 +347,8 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   let pointed: Thing | null = null;
   let nudged: Thing | null = null; // from the page: a link has focus
   const lit = new Spring(0, 0.5, 1); // the lamps come on once, at the start
+  // and the camera walks up to the house while its doors open
+  const arrive = new Spring(opts.start === "house" && !reduced ? 1 : 0, 0.1, 1);
 
   // ------------------------------------------------------------- pointer
   const pointer = { x: 0, y: 0, on: false, touch: false, down: false, moved: 0, id: -1, lx: 0, ly: 0, vx: 0 };
@@ -602,7 +604,8 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     lean.y.step(dt);
     pitch.target = lean.y.x * 1.8 * inside + Math.abs(yaw.x) * 0.06;
     pitch.step(dt);
-    const az = now.az.x + yaw.x - lean.x.x * 3.4 * inside;
+    const come = arrive.step(dt);
+    const az = now.az.x + yaw.x - lean.x.x * 3.4 * inside - come * 19;
     if (dt > 0) {
       spin = (az - azWas) / dt;
       azWas = az;
@@ -693,6 +696,8 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     } else {
       const p = {} as Pose;
       for (const k of POSE_KEYS) p[k] = now[k].x;
+      p.far += come * 0.13;
+      p.el += come * 2.4;
       const [x, y, z] = eye(p, az - p.az, pitch.x);
       camP.set(x, y, z);
       camera.position.copy(camP);
@@ -866,6 +871,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     resize();
     lit.target = 1;
     const away = opts.start !== "house";
+    arrive.target = 0;
     if (away || reduced) {
       lit.set(1);
       opened.surf.set(1);
@@ -1036,6 +1042,8 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
         opened.surf.set(s.open);
         opened.workshop.set(s.open);
         rise.set(s.rise);
+        arrive.set(s.open ? 0 : 1);
+        arrive.target = 0;
       },
       draw,
       film: post.film,
