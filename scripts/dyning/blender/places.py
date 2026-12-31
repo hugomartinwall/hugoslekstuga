@@ -2264,10 +2264,14 @@ def build(only=None):
     return out
 
 
+# What still stands by itself in the sea. The rest of the list was the island before there were districts (coast.py, town_low.py ...).
+KEPT = {"buoy", "daymark", "sea_arch", "float"}
+
+
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     where = [a for a in sys.argv[1:] if not a.startswith("-")]; out = where[0] if where else PUBLIC
-    os.makedirs(out, exist_ok=True); write_glb(os.path.join(out, "places.v1.glb"), build(), note="dyning places", hung={"float_net": "float_glass"}, short=lambda name: not name.startswith("float"))
+    os.makedirs(out, exist_ok=True); write_glb(os.path.join(out, "places.v1.glb"), build(KEPT), note="dyning places", hung={"float_net": "float_glass"}, short=lambda name: not name.startswith("float"))
 
 
 if __name__ == "__main__":
