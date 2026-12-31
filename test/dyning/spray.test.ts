@@ -65,14 +65,16 @@ function run(spray: Spray, frame: Frame, seconds: number, fps: number, each?: (i
 }
 
 /** The sprites as they are sent to be drawn. */
-type Drawn = { x: number; y: number; z: number; size: number; alpha: number; picture: number };
+type Drawn = { x: number; y: number; z: number; size: number; alpha: number; picture: number; off: number };
 const FLOATS = 16;
 const geometryOf = (spray: Spray) => (spray.group.children[0] as THREE.Mesh).geometry as THREE.InstancedBufferGeometry;
 const raw = (spray: Spray) => (geometryOf(spray).getAttribute("iPos") as THREE.InterleavedBufferAttribute).data.array as Float32Array;
 function drawn(spray: Spray): Drawn[] {
   const a = raw(spray);
-  return Array.from({ length: geometryOf(spray).instanceCount }, (_, i) => ({ x: a[i * FLOATS], y: a[i * FLOATS + 1], z: a[i * FLOATS + 2], size: a[i * FLOATS + 3], alpha: a[i * FLOATS + 8], picture: Math.floor(a[i * FLOATS + 11]) }));
+  return Array.from({ length: geometryOf(spray).instanceCount }, (_, i) => ({ x: a[i * FLOATS], y: a[i * FLOATS + 1], z: a[i * FLOATS + 2], size: a[i * FLOATS + 3], alpha: a[i * FLOATS + 8], picture: Math.floor(a[i * FLOATS + 11]), off: a[i * FLOATS + 12] }));
 }
+/** The number that this share of them stays below. */
+const top = (all: number[], share: number): number => all.sort((p, q) => p - q)[Math.floor(all.length * share)];
 
 /** Even in the calm the sea goes up and down: he stands on it, and the eye is a man's height above. */
 const water = makeWater();
@@ -244,7 +246,6 @@ describe("where it comes from", () => {
           all.push(s.y);
         }
       });
-      const top = (ys: number[], share: number): number => ys.sort((p, q) => p - q)[Math.floor(ys.length * share)];
       return { lump: top(lumps, 0.99), any: top(all, 0.999) };
     };
     const mormor = tops("mormor");
@@ -261,6 +262,34 @@ describe("where it comes from", () => {
   });
 });
 
+describe("where it meets the water", () => {
+  it("haze knows how far off it is, over a crest and under a lip: where it does not, the water cuts it with a straight edge", () => {
+    const spray = createSpray(sea, "medium");
+    const f = at("mormor");
+    const there = makeWater();
+    const wrong: number[] = [];
+    run(spray, f, 13, 60, (i) => {
+      if (i % 60 !== 0) return;
+      for (const s of drawn(spray)) {
+        // The pictures of mist (3 to 6) and of the torn veil (12 and on).
+        if (s.picture < 3 || (s.picture > 6 && s.picture < 12) || Math.hypot(s.x - f.camera.pos[0], s.z - f.camera.pos[2]) > 60) continue;
+        const { nx, nz, s: ahead, W, H, B } = sea.at(s.x, s.z, f.time, water);
+        if (B < -0.9) continue;
+        // The nearest piece of the wave, found the slow way: all along the way it runs.
+        let near = Infinity;
+        for (let sigma = -3; sigma < 4; sigma += 0.06) {
+          const on = sigma * W - ahead;
+          sea.at(s.x + nx * on, s.z + nz * on, f.time, there);
+          near = Math.min(near, Math.hypot((there.x - s.x) * nx + (there.z - s.z) * nz, there.y - s.y));
+        }
+        if (near < 2.5) wrong.push((Math.abs(s.off) - near) / H);
+      }
+    });
+    expect(wrong.length).toBeGreaterThan(400);
+    expect(top(wrong, 0.9)).toBeLessThan(0.1);
+  });
+});
+
 describe("the board", () => {
   it("throws a fan to the outside of a hard turn, and almost nothing when it runs straight", () => {
     for (const side of [-1, 1] as const) {
@@ -273,12 +302,54 @@ describe("the board", () => {
       // Going north, his right is east. The rail that is down is `side`: the water goes over it and away.
       const across = fan.reduce((sum, s) => sum + s.x - f.rider.pos[0], 0) / fan.length;
       expect(across * -side).toBeGreaterThan(0.5);
-      expect(Math.max(...fan.map((s) => s.y))).toBeGreaterThan(1.2);
+      expect(Math.max(...fan.map((s) => s.y)) - f.rider.pos[1]).toBeGreaterThan(1.2);
       f.rider.spray = 0;
       f.rider.pose.speed = 3;
       f.rider.vel = [0, 0, -3];
       run(spray, f, 3, 60, () => glide(f, 1 / 60));
       expect(spray.count).toBeLessThan(20);
+    }
+  });
+
+  it("never hides him while he rides; a wave that has him may", () => {
+    const spray = createSpray(sea, "high");
+    const f = carving();
+    const { uHim } = ((spray.group.children[0] as THREE.Mesh).material as THREE.ShaderMaterial).uniforms;
+    run(spray, f, 1, 60, () => glide(f, 1 / 60));
+    const [x, y, z] = f.rider.pos;
+    expect(uHim.value.w).toBeGreaterThan(0.9);
+    expect(Math.hypot(uHim.value.x - x, uHim.value.y - y - 0.85, uHim.value.z - z)).toBeLessThan(0.4);
+    f.rider.pose.mode = "fall";
+    run(spray, f, 1, 60);
+    expect(uHim.value.w).toBeLessThan(0.01);
+  });
+
+  it("opens no gap in the spray where a wave stands between him and the eye: it would be a dark spot", () => {
+    // From high up over the sea behind the wave, and from where he is followed.
+    for (const [behind, height, open] of [[-50, 17, false], [9, 3, true]] as const) {
+      const spray = createSpray(sea, "low");
+      const { uHim } = ((spray.group.children[0] as THREE.Mesh).material as THREE.ShaderMaterial).uniforms;
+      // The big one stands up here now, and its lip has not let go.
+      const f = at("mormor", 107.1);
+      let [a, b] = [f.camera.pos[0], f.camera.pos[2]];
+      // Low on the face, and he stays there.
+      const ride = (steps: number): void => {
+        const t = f.time + 1 / 60;
+        for (let q = 0; q < steps; q++) {
+          const { nx, nz, s, W } = sea.state(a, b, t, water);
+          a += nx * (1.1 * W - s);
+          b += nz * (1.1 * W - s);
+        }
+        const { x, y, z, nx, nz, B, H } = sea.at(a, b, t, water);
+        expect(H).toBeGreaterThan(9);
+        expect(B).toBeLessThan(0.7);
+        Object.assign(f.rider, { rest: [a, b], pos: [x, y + 0.2, z] });
+        f.camera.pos = [x + nx * behind, y + height, z + nz * behind];
+      };
+      ride(8);
+      run(spray, f, 1, 60, () => ride(1));
+      if (open) expect(uHim.value.w).toBeGreaterThan(0.9);
+      else expect(uHim.value.w).toBeLessThan(0.05);
     }
   });
 
@@ -299,13 +370,14 @@ describe("the board", () => {
 });
 
 describe("the bursts", () => {
+  const here: V3 = [CALM[0], 0, CALM[2] - 12];
   const calmly = (): { spray: Spray; f: Frame } => {
     const spray = createSpray(sea, "high");
     const f = frameAt(CALM);
     spray.update(f);
+    here[1] = sea.at(here[0], here[2], f.time, water).y;
     return { spray, f };
   };
-  const here: V3 = [CALM[0], 0, CALM[2] - 12];
 
   it.each(KINDS)("%s: goes up where it happens and comes down again", (kind) => {
     const { spray, f } = calmly();
@@ -314,7 +386,7 @@ describe("the bursts", () => {
     run(spray, f, 0.2, 60);
     const all = drawn(spray);
     for (const s of all) expect(Math.hypot(s.x - here[0], s.z - here[2])).toBeLessThan(12);
-    expect(Math.max(...all.map((s) => s.y))).toBeGreaterThan(0.7);
+    expect(Math.max(...all.map((s) => s.y)) - here[1]).toBeGreaterThan(0.7);
     run(spray, f, 9, 60);
     expect(spray.count).toBe(0);
   });
@@ -376,7 +448,7 @@ describe("what it is drawn with", () => {
   });
 
   it("every picture has something in it and a clear rim, so none bleeds into the next", () => {
-    const [w, h, cell] = [512, 384, 128];
+    const [w, h, cell] = [512, 512, 128];
     const sheet = drawAtlas();
     expect(sheet).toHaveLength(w * h * 4);
     for (let row = 0; row < h / cell; row++)
