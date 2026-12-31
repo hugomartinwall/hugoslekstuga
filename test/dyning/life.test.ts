@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { BOARDS, boardOf } from "../../lib/dyning/content/boards";
 import { breakAt } from "../../lib/dyning/content/breaks";
-import { CAST, CHATS, CUES, KNOCKS, LINES, personOf, SHORT, SOLD, SOLD_LAST, topicOf, TOPICS, type Cue, type Facts } from "../../lib/dyning/content/feed";
+import { AWAY, CAST, CHATS, CUES, KNOCKS, LINES, personOf, SHORT, SOLD, SOLD_LAST, topicOf, TOPICS, type Cue, type Facts } from "../../lib/dyning/content/feed";
 import { FLOATS } from "../../lib/dyning/content/floats";
 import { NAMED } from "../../lib/dyning/content/people";
 import { SOLIDS } from "../../lib/dyning/content/places";
@@ -69,6 +69,7 @@ function toyLand(g: (x: number, z: number) => number, more: readonly Box[] = [])
     { id: "s-sillen", k: "board", p: [18.8, FLOOR, -56], yaw: 0, note: "sillen" },
     { id: "s-guldfisken", k: "board", p: [16, FLOOR, -56], yaw: 0, note: "guldfisken" },
     { id: "s-keps", k: "wear", p: [22, FLOOR + 1.4, -56], yaw: 0, note: "keps" },
+    { id: "keeper", k: "talk", p: [20.4, FLOOR, -53.2], yaw: 0, note: "Barbro" },
     { id: "bed", k: "hammock", p: [-68, g(-68, -41) + 0.6, -41], yaw: 0, note: "hemma" },
     ...[0, 1, 2, 3, 4, 5].map((i): Spot => ({ id: `r${i}`, k: "rack", p: [-72 + i * 0.9, g(-72 + i * 0.9, -47), -47], yaw: 0 })),
     { id: "edge-a", k: "rack", p: [60, g(60, -34), -34], yaw: 0 },
@@ -261,6 +262,7 @@ describe("a whole little life", () => {
 
     // ---------- the shop: stand before one, see what it is, and take it home ----------
     g.walk(19, -50);
+    s.somebody = (id) => id === "keeper";
     g.walk(18, -54.9, 0.3);
     g.wait(0.5);
     expect(s.hud().prompt).toEqual({ key: "buy", name: boardOf("bordet").name });
@@ -862,6 +864,31 @@ describe("in the shop", () => {
     expect(had).toBeLessThan(price);
     expect(g.all("say").at(-1)!.text).toContain(`${kr(price - had)} kr`);
     expect(g.s.board()).toMatchObject({ id: "gamla", at: "arm" });
+  });
+
+  it("at night she has gone home: a note on the counter says it and nobody does, and what is bought is bought", () => {
+    for (const [x, id] of [[18, "bordet"], [16, "guldfisken"]] as const) {
+      const { price, name } = boardOf(id);
+      const filled = (lines: readonly string[], what: string): string[] => lines.map((s) => s.replace("%", what));
+      for (const up of [true, false]) {
+        for (const money of [price - 400, price]) {
+          const g = inside({ money, earned: money });
+          g.s.somebody = (spot) => up && spot === "keeper";
+          g.walk(x, -54.9, 0.3);
+          g.wait(0.4);
+          const by = price - g.s.life.money;
+          expect(by > 0).toBe(money < price);
+          g.press("act", 1.6);
+          const said = g.all("say").at(-1)!;
+          expect(said.who).toBe(up ? "Barbro" : "");
+          const sold = id === "guldfisken" ? [up ? SOLD_LAST : AWAY.last] : up ? SOLD : AWAY.sold;
+          expect(by > 0 ? filled(up ? SHORT : AWAY.short, kr(by)) : filled(sold, name)).toContain(said.text);
+          expect(g.all("bought")).toEqual(by > 0 ? [] : [{ k: "bought", what: id, price }]);
+          expect(g.s.board()).toMatchObject({ id: by > 0 ? "gamla" : id, at: "arm" });
+          adds(g, money);
+        }
+      }
+    }
   });
 
   it("once he has paid, nothing there asks him for the money he no longer has", () => {
@@ -1496,7 +1523,7 @@ describe("what the island says", () => {
       expect(whole!.length, whole!).toBeLessThanOrEqual(110);
       expect(text, text).not.toMatch(/!|—|–|  |\bcrime\b|\bpolice\b/);
     }
-    for (const text of [...SHORT, ...SOLD, SOLD_LAST, ...KNOCKS, ...Object.values(CHATS).flat(), ...Object.values(TOPICS).flat()]) expect(text).not.toMatch(/!|—|–|  /);
+    for (const text of [...SHORT, ...SOLD, SOLD_LAST, ...AWAY.short, ...AWAY.sold, AWAY.last, ...KNOCKS, ...Object.values(CHATS).flat(), ...Object.values(TOPICS).flat()]) expect(text).not.toMatch(/!|—|–|  /);
     // An answer may be short enough to come back; a post may not.
     const own = LINES.map((l) => `${l.who} ${l.text} ${l.then?.[1] ?? ""}`);
     expect(new Set(own).size).toBe(own.length);
@@ -1508,6 +1535,12 @@ describe("what the island says", () => {
     for (const cue of Object.keys(CUES) as Cue[]) expect(LINES.filter((l) => l.on === cue).length, cue).toBeGreaterThan(0);
     for (const s of SHORT) expect(s).toContain("%");
     for (const s of [...SOLD, SOLD_LAST]) expect(s).toContain("%");
+    // What stands on the note stands there by day as well, when she has only gone out for a moment: it says nothing about the hour.
+    for (const s of [...AWAY.short, ...AWAY.sold, AWAY.last]) {
+      expect(s).toMatch(/^Back soon\. .*%/);
+      expect(s).not.toMatch(/night|sleep|bed|tomorrow|morning/i);
+      expect(s.length).toBeLessThan(80);
+    }
   });
 
   it("calls whoever has his place somewhere by his name there as well", () => {

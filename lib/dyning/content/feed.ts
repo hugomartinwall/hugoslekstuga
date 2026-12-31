@@ -457,6 +457,21 @@ export const SOLD: readonly string[] = [
 /** When it is the one in the glass case. What comes of it is on the radio (LINES, "board"). */
 export const SOLD_LAST = "%. I never wrote a receipt for that one. I have to sit down.";
 
+/** The shop is open all night, and she is not. Then the same stands on a note on the counter, which has thought of everything. */
+export const AWAY: { short: readonly string[]; sold: readonly string[]; last: string } = {
+  short: [
+    "Back soon. You are % kr short. I can tell from here.",
+    "Back soon. Bring % kr more. And a towel.",
+    "Back soon. The till has not gone anywhere. It says % kr more.",
+  ],
+  sold: [
+    "Back soon. % is yours. The others need not know.",
+    "Back soon. % is a good choice. It says so on all my notes.",
+    "Back soon. Say goodbye to % for me. I am not good at it.",
+  ],
+  last: "Back soon. If % is gone, I am sitting down somewhere.",
+};
+
 /** What people say when they are spoken to: by the note of their spot. Nobody in the list says what stands under "". */
 export const CHATS: Readonly<Record<string, readonly string[]>> = {
   Barbro: [
