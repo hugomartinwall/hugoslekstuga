@@ -666,9 +666,20 @@ export async function buildMix(ctx: Ctx, to: AudioNode) {
   };
 }
 
-/** The live one, for the page. Must be called from a click or a key. */
-export function createSound() {
-  const ctx = new AudioContext({ latencyHint: "interactive" });
+/**
+ * The live one, for the page. `ctx` was made and started inside the press that
+ * asked for it. It can still be asleep: the visitor came back from a game with
+ * the sound on, or a phone call cut it off. Then the next press wakes it.
+ */
+export function createSound(ctx: AudioContext) {
+  const wake = () => {
+    if (on && !dead && !document.hidden && ctx.state !== "running") ctx.resume().catch(() => {});
+  };
+  // whoever presses the key wants to hear it, also with the phone's ringer off
+  const session = (navigator as { audioSession?: { type: string } }).audioSession;
+  const ringer = () => {
+    if (session) session.type = on && !dead ? "playback" : "auto";
+  };
   const master = ctx.createGain();
   master.gain.value = 0;
   const limit = ctx.createDynamicsCompressor();
@@ -694,16 +705,20 @@ export function createSound() {
   const seen = () => {
     loudness();
     if (document.hidden) window.setTimeout(() => document.hidden && ctx.state === "running" && void ctx.suspend(), 600);
-    else if (on) void ctx.resume();
+    else wake();
   };
+  const presses = ["pointerdown", "touchend", "keydown"] as const;
   document.addEventListener("visibilitychange", seen);
-  void ctx.resume();
+  for (const p of presses) document.addEventListener(p, wake, { passive: true, capture: true });
+  ringer();
+  wake();
   const lastKnock = new Map<string, number>();
 
   return {
     set(next: boolean): void {
       on = next;
-      if (on) void ctx.resume();
+      ringer();
+      wake();
       loudness();
       if (!on) window.setTimeout(() => !on && !dead && void ctx.suspend(), 900);
     },
@@ -721,7 +736,9 @@ export function createSound() {
     destroy(): void {
       if (dead) return;
       dead = true;
+      ringer();
       document.removeEventListener("visibilitychange", seen);
+      for (const p of presses) document.removeEventListener(p, wake, { capture: true });
       master.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
       window.setTimeout(() => {
         mixer?.stop();
