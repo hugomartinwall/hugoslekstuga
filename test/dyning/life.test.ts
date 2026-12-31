@@ -1102,13 +1102,14 @@ describe("small things", () => {
     const take = (): number[] => [...coins.gather([taken.p[0], taken.p[1] - 0.9, taken.p[2]])].map((c) => c.worth);
     expect(take()).toEqual([PAY.coin]);
     expect(take()).toEqual([]);
-    // Laid out again for another run it is worth less each time, and in the end that was all of it for today. In the morning it is worth what it was.
+    // Laid out again for another run it is worth less each time, and in the end one krona. It lies there all the same, for it shows the way. In the morning it is worth what it was.
     const worth: number[] = [];
     for (let i = 0; i < 6; i++) {
       coins.lay("taken");
+      expect(taken.gone).toBe(false);
       worth.push(...take());
     }
-    expect(worth).toEqual([3, 2, 1]);
+    expect(worth).toEqual([3, 2, 1, 1, 1, 1]);
     expect(taken.gone).toBe(true);
     // The others of that route have only been taken so many times as they have been taken.
     expect(coins.list[1]).toMatchObject({ gone: false, worth: PAY.coin });

@@ -316,9 +316,11 @@ route. All others are told three times in all his visits and never again.
 often something pays runs
 `npx tsx scripts/dyning/economy.ts --land=public/dyning/land.v1.bin`. It should
 say: the first board after five to ten minutes for a beginner; the gold one after
-about an hour for somebody good, and an evening or two for everybody else; and
-whoever does nothing, or runs the shortest route again and again, earns a tenth
-to a fifth of what somebody able does.
+about an hour for somebody good, and an evening or two for everybody else;
+whoever does nothing earns a tenth of what somebody able does, and whoever wins
+gold on the shortest route again and again less than half of it. The coins of a
+route lie there however often it is run, for a krona each in the end: they are
+the way, and whoever practises has to see it.
 
 **His photographs hang on walls the town's script builds** (`content/prints.ts`);
 `life.test.ts` measures whether the wall is still there.

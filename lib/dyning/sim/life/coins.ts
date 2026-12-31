@@ -5,10 +5,10 @@
  * night. The second are put out by a rule, from where people walk and where
  * the ladders end: never on the way itself, always up on something or
  * behind it, and not the same ones every day. A coin that has been taken
- * today and lies there again is worth less each time, and in the end it
- * stays away until the morning.
+ * today and lies there again is worth less each time, and in the end one
+ * krona; but it lies there, however often he runs. It is the way.
  */
-import { AGAIN, PAY } from "../../content/shop";
+import { PAY, shareOf } from "../../content/shop";
 import type { V3 } from "../../types";
 import { makeTouch, type Solid } from "./contract";
 import { dice } from "./dice";
@@ -216,9 +216,8 @@ export function createCoins(solid: Solid): Coins {
     lay(route) {
       for (const c of list) {
         if (c.route !== route) continue;
-        const share = AGAIN.coin[times.get(c) ?? 0];
-        c.gone = share === undefined;
-        if (share !== undefined) c.worth = Math.max(1, Math.round(PAY.coin * share));
+        c.gone = false;
+        c.worth = Math.max(1, Math.round(PAY.coin * shareOf("coin", times.get(c) ?? 0)));
       }
       turn++;
     },

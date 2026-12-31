@@ -47,7 +47,7 @@ export const AGAIN = {
   ride: [1, 1, 1, 1, 1, 0.9, 0.8, 0.7, 0.6, 0.5],
   dive: [1, 0.7, 0.5, 0.35, 0.25],
   route: [1, 0.7, 0.4, 0.2, 0.1, 0.05],
-  /** A coin of a route that has been taken today and lies there again because he runs it once more. After the last of these it stays away until the morning. */
+  /** A coin of a route that has been taken today and lies there again because he runs it once more: 5, 3, 2 kr, and one from then on. Whoever practises has to see where it goes. */
   coin: [1, 0.6, 0.4, 0.2],
   /** Over the same edge on a moped. */
   jump: [1, 0.7, 0.5, 0.35, 0.25],
