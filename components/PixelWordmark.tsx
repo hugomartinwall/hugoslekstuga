@@ -188,7 +188,10 @@ function sampleWord(
 
 async function sampleWordmark(): Promise<WordSample[]> {
   const family = resolveDisplayFamily();
-  const spec = `400 ${SAMPLE_SIZE}px ${family}`;
+  // Only the face itself is asked for, not the stand-in after it in the
+  // list: that one is a font on the visitor's own machine, and where it is
+  // missing the whole question fails.
+  const spec = `400 ${SAMPLE_SIZE}px ${family.split(",")[0]}`;
   // Jersey 15 is preloaded by next/font, so this normally resolves
   // instantly — the race is insurance against a slow cold cache. If
   // the face still isn't in, wait for the whole font set once; only
