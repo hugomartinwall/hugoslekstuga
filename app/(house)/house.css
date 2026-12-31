@@ -358,7 +358,7 @@ html:not([data-live]) .lighting {
 }
 
 /* in a small window the words go all the way across */
-@media (max-width: 54rem) and (min-aspect-ratio: 1/1) {
+@media (max-width: 54rem) and (orientation: landscape) {
   .bar[data-ground="list"]::before {
     -webkit-mask-image: none;
     mask-image: none;
@@ -536,7 +536,7 @@ html:not([data-live]) .lighting {
    of the window at the most (padsOf in Stage.tsx). In a window that is very
    small, or looked at from very near, they need more than that. */
 .hold .caption {
-  max-width: min(27rem, 42vw);
+  max-width: min(27rem, 100%, max(42vw, 18rem));
 }
 
 /* Once the stage reads the page the words come and go with the camera. Until
@@ -727,7 +727,7 @@ html[data-live] .scene:not([data-here]) .caption {
 
 /* ------------------------------------------------------- taller than wide */
 
-@media (max-aspect-ratio: 1/1) {
+@media (orientation: portrait) {
   .hold {
     padding-bottom: max(1.6rem, calc(env(safe-area-inset-bottom) + 1rem));
   }
@@ -897,7 +897,7 @@ html[data-live] .scene:not([data-here]) .caption {
 }
 
 /* low, wide windows: a phone on its side */
-@media (max-height: 32rem) and (min-aspect-ratio: 1/1) {
+@media (max-height: 32rem) and (orientation: landscape) {
   .hold,
   .about,
   .hall {
