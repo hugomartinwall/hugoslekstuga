@@ -214,8 +214,7 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
         // a page without the house has files of its own to fetch, and has the line to itself
         if (!(href in START)) halted = !house || house.leave();
         go.current(thing, href);
-        // it was called off on the way (Esc, or no line): nobody is left in the dark
-        late = window.setTimeout(() => stay.current?.(), halted ? 30_000 : 12_000);
+        late = window.setTimeout(() => stay.current?.(), 12_000); // no line: nobody is left in the dark
       };
       arrive = out;
       if (!house || flying) return out();
@@ -413,6 +412,10 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
       e.preventDefault();
       enter(thing, a.getAttribute("href") ?? "/");
     };
+    // Esc: the browser stops where it is, and we come out of the light
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") stay.current?.();
+    };
     // the browser may keep this page and show it again on Back: come out
     const onShow = (e: PageTransitionEvent) => {
       if (e.persisted) stay.current?.();
@@ -421,6 +424,7 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
     window.addEventListener("resize", onResize);
     window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("click", onClick, true);
+    window.addEventListener("keydown", onKey);
     window.addEventListener("pageshow", onShow);
     window.addEventListener("blur", onBlur);
     document.addEventListener("pointerover", onOver);
@@ -439,6 +443,7 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
       window.removeEventListener("resize", onResize);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("click", onClick, true);
+      window.removeEventListener("keydown", onKey);
       window.removeEventListener("pageshow", onShow);
       window.removeEventListener("blur", onBlur);
       document.removeEventListener("pointerover", onOver);
