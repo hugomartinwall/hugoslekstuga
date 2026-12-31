@@ -237,7 +237,11 @@ function rideStep(r: Rider, c: Controls, sea: Sea, t: number, dt: number, events
   // The jet: all of it on the flat, little on a face. The wave is the engine there.
   let wantSpeed = c.lean > 0.05 ? TUNE.jetSpeed * (0.55 + 0.45 * c.lean) : c.lean < -0.05 ? 0 : TUNE.idleSpeed;
   // There it only helps up to the pace of the wave itself: it gets you out of trouble, not away from a slow one.
-  wantSpeed = Math.min(wantSpeed, wantSpeed + (TUNE.jetOnWave * w.c - wantSpeed) * r.carried);
+  // A small one is soon run away from, so there that holds for as long as it is right behind you, and not only while it carries.
+  const little = 1 - smooth01(2.6, 3.3, w.H);
+  const most = (TUNE.jetOnWave + (TUNE.jetOnSmall - TUNE.jetOnWave) * little) * w.c;
+  const behind = smooth01(3.2, 2, w.sigma) * smooth01(-0.2, 0.2, w.sigma) * smooth01(-0.75, -0.5, w.B) * smooth01(-0.2, 0.2, r.f[0] * w.nx + r.f[2] * w.nz);
+  wantSpeed = Math.min(wantSpeed, wantSpeed + (most - wantSpeed) * Math.max(r.carried, little * behind));
   const need = Math.max(0, Math.min(1, (wantSpeed - uf) / 3));
   const jet = need * (1 - 0.8 * r.carried) * (1 - r.aground);
   r.jet = ease(r.jet, jet, 6, dt);
@@ -335,7 +339,8 @@ function rideStep(r: Rider, c: Controls, sea: Sea, t: number, dt: number, events
 
   // ---------- what is above ----------
   const hw = h.w;
-  r.wall = r.onFace > 0.35 ? ((dot(h.te, r.f) > 0 ? -1 : 1) as -1 | 1) : 0;
+  if (r.onFace > 0.35) r.wall = dot(h.te, r.f) > 0 ? 1 : -1;
+  else if (r.barrel < 0.2) r.wall = 0;
   r.roof = 99;
   if (hw.B > -0.1 && hw.B < 3.1 && hw.K > 0.02 && hw.sigma > -0.4 && hw.sigma < 2.8) {
     sheetsAt(sea, r.p[0], r.p[2], t + dt, sheets);

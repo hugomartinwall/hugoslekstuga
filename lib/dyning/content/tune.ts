@@ -39,8 +39,9 @@ export const TUNE = {
 
   jetSpeed: 14.5,
   jetPush: 8.5,
-  /** On a wave the jet helps up to this many times the wave's own speed. */
+  /** On a wave the jet helps up to this many times the wave's own speed; on a small one, that is soon run away from, to less. */
   jetOnWave: 1.5,
+  jetOnSmall: 1.2,
   /** Hands off, the jet keeps the board moving at this. */
   idleSpeed: 5.5,
 
