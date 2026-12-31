@@ -4,13 +4,18 @@
 folders, the classes and the keys of the saved games keep that one: a saved
 game must not get lost over a name. `/games/dyning` leads to the new address
 for good. A surfing game that is a place
-first: one tropical island, four waves, no levels and no goal. A swell
-comes in from the south every 13 seconds, bends round the reefs, and
-breaks where the bottom makes it. You stand on a board with a small
-electric jet in its tail, so you can go anywhere and catch anything.
+first: one tropical island, four waves, a harbour town, no levels and no
+goal. A swell comes in from the south every 13 seconds, bends round the
+reefs, and breaks where the bottom makes it. You stand on a board with a
+small electric jet in its tail, so you can go anywhere and catch anything.
 Plask is soft, Långdans is long, Strupen is hollow and Mormor is
-thirteen metres high. Each ride is scored out of ten; 24 glass floats
-are hidden about.
+thirteen metres high. Each ride is scored out of ten and pays; 24 glass
+floats are hidden about. And one steps off the board when one likes, and
+walks (the second half of this guide, "On land").
+
+**Two ways in.** The front door puts him on the water at Långdans in the
+late afternoon, or in town in the morning, before his own shack
+(`begin("home")` in `game.ts`).
 
 **Its place on the site.** The page is `app/(house)/games/surferdude/`, in the
 house's half of the site, and it is not one of the old arcade games: no entry in `lib/tools.ts`, no icon, no cabinet, no drawn share
@@ -52,11 +57,12 @@ swell to a lip that lands to white water.
 | Where | What |
 |---|---|
 | `lib/dyning/sim/` | what is true: the rider, the rules, the score. A fixed step, no three, no DOM, no clock, no dice |
-| `lib/dyning/bots/` | six pilots, from one who does nothing to one who hunts barrels |
+| `lib/dyning/bots/` | eight pilots, from one who does nothing to one who hunts barrels, and `runner.ts`, who runs the routes on land |
 | `lib/dyning/render/` | what is seen. `stage.ts` puts it together and knows nothing about playing, so the sea can be used without the game |
 | `lib/dyning/audio/` | what is heard: recordings (below) and sound made on the spot, both driven by the wave beside him |
 | `lib/dyning/ui/`, `input/` | the front door, the words on the water, the small map in the corner (`minimap.ts`), the chart with the settings beside it; keys, thumbs, a gamepad |
 | `lib/dyning/game.ts` | the running game: `createDyning(root, canvas, opts)` gives a handle with `destroy()` |
+| `lib/dyning/load.ts` | what is fetched before one can play, and what comes after, the nearest first |
 | `lib/dyning/pace.ts` | fewer pixels, then a plainer sea, when a machine drags |
 
 **There is a photographer in the channel** (`render/photo.ts`). Once a
@@ -76,10 +82,311 @@ game and in `public/dyning/sound/credits.txt` has to stay.
 
 **When you change how it rides**, run
 `npx tsx scripts/dyning-balance.ts`: the pilots ride all four waves and
-their table says who stays on, for how long, and for what score.
+their table says who stays on, for how long, and for what score. `--open`
+says which moments make a good first minute (`STATE.opening`). Whoever
+has a wave coming up behind him waits for it by himself, however hard he
+leans forward (`patience()` in `sim/world.ts`): most people miss their
+first wave by running away from it.
 
-Keys: `hugoslekstuga:dyning:{save,muted,music,motion,quality}` and
-`hugoslekstuga:dyning:photo:<wave>`, all through `lib/dyning/save.ts`. The
-dev handle is `window.__dyning`, development only; its `run(hands, n)`
-plays on without drawing, which is what a machine without a graphics card
-needs.
+**A board is a row of factors on `TUNE`** (`content/boards.ts`, `feel`),
+all ones on Gamla, and a file of its own
+(`public/dyning/board-ID.v1.glb`, painted by
+`scripts/dyning/blender/boards.py`). To change how one rides, turn its row
+and run `npx tsx scripts/dyning-balance.ts --boards` (table and drills) and
+`test/dyning/boards.test.ts`: Gamla may not change by a bit, and each of
+the others has to stay the best at something.
+
+Keys: `hugoslekstuga:dyning:{save,life,errands,muted,music,motion,quality,hands}`,
+`hugoslekstuga:dyning:photo:<wave>` and `hugoslekstuga:dyning:ghost:<route>`,
+all through `lib/dyning/save.ts`. `save` is the first version's record of
+rides and has kept its shape; money, boards, clothes and routes are in
+`life`, what people want from him in `errands`. The dev handle is
+`window.__dyning`, development only; its `run(hands, n, photos, feet)` plays
+n sixtieths of a second without drawing (`photos`: with the photographer or
+without), which is what a machine without a graphics card needs.
+
+## On land
+
+He steps off the board with it under his arm and the island goes on: a
+town of five terraces, a pier, a village on stilts, tree houses, a road up
+a mountain, a lighthouse. Thirteen routes run over it from a flag to a
+bell, and a fourteenth down the mountain road for whoever has borrowed a
+moped; money comes from riding, from routes, from what lies about and from
+people who want something carried, and goes to nine boards and a wardrobe.
+It is its own place: no name, face, sign or phrase in it is anybody
+else's, and what people say is so (the rule at the head of
+`content/feed.ts`).
+
+**Measures.** Metres, seconds, radians; x east, y up, z south, the still sea
+at 0. A yaw of 0 looks south and grows towards the east.
+`content/legs.ts` is the law: how high he climbs, how far he jumps, what a
+fall does. The island is built by it, so a change there is a change of
+every route.
+
+**How it is built.** The ground is `world.v1.bin` with the terraces and the
+road of `content/grading.ts` cut into it; `land/survey.ts` gives one
+`groundAt(x, z)` that is drawn and walked on. What stands on it are six
+districts (`scripts/dyning/blender/{town_low,town_high,forest,coast,mountain,headland}.py`,
+all made with `kit.py`, the loose things with `props.py`). Each script
+writes a `.raw` (what it looks like) and a `.json` (what is said about it:
+faces with a fabric, lines to hold, routes, spots, walks, lamps, names; see
+`land/format.ts`). `npx tsx scripts/dyning/land-pack.ts BUILT` makes of
+them:
+
+| File in `public/dyning/` | What |
+|---|---|
+| `land.v1.bin` | what one stands on, holds, runs and reads: loaded at the door |
+| `land-far.v1.bin` | the whole island as it looks from out there: loaded at the door |
+| `land-<district>.v1.bin`, `props.v1.bin` | close up, in cells of 32 m, and the loose things: after play has begun, the nearest first |
+| `cut-{1024,2048}.v1.avif` | the picture that signs, leaves and nets are cut out of: loaded at the door, for without it a palm is nothing at all |
+| `surfaces-{512,1024}.v2.bin` | the twenty-five surfaces: after the street he stands in. Until they are there a wall has its mean colour (`MEAN` in `render/surfaces.ts`) |
+
+After that `PILES=1 … coast.py` prints `content/piles.ts` (what stands in
+the water, for the board to run into), and
+`npx tsx scripts/dyning/pelle.ts` writes `content/pelle.ts`: Pelle, who races
+him, runs the robot's own laps, and a lap that no longer begins at its flag
+is left out by itself.
+
+`npx tsx scripts/dyning/run-routes.ts` sends a robot over every route with
+the same legs he has. **A route is done when the robot gets to the bell**;
+run it after every change to a district, to `legs.ts` or to `sim/walk/`, and
+put its times into `content/routes.ts`: gold is 1.12 of the robot's, silver
+1.45, bronze 2.2. What things pay and cost is all in `content/shop.ts`, and
+`npx tsx scripts/dyning/economy.ts` sends robots out to earn a living by it.
+
+| Where | What |
+|---|---|
+| `land/` | the format, the packed meshes, the ground, and `solid.ts`: what the ground and the walls answer when they are asked |
+| `sim/walker.ts`, `sim/walk/` | his legs: one body, one move at a time, at 120 a second |
+| `sim/roam.ts`, `sim/life/` | off the board and on to it; the shop, the coins, the routes, the bells, what people write |
+| `sim/people/` | who is where at what hour: a sum of the place and the clock, nobody is stored |
+| `sim/errands/`, `sim/moped/` | guests of the rules (`state.invite`): what people want carried, and eleven mopeds to borrow. All words are in `content/errands.ts` and `content/moped.ts` |
+| `render/gait/`, `render/people/` | his body, and theirs: clips of real people laid over each other, feet nailed to the ground |
+| `render/land.ts`, `surfaces.ts`, `shade.ts` | houses close up, across the square and from afar; the shadows |
+| `render/follow.ts` | the camera on land |
+| `render/{tokens,ghost,prints,errands,pelle,moped}.ts` | coins, his own best run in light, his photographs on the walls, what is carried, the boy who races him, what is driven |
+| `render/pictures.ts` | the pictures of the models: unpacked when somebody wears or sees them, half as large on a phone |
+| `audio/{ashore,feet,places,people,radio,moped,errant}.ts` | what one hears there: `scripts/dyning/sound-land.py` makes the strips and `cuts.ts` together |
+
+**After a journey the picture stays dark** until what stands there is laid
+out (`stage.ready`), 2.5 seconds at the most. A phone fetches a district
+only when he comes near it.
+
+**His moves are recordings of people** (`public/dyning/moves.v1.bin`,
+written by `scripts/dyning/moves.py`): the data used in this project was
+obtained from mocap.cs.cmu.edu. The database was created with funding from
+NSF EIA-0196217. **His body and the islanders'** are made in Blender from
+MakeHuman's base mesh and its CC0 parts (`scripts/dyning/blender/man.py`,
+`people.py`). Where every surface, sound and body comes from stands in
+`public/dyning/credits.txt` and `public/dyning/sound/credits.txt`; what is
+not free of all claims keeps its line there and in the game.
+
+## What the next one has to know
+
+**Things that are written in two places, and have to agree.**
+
+- The wave: `sea/sea.ts` and `sea/glsl.ts` (above).
+- What the ground is at a place, sand or turf or litter: the shader in
+  `render/terrain.ts` (`FRAGMENT_BODY`) and `makeReader` in `render/near.ts`,
+  by which shells and tufts are laid out.
+- How dark wet sand is: `render/terrain.ts` (`wet`) and `render/seabed.ts`
+  (`sand *=`, what one sees of the bottom through the water). They meet at the
+  waterline, and there would be a seam.
+- The warm light that the ground and the walls send back into the shade: `dyBack` in
+  `render/land.ts`, `dyGround` in `render/skin.ts`, and `back` in `render/moped.ts` and
+  `render/boards.ts`, with the same numbers. Where they part, whoever stands in a street
+  is as blue as a ghost.
+- When his hand lets go of the board and takes it: the times of `put` and `pick`
+  in `sim/roam.ts`, and the shares in `carry.update` (`render/gait/carry.ts`).
+- The twenty-five surfaces and their order: `LAYERS` in
+  `scripts/dyning/blender/kit.py`, `SURFACES` in `land/mesh.ts`, `MEAN` in
+  `render/surfaces.ts`. A surface more is a new file name.
+- `man.v1.glb`, `wear.v1.glb` and `render/skin.ts`: what lies under his
+  clothes is marked in the body by `man.py` and cut away by the wardrobe. He
+  is never without: trousers cannot be taken off (`needed` in
+  `content/shop.ts`), and until anything else has come he has his first
+  clothes on (`FIRST_LOOK` in `content/wardrobe.ts`).
+- What people say and what is so: a number in a line of `content/errands.ts`
+  is the number in the table beside it, and a test reads both.
+- Seat, grips, pegs, rack and lamp of a moped: `MACHINE` in
+  `content/moped.ts` and in `scripts/dyning/blender/moped.py`; the suite
+  compares them through the file. His body on it is a clip, so a seat or a
+  peg that moves by more than three centimetres means new moves (`moves.py`).
+- The road down the mountain, Kulverten and Brädorna are functions of
+  `mountain.py`, and `headland.py` builds them (`from mountain import *`): after a
+  change there build both.
+
+**Things that have to be done after others.** A district again: `land-pack.ts`,
+`pelle.ts`, `run-routes.ts`, and the medals if a route has changed. The mountain
+road (`ROAD` in `content/grading.ts`) or the race down it (`RACE` in
+`content/moped.ts`): the same, for the packer puts the race into the island.
+Where the mopeds stand is in `content/moped.ts` alone; a prop named `moped` in a
+district is left out. His body or his tops again: `errands.py`, which lays the
+straps of the bag on his clothes.
+The tables `audio/recordings.ts` and `audio/cuts.ts` are written by
+`sound.mjs` and `sound-land.py` along with the files: change the script, never
+the table.
+
+**Files that come late.** Everything after the first load may come first, last or
+never, once more when the picture was lost, and also after the game has been
+left (`loadRest`, `test/dyning/late.test.ts`). What had no line is asked for again every ten
+seconds. So whatever needs two of them has to be content with either order:
+Pelle is made of the islanders and comes with the errands (`meet` in
+`render/errands.ts`). Mopeds and errands are not there before the island is
+(`state.land`), so the stage asks for them each time and is not handed them
+once. And in `game.ts` and `stage.ts` no function that lives on may name
+`assets`: it would keep the whole first load, some sixty megabytes, for as long
+as the game lasts. Take what is needed into a name of its own.
+
+**A file packed in another way gets another name.** Browsers ask again for what
+lies in `public/`, but a page from yesterday may still be open: `.v1.` becomes
+`.v2.` in the script and in `load.ts` together.
+
+**A copy of a model is not a copy of its shapes.** `clone()` gives him new bones
+and the same body, and the wardrobe cuts in that body. Whoever wears something
+else than he does needs shapes of his own (`render/ghost.ts`,
+`test/dyning/ghost.test.ts`).
+
+**`state.events` are those of the last call of `state.step` only**, in which there
+may be no tick of 1/120 s or twelve of them. Whoever calls it more than once
+between two pictures listens after each (`happen` in `game.ts`). An event is
+never the only place where something true is told: what comes too late to hear it
+asks for what is so now (`state.mode`, `state.life`).
+
+**A lost picture is made again.** A phone takes the graphics card away when it
+likes. `mend` in `game.ts` then builds a whole new stage on a new canvas while
+the rules stand still. So nothing that is true may live in `render/`, and
+whatever makes a texture or a listener gives it back in `dispose`. Nothing of the
+old stage can be used in the new one either: once a picture is on the card its
+copy in JavaScript is let go (`handOver` in `render/pictures.ts`), and all of it
+is made again out of the files.
+
+**A new material is made before it is seen.** The card needs up to half a second
+to make a program, so what comes in late goes through `rehearse` in `stage.ts`
+first: it unpacks the pictures, hands them over one a frame and has the programs
+made beside the game. What will need a stuff only later (the first glass, a
+board) keeps one invisible mesh with it in its group from the start, or goes
+through `attire`. A phone looks at sixteen pictures in one shader and the ground
+uses all of them; it has room for 224 rows of uniforms.
+
+**`low` is not the poor man's version, it is the iPhone.** Safari never says more
+than four cores, so every iPhone has the lowest tier by itself, with the pictures
+half as wide, the small surfaces, and a district only when he is within 240 m
+of it. Whoever changes how something looks looks at it there too. What it
+carried when this was written, all six districts walked through: 138 MB in
+JavaScript, 313 MB on the card, 60 to 130 calls and 210 to 490 thousand triangles
+a picture, no program made in the middle of play, 26 MB after `destroy()`.
+
+**The storage may be full, blocked, or somebody else's.** Only `save.ts` touches
+it. Two tabs meet in the better of each: the sea's record and the errands by the more
+of each (`better`, `meetBooks` in `sim/errands/book.ts`), money by what each has made
+and spent since (`meetLives`). When there is no room the photographs go first, never
+the money. And a page from yesterday may still be open while the new one is out: it writes only
+the fields it knows, and a record with another `v` is nothing to it, so it writes over it.
+What is new to keep therefore gets a key of its own, and nobody counts `v` up without
+changing the key too.
+
+**A route with `wheels` is for the moped only.** Robots, Pelle and whatever else
+goes over `land.routes` on foot leave it out.
+
+**Who asks for something is offered under the island's own id for that spot**
+(`sim/life/here.ts`), only nearer: two offers with one id are one offer. While
+Pelle races, his place at the castle is empty (`errands.elsewhere`, handed to
+the people in `game.ts`).
+
+**A prompt hides a hint** (`ui/hud.ts`). Whatever is offered where somebody is
+set down hides the first thing he ought to be told, so the photo spots keep
+quiet until he has gone three metres (`arrived` in `sim/life/island.ts`). A new
+hint wants its words for three pairs of hands (`HINTS` in `content/copy.ts`), the
+moment it is true (`sim/life/teach.ts` on land, `lesson()` in
+`sim/game-state.ts` at sea), and its sort, at the top of `game-state.ts`: an
+invitation, a thing he cannot do without, or one of those that help him along a
+route. All others are told three times in all his visits and never again.
+
+**Money is one table** (`content/shop.ts`). Whoever changes a price, a route or how
+often something pays runs
+`npx tsx scripts/dyning/economy.ts --land=public/dyning/land.v1.bin`. It should
+say: the first board after five to ten minutes for a beginner; the gold one after
+about an hour for somebody good, and an evening or two for everybody else; and
+whoever does nothing, or runs the shortest route again and again, earns a tenth
+to a fifth of what somebody able does.
+
+**His photographs hang on walls the town's script builds** (`content/prints.ts`);
+`life.test.ts` measures whether the wall is still there.
+
+**His hand holds the board as it is seen, not where it belongs**, all the way from
+his arm to the sand (`gap` and `askew` in `render/gait/carry.ts`). So whatever sets
+a board down does it within his arm, on his right if it can (`place` in
+`sim/life/board.ts`), or it flies out of his hand.
+
+**A new move** is a clip in `moves.py` and a line in `render/gait/walk.ts`. Where the
+clip has his feet and hands is only a wish: the feet go to the ground, and the hands
+to what the walker says he holds. **A new top** that hangs open in front has to be
+named beside `FLIES.open` in `render/skin.ts`, or its tails cannot fly; and `man.py`
+leaves a ring of him inside every edge of cloth, or one looks past the neckline at the
+inside of the shirt's back.
+
+**He is always in the same part of the picture, and the words are laid round him.** On
+land that is from 43 to 88 hundredths of the height of a page that lies down, and from
+46 to 75 of one that stands up. `ui.test.ts` ("he, on the page") holds the stylesheet
+against the camera: run it when `render/follow.ts` stands somewhere else. Words over the
+picture have an edge and not a box (`--dy-small-dark` in `dyning.css`): a box, or a
+larger shade, looks like smoke before a white wall.
+
+**What is measured on the page is measured again when the page takes another shape**, not
+only when it takes another size: the chart lies in three ways (`data-shape`), and in the
+middle of a turn of the phone the words still lie where they lay before. It was a page
+without an island (`test/dyning/turned.test.ts`).
+
+**The door can be asked before the game is there** (`wish` in `ui/door.tsx`): nothing in
+it may take for granted that a press opens at once.
+
+**A tree stands with its whole foot in the hill.** A new model with a trunk needs its
+row in `FEET` (`render/planting.ts`), or it stands on its toes on every slope. And
+`big_leaf` is one leaf: a plant of five is `leafy()` in `mountain.py`.
+
+**What is hard has to be where one sees it.** A deck or a roof whose hard floor is wider
+than itself lets him stand on air, and a path (`d.walk`) that leads into another district
+may end at that one's wall: walk its line at the height of his chest through what is hard.
+
+**A corner that lies exactly on another face gets no light.** Every step of a stair
+between two cheeks came out black. `d.inward = 0.05` right after `District(...)`
+in a district's script looks for the light a hand's breadth inside, and
+`d.glare = 2.6` keeps a wall beside a lantern from burning out to white by night
+(`kit.py`; both towns set both).
+
+**The earth comes up through the stone** where a pad in `content/grading.ts` ends too
+soon: heights lie three metres apart and are drawn smoothed, so it has to reach a
+whole cell past what is to stay clear. The table first, then the districts (each works
+the ground out anew), then the packing. And whatever ends over falling ground wants a
+wall under it, down to the hill.
+
+**After a street has changed**: `run-routes.ts --only` with the routes that go through it,
+and `people.test.ts` with the new island (`DYNING_LAND`), which says who stands in a wall.
+
+**A pane of `#ffffff` is looked through** by day as well, so something has to stand behind
+it; any other colour is a dark room by day and may be lit by night. The windows of a
+house in `town_high.py` are counted from left to right as one sees that side from
+outside.
+
+**The sound.** Nothing is fetched for it before the sea is drawn, and nothing
+sounds before the first press. Unpacked it may take 52 MB on a desk and 31 on a
+phone (`ROOM` and `ROOM_LOW` in `audio/library.ts`): what nobody needs is let go,
+and comes back from the file that was kept. What a phone wants in one place has to
+fit into that, or something stays silent there and nobody notices: `wanted()` in
+`audio/audio.ts` says what it is, and the test "have room for all of them unpacked"
+adds it up. A longer recording, or one more, goes into those sums. There is a cap on how much sounds at
+once (`MAX_VOICES` in `audio/voices.ts`; notes that are laid ahead count from when
+they begin); a new kind of sound asks for a voice there and nowhere else. What
+the surf sounds like is read off the same sea the board rides on (`audio/hear.ts`),
+so nothing about a wave is written down a third time for the ear. A radio one
+hears has to stand where one sees it: `SETS` in `audio/radio.ts`, and the prop in
+the town's script.
+
+**The suites.** `npx vitest run test/dyning` takes some minutes; `spray` and
+`rules` are the slow ones. The parts that need the packed island are skipped
+where `public/dyning/land.v1.bin` is missing: `evening` (a player who presses
+everything at once for an evening, at every rate a screen has), `life`,
+`people` and `errands`; all but `life` take another one with
+`DYNING_LAND=FILE`. Whoever changes hours in `content/people.ts` or the name
+of a spot sees in `errands` who is no longer where somebody looks for him.

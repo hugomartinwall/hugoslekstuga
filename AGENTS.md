@@ -135,16 +135,20 @@ screen icon) the same way: run it when a room, a lamp or a stop has changed.
 ## Surferdude — the big wave one
 
 `/games/surferdude`, behind the wave in the sitting room: one open tropical island,
-four waves, no levels. It was called Dyning (Swedish for *swell*) for its first day,
+four waves, no levels. He surfs, and he steps off the board and walks: a town, routes
+to run, a shop, people who want something carried, mopeds to borrow. It was called
+Dyning (Swedish for *swell*) for its first day,
 and that is still its name in the code, on the class names (`dy-`) and in what
 visitors have saved (`hugoslekstuga:dyning:*`); `/games/dyning` leads to it for good.
 It is not one of the arcade's games: no entry in `lib/tools.ts`, no icon, no cabinet,
 no drawn share card, and a look of its own (nothing is imported from `components/`).
 Its engine is in `lib/dyning/`, what it loads is in `public/dyning/`, and the
 scripts that made that are in `scripts/dyning/`. **Its guide is
-`lib/dyning/README.md`: read it before touching the water.** The shape of a wave is
-written twice, once for the board and once for the graphics card, and the two have
-to agree. The house's wave is another one, and simpler: `lib/house/engine/wave*.ts`.
+`lib/dyning/README.md`: read it before touching the water or the land.** The shape of
+a wave is written twice, once for the board and once for the graphics card, and the
+two have to agree; what else has to agree, and what has to be run after what, is at
+the end of that guide. The house's wave is another one, and simpler:
+`lib/house/engine/wave*.ts`.
 
 # Working in either
 
@@ -1257,6 +1261,9 @@ dev handle is `window.__knuff`, development only.
   `sessionStorage` `hugoslekstuga:knuff:run` (the night that was paused
   or left). All five are read and written through `lib/knuff/save.ts`
   and nowhere else.
+  Surferdude's keys: `hugoslekstuga:dyning:{save,life,errands,muted,music,motion,quality,hands}`,
+  and `hugoslekstuga:dyning:photo:<wave>` and `hugoslekstuga:dyning:ghost:<route>`. All
+  are read and written through `lib/dyning/save.ts` and nowhere else.
 - The React 19 compiler memoises automatically — **drop manual `useCallback`
   in new code**. Older tools still use it; they pass lint but new code
   doesn't need to follow that pattern.

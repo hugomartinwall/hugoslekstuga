@@ -11,7 +11,7 @@ import Client from "./Client";
 export const metadata = pageMetadata({
   title: "Surferdude",
   description:
-    "A surfing game you can wander off in. The swell comes in from the open sea, bends round one tropical island and breaks where the reef makes it. Four waves, from a soft one in the lagoon to a thirteen-metre one outside. Runs entirely in your tab.",
+    "A surfing game you can wander off in. Four waves round one tropical island, from a soft one in the lagoon to a thirteen-metre one outside. Then carry the board ashore: a harbour town to walk about in, thirteen ways over its roofs, trees and cliffs, and a board shop to spend it all in. Runs entirely in your tab.",
   path: "/games/surferdude",
 });
 
