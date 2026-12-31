@@ -163,6 +163,21 @@ function ride(on: THREE.Object3D | undefined, rider: THREE.Object3D | undefined)
   delete rider.userData.rest;
 }
 
+/**
+ * The light in the cellar, `s` seconds after somebody pressed what they should
+ * not have: a flare, the dark, two tries, and back. The room fills the window,
+ * so it must never flash more than three times in a second: that is what can
+ * bring on a seizure (test/house/life.test.ts counts).
+ */
+export function blownFuse(s: number): number {
+  if (s < 0.09) return 1.7;
+  if (s < 1.15) return 0.02;
+  if (s < 1.32) return 0.85;
+  if (s < 1.66) return 0.05;
+  if (s < 1.76) return 0.5;
+  return mix(0.12, 1, smooth(1.9, 2.5, s));
+}
+
 /** Rocks about a line through its own origin, and is slow to stop. */
 function rocker(r: Room, name: string, speed: number, damping: number, reach: number, lift: number, says: Knock): void {
   r.give(name, (o, rest, a) => {
@@ -787,11 +802,9 @@ function cellar(r: Room, mood: Mood, sign: () => void): void {
     }
     light.target = lightsOn ? 1 : 0.03;
     const l = clamp(light.step(c.dt), 0, 1.2);
-    // the fuse goes, thinks about it, and comes back
-    const s = since;
-    const fuse = s < 0 || c.still ? 1 : s < 0.09 ? 1.7 : s < 1.15 ? 0.02 : s < 2.2 ? (Math.sin(s * 61) * Math.sin(s * 23) > 0.1 - (s - 1.15) * 0.9 ? 1 : 0.1) : 1;
+    const fuse = since < 0 || c.still ? 1 : blownFuse(since);
     mood.cellarAux = l * fuse;
-    mood.cellarLamp = s < 0 || c.still ? 1 : s < 0.09 ? 1.6 : mix(1, fuse, 0.72);
+    mood.cellarLamp = fuse > 1 ? 1.6 : mix(1, fuse, 0.72);
   });
 }
 

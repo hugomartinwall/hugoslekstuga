@@ -155,6 +155,51 @@ describe("the small things", () => {
   });
 });
 
+/** When the light turns from rising to falling or back, by a tenth or more: two of them are a flash. */
+function turns(light: number[]): number[] {
+  const at: number[] = [];
+  let way = 0;
+  let from = light[0];
+  light.forEach((x, i) => {
+    if (way > 0 ? x > from : way < 0 ? x < from : false) from = x;
+    else if (Math.abs(x - from) >= 0.1) {
+      way = Math.sign(x - from);
+      from = x;
+      at.push(i * DT);
+    }
+  });
+  return at;
+}
+
+describe("the button in the cellar that nobody should press", () => {
+  it("puts the light out, and never flashes more than three times in a second", () => {
+    const toys = createToys(build());
+    const button = toys.toys.find((x) => x.name === "button");
+    if (!button) return;
+    const light: number[] = [];
+    let t = 5;
+    const watch = (seconds: number) => {
+      for (let i = 0; i < seconds / DT; i++, t += DT) {
+        toys.step(context(t, "cellar"));
+        light.push(toys.mood.cellarAux);
+      }
+    };
+    watch(3);
+    const lit = light.at(-1)!;
+    // somebody who will not leave it alone
+    for (let i = 0; i < 40; i++) {
+      button.press(1);
+      watch(0.2);
+    }
+    watch(4);
+    expect(Math.min(...light)).toBeLessThan(0.1);
+    expect(light.at(-1)).toBeCloseTo(lit, 2);
+    const all = turns(light);
+    expect(all.length).toBeGreaterThan(5);
+    for (const start of all) expect(all.filter((x) => x >= start && x < start + 1).length, `from ${start.toFixed(2)} s`).toBeLessThanOrEqual(6);
+  });
+});
+
 describe("the grandchild on the springboard", () => {
   it("jumps, floats, and comes back, without touching the ceiling", () => {
     const models = build();
