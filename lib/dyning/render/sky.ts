@@ -23,6 +23,7 @@
 import * as THREE from "three";
 import type { Light, QualityTier, V3 } from "../types";
 import { air, hour, PAINT_GLSL, settled, waterline } from "./light";
+import { floatTarget } from "./pass";
 
 type Budget = {
   /** The cloud map, the far cloud's, and the finished sky. */
@@ -164,9 +165,11 @@ void main() {
 `;
 
 /**
- * High ice cloud, in two passes over a tile that is drawn once. First where
- * the crystals fall from (x), and which way the wind turns up there (y, z);
- * then each is drawn out down that wind into a tail that thins as it goes.
+ * High ice cloud, over a tile that is drawn once. First where the crystals
+ * fall from (x), and which way the wind turns up there (y, z); then each is
+ * drawn out down that wind into a tail that thins as it goes. That is done
+ * twice: the long strides of the second combing are wider than the grain,
+ * and without a short one before it they would leave a row of beads.
  */
 const ICE_HEAD = /* glsl */ `
 ${HEAD}
@@ -193,16 +196,17 @@ void main() {
 const COMB_FRAG = /* glsl */ `
 ${ICE_HEAD}
 uniform sampler2D uSeed;
+uniform float uStride, uLast; // km; and whether this is the combing that shows
 void main() {
-  vec2 p = vUv;
+  vec2 p = vUv, way = textureLod(uSeed, p, 0.0).yz;
   float ice = 0.0, all = 0.0, w = 1.0;
   for (int i = 0; i < 64; i++) {
     vec3 s = textureLod(uSeed, p, 0.0).xyz;
     ice += s.x * w; all += w; w *= 0.955;
-    p -= normalize(s.yz - 0.5) * 0.24 / ICE;
+    p -= normalize(s.yz - 0.5) * uStride / ICE;
   }
   ice /= all;
-  o = vec4(smoothstep(0.015, 0.40, ice), 0.0, 0.0, 1.0);
+  o = vec4(mix(ice, smoothstep(0.015, 0.40, ice), uLast), way, 1.0);
 }
 `;
 
@@ -234,8 +238,8 @@ float hull(vec3 q) {
   vec2 p = (at.xz + LEAN * q.y + pull * 0.6) / TILE;
   return textureLod(uHull, vec3(p, (q.y + 0.05) / (SPAN + 0.1)), 0.0).x * ${(OUTSIDE + INSIDE).toFixed(3)} - ${OUTSIDE.toFixed(3)};
 }
-// How deep the creases go between the puffs: big clouds are heaped high, small ones are rags.
-float relief(float top) { return 0.06 + 0.34 * min(top, 1.1); }
+// How deep the creases go between the puffs: in keeping with the size of the cloud, or they would split the head of a small one.
+float relief(float top) { return 0.335 * clamp(top, 0.15, 1.3); }
 // x: how thick the cloud is, 0..1. y: about how far that is from changing, km: below nought it is empty here.
 vec2 dense(vec3 q, float top, float d, float fine, float mip) {
   if (q.y < -0.04) return vec2(0.0, -0.05);
@@ -246,13 +250,17 @@ vec2 dense(vec3 q, float top, float d, float fine, float mip) {
   // The bottom is flat, and the edge round it is rounded off.
   float skin = d + deep * 0.5, sole = (q.y + 0.05) * 3.0;
   float s = (skin <= 0.0 ? skin : skin + sole - sqrt(skin * skin + sole * sole)) - deep * (1.0 - n.x);
-  float rag = smoothstep(0.55, 0.12, top);
+  // Small clouds are rags, and so is the rim of a big one's foot: it is always just coming or going. But mostly where the
+  // cloud is soft: torn where it is firm, it sheds crumbs.
+  float soft = smoothstep(0.34, 0.66, n.z);
+  float rag = max(smoothstep(0.55, 0.12, top) * (0.6 + 0.4 * soft), smoothstep(0.26, 0.04, q.y) * 0.8 * soft);
   if (fine > 0.0) {
     float m = textureLod(uBillow, at / 0.55 + n.z * 0.15, mip).y;
-    s -= fine * (0.045 + 0.04 * rag) * (0.6 + 0.4 * calm) * (1.0 - m);
+    s -= fine * (0.036 + 0.040 * rag) * (1.0 - m);
   }
   float foot = smoothstep(-0.03, 0.09, q.y - 0.20 * (n.z - 0.42));
-  return vec2(clamp(s / (0.022 + 0.08 * rag), 0.0, 1.0) * foot, s);
+  // Firm in one place and coming undone in the next.
+  return vec2(clamp(s / (0.015 + 0.085 * rag * soft), 0.0, 1.0) * foot, s);
 }
 float lobe(float c, float g) { float k = 1.0 + g * g - 2.0 * g * c; return (1.0 - g * g) / (k * sqrt(k)); }
 
@@ -268,8 +276,9 @@ void main() {
   vec3 got = vec3(0.0);
   float where = 0.0, seen = 0.0;
   float c = dot(d, uToLight);
-  // Forward: the silver edge. Back and around: the white body.
-  float p0 = 0.62 * lobe(c, 0.78) + 0.5 * lobe(c, -0.18), p1 = 0.55 * lobe(c, 0.45) + 0.6, p2 = 1.0;
+  // Forward: the silver edge, a thread and no more, or every small cloud before the sun would wear a neon tube. Back and around: the
+  // white body. And what has been thrown about inside for a while: a small cloud glows with it, a big one keeps it.
+  float edge = 0.50 * lobe(c, 0.74), p0 = 0.5 * lobe(c, -0.18), p1 = 0.55 * lobe(c, 0.45) + 0.6, p2 = 0.4 + 0.9 * lobe(c, 0.35);
   for (int i = 0; i < uSteps; i++) {
     if (t > tOut || through < 0.015) break;
     float fine = max(0.011, t * pixel * 1.1);
@@ -282,7 +291,8 @@ void main() {
     // No puff stands out further than this.
     float off = -h - 0.36 * deep;
     if (off > 0.0) { t += max(fine, off * 0.75); continue; }
-    float near = clamp(1.4 - t * pixel / 0.03, 0.0, 1.0);
+    // The smallest puffs, while a cell of the map is small enough to hold them; after that they would only be beads.
+    float near = clamp(1.3 - t * pixel / 0.017, 0.0, 1.0);
     float mip = max(0.0, log2(t * pixel / 0.022));
     vec2 thick = dense(q, p.x, h, near, mip);
     float s = thick.x;
@@ -301,7 +311,7 @@ void main() {
       od *= THICK;
       // The creases between the puffs lie deeper than their heads, and get less from everywhere.
       float open = exp(-max(h + 0.3 * deep, 0.0) * 4.5);
-      float sun = p0 * exp(-od) + 0.50 * p1 * exp(-od * 0.36) * (0.45 + 0.55 * open) + 0.20 * p2 * exp(-od * 0.09) * (0.4 + 0.6 * open);
+      float sun = edge * exp(-od * 1.9) + p0 * exp(-od) + 0.50 * p1 * exp(-od * 0.36) * (0.45 + 0.55 * open) + 0.20 * p2 * exp(-od * 0.09) * (0.4 + 0.6 * open);
       // Thin edges facing the light are darker than the body behind them.
       sun *= 1.0 - 0.45 * exp(-s * fine * THICK * 3.0 - od * 1.5) * (0.5 - 0.5 * c);
       float tall = clamp(q.y / max(p.x, 0.25), 0.0, 1.0);
@@ -360,10 +370,11 @@ float inside(vec3 q) {
 float dense(vec3 q, float deep) {
   if (deep <= 0.0) return 0.0;
   float ice = smoothstep(9.0, 11.2, q.y);
-  vec3 a = textureLod(uBillow, q / 9.5, 0.0).xyz, b = textureLod(uBillow, q / 3.3 + 0.3, 0.0).xyz;
+  // Turrets on turrets, none so small that the map, which has a cell to every ninety metres, would turn them to grain.
+  vec3 a = textureLod(uBillow, q / 13.0 + 0.1, 0.0).xyz, b = textureLod(uBillow, q / 7.7 + 0.3, 0.0).xyz;
   // Heaped below, combed out along the wind above.
   float comb = textureLod(uBillow, vec3(q.x / 34.0, q.y / 9.0, q.z / 6.0) + 0.17, 0.0).z;
-  float s = deep - mix(1.5, 0.2, ice) * (1.0 - a.x) - mix(0.42, 0.1, ice) * (1.0 - b.y) - ice * max(0.0, 0.62 - comb) * 2.6 * exp(-deep * 0.8);
+  float s = deep - mix(2.3, 0.2, ice) * (1.0 - a.x) - mix(0.36, 0.1, ice) * (1.0 - b.y) - ice * max(0.0, 0.62 - comb) * 2.6 * exp(-deep * 0.8);
   return clamp(s / mix(0.14, 0.7, ice), 0.0, 1.0) * smoothstep(0.65, 1.0, q.y);
 }
 float lobe(float c, float g) { float k = 1.0 + g * g - 2.0 * g * c; return (1.0 - g * g) / (k * sqrt(k)); }
@@ -449,22 +460,21 @@ vec3 behind(vec3 c, vec3 d) {
   vec4 k = mix(textureLod(uFarA, uv, 0.0), textureLod(uFarB, uv, 0.0), uFade);
   return c * (1.0 - k.w) + k.x * uFarSun + k.y * uCloudSky + k.z * uCloudSea;
 }
-// The map is coarser than the screen. What it cannot hold is put back here from the noise the clouds were cut with: torn edges, and a grain in the light.
+// The map is coarser than the screen. What it cannot hold is put back here from the noise the clouds were cut with: a finer edge, and a grain in the light.
 vec4 crisp(vec4 k, vec3 d, float px) {
   if (k.w < 0.004) return k;
   float t = reach(d.y, 1.3);
-  float near = clamp(1.6 - t * px / 0.011, 0.0, 1.0);
+  float near = clamp(1.5 - t * px / 0.006, 0.0, 1.0);
   if (near <= 0.0) return k;
   // On a ball round the eye, not on the slanting sheet the clouds lie in, or it would be squeezed into fur. The ball doubles with distance, one fading into the next.
   float z = log2(t), T = exp2(floor(z));
   vec3 by = vec3(uNow.x, 0.0, uNow.y);
-  vec2 n1 = textureLod(uBillow, (d * T + by) / 0.44, 0.0).xy, n2 = textureLod(uBillow, (d * T * 2.0 + by) / 0.44, 0.0).xy;
-  float n = dot(mix(n1, n2, fract(z)), vec2(0.6, 0.4));
-  float a = k.w + (n - 0.46) * 0.8 * near * sqrt(k.w) * (1.0 - k.w * k.w);
-  a = mix(a, smoothstep(0.08, 0.92, a), 0.7 * near);
-  a = clamp(a, 0.0, 1.0);
+  vec2 n1 = textureLod(uBillow, (d * T + by) / 0.15, 0.0).xy, n2 = textureLod(uBillow, (d * T * 2.0 + by) / 0.15, 0.0).xy;
+  float n = dot(mix(n1, n2, fract(z)), vec2(0.6, 0.4)) - 0.46;
+  float a = k.w + n * 0.5 * near * sqrt(k.w) * (1.0 - k.w * k.w);
+  a = clamp(mix(a, smoothstep(0.05, 0.95, a), 0.7 * near), 0.0, 1.0);
   vec3 c = k.xyz / k.w * a;
-  c.x *= 1.0 + (n - 0.46) * 0.4 * near;
+  c.x *= 1.0 + n * 0.25 * near;
   return vec4(c, a);
 }
 vec3 lightClouds(vec4 k) { return k.x * uCloudSun + k.y * uCloudSky + k.z * uCloudSea; }
@@ -521,23 +531,26 @@ uniform vec3 uSunAt, uSunDisc, uMoonAt, uMoonDisc;
 uniform float uNight, uTime;
 uniform mat3 uTurn;
 
-// Stars: one to a cell of a cube round the eye, most of them faint.
-vec3 stars(vec3 d, float n, float px) {
+// Stars: at most one to a cell of a cube round the eye, and as many to a hand's breadth in its corners as anywhere. As in
+// the real sky there are a dozen faint ones to every bright one, and all are round: measured from star to eye, not on the cube.
+vec3 stars(vec3 d, float n, float px, float least, float low) {
   vec3 a = abs(d);
   float m = max(a.x, max(a.y, a.z));
+  bool onX = m == a.x, onY = !onX && m == a.y;
   vec3 p = d / m;
-  vec2 f; float face;
-  if (m == a.x) { f = p.yz; face = 1.0 + step(0.0, d.x); } else if (m == a.y) { f = p.xz; face = 3.0 + step(0.0, d.y); } else { f = p.xy; face = 5.0 + step(0.0, d.z); }
-  f = (f * 0.5 + 0.5) * n;
-  vec2 c = floor(f);
-  vec3 h = hash3(vec3(c, face * 17.0 + n));
-  vec2 at = c + 0.2 + 0.6 * h.xy;
-  float r = length(f - at) * (2.0 / n) / px;
-  float big = h.z * h.z; big *= big; big *= big; big *= big * h.z;
-  float twinkle = 0.75 + 0.25 * sin(uTime * (2.0 + 5.0 * h.x) + h.y * 40.0);
-  vec3 tint = mix(vec3(1.0, 0.78, 0.6), vec3(0.65, 0.8, 1.0), h.x);
-  return mix(tint, vec3(1.0), 0.4) * exp(-r * r * (1.5 - 0.9 * big)) * (0.035 + 2.6 * big) * twinkle * step(0.35, h.y + big);
+  vec2 c = floor(((onX ? p.yz : onY ? p.xz : p.xy) * 0.5 + 0.5) * n);
+  vec3 h = hash3(vec3(c, n + 17.0 * (onX ? 1.0 + step(0.0, d.x) : onY ? 3.0 + step(0.0, d.y) : 5.0 + step(0.0, d.z))));
+  vec2 at = (c + 0.2 + 0.6 * h.xy) / n * 2.0 - 1.0;
+  vec3 s = onX ? vec3(sign(d.x), at) : onY ? vec3(at.x, sign(d.y), at.y) : vec3(at, sign(d.z));
+  float off = length(s), r = distance(d, s / off) / px;
+  float shine = min(least * pow(h.z + 1e-4, -0.82), 1.7) * step(fract(h.x * 71.3 + h.y * 37.7), 1.0 / (off * off * off));
+  float big = min(shine * 0.6, 1.0);
+  shine *= 1.0 + (0.10 + 0.30 * low) * sin(uTime * (2.0 + 5.0 * h.x) + h.y * 40.0);
+  return mix(vec3(1.0, 0.74, 0.52), vec3(0.70, 0.84, 1.0), smoothstep(0.0, 0.7, h.x)) * shine * exp(-r * r * (1.15 - 0.62 * big));
 }
+// The river of stars across them: a warm heart, blue shores, and dust before it.
+const vec3 RIVER = vec3(0.4205, 0.5507, 0.7209), HEART = vec3(0.2169, 0.7106, -0.6693);
+float drift(vec3 q) { return textureLod(uBillow, q, 0.0).z; }
 void main() {
   vec3 d = normalize(vDir);
   vec3 c = paintSky(d);
@@ -547,14 +560,21 @@ void main() {
   float ice = cirrusAt(d);
   if (uNight > 0.02 && d.y > 0.0) {
     vec3 e = uTurn * d;
-    float band = dot(e, normalize(vec3(0.42, 0.55, 0.72)));
-    vec3 q = e * 1.9;
-    float w1 = textureLod(uBillow, q * 0.33, 0.0).z, w2 = textureLod(uBillow, q * 0.9 + 0.3, 0.0).z;
-    float river = exp(-band * band * 26.0) * smoothstep(0.30, 0.78, w1 * 0.55 + w2 * 0.6);
-    float lane = smoothstep(0.62, 0.40, textureLod(uBillow, q * 0.7 + 0.7, 0.0).z) * exp(-band * band * 260.0);
-    river *= 1.0 - 0.75 * lane;
+    float w = drift(e * 1.1), w2 = drift(e * 2.7 + 0.3), w3 = drift(e * 6.7 + 0.6), w4 = drift(e * 14.0 + 0.1);
+    float across = dot(e, RIVER) + 0.14 * (w - 0.5), b2 = across * across;
+    float heart = max(0.5 + 0.5 * dot(e, HEART), 0.0);
+    heart *= heart * heart;
+    float puff = smoothstep(0.30, 0.66, w * 0.2 + w2 * 0.35 + w3 * 0.3 + w4 * 0.15);
+    float river = (exp(-b2 * (120.0 - 75.0 * heart)) * (0.25 + 0.75 * puff) + 0.25 * exp(-b2 * 14.0) * puff) * (0.45 + 0.85 * heart);
+    // The dust splits it down the middle, and frays.
+    float rift = across + 0.10 * (w2 - 0.5) + 0.03;
+    float dust = smoothstep(0.42, 0.60, w2 * 0.3 + w3 * 0.4 + w4 * 0.3 + 0.16 * exp(-rift * rift * 900.0)) * exp(-rift * rift * 170.0);
+    river *= 1.0 - 0.88 * dust;
     float up = smoothstep(0.0, 0.3, d.y) * uNight * uNight;
-    c += (vec3(0.055, 0.062, 0.088) * river + (stars(e, 30.0, px) + stars(e, 83.0, px) * (0.25 + 1.6 * river)) * 0.5) * up * (1.0 - ice);
+    // Up close it is not smoke but stars: too many to tell apart, and just not quite.
+    vec3 sand = min(stars(e, 437.0, px, 0.0075, 0.0), 0.15) * 2.8;
+    c += ((mix(vec3(0.036, 0.049, 0.083), vec3(0.087, 0.077, 0.079), heart * exp(-b2 * 60.0)) + sand) * river
+      + stars(e, 62.0, px, 0.020, 1.0 - d.y) + stars(e, 171.0, px, 0.011, 1.0 - d.y) * (0.3 + 2.4 * river)) * up * (1.0 - ice);
   }
   if (uMoonDisc.z > 0.0) {
     float r = length(cross(d, uMoonAt)) / 0.0155;
@@ -570,9 +590,10 @@ void main() {
   }
   float s = max(dot(d, uSunAt), 0.0);
   float away = acos(min(s, 1.0));
-  // The disc, a touch bigger than life, and the glare it throws in the eye.
-  float disc = smoothstep(0.0118, 0.0098, away);
-  vec3 blaze = uSunDisc * (disc + 0.030 * exp(-away * 38.0) + 0.0045 * exp(-away * 9.0));
+  // The disc, a touch bigger than life, and the glare it throws in the eye: white hot close by, gold further out. High up
+  // nobody can look at it and see that it is round; through the thick air over the horizon one can.
+  float disc = smoothstep(0.0118, 0.0098, away), hot = 0.25 + 0.75 * smoothstep(0.02, 0.24, uSunAt.y);
+  vec3 blaze = uSunDisc * (disc + hot * 0.20 * exp(-away * 60.0) + vec3(1.0, 0.86, 0.60) * (0.019 * exp(-away * 12.0) + 0.0045 * exp(-away * 5.0)));
   c = behind(c + blaze * open * open, d);
   c = mix(c, lightCirrus(d), ice);
   c = c * open + lightClouds(k);
@@ -598,7 +619,7 @@ function dice(seed: number): () => number {
  * Where the clouds stand. Composed, not sampled from noise: trade cumulus
  * gathers in rows along the wind, in families, one or two big ones with
  * small ones round their feet, and leaves clean sky between. Every cloud is
- * a heap of towers with round heads, higher towards its middle.
+ * a heap of swells with round heads, higher towards its middle.
  *
  * Two pictures of it. `hull`, a volume: how far each point is inside the
  * outline of the heaps, or outside; the puffs are cut from that. And `plan`,
@@ -615,40 +636,66 @@ function planClouds(): { plan: THREE.DataTexture; hull: THREE.Data3DTexture } {
   const solid = new Uint8ClampedArray(n * n * HULL_UP);
   const top = new Float32Array(n * n);
   const r = dice(7);
-  /** A column with a round head: every place in reach takes the nearest one's word for it. */
-  const tower = (x: number, z: number, wide: number, tall: number): void => {
-    const far = wide + OUTSIDE;
+  /**
+   * One swell of rising air: a ball low down, a smaller one for its head (which may lean: ox, oz), and the skin drawn
+   * tight over both. So it draws in as it climbs, and its foot is a little narrower than its waist. Every place in reach
+   * takes the word of whichever swell it is deepest inside.
+   */
+  const swell = (x: number, z: number, wide: number, tall: number, ox = 0, oz = 0, slim = 0.42): void => {
+    const slender = Math.min(1, Math.max(0, tall / wide - 1));
+    const head = wide * (1 - slim * slender);
+    const high = tall - head;
+    const low = slender > 0 ? Math.min(wide * 0.35, high * 0.5) : high;
+    ox *= slender;
+    oz *= slender;
+    // From ball to ball: how long, and how the skin slopes against that.
+    const long = Math.hypot(ox, high - low, oz);
+    const b = long > 0 ? (wide - head) / long : 0;
+    const a = Math.sqrt(1 - b * b);
+    const far = Math.max(wide, head + Math.hypot(ox, oz)) + OUTSIDE;
     const j0 = Math.ceil((z - far) / cell - 0.5);
     const j1 = Math.floor((z + far) / cell - 0.5);
     const i0 = Math.ceil((x - far) / cell - 0.5);
     const i1 = Math.floor((x + far) / cell - 0.5);
     for (let k = 0; k < HULL_UP; k++) {
-      const over = Math.max(0, (k + 0.5) * floor - 0.05 - (tall - wide)) ** 2;
-      if (over >= far * far) break;
+      const y = (k + 0.5) * floor - 0.05 - low;
+      if (y + low >= tall + OUTSIDE) break;
       for (let j = j0; j <= j1; j++) {
-        const dz = ((j + 0.5) * cell - z) ** 2;
-        const row = (j & wrap) * n;
+        const dz = (j + 0.5) * cell - z;
+        const row = k * n * n + (j & wrap) * n;
         for (let i = i0; i <= i1; i++) {
-          const away = ((i + 0.5) * cell - x) ** 2 + dz;
-          if (away + over >= far * far) continue;
+          const dx = (i + 0.5) * cell - x;
+          const all = dx * dx + y * y + dz * dz;
+          let deep: number;
+          if (long > 0) {
+            const along = (dx * ox + y * (high - low) + dz * oz) / long;
+            const aside = Math.sqrt(Math.max(0, all - along * along));
+            const at = a * along - b * aside;
+            if (at <= 0) deep = wide - Math.sqrt(all);
+            else if (at < a * long) deep = wide - a * aside - b * along;
+            else deep = head - Math.sqrt(aside * aside + (along - long) ** 2);
+          } else deep = wide - Math.sqrt(all);
+          if (deep <= -OUTSIDE) continue;
+          const v = ((deep + OUTSIDE) / (OUTSIDE + INSIDE)) * 255;
           const o = row + (i & wrap);
-          const v = ((wide - Math.sqrt(away + over) + OUTSIDE) / (OUTSIDE + INSIDE)) * 255;
-          if (v > solid[k * n * n + o]) solid[k * n * n + o] = v;
-          if (k === 0 && away < wide * wide) top[o] = Math.max(top[o], tall - wide + Math.sqrt(wide * wide - away));
+          if (v > solid[o]) solid[o] = v;
         }
       }
     }
   };
   const heap = (x: number, z: number, wide: number, tall: number): void => {
-    tower(x, z, wide * 0.6, tall);
+    swell(x, z, wide * 0.6, tall, 0, 0, 0.2);
     const many = 6 + Math.floor(wide * 20);
     for (let k = 0; k < many; k++) {
-      // Evenly over the disc, by the golden angle, then pushed about.
+      // Evenly over the disc, by the golden angle, then pushed about. They lean out from the middle, like a cauliflower,
+      // and hardly ever stand higher than it does: two heads alike would look like the ears of a cat.
       const at = Math.sqrt((k + 0.7) / many) * (0.85 + 0.3 * r());
       const a = k * 2.39996 + r() * 0.9;
       const w = wide * (0.22 + 0.2 * r()) * (1.15 - 0.35 * at);
-      const h = tall * Math.sqrt(Math.max(0.04, 1 - at * at * 0.86)) * (0.82 + 0.3 * r());
-      tower(x + Math.cos(a) * at * wide * 0.86, z + Math.sin(a) * at * wide * 0.86, Math.max(0.09, w), h);
+      const h = tall * Math.sqrt(Math.max(0.04, 1 - at * at * 0.86)) * (0.76 + 0.3 * r());
+      const c = Math.cos(a) * at * wide;
+      const s = Math.sin(a) * at * wide;
+      swell(x + c * 0.86, z + s * 0.86, Math.max(0.09, w), h, c * 0.26, s * 0.26);
     }
   };
   // The rows run along (-3, 1), the wind's way, which meets itself at the tile's edge.
@@ -685,8 +732,18 @@ function planClouds(): { plan: THREE.DataTexture; hull: THREE.Data3DTexture } {
     for (let k = 0; k < 4; k++) {
       const a = r() * Math.PI * 2;
       const at = wide * (1.3 + 0.9 * r());
-      tower(x + Math.cos(a) * at, z + Math.sin(a) * at, 0.1 + 0.14 * r(), 0.12 + 0.2 * r());
+      swell(x + Math.cos(a) * at, z + Math.sin(a) * at, 0.1 + 0.14 * r(), 0.12 + 0.2 * r());
     }
+  }
+  // How tall it is over each place: where a column last comes out of the outline, between one layer and the next.
+  const skin = (OUTSIDE / (OUTSIDE + INSIDE)) * 255;
+  for (let o = 0; o < n * n; o++) {
+    let k = HULL_UP - 1;
+    while (k >= 0 && solid[k * n * n + o] <= skin) k--;
+    if (k < 0) continue;
+    const v = solid[k * n * n + o];
+    const above = k + 1 < HULL_UP ? solid[(k + 1) * n * n + o] : 0;
+    top[o] = Math.max(0.02, (k + 0.5 + (v - skin) / (v - above)) * floor - 0.05);
   }
 
   // For the strides, half as fine: how far to the nearest cloud (two sweeps over the tile, there and back, and once more for the wrap)...
@@ -831,16 +888,20 @@ export function createSky(renderer: THREE.WebGLRenderer, quality: QualityTier): 
   }
   slices.dispose();
   const seeds = new THREE.WebGLRenderTarget(1024, 1024, round);
+  const combed = new THREE.WebGLRenderTarget(1024, 1024, round);
   const sow = pass(SEED_FRAG, {});
-  const comb = pass(COMB_FRAG, { uSeed: { value: seeds.texture } });
+  const comb = pass(COMB_FRAG, { uSeed: { value: seeds.texture }, uStride: { value: 0.02 }, uLast: { value: 0 } });
   draw(sow, seeds);
+  draw(comb, combed);
+  comb.uniforms.uSeed.value = combed.texture;
+  comb.uniforms.uStride.value = 0.24;
+  comb.uniforms.uLast.value = 1;
   draw(comb, cirrus);
   sow.dispose();
   comb.dispose();
   seeds.dispose();
+  combed.dispose();
   handBack();
-
-  air.uSkyShade.value = plan;
 
   // ---------- shared uniforms ----------
   const v = (): THREE.IUniform<THREE.Vector3> => ({ value: new THREE.Vector3() });
@@ -865,9 +926,10 @@ export function createSky(renderer: THREE.WebGLRenderer, quality: QualityTier): 
 
   // ---------- made again for each quality ----------
   let budget = BUDGETS[quality];
+  const type = floatTarget(renderer);
   const half = (w: number, h: number, round: boolean, mips: boolean): THREE.WebGLRenderTarget =>
     new THREE.WebGLRenderTarget(w, h, {
-      type: THREE.HalfFloatType, depthBuffer: false, wrapS: round ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping,
+      type, depthBuffer: false, wrapS: round ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping,
       generateMipmaps: mips, minFilter: mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter, magFilter: THREE.LinearFilter,
     });
   const room = (): Omit<Shot, "time" | "day"> => ({ near: half(budget.w, budget.h, true, false), far: half(budget.farW, budget.farH, false, false) });
@@ -875,13 +937,14 @@ export function createSky(renderer: THREE.WebGLRenderer, quality: QualityTier): 
     uBillow: { value: bt }, uPlan: { value: plan }, uHull: { value: hull }, uToLight: v(), uDrift: flat(), uSize: flat(), uSeed: { value: 0 }, uSteps: { value: 0 },
   });
   const farM = pass(FAR_FRAG, { uBillow: { value: bt }, uToLight: v(), uDusk: { value: 0 } });
-  const picture = (): THREE.WebGLRenderTarget => {
-    const m = half(budget.mapW, budget.mapH, true, true);
-    air.uSkyMap.value = m.texture;
-    air.uSkyLod.value.set(Math.log2(budget.mapW) - 4, 0);
-    return m;
-  };
+  const picture = (): THREE.WebGLRenderTarget => half(budget.mapW, budget.mapH, true, true);
   let map = picture();
+  /** `air` belongs to the page, and a page may make its next sky before it throws this one away: whichever is drawn says so, every frame. */
+  const own = (): void => {
+    air.uSkyMap.value = map.texture;
+    air.uSkyLod.value.set(Math.log2(budget.mapW) - 4, 1);
+    air.uSkyShade.value = plan;
+  };
   const shots: [Shot, Shot] = [{ ...room(), time: 0, day: 0 }, { ...room(), time: 0, day: 0 }];
   const hang = (): void => {
     show.uCloudA.value = shots[0].near.texture;
@@ -900,8 +963,12 @@ export function createSky(renderer: THREE.WebGLRenderer, quality: QualityTier): 
   let frame = 0;
   let last = 0;
 
-  /** Which part of the plan is overhead when the clock is at nought, km. */
-  const START: readonly [number, number] = [4, 9];
+  /**
+   * Which part of the plan is overhead when the clock is at nought, km. Chosen by eye, for a game that opens at 98 s in the
+   * honey hour: nothing before the sun while it is high (the light does not know of a cloud there), a tall heap beside the
+   * peak, the sun going down between two low ones, and the Milky Way standing clear over the island when night has come.
+   */
+  const START: readonly [number, number] = [5.6, 26.6];
   const pieces = (): number => budget.tx * budget.ty + STRIPS;
   /** The next piece of the drawing that is not on show. */
   const drawPiece = (light: Light, time: number): void => {
@@ -1035,10 +1102,11 @@ export function createSky(renderer: THREE.WebGLRenderer, quality: QualityTier): 
       borrow();
       const off = wrong(shots[front], light.day, time);
       if (!ready || off > 1) {
-        // Nothing to show yet, or the wrong hour. What is being drawn is finished only if it comes nearer than what is
-        // on show: while somebody drags the hour about this goes round and round, always a few frames behind.
+        // Nothing to show yet, or the wrong hour. What is being drawn is finished only if it is well begun and comes
+        // nearer than what is on show: while somebody drags the hour about this goes round and round, always a few
+        // frames behind.
         const next = wrong(shots[1 - front], light.day, time);
-        if (piece > 0 && next > 1 && next > off * 0.85) piece = 0;
+        if (piece > 0 && next > 1 && (piece < pieces() / HURRY || next > off * 0.85)) piece = 0;
         fading = false;
         show.uFade.value = front;
         for (let n = ready ? Math.ceil(pieces() / HURRY) : pieces(); n > 0 && piece < pieces(); n--) drawPiece(light, time);
@@ -1057,10 +1125,10 @@ export function createSky(renderer: THREE.WebGLRenderer, quality: QualityTier): 
       setAll(light, time);
       if (stale || Math.abs(light.day - hourOf) > 0.002 || (dt > 0 && frame % 6 === 0)) {
         draw(mapM, map);
-        air.uSkyLod.value.y = 1;
         hourOf = light.day;
         stale = false;
       }
+      own();
       handBack();
     },
     async warm(light, time) {
@@ -1104,8 +1172,10 @@ export function createSky(renderer: THREE.WebGLRenderer, quality: QualityTier): 
       map.dispose();
       nearM.dispose();
       farM.dispose();
-      air.uSkyMap.value = air.uSkyShade.value = null;
-      air.uSkyLod.value.y = air.uSkyShadeAt.value.w = 0;
+      if (air.uSkyMap.value === map.texture) {
+        air.uSkyMap.value = air.uSkyShade.value = null;
+        air.uSkyLod.value.y = air.uSkyShadeAt.value.w = 0;
+      }
       plan.dispose();
       hull.dispose();
       billow.dispose();

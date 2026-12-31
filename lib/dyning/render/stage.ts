@@ -13,7 +13,7 @@ import { makeSeaUniforms } from "../sea/glsl";
 import { makeWater, type Sea } from "../sea/sea";
 import type { Frame, Light, QualityTier, V3 } from "../types";
 import { paintBoard } from "./board-art";
-import { createCreatures } from "./creatures";
+import { createCreatures, type CreatureCue } from "./creatures";
 import type { Cut } from "./foam";
 import { createGlass } from "./glass";
 import { buildIsland } from "./island";
@@ -53,6 +53,8 @@ export type Stage = {
   readonly camera: THREE.PerspectiveCamera;
   readonly solids: readonly Solid[];
   readonly light: Light;
+  /** The animals one would hear, from the frame drawn last. */
+  readonly cues: readonly CreatureCue[];
   draw(frame: Frame, shot: Shot): void;
   /** Let what has a memory (the track, the spray, the body) live through a frame that is not drawn. */
   follow(frame: Frame): void;
@@ -262,6 +264,7 @@ export async function createStage(o: StageOptions, onStep: (k: number) => void =
     get light() {
       return light;
     },
+    cues: creatures.cues,
     draw(frame, shot) {
       renderer.info.reset();
       stand(frame);
@@ -318,6 +321,7 @@ export async function createStage(o: StageOptions, onStep: (k: number) => void =
       water.setQuality(q);
       sky.setQuality(q);
       island.setQuality(q);
+      creatures.setQuality(q);
       spray.setQuality(q);
       post.setQuality(q);
     },

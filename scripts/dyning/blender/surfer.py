@@ -10,6 +10,11 @@ fine, cut at the clothes' hems, thinned out to game size and given the
 field's own gradient as normals, so a light mesh shades like the sculpt.
 Weights, paint and occlusion are computed from the same field.
 
+The hair is the exception: locks, each drawn by a few points on the head and
+built as a leaf with a ridge down its back and a real point at its end, laid
+over each other like shingles (sculpt_hair, lock_meshes). The field knows
+them too, for what they shade and what they hide.
+
 Runs in Blender's Python (bpy) with numpy, scipy, PIL and numba.
 Everything is seeded: the same script gives the same file.
 """
@@ -653,6 +658,7 @@ def finger(f, base, spread, curl, lens, rads, k=0.006):
         q = p + d * l
         f.cone(hand_at(*p), hand_at(*q), rads[i] * HAND, rads[i + 1] * HAND, k if i == 0 else 0.004)
         p = q
+    return hand_at(*p)
 
 
 def sculpt_hand(f):
@@ -673,13 +679,13 @@ def sculpt_hand(f):
     f.ell(hand_at(0.034, -0.0105, 0.0255), (0.034, 0.0130, 0.0165), 0.014, R=np.array([unit(HAND_X * 0.9 + HAND_Z * 0.42), HAND_Y, unit(HAND_Z * 0.9 - HAND_X * 0.42)]))
     f.ell(hand_at(0.040, -0.0105, -0.0230), (0.036, 0.0110, 0.0140), 0.014, R=np.array([HAND_X, HAND_Y, HAND_Z]))
     f.group(0.007)
-    finger(f, (0.086, -0.0035, 0.0320), 7, (10, 16, 12), (0.040, 0.026, 0.020), (0.0112, 0.0102, 0.0094, 0.0082))
+    f.tips = [finger(f, (0.086, -0.0035, 0.0320), 7, (10, 16, 12), (0.040, 0.026, 0.020), (0.0112, 0.0102, 0.0094, 0.0082))]
     f.group(0.007)
-    finger(f, (0.090, -0.0030, 0.0110), 1.5, (12, 18, 14), (0.044, 0.029, 0.021), (0.0114, 0.0104, 0.0096, 0.0084))
+    f.tips.append(finger(f, (0.090, -0.0030, 0.0110), 1.5, (12, 18, 14), (0.044, 0.029, 0.021), (0.0114, 0.0104, 0.0096, 0.0084)))
     f.group(0.007)
-    finger(f, (0.087, -0.0035, -0.0098), -4, (15, 20, 15), (0.040, 0.027, 0.020), (0.0110, 0.0100, 0.0092, 0.0080))
+    f.tips.append(finger(f, (0.087, -0.0035, -0.0098), -4, (15, 20, 15), (0.040, 0.027, 0.020), (0.0110, 0.0100, 0.0092, 0.0080)))
     f.group(0.007)
-    finger(f, (0.079, -0.0045, -0.0285), -11, (18, 22, 16), (0.032, 0.020, 0.018), (0.0100, 0.0090, 0.0084, 0.0074))
+    f.tips.append(finger(f, (0.079, -0.0045, -0.0285), -11, (18, 22, 16), (0.032, 0.020, 0.018), (0.0100, 0.0090, 0.0084, 0.0074)))
     f.group(0.010)
     # Thumb: out to the side and a little under.
     p = np.array([0.022, -0.0100, 0.0270])
@@ -687,6 +693,7 @@ def sculpt_hand(f):
         q = p + unit(d) * l
         f.cone(hand_at(*p), hand_at(*q), r0 * HAND, r1 * HAND, 0.005)
         p = q
+    f.tips.append(hand_at(*p))
 
 
 def sculpt_leg(f):
@@ -819,11 +826,11 @@ def sculpt_vest():
     rows = [
         (1.130, 0.124, 0.084, 0.070, 2.3),
         (1.080, 0.140, 0.094, 0.082, 2.3),
-        (1.030, 0.156, 0.100, 0.101, 2.3),
-        (0.985, 0.169, 0.104, 0.119, 2.35),
-        (0.940, 0.1785, 0.108, 0.132, 2.4),
-        (0.900, 0.1840, 0.111, 0.139, 2.4),
-        (0.860, 0.1860, 0.113, 0.142, 2.4),
+        (1.030, 0.1500, 0.098, 0.099, 2.3),
+        (0.985, 0.1605, 0.102, 0.116, 2.35),
+        (0.940, 0.1690, 0.106, 0.128, 2.4),
+        (0.900, 0.1725, 0.109, 0.133, 2.4),
+        (0.860, 0.1740, 0.111, 0.135, 2.4),
     ]
     f.loft([(0, y, 0, w, w, a, b, e) for y, w, a, b, e in rows], 0.02, X, Z, sym=MID, caps=(0.04, 0.03), steps=8)
     # A short stand-up collar.
@@ -934,100 +941,197 @@ def smooth(a, b, x):
     return t * t * (3 - 2 * t)
 
 
-def lock(f, pts, width, thick, k=0.006, edge=1.7, lead=0.55, tip=0.20):
-    """One lock of hair. pts: (azimuth deg from the face, 90 = his left; height; distance off the head)."""
+# A lock across, ridge outwards: (across, out), in shares of its half width and its thickness.
+BROAD = np.array([(-1.0, 0.0), (-0.62, 0.64), (0.0, 1.0), (0.62, 0.64), (1.0, 0.0), (0.0, -0.45)])
+SLIM = np.array([(-1.0, 0.0), (-0.42, 0.86), (0.42, 0.86), (1.0, 0.0), (0.0, -0.45)])
+
+
+def leaf(t, lead):
+    """How wide a lock is along itself: drawn in at the root, broad early, a real point at the end."""
+    return (lead + (1 - lead) * smooth(0, 0.34, t)) * (1 - max(0.0, (t - 0.46) / 0.54) ** 1.85)
+
+
+def lock(f, pts, width, thick, roll=0.0, lead=0.55, tone=0.0, layer=0, k=0.004, slim=False):
+    """
+    One lock of hair. pts: (azimuth deg from the face, 90 = his left; height;
+    distance off the head). `roll` turns it about its own length, so that one
+    edge is lifted over its neighbour, the way shingles lie.
+    """
     P = []
     for az, y, off in pts:
         phi = math.radians(az)
-        p, R = hair_ring(phi, y)
+        p, _ = hair_ring(phi, y)
         out = p - np.array([0, p[1], SKULL[0][2]])
         if y > SKULL[0][1]:
             out = (p - SKULL[0]) / SKULL[1] ** 2
-        n = out / (np.linalg.norm(out) + 1e-9)
-        P.append(p + n * off)
-    P = np.array(P)
-    dense = spline(np.hstack([P, np.zeros((len(P), 1))]), 5)[:, :3]
+        # In front it lies on his forehead and his temples; behind, on a rounder head than his own.
+        brow = 1 - smooth(52, 84, abs((az + 180) % 360 - 180))
+        if brow > 0:
+            d = unit(p - SKULL[0])
+            r = np.linspace(0.05, 0.13, 161)
+            skin = r[np.nonzero(f.skin.dist(SKULL[0] + d * r[:, None]) < 0)[0][-1]]
+            p = p + (SKULL[0] + d * skin - p) * brow
+        P.append(p + unit(out) * off)
+    dense = spline(np.hstack([np.array(P), np.zeros((len(P), 1))]), 8)[:, :3]
     s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(dense, axis=0), axis=1))]
-    s /= s[-1]
-    want = np.linspace(0, 1, 12)
-    C = np.stack([np.interp(want, s, dense[:, i]) for i in range(3)], 1)
-    T = np.gradient(C, axis=0)
-    rows, U, V = [], [], []
+    long_ = s[-1]
+    want = np.linspace(0, 1, 25)
+    C = np.stack([np.interp(want, s / long_, dense[:, i]) for i in range(3)], 1)
+    # The path is drawn by a few points; a lock has no corners.
+    for _ in range(3):
+        C[1:-1] = 0.25 * C[:-2] + 0.5 * C[1:-1] + 0.25 * C[2:]
+    T = unit_rows(np.gradient(C, axis=0))
+    U, V = np.empty_like(C), np.empty_like(C)
     for i, t in enumerate(want):
-        c = C[i]
-        out = c - np.array([0, min(c[1], SKULL[0][1] + 0.02), SKULL[0][2]])
-        tt = unit(T[i])
-        n = unit(out - tt * np.dot(out, tt))
-        u = np.cross(tt, n)
-        # Broad early, then a long taper to a point.
-        w = (lead + (1 - lead) * smooth(0, 0.35, t)) * (1 - (1 - tip) * smooth(0.52, 1.0, t) ** 1.2)
-        h = (0.75 + 0.25 * smooth(0, 0.3, t)) * (1 - (1 - tip * 1.8) * smooth(0.55, 1.0, t) ** 1.2)
-        rows.append((*c, width * w, width * w, thick * h, thick * h * 0.8, edge))
-        U.append(u)
-        V.append(n)
-    f.loft(rows, k, np.array(U), np.array(V), sym=MID, caps=(0.010, 0.006), steps=3)
+        o = C[i] - np.array([0, min(C[i][1], SKULL[0][1] + 0.02), SKULL[0][2]])
+        n = unit(o - T[i] * np.dot(o, T[i]))
+        u = np.cross(T[i], n)
+        r = math.radians(roll * (0.30 + 0.70 * math.sin(math.pi * min(1.0, t * 1.15))))
+        U[i], V[i] = u * math.cos(r) + n * math.sin(r), n * math.cos(r) - u * math.sin(r)
+    w = np.array([width * leaf(t, lead) for t in want])
+    # It comes out of the skin as a wedge, and ends as one.
+    h = np.array([thick * (0.12 + 0.88 * smooth(0, 0.20, t)) * (1 - 0.88 * max(0.0, (t - 0.50) / 0.50) ** 1.6) for t in want])
+    # The same lock as a part of the field, for what it shades and what it hides.
+    q = slice(None, None, 2)
+    rows = [(*C[i], max(0.0016, w[i]), max(0.0016, w[i]), max(0.0014, h[i]), max(0.0012, h[i] * 0.5), 1.6) for i in range(len(want))]
+    f.loft(rows[q], k, U[q], V[q], sym=MID, caps=(0.006, 0.003), steps=2)
+    f.locks.append((C, U, V, w, h, long_, tone, layer, slim))
+
+
+def lock_meshes(f):
+    """Every lock as it is seen: a few points round, a ridge down its back, a point at the end."""
+    want = np.linspace(0, 1, 25)
+    Vs, Fs, Ns, Qs, UVs = [], [], [], [], []
+    base = 0
+    lane = 0.0
+    for i, (C, U, V, w, h, long_, tone, layer, slim) in enumerate(f.locks):
+        cross = SLIM if slim else BROAD
+        n = len(cross)
+        G = C[:, None] + U[:, None] * (w[:, None] * cross[:, 0])[..., None] + V[:, None] * (h[:, None] * cross[:, 1])[..., None]
+        # The way each point faces is read off the fine shape, so few rings still shade as one curve.
+        along = np.gradient(G, axis=0)
+        around = np.roll(G, -1, 1) - np.roll(G, 1, 1)
+        N = np.cross(along, around)
+        N *= np.sign((N[:, n // 2 - (n == 5)] * V).sum(1))[:, None, None]
+        N = unit_rows(N.reshape(-1, 3)).reshape(N.shape)
+        # Half of it is the lock's own roundness, half the head it lies on: or it is a bundle of ropes in the light.
+        N = np.where((cross[:, 1] >= 0)[None, :, None], N * 0.58 + V[:, None] * 0.42, N)
+        # Rings where it bends, not where it runs straight.
+        T = unit_rows(np.gradient(C, axis=0))
+        bend = np.linalg.norm(np.gradient(T, axis=0), axis=1)
+        pace = np.r_[0, np.cumsum(1 / 24 + 0.16 * (bend[1:] + bend[:-1]) / 2)]
+        m = int(np.clip(round(long_ / (0.032 if layer else 0.040)), 5, 10))
+        ring = np.interp(np.linspace(0, 1, m + 1)[:-1] ** 0.94, pace / pace[-1], want)
+        pick = lambda A: np.stack([np.interp(ring, want, A.reshape(len(want), -1)[:, c]) for c in range(A[0].size)], 1).reshape(m, *A.shape[1:])
+        X = np.vstack([pick(G).reshape(-1, 3), C[-1]])
+        M = np.vstack([unit_rows(pick(N).reshape(-1, 3)), unit(V[-1] + T[-1])])
+        tip = m * n
+        quads = [(r * n + j, r * n + (j + 1) % n, (r + 1) * n + (j + 1) % n, (r + 1) * n + j) for j in range(n) for r in range(m - 1)]
+        F = [t for a, b, c, d in quads for t in ((a, b, c), (a, c, d))]
+        F = np.array(F + [((m - 1) * n + j, (m - 1) * n + (j + 1) % n, tip) for j in range(n)])
+        g = np.cross(X[F[:, 1]] - X[F[:, 0]], X[F[:, 2]] - X[F[:, 0]])
+        flip = (g * M[F].mean(1)).sum(1) < 0
+        F[flip] = F[flip][:, ::-1]
+        ww = np.interp(ring, want, w)
+        across = np.where(cross[:, 1] < 0, 0.0, cross[:, 0])
+        Q = np.stack([np.repeat(ring, n), np.tile(across, m), np.full(m * n, float(i)), np.full(m * n, float(layer))], 1)
+        # Both faces of a lock wear one strip of the picture; it is laid out flat, in metres.
+        wide = float(ww.max())
+        UV = np.stack([(ww[:, None] * across + lane + wide).ravel(), np.repeat(ring * long_, n)], 1)
+        Vs.append(X)
+        Fs.append(F + base)
+        Ns.append(M)
+        Qs.append(np.vstack([Q, [1.0, 0.0, float(i), float(layer)]]))
+        UVs.append(np.vstack([UV, [lane + wide, long_]]))
+        lane += 2 * wide + 0.004
+        base += len(X)
+    return np.vstack(Vs), np.vstack(Fs), np.vstack(Ns), np.vstack(Qs), np.vstack(UVs)
+
+
+def sculpt_cap(f):
+    """The mass under the locks, open at the face: where two locks part one sees hair, not skin."""
+    c, r = SKULL
+    f.group(0.0)
+    f.ell(c + [0, 0.002, -0.004], r + 0.0050, 0.01, sym=MID)
+    f.ell(c + [0, 0.006, -0.012], r + [0.0060, 0.0060, 0.0045], 0.01, sym=MID)
+    f.ell(*FACE[0], 0.004, sym=MID, op=CUT)
+    f.ell(*FACE[1], 0.006, sym=MID, op=CUT)
+    f.loft([(0, 1.625, -0.050, 0.066, 0.066, 0.030, 0.062, 2.2), (0, 1.570, -0.050, 0.060, 0.060, 0.022, 0.056, 2.2), (0, 1.510, -0.056, 0.052, 0.052, 0.014, 0.046, 2.2)], 0.02, (1, 0, 0), (0, 0, 1), sym=MID, caps=(0.02, 0.03))
+
+
+# What the cap leaves open: his face, and the front of his ears.
+FACE = ((0, 1.632, 0.124), (0.0860, 0.1130, 0.1020)), ((0, 1.560, 0.050), (0.0990, 0.0920, 0.0840))
+
+
+def hairline(X):
+    """How far behind his hairline, m."""
+    return np.minimum(*((np.linalg.norm((X - np.array(c)) / np.array(r), axis=1) - 1) * 0.095 for c, r in FACE))
 
 
 def sculpt_hair():
     """
-    Shoulder length, salt and sun. He is always going fast, so it is thrown
-    back from the brow, over the crown and down behind, and a few locks have
-    got away.
+    To the shoulders, salt and sun. He is always going fast, so it is thrown
+    back from the brow, over the crown and down behind in broad locks that lie
+    over each other; a few have got away.
     """
-    f = Field()
+    f = Field(off=-0.0006)
+    f.locks = []
+    f.skin = Field()
+    sculpt_head(f.skin)
     rng = np.random.default_rng(7)
-    c, r = SKULL
-    f.group(0.0)
-    # The mass under the locks, open at the face.
-    f.ell(c + [0, 0.002, -0.004], r + 0.0060, 0.01, sym=MID)
-    # Fuller over the crown and behind, so the partings between the locks are hair and not holes.
-    f.ell(c + [0, 0.007, -0.014], r + [0.0070, 0.0065, 0.0045], 0.01, sym=MID)
-    f.ell((0, 1.626, 0.126), (0.0800, 0.1080, 0.0960), 0.010, sym=MID, op=CUT)
-    f.ell((0, 1.560, 0.050), (0.0990, 0.0900, 0.0800), 0.012, sym=MID, op=CUT)
-    f.loft([(0, 1.625, -0.050, 0.066, 0.066, 0.030, 0.062, 2.2), (0, 1.570, -0.050, 0.060, 0.060, 0.022, 0.056, 2.2), (0, 1.510, -0.056, 0.052, 0.052, 0.014, 0.046, 2.2)], 0.02, (1, 0, 0), (0, 0, 1), sym=MID, caps=(0.02, 0.03))
+    sculpt_cap(f)
 
     def j(a):
         return rng.uniform(-a, a)
 
-    # Longest first, from the middle of the skull to the shoulders: each
-    # swings one way and back again, and its end goes where it likes.
-    for i, az in enumerate(np.linspace(103, 257, 9)):
-        s = 1 if az > 180 else -1
+    # The longest, from the middle of the skull to the shoulders. They swing
+    # one way and back again, and flick away from his neck at the end: most
+    # of them, or it would look combed.
+    for i, az in enumerate(np.linspace(100, 260, 9)):
+        s = (az - 180) / 80
         w = 1 if i % 2 else -1
-        L = 1.446 + j(0.018) + 0.014 * abs(az - 180) / 80
-        lock(f, [(az, 1.690, 0.003), (az + w * 5 + j(3), 1.632, 0.007), (az - w * 5 + j(3), 1.566, 0.006 + 0.004 * (i % 2)), (az + w * 6 + s * 3, 1.505, 0.007), (az - w * 7 + s * 6, L, 0.020 + 0.012 * (i % 3) + j(0.004))], 0.0235 + j(0.0045), 0.0125, k=0.0045)
-    # The middle layer, from the crown.
-    for i, az in enumerate([94, 118, 142, 167, 193, 218, 242, 266]):
+        flick = (1 if s >= 0 else -1) * (-0.7 if i % 3 == 1 else 1)
+        L = 1.436 + 0.026 * abs(s) + (0.018 if i % 3 == 1 else 0.0) + j(0.006)
+        lock(f, [
+            (az, 1.678, 0.001), (az - flick * 3, 1.630, 0.006), (az - flick * 5 + j(2), 1.574, 0.007), (az - flick * 2, 1.522, 0.010),
+            (az + flick * 5, 1.478, 0.018), (az + flick * 14 + j(3), L, 0.034 + 0.008 * (i % 2)),
+        ], 0.0276 + j(0.0022), 0.0098, roll=11 * w, tone=j(0.10) - 0.05, layer=0, slim=True)
+    # Over them, from the crown to the nape.
+    for i, az in enumerate((96, 119, 142, 164, 187, 209, 231, 252, 268)):
+        s = (az - 180) / 80
         w = -1 if i % 2 else 1
-        L = 1.520 + j(0.024)
-        lock(f, [(az * 0.55 + 81, 1.750, 0.003), (az + j(4), 1.712, 0.009), (az + w * 5 + j(3), 1.650, 0.013), (az - w * 6 + j(4), 1.586, 0.012), (az + w * 8 + j(6), L, 0.022 + 0.010 * (i % 2) + j(0.004))], 0.0225 + j(0.004), 0.0130, k=0.0060)
-    # From the brow, over, and down behind. Told for his left; his right is the same thing gone a little differently.
+        flick = (1 if s >= 0 else -1) * (-0.8 if i % 3 == 2 else 1)
+        L = 1.500 + 0.016 * (i % 3) + j(0.006)
+        lock(f, [
+            (az * 0.6 + 72, 1.748, 0.002), (az - flick * 1, 1.708, 0.011), (az - flick * 4, 1.652, 0.016), (az - flick * 3 + j(2), 1.598, 0.017),
+            (az + flick * 3, 1.548, 0.023), (az + flick * 12 + j(3), L, 0.040 + 0.007 * (i % 2)),
+        ], 0.0282 + j(0.0022), 0.0102, roll=-12 * w, tone=j(0.10) - 0.01, layer=1, slim=True)
+    # From the brow, over, and down behind. Told for his left; his right is the
+    # same thing gone a little differently. Each lies over the one below it.
     for side in (1, -1):
         o = 0 if side > 0 else 1
-        for i, pts in enumerate([
-            [(7, 1.7290, 0.000), (12, 1.7480, 0.011), (44, 1.7590, 0.014), (122, 1.7550, 0.014), (158, 1.7180, 0.017), (163, 1.6520, 0.019), (171, 1.5820, 0.026)],
-            [(23, 1.7230, 0.000), (33, 1.7420, 0.012), (66, 1.7480, 0.015), (112, 1.7370, 0.016), (138, 1.7000, 0.018), (143, 1.6380, 0.019), (153, 1.5660, 0.027)],
-            [(40, 1.7100, 0.000), (51, 1.7270, 0.011), (78, 1.7300, 0.015), (106, 1.7110, 0.016), (121, 1.6690, 0.017), (125, 1.6080, 0.017), (135, 1.5380, 0.027)],
-            [(56, 1.6900, 0.000), (67, 1.7030, 0.010), (86, 1.7000, 0.015), (102, 1.6720, 0.016), (109, 1.6240, 0.015), (110, 1.5640, 0.016), (119, 1.5010, 0.026)],
-            [(70, 1.6600, 0.000), (79, 1.6680, 0.008), (92, 1.6520, 0.012), (99, 1.6140, 0.013), (99, 1.5580, 0.012), (94, 1.4960, 0.019)],
+        for i, (pts, wide) in enumerate([
+            ([(71, 1.6540, -0.004), (79, 1.6660, 0.006), (90, 1.6560, 0.012), (96, 1.6220, 0.014), (95, 1.5720, 0.014), (90, 1.5220, 0.018), (96, 1.4740, 0.032)], 0.0205),
+            ([(57, 1.6880, -0.004), (67, 1.7020, 0.008), (84, 1.7030, 0.015), (100, 1.6800, 0.018), (107, 1.6340, 0.018), (107, 1.5780, 0.020), (103, 1.5250, 0.025), (113, 1.4800, 0.041)], 0.0245),
+            ([(41, 1.7080, -0.004), (52, 1.7250, 0.009), (76, 1.7330, 0.017), (103, 1.7180, 0.020), (118, 1.6790, 0.021), (123, 1.6200, 0.023), (123, 1.5620, 0.027), (134, 1.5100, 0.045)], 0.0270),
+            ([(25, 1.7190, -0.004), (34, 1.7390, 0.010), (64, 1.7510, 0.018), (106, 1.7440, 0.022), (132, 1.7100, 0.025), (141, 1.6500, 0.027), (143, 1.5900, 0.031), (154, 1.5380, 0.049)], 0.0280),
+            ([(8, 1.7240, -0.004), (14, 1.7460, 0.010), (44, 1.7610, 0.018), (108, 1.7610, 0.023), (147, 1.7300, 0.027), (158, 1.6700, 0.029), (162, 1.6120, 0.033), (171, 1.5600, 0.050)], 0.0275),
         ]):
-            n = len(pts)
-            P = []
-            for q, (az, y, off) in enumerate(pts):
-                loose = q / (n - 1)
-                P.append((side * (az + (4 * o + j(5)) * loose), y + (0.010 * o * (-1) ** i + j(0.008)) * loose, off + j(0.003) * loose))
-            lock(f, P, (0.0205, 0.0215, 0.0205, 0.0190, 0.0155)[i] + j(0.0015), 0.0115, k=0.0075, lead=0.68)
-    # And some that got away.
-    lock(f, [(15, 1.7400, 0.010), (3, 1.7420, 0.020), (348, 1.7200, 0.023), (338, 1.6860, 0.016), (334, 1.6520, 0.018)], 0.0092, 0.0056, k=0.003, lead=0.5)
-    lock(f, [(338, 1.7340, 0.008), (326, 1.7260, 0.019), (313, 1.6940, 0.019), (306, 1.6540, 0.015), (308, 1.6140, 0.021)], 0.0084, 0.0053, k=0.003, lead=0.5)
-    lock(f, [(30, 1.7300, 0.010), (44, 1.7200, 0.019), (56, 1.6840, 0.019), (62, 1.6420, 0.016), (60, 1.6040, 0.022)], 0.0080, 0.0052, k=0.003, lead=0.5)
+            m = len(pts) - 1
+            P = [(side * (az + (5 * o + j(3)) * q / m), y + (0.010 * o * (-1) ** i + j(0.005)) * q / m, off + (0.0035 * (i % 2) + j(0.0015)) * min(1, q)) for q, (az, y, off) in enumerate(pts)]
+            lock(f, P, wide * 1.28 + j(0.0014), 0.0100, roll=9 * side, lead=0.70, tone=j(0.09) + 0.02, layer=2)
+    # The crown: what grows from the top of his head and falls straight back, over the place where the two sides meet.
+    lock(f, [(140, 1.7620, 0.006), (168, 1.7560, 0.020), (177, 1.7230, 0.030), (178, 1.6680, 0.034), (174, 1.6120, 0.038), (166, 1.5580, 0.054)], 0.0315, 0.0100, roll=8, tone=0.05, layer=2)
+    lock(f, [(222, 1.7600, 0.006), (200, 1.7520, 0.018), (193, 1.7160, 0.027), (192, 1.6640, 0.031), (196, 1.6080, 0.036), (206, 1.5600, 0.052)], 0.0300, 0.0100, roll=-8, tone=-0.02, layer=2)
+    # The fringe: from a parting on his left, across the brow to the other temple; and what falls on this side of it.
+    lock(f, [(22, 1.7330, -0.003), (8, 1.7360, 0.009), (352, 1.7270, 0.013), (335, 1.7060, 0.013), (320, 1.6760, 0.012), (309, 1.6390, 0.012), (303, 1.5980, 0.015), (305, 1.5600, 0.027)], 0.0220, 0.0092, roll=-9, lead=0.5, tone=-0.04, layer=3)
+    lock(f, [(29, 1.7380, -0.003), (15, 1.7430, 0.012), (358, 1.7350, 0.018), (342, 1.7130, 0.018), (330, 1.6820, 0.016), (322, 1.6480, 0.015), (319, 1.6160, 0.021)], 0.0175, 0.0085, roll=-11, lead=0.5, tone=0.03, layer=3)
+    lock(f, [(27, 1.7340, -0.003), (41, 1.7300, 0.010), (56, 1.7080, 0.013), (68, 1.6760, 0.013), (75, 1.6360, 0.014), (78, 1.5920, 0.017), (74, 1.5540, 0.028)], 0.0200, 0.0092, roll=10, lead=0.5, tone=0.00, layer=3)
+    # And a few that stand off it, for the wind and the light to find.
+    lock(f, [(118, 1.7000, 0.020), (128, 1.6500, 0.034), (124, 1.6000, 0.038), (134, 1.5500, 0.055)], 0.0100, 0.0055, roll=-10, lead=0.5, tone=0.14, layer=3, slim=True)
+    lock(f, [(238, 1.6900, 0.022), (228, 1.6400, 0.035), (234, 1.5900, 0.039), (222, 1.5380, 0.056)], 0.0100, 0.0055, roll=10, lead=0.5, tone=0.12, layer=3, slim=True)
+    lock(f, [(178, 1.5700, 0.022), (186, 1.5200, 0.030), (180, 1.4750, 0.036), (190, 1.4300, 0.056)], 0.0110, 0.0055, roll=8, lead=0.5, tone=0.10, layer=3, slim=True)
     return f
-
-
-def mid(a, b, t):
-    """Between two azimuths the short way round."""
-    d = (b - a + 180) % 360 - 180
-    return a + d * t
 
 
 # --------------------------------------------------------------- game mesh --
@@ -1065,16 +1169,20 @@ def arrays_of(bm):
 
 
 def clip(V, F, planes):
-    """Cut a mesh by planes. Each: (point, normal, where or None). What lies behind a normal goes."""
+    """Cut a mesh by planes. Each: (point, normal, where or None, bow or nothing). What lies behind a normal goes."""
     import bmesh
 
     bm = bm_of(V, F)
-    for p, n, where in planes:
+    for p, n, where, *bow in planes:
+        for v in bm.verts if bow else ():
+            v.co.y -= bow[0] * min(abs(v.co.x), 0.1) ** 2
         faces = [f for f in bm.faces if where is None or where(f.calc_center_median())]
         # Each once, in the mesh's own order. A set would hand them over in the
         # order they lie in memory, which is another one every time this is run.
         geom = dict.fromkeys(x for f in faces for x in (f, *f.edges, *f.verts))
         bmesh.ops.bisect_plane(bm, geom=list(geom), dist=1e-6, plane_co=p, plane_no=n, clear_inner=True)
+        for v in bm.verts if bow else ():
+            v.co.y += bow[0] * min(abs(v.co.x), 0.1) ** 2
     loose = [v for v in bm.verts if not v.link_faces]
     bmesh.ops.delete(bm, geom=loose, context="VERTS")
     V, F = arrays_of(bm)
@@ -1181,9 +1289,10 @@ def relax(V, F, f, rounds, planes=(), mirror=True, strength=0.5):
     ob = np.r_[open_[:, 1], open_[:, 0]]
     od = np.maximum(1, np.bincount(oa, minlength=n))
     on = []
-    for p, nrm, where in planes:
-        d = np.abs((V - np.array(p)) @ np.array(nrm)) < 2e-4
-        on.append((d & edge, np.array(p, float), np.array(nrm, float) / np.linalg.norm(nrm)))
+    for p, nrm, where, *bow in planes:
+        ride = bow[0] if bow else 0.0
+        d = np.abs((bent(V, ride) - np.array(p)) @ np.array(nrm)) < 2e-4
+        on.append((d & edge, np.array(p, float), np.array(nrm, float) / np.linalg.norm(nrm), ride))
     for _ in range(rounds):
         M = np.stack([np.bincount(a, V[b, i], minlength=n) for i in range(3)], 1) / deg[:, None]
         E = np.stack([np.bincount(oa, V[ob, i], minlength=n) for i in range(3)], 1) / od[:, None]
@@ -1196,8 +1305,9 @@ def relax(V, F, f, rounds, planes=(), mirror=True, strength=0.5):
         V = V + d * strength
         for _ in range(3):
             V = f.project(V, 1)
-            for m, p, nrm in on:
-                V[m] -= ((V[m] - p) @ nrm)[:, None] * nrm
+            for m, p, nrm, ride in on:
+                W = bent(V[m], ride)
+                V[m] = bent(W - ((W - p) @ nrm)[:, None] * nrm, ride, True)
             V[seam, 0] = 0.0
     return V
 
@@ -1206,8 +1316,29 @@ def relax(V, F, f, rounds, planes=(), mirror=True, strength=0.5):
 
 ARM = unit(J["forearm_L"] - J["upperarm_L"])
 SLEEVE = 0.168  # m down the upper arm
-HEM_Y = 0.592  # board shorts end here
+HEM_Y = 0.622  # board shorts end here
 VEST_Y = 0.932
+# The neck opening is no flat cut: it rides up beside the neck, on the slope of the shoulders.
+BOW = 7.8
+
+
+def bent(V, bow, back=False):
+    """The same points with that ride taken out (or put back), so that the opening can be cut flat."""
+    V = np.array(V, float)
+    V[:, 1] += (bow if back else -bow) * np.minimum(np.abs(V[:, 0]), 0.1) ** 2
+    return V
+
+
+def neckline(X):
+    """How high on the neck, m, counted along the opening."""
+    return bent(X, BOW)[:, 1] + 0.25 * X[:, 2]
+
+
+def down_arm(X):
+    """How far down the upper arm, m, and how far from its middle. Both sides."""
+    p = np.abs(X * [1, 0, 0]) + X * [0, 1, 1] - J["upperarm_L"]
+    s = p @ ARM
+    return s, np.linalg.norm(p - s[:, None] * ARM, axis=1)
 
 
 def near(X, p, r0, r1):
@@ -1247,23 +1378,24 @@ class Piece:
         self.V = V
         self.F = F
         self.N = f.normals(V, h)
+        self.Q = self.UV = None
         seam = np.abs(V[:, 0]) < 1e-5
-        if name != "hair":
+        if name != "cap":
             self.N[seam, 0] = 0.0
             self.N /= np.linalg.norm(self.N, axis=1, keepdims=True)
         # The rolled hems, kept apart: they borrow their paint from the edge they turn over.
         self.lip_of = []
         self.main = len(F)
         self.twin = False
-        for p, n, where, lip in planes:
+        for p, n, where, lip, *bow in planes:
             if lip:
-                self.roll(np.array(p, float), unit(n), where, *lip)
+                self.roll(np.array(p, float), unit(n), where, *lip, *bow)
 
-    def roll(self, p, n, where, thick, depth):
+    def roll(self, p, n, where, thick, depth, bow=0.0):
         """Give a cut edge thickness: over the rim and a little way back up inside."""
         V, F, N = self.V, self.F, self.N
         _, e = borders(F[: self.main], len(V))
-        on = np.abs((V - p) @ n) < 4e-4
+        on = np.abs((bent(V, bow) - p) @ n) < 4e-4
         e = e[on[e[:, 0]] & on[e[:, 1]]]
         if where is not None:
             e = e[[where(V[a]) for a in e[:, 0]]]
@@ -1273,7 +1405,9 @@ class Piece:
         out = N[ring] - (N[ring] @ n)[:, None] * n
         out /= np.linalg.norm(out, axis=1, keepdims=True)
         rim = V[ring] - out * thick * 0.55 - n * thick * 0.35
-        up = V[ring] - out * thick * 1.25 + n * depth
+        # Inside, it follows the cloth: a lip that goes straight up comes out through a fold.
+        up = self.f.project(V[ring] + n * depth)
+        up = up - self.f.normals(up) * thick * 1.35
         base = len(V)
         self.V = np.vstack([V, rim, up])
         self.N = np.vstack([N, unit_rows(-n + out * 0.15), -out])
@@ -1318,50 +1452,60 @@ def build_pieces(q=0.003, scale=1.0):
     t = lambda n: int(n * scale)
 
     def cut(name, f, box, h, planes, target, size, nh=0.002, **kw):
-        V, F = halves(f, box, h, [p[:3] for p in planes], t(target), size, **kw)
+        V, F = halves(f, box, h, [(*p[:3], *p[4:]) for p in planes], t(target), size, **kw)
         P[name] = Piece(name, f, V, F, planes, nh).mirror(name in ("head", "vest", "shorts"))
 
     # Head and neck: down inside the collar.
     size = lambda X: blend_size(X, 0.021, [((0, 1.60, 0.10), 0.045, 0.10, 0.0068), ((0.080, 1.625, -0.005), 0.030, 0.05, 0.0080), ((0, 1.53, 0.07), 0.02, 0.06, 0.009)])
-    cut("head", body, ((-0.01, 1.42, -0.16), (0.13, 1.80, 0.15)), 0.002, [((0, 1.446, 0), (0, 1, 0.25), None, None)], 900, size, 0.0012, cull=lambda X: hair.dist(X) < -0.0045)
+    cut("head", body, ((-0.01, 1.42, -0.16), (0.13, 1.80, 0.15)), 0.002, [((0, 1.447, 0), (0, 1, 0.25), None, None, BOW)], 900, size, 0.0012, cull=lambda X: hair.dist(X) < -0.0045)
 
     # Under the collar the neck draws in a hair's breadth, so cloth lies on it however it bends.
     h = P["head"]
-    u = h.V[:, 1] + 0.25 * h.V[:, 2]
-    h.V = h.V - h.N * (0.0030 * (1 - S(u, 1.462, 1.480)))[:, None]
+    h.V = h.V - h.N * (0.0034 * (1 - S(neckline(h.V), 1.460, 1.476)))[:, None]
 
     # Arm: from inside the sleeve to the fingertips.
-    size = lambda X: blend_size(X, 0.021, [(J["forearm_L"], 0.03, 0.08, 0.015), (hand_at(0.07, 0, 0), 0.09, 0.15, 0.0078)])
-    cut("arm", body, ((0.20, 0.80, -0.14), (0.80, 1.37, 0.16)), 0.002, [(tuple(a + ARM * (SLEEVE - 0.030)), tuple(ARM), None, None)], 1330, size, 0.0014)
+    size = lambda X: blend_size(X, 0.021, [(J["forearm_L"], 0.03, 0.08, 0.015), (hand_at(0.07, 0, 0), 0.09, 0.15, 0.0078), *((p, 0.011, 0.024, 0.0054) for p in body.tips)])
+    cut("arm", body, ((0.20, 0.80, -0.14), (0.80, 1.37, 0.16)), 0.002, [(tuple(a + ARM * (SLEEVE - 0.030)), tuple(ARM), None, None)], 1480, size, 0.0014)
+
+    # So does the arm up its sleeve: the cloth is one hand's turn from it, and thin.
+    h = P["arm"]
+    h.V = h.V - h.N * (0.0034 * (1 - S(down_arm(h.V)[0], SLEEVE - 0.014, SLEEVE - 0.002)))[:, None]
 
     # Vest.
-    size = lambda X: blend_size(X, 0.028, [(a + [0.02, -0.02, 0], 0.07, 0.14, 0.018)])
+    size = lambda X: blend_size(X, 0.028, [(a + [0.02, -0.02, 0], 0.07, 0.14, 0.018), ((0, 1.480, -0.020), 0.085, 0.120, 0.016)])
     cut("vest", vest, ((-0.012, 0.84, -0.20), (0.44, 1.54, 0.18)), q, [
-        ((0, VEST_Y, 0), (0, 1, -0.10), None, (0.0036, 0.022)),
-        ((0, 1.470, 0), (0, -1, -0.25), None, (0.0036, 0.012)),
-        (tuple(a + ARM * SLEEVE), tuple(-ARM), far, (0.0034, 0.018)),
-    ], 900, size, 0.0025)
+        ((0, VEST_Y, 0), (0, 1, -0.10), None, (0.0034, 0.013)),
+        ((0, 1.470, 0), (0, -1, -0.25), None, (0.0032, 0.010), BOW),
+        (tuple(a + ARM * SLEEVE), tuple(-ARM), far, (0.0034, 0.012)),
+    ], 860, size, 0.0025)
 
     # Shorts.
     size = lambda X: blend_size(X, 0.026, [])
     cut("shorts", shorts, ((-0.012, 0.50, -0.18), (0.26, 1.06, 0.18)), q, [
         ((0, 0.972, 0), (0, -1, 0), None, None),
-        ((0.115, HEM_Y, 0), (-0.10, 1, 0.05), None, (0.0042, 0.034)),
-    ], 680, size, 0.0025)
+        ((0.115, HEM_Y, 0), (-0.10, 1, 0.05), None, (0.0040, 0.016)),
+    ], 650, size, 0.0025)
 
     # Leg: from inside the shorts to the toes.
     size = lambda X: blend_size(X, 0.023, [((0.116, 0.50, 0.01), 0.05, 0.10, 0.016), (foot_at(0, 0.02, 0.15), 0.05, 0.10, 0.0095), (foot_at(0, 0.05, 0.0), 0.05, 0.10, 0.015)])
-    cut("leg", body, ((0.02, -0.02, -0.12), (0.24, 0.68, 0.24)), 0.0025, [((0, HEM_Y + 0.052, 0), (0, -1, 0), None, None)], 1120, size, 0.0016)
+    cut("leg", body, ((0.02, -0.02, -0.12), (0.24, 0.72, 0.24)), 0.0025, [((0, HEM_Y + 0.052, 0), (0, -1, 0), None, None)], 1130, size, 0.0016)
 
-    # Hair: whole, because no two sides of it agree.
-    V, F = mesh_field(hair, (-0.20, 1.38, -0.21), (0.20, 1.82, 0.19), 0.0022)
-    F = F[~(body.dist(V) < -0.004)[F].all(1)]
+    h = P["leg"]
+    h.V = h.V - h.N * (0.0030 * S(h.V[:, 1], HEM_Y + 0.004, HEM_Y + 0.018))[:, None]
+
+    # Hair: what lies under the locks, and the locks.
+    cap = Field()
+    sculpt_cap(cap)
+    V, F = mesh_field(cap, (-0.12, 1.44, -0.16), (0.12, 1.80, 0.12), 0.003)
+    F = F[~(body.dist(V) < -0.003)[F].all(1)]
     V, F = biggest(V, F)
-    V, F = arrays_of(bm_of(V, F))
-    V, F = thin(V, F, t(3330), blend_size(V, 0.012, []), 0.0006)
-    V = relax(V, F, hair, 2, mirror=False, strength=0.3)
-    V, F = compact(V, sound(V, F))
-    P["hair"] = Piece("hair", hair, V, F, (), 0.0012)
+    # A ragged edge holds the thinning up: more than one go.
+    for _ in range(3):
+        V, F = thin(V, F, t(230), blend_size(V, 0.026, []), 0.0006)
+    # Its front edge lies down on the skin.
+    V = V - cap.normals(V, 0.003) * (np.clip(body.dist(V) - 0.0008, 0, None) * (1 - S(hairline(V), 0.001, 0.020)))[:, None]
+    P["cap"] = Piece("cap", cap, V, F, (), 0.003)
+    P["hair"] = plain("hair", hair, *lock_meshes(hair))
     fields = dict(body=body, vest=vest, shorts=shorts, hair=hair)
     P["cuff"], P["band"] = strap(body, "cuff"), strap(body, "band")
     return P, fields
@@ -1416,8 +1560,14 @@ def strap(body, name):
     g = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
     flip = (g * N[F].mean(1)).sum(1) < 0
     F[flip] = F[flip][:, ::-1]
+    return plain(name, body, V, F, N)
+
+
+def plain(name, f, V, F, N, Q=None, UV=None):
+    """A piece that was built and not cut out of a field. Q: what its paint wants to know; UV: how it lies flat, m."""
     p = Piece.__new__(Piece)
-    p.name, p.f, p.V, p.F, p.N, p.main, p.lip_of, p.twin = name, body, V, F, N, len(F), np.zeros((0, 3), int), False
+    p.name, p.f, p.V, p.F, p.N, p.main, p.lip_of, p.twin = name, f, V, F, N, len(F), np.zeros((0, 3), int), False
+    p.Q, p.UV = Q, UV
     return p
 
 
@@ -1476,7 +1626,7 @@ def ao_rays(X, N, P0, L0, f0, o0, P1, L1, o1, P2, L2, o2, P3, L3, o3, dirs, reac
 def in_vest(x, y, z):
     ax = abs(x) - 0.188
     s = ax * 0.7071 - (y - 1.400) * 0.7071
-    return y - 0.10 * z > 0.932 and y + 0.25 * z < 1.470 and (abs(x) < 0.2 or s < 0.168)
+    return y - 0.10 * z > 0.932 and y - BOW * min(abs(x), 0.1) ** 2 + 0.25 * z < 1.470 and (abs(x) < 0.2 or s < 0.168)
 
 
 def occlusion(X, N, fields, rays=48, reach=0.16):
@@ -1598,7 +1748,7 @@ def weigh(name, V):
         # In the armpit the ribs keep their cloth a little further out, or a raised arm lifts a sail off his side.
         pit = S((p - along[:, None] * ARM) @ np.array([ARM[1], -ARM[0], 0.0]), 0.0, 0.055)
         s = p @ unit((0.90, -0.42, 0.0)) - 0.034 * pit
-        near_arm = 1 - S(perp, 0.064, 0.104)
+        near_arm = 1 - S(perp - 0.020 * S(along, 0.095, 0.145) * (x > 0.2), 0.064, 0.104)
         arm = S(s, 0.000, 0.078) * near_arm
         half = S(s, -0.060, 0.006) * near_arm - arm
         half = np.maximum(0, half)
@@ -1620,18 +1770,22 @@ def weigh(name, V):
         s, hips = lap(x, y, z)
         leg = S(s, 0.0, 0.105) * (1 - hips)
         seat = 1 - hips - leg
-        cuff = S(0.770 - y, 0.0, 0.165) * 0.9
+        cuff = S(HEM_Y + 0.170 - y, 0.0, 0.160) * 0.9
         put("hips", hips)
         both(seat, "seat")
         both(leg * (1 - cuff), "thigh")
         both(leg * cuff, "cuff")
     elif name == "head":
         head = S(y + 0.55 * z - 1.538, -0.036, 0.012)
+        # From here down it is the vest's own sum, or a raised shoulder pulls the cloth off him.
+        clav = (1 - head) * S(x, 0.030, 0.140) * S(y, 1.285, 1.385) * 0.85
+        rest = 1 - head - clav
         neck = collar(x, y, z)
         put("head", head)
-        put("neck", (1 - head) * neck)
-        put("chest", (1 - head) * (1 - neck))
-    elif name == "hair":
+        put("clavicle", clav)
+        put("neck", rest * neck)
+        put("chest", rest * (1 - neck))
+    elif name in ("hair", "cap"):
         az = np.degrees(np.arctan2(x, z - SKULL[0][2]))
         b = 0.30 + 0.70 * S(az, 50, 105)
         h1, h2, h3 = S(1.672 - y, 0, 0.075), S(1.598 - y, 0, 0.070), S(1.530 - y, 0, 0.060)
@@ -1642,14 +1796,27 @@ def weigh(name, V):
     return W
 
 
+def rims(name, V):
+    """Where cloth ends on skin the two must move as one: there the weights stay what weigh() says, 0..1."""
+    if name == "vest":
+        along, off = down_arm(V)
+        return np.maximum(S(neckline(V), 1.432, 1.458), S(along, 0.095, 0.145) * (off < 0.085) * (np.abs(V[:, 0]) > 0.2))
+    if name == "head":
+        return 1 - S(neckline(V), 1.476, 1.496)
+    return None
+
+
 def settle(W, F, rounds, keep=None):
     """Let weights bleed a little along the surface, then keep the four that matter."""
     n = len(W)
+    W0 = W
     a, b = rings(F, n)
     deg = np.maximum(1, np.bincount(a, minlength=n))
     for _ in range(rounds):
         M = np.stack([np.bincount(a, W[b, i], minlength=n) for i in range(W.shape[1])], 1) / deg[:, None]
         W = W * 0.5 + M * 0.5
+        if keep is not None:
+            W = W + (W0 - W) * keep[:, None]
     k = np.argsort(-W, 1)[:, 4:]
     np.put_along_axis(W, k, 0.0, 1)
     W[W < 0.004] = 0
@@ -1707,43 +1874,6 @@ def value_noise(P, seed):
             v = (h & 0xFFFF) / 65535.0
             t += v * (fx if a else 1 - fx) * (fy if b else 1 - fy) * (fz if d else 1 - fz)
         out[i] = t
-    return out
-
-
-@njit(cache=True, fastmath=True, parallel=True)
-def lock_coords(X, L, nl, ns, skip):
-    """For each point the two locks it lies nearest to: which, how far along (0 root, 1 tip), across (-1..1), how near."""
-    n = X.shape[0]
-    out = np.empty((n, 2, 4))
-    for i in prange(n):
-        out[i, 0, 3] = 1e9
-        out[i, 1, 3] = 1e9
-        for l in range(skip, nl):
-            A = L[l]
-            m = ns[l]
-            best = 1e9
-            t_, u_ = 0.0, 0.0
-            for s in range(m - 1):
-                ax, ay, az = A[s, 0], A[s, 1], A[s, 2]
-                bx, by, bz = A[s + 1, 0] - ax, A[s + 1, 1] - ay, A[s + 1, 2] - az
-                l2 = bx * bx + by * by + bz * bz
-                t = ((X[i, 0] - ax) * bx + (X[i, 1] - ay) * by + (X[i, 2] - az) * bz) / l2
-                t = min(1.0, max(0.0, t))
-                dx, dy, dz = X[i, 0] - ax - bx * t, X[i, 1] - ay - by * t, X[i, 2] - az - bz * t
-                w = A[s, 9] * (1 - t) + A[s + 1, 9] * t
-                h = A[s, 11] * (1 - t) + A[s + 1, 11] * t
-                u = (dx * A[s, 3] + dy * A[s, 4] + dz * A[s, 5]) / w
-                v = (dx * A[s, 6] + dy * A[s, 7] + dz * A[s, 8]) / h
-                d = math.sqrt(u * u + v * v)
-                if d < best:
-                    best = d
-                    t_ = (s + t) / (m - 1)
-                    u_ = u
-            if best < out[i, 0, 3]:
-                out[i, 1] = out[i, 0]
-                out[i, 0, 0], out[i, 0, 1], out[i, 0, 2], out[i, 0, 3] = l, t_, u_, best
-            elif best < out[i, 1, 3]:
-                out[i, 1, 0], out[i, 1, 1], out[i, 1, 2], out[i, 1, 3] = l, t_, u_, best
     return out
 
 
@@ -1843,7 +1973,7 @@ def paint_vest(X, N):
         wave = by - dy - 0.055 * np.cos(bx * 7.0)
         C = mix(C, (CORAL, SUN, NAVY)[i], step(0.055 - np.abs(wave), 0.03) * step(half - bx, 0.03) * back)
     # Collar.
-    C = mix(C, NAVY, step(y + 0.25 * z - 1.452, w) * (ax < 0.12))
+    C = mix(C, NAVY, step(neckline(X) - 1.4535, w))
     # Flat seams: down the sides and round the arm holes.
     seam = np.exp(-((z + 0.004 + 0.12 * (y - 1.15)) / 0.0011) ** 2) * (ax > 0.10) * (y < 1.29) * (1 - top)
     C = C * (1 - 0.22 * seam[:, None])
@@ -1883,39 +2013,46 @@ def paint_shorts(X, N):
     return C
 
 
-def paint_hair(X, N, f):
-    _, L = f.arrays()
-    ns = np.array([len(a) for a in f.lofts])
-    q = lock_coords(X, L, len(ns), ns, 1)
-    rng = np.random.default_rng(11)
-    tones = rng.uniform(-0.09, 0.09, len(ns) + 1)
-    root, mid_, tip = srgb("#885c2b"), srgb("#c08e4d"), srgb("#e3cb9a")
-    # How far from the scalp's middle it has grown: the sun has had longer at the ends.
-    grown = np.clip(np.linalg.norm((X - [0, 1.735, 0.010]) / [1.0, 1.15, 1.0], axis=1) / 0.26, 0, 1)
-
-    def one(l, t, u):
-        k = np.clip(0.16 + 0.50 * grown + 0.36 * t + tones[l.astype(int)], 0, 1)
-        C = mix(np.tile(root, (len(X), 1)), mid_, S(k, 0.02, 0.42))
-        C = mix(C, tip, S(k, 0.40, 0.98))
-        # Strands run with the lock and drift a little.
-        wob = value_noise(np.stack([t * 4, l * 3.1, l * 0], 1), 21) * 1.1
-        a = value_noise(np.stack([u * 3.6 + wob + l * 9.7, t * 1.6, l], 1), 22)
-        b = value_noise(np.stack([u * 9 + wob * 2 + l * 5.3, t * 2.4, l * 2], 1), 23)
-        # Only on the lock itself: between two, the grain would break up into spots.
-        on = 1 - S(np.abs(u), 0.85, 1.35)
-        C = C * (1 + (0.18 * (a - 0.5) + 0.18 * (b - 0.5)) * on)[:, None]
-        C = mix(C, tip * 1.02, 0.34 * S(b, 0.62, 0.95) * S(t, 0.10, 0.5) * on)
-        # Lit along its back, darker where it dives under the next one.
-        return C * (1.04 - 0.18 * np.clip(np.abs(u), 0, 1.2) ** 2.2)[:, None]
-
-    A, B = one(*q[:, 0, :3].T), one(*q[:, 1, :3].T)
-    w = 0.5 * (1 - S(q[:, 1, 3] - q[:, 0, 3], 0.0, 0.45))
-    C = mix(A, B, w)
-    C = C * (0.86 + 0.14 * S(cavity(X, N, f, (0.0025, 0.006, 0.012)), 0.20, 0.80))[:, None]
-    return np.clip(C, 0, 1)
+# Dark honey where it grows, bleached where the sun has had it longest.
+HAIR = [srgb("#6e4a26"), srgb("#b3854a"), srgb("#dcbf86"), srgb("#eddcb6")]
 
 
-def paint(name, X, N, fields):
+def honey(k):
+    """Hair by how long the sun has been at it, 0..1."""
+    C = mix(np.tile(HAIR[0], (len(k), 1)), HAIR[1], S(k, 0.02, 0.36))
+    C = mix(C, HAIR[2], S(k, 0.32, 0.72))
+    return mix(C, HAIR[3], S(k, 0.70, 1.0))
+
+
+def paint_hair(X, Q, f):
+    """Each lock for itself. Q: how far along (0 root, 1 tip), how far across (-1..1), which lock, which layer."""
+    t, u, i, layer = Q.T
+    i, layer = np.round(i), np.round(layer)
+    tone = np.array([l[6] for l in f.locks])[i.astype(int)]
+    k = np.clip(0.13 + 0.57 * t + 0.07 * np.minimum(layer, 2) + tone, 0, 1)
+    # Strands: they run with the lock, a few together, and drift a little on the way.
+    wob = 0.5 * value_noise(np.stack([t * 3.0, i * 3.1, i * 0], 1), 21)
+    a = value_noise(np.stack([u * 2.3 + wob + i * 9.7, t * 0.9, i], 1), 22)
+    b = value_noise(np.stack([u * 6.5 + wob * 2.2 + i * 5.3, t * 1.5, i * 2], 1), 23)
+    c = value_noise(np.stack([u * 15.0 + wob * 4 + i * 2.9, t * 2.4, i * 3], 1), 24)
+    C = honey(np.clip(k + 0.30 * (a - 0.5) + 0.26 * (b - 0.5) + 0.14 * (c - 0.5), 0, 1))
+    # A bleached strand here and there, all the way down.
+    C = mix(C, HAIR[3], 0.42 * S(b, 0.66, 0.92) * S(t, 0.05, 0.40))
+    # Darker where it dives under its neighbour, and at the root.
+    edge = np.clip(np.abs(u), 0, 1) ** 3
+    return np.clip(C * (1.04 - 0.24 * edge * (1 - 0.55 * t))[:, None] * (0.80 + 0.20 * S(t, 0.0, 0.16))[:, None], 0, 1)
+
+
+def paint_cap(X, N):
+    """In the partings: dark, and combed back like the rest. At the hairline it thins out to skin."""
+    d = unit_rows((X - SKULL[0]) / SKULL[1])
+    a = np.arctan2(d[:, 0], d[:, 1] + 1e-6)
+    v = value_noise(np.stack([a * 22, X[:, 2] * 9, X[:, 1] * 4], 1), 26)
+    C = honey(np.clip(0.24 + 0.34 * v, 0, 1)) * 0.92
+    return mix(paint_skin(X, N, "head"), C, S(hairline(X) + 0.012 * (v - 0.5), 0.009, 0.027))
+
+
+def paint(name, X, N, fields, Q=None):
     if name in ("head", "arm", "leg"):
         C = paint_skin(X, N, name)
         c = cavity(X, N, fields["body"], (0.002, 0.005, 0.010))
@@ -1928,7 +2065,9 @@ def paint(name, X, N, fields):
         C = paint_shorts(X, N)
         return np.clip(C * (1 - (1 - S(cavity(X, N, fields["shorts"], (0.004, 0.010, 0.020)), 0.45, 0.95)) * 0.28)[:, None], 0, 1)
     if name == "hair":
-        return paint_hair(X, N, fields["hair"])
+        return paint_hair(X, Q, fields["hair"])
+    if name == "cap":
+        return paint_cap(X, N)
     if name == "cuff":
         ax = unit((J["shin_L"] - J["foot_L"]) * [-1, 1, 1])
         s = (X - (J["foot_L"] * [-1, 1, 1] + [0, 0.052, 0])) @ ax
@@ -1939,12 +2078,12 @@ def paint(name, X, N, fields):
     raise ValueError(name)
 
 
-ROUGH = dict(head=0.54, arm=0.52, leg=0.52, vest=0.80, shorts=0.86, hair=0.62, cuff=0.7, band=0.85)
+ROUGH = dict(head=0.54, arm=0.52, leg=0.52, vest=0.80, shorts=0.86, hair=0.58, cap=0.8, cuff=0.7, band=0.85)
 # What it is made of, for the game's shader (surfer.ts), in the red of the same
 # map: skin and hair let light in, cloth does not shine.
-KIND = dict(head=0.0, arm=0.0, leg=0.0, vest=0.5, shorts=0.5, hair=1.0, cuff=0.5, band=0.5)
+KIND = dict(head=0.0, arm=0.0, leg=0.0, vest=0.5, shorts=0.5, hair=1.0, cap=1.0, cuff=0.5, band=0.5)
 # Texture room each surface deserves, next to its true size.
-ROOM = dict(head=1.7, arm=1.05, leg=0.90, vest=1.0, shorts=0.95, hair=1.10, cuff=0.7, band=0.7)
+ROOM = dict(head=1.7, arm=1.05, leg=0.90, vest=1.0, shorts=0.95, hair=0.80, cap=0.45, cuff=0.7, band=0.7)
 
 
 @njit(cache=True)
@@ -1981,16 +2120,16 @@ def raster(T, size, pad):
 
 def assemble(P, fields):
     """All pieces in one mesh: positions, normals, weights, occlusion, and which piece each face is."""
-    order = ["head", "arm", "vest", "shorts", "leg", "hair", "cuff", "band"]
-    V, N, F, W, A, who, lips, twin = [], [], [], [], [], [], [], []
+    order = ["head", "arm", "vest", "shorts", "leg", "cap", "hair", "cuff", "band"]
+    V, N, F, W, A, who, lips, twin, Q, own = [], [], [], [], [], [], [], [], [], []
     base = 0
     first = 0
-    rounds = dict(head=2, arm=2, vest=7, shorts=6, leg=2, hair=2, cuff=0, band=0)
+    rounds = dict(head=2, arm=2, vest=7, shorts=6, leg=2, cap=2, hair=1, cuff=0, band=0)
     for i, name in enumerate(order):
         p = P[name]
         w = weigh(name, p.V)
         if rounds[name]:
-            w = settle(w, p.F, rounds[name])
+            w = settle(w, p.F, rounds[name], rims(name, p.V))
         else:
             w = settle(w, p.F, 0)
         a = occlusion(p.V, p.N, fields)
@@ -2017,9 +2156,11 @@ def assemble(P, fields):
             half = p.main // 2
             o[half : p.main] = first + np.arange(half)
         twin.append(o)
+        Q.append(np.zeros((len(p.V), 4)) if p.Q is None else p.Q)
+        own.append(np.full((len(p.V), 2), np.nan) if p.UV is None else p.UV)
         first += len(p.F)
         base += len(p.V)
-    return order, np.vstack(V), np.vstack(N), np.vstack(F), np.vstack(W), np.concatenate(A), np.concatenate(who), np.vstack(lips), np.concatenate(twin)
+    return order, np.vstack(V), np.vstack(N), np.vstack(F), np.vstack(W), np.concatenate(A), np.concatenate(who), np.vstack(lips), np.concatenate(twin), np.vstack(Q), np.vstack(own)
 
 
 def to_blender(V):
@@ -2044,7 +2185,7 @@ def new_mesh(name, V, F, N=None):
     return me
 
 
-def unwrap(V, F, who, order, lips, twin, size):
+def unwrap(V, F, who, order, lips, twin, own, size):
     """Flatten the lot, give faces and hands more room than backs of knees, pack. Per corner, 0..1."""
     import bpy
 
@@ -2063,6 +2204,14 @@ def unwrap(V, F, who, order, lips, twin, size):
     uv = np.empty(n * 6, np.float32)
     me.uv_layers[0].data.foreach_get("uv", uv)
     uv = uv.reshape(n, 3, 2)
+    # The locks bring their own layout, in metres: one strip each, brought to the scale of the rest.
+    mine = np.isfinite(own[F[main]]).all((1, 2))
+    if mine.any():
+        T = V[F[main][~mine]]
+        true = np.linalg.norm(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]), axis=1).sum()
+        a, b = uv[~mine, 1] - uv[~mine, 0], uv[~mine, 2] - uv[~mine, 0]
+        flat = np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]).sum()
+        uv[mine] = own[F[main][mine]] * math.sqrt(flat / true)
     room = np.array([ROOM[o] for o in order])[who[main]]
     uv = uv * room[:, None, None]
     me.uv_layers[0].data.foreach_set("uv", uv.ravel().astype(np.float32))
@@ -2094,7 +2243,7 @@ def unwrap(V, F, who, order, lips, twin, size):
     return UV
 
 
-def bake_paint(V, N, F, UV, who, order, twin, fields, size, over=2):
+def bake_paint(V, N, F, UV, who, order, twin, Q, fields, size, over=2):
     """
     The atlas: every texel knows where on the body it is, and asks the
     paint there. Asked `over` times as finely as it is kept, so an edge
@@ -2113,6 +2262,7 @@ def bake_paint(V, N, F, UV, who, order, twin, fields, size, over=2):
     f, b = tri[ok], bary[ok].astype(float)
     X = (V[F[f]] * b[:, :, None]).sum(1)
     M = unit_rows((N[F[f]] * b[:, :, None]).sum(1))
+    Q = (Q[F[f]] * b[:, :, None]).sum(1)
     C = np.zeros((len(f), 3))
     R = np.zeros((len(f), 2))
     for i, name in enumerate(order):
@@ -2121,10 +2271,10 @@ def bake_paint(V, N, F, UV, who, order, twin, fields, size, over=2):
             continue
         x = X[m]
         # Back onto the sculpt: the flat triangle cut the corner.
-        fld = {"vest": "vest", "shorts": "shorts", "hair": "hair"}.get(name, "body")
-        if name not in ("cuff", "band"):
+        fld = {"vest": "vest", "shorts": "shorts"}.get(name, "body")
+        if name not in ("cuff", "band", "hair", "cap"):
             x = fields[fld].project(x, 2)
-        C[m] = paint(name, x, M[m], fields)
+        C[m] = paint(name, x, M[m], fields, Q[m])
         R[m] = KIND[name], ROUGH[name]
     img = np.zeros((size, size, 3))
     rough = np.zeros((size, size, 2))
@@ -2241,13 +2391,13 @@ def color_layer(me, C):
     me.color_attributes.render_color_index = 0
 
 
-def build_body(tmp, size=1024):
+def build_body(tmp, size=1024, pieces=None):
     import bpy
 
-    P, fields = build_pieces()
-    order, V, N, F, W, A, who, lips, twin = assemble(P, fields)
-    UV = unwrap(V, F, who, order, lips, twin, size)
-    img, rough, fill = bake_paint(V, N, F, UV, who, order, twin, fields, size)
+    P, fields = pieces or build_pieces()
+    order, V, N, F, W, A, who, lips, twin, Q, own = assemble(P, fields)
+    UV = unwrap(V, F, who, order, lips, twin, own, size)
+    img, rough, fill = bake_paint(V, N, F, UV, who, order, twin, Q, fields, size)
     print(f"body: {len(V)} vertices, {len(F)} triangles, atlas {fill:.0%} used")
     me = new_mesh("body", V, F, N)
     me.uv_layers.new(name="UVMap")
@@ -2258,9 +2408,9 @@ def build_body(tmp, size=1024):
     for i, name in enumerate(order):
         if name in ("head", "arm", "leg"):
             skin[F[who == i].ravel()] = True
-        if name == "hair":
+        if name in ("hair", "cap"):
             hair[F[who == i].ravel()] = True
-    s, c = 0.30 + 0.70 * a**1.1, np.where(hair, 0.66 + 0.34 * a, 0.40 + 0.60 * a)
+    s, c = 0.30 + 0.70 * a**1.1, np.where(hair, 0.72 + 0.28 * a, 0.40 + 0.60 * a)
     C = np.where(skin[:, None], np.stack([s**0.80, s**1.05, s**1.15], 1), np.stack([c**0.78, c, c**1.05], 1))
     color_layer(me, C)
     r = np.zeros((*rough.shape[:2], 3))

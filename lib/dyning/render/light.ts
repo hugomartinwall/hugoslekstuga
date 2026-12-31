@@ -143,8 +143,9 @@ export function dress<M extends THREE.Material>(m: M): M {
       .replace("#include <common>", `#include <common>\nvarying vec3 vDyWorld;\n${AIR_GLSL}`)
       .replace("#include <opaque_fragment>", "#include <opaque_fragment>\n  gl_FragColor.rgb = dyAir(gl_FragColor.rgb, vDyWorld);");
   };
+  // Three tells one shader from another by the text of the hook, and the text of ours is always the same: name the one before it too.
   const key = m.customProgramCacheKey;
-  m.customProgramCacheKey = () => `${key ? key.call(m) : ""}|dy-air`;
+  m.customProgramCacheKey = () => `${key ? key.call(m) : ""}|${before ? before.toString() : ""}|dy-air`;
   return m;
 }
 
@@ -235,9 +236,9 @@ vec3 dyFilm(vec3 c) {
   float n = max(max(c.r, c.g), max(c.b, 1e-5));
   float t = dyCurve(vec3(n)).x;
   vec3 o = mix(dyCurve(c), c * (t / n), ${FILM.keep.toFixed(3)});
-  // Brighter than any paint: it burns towards white.
+  // Brighter than any paint: it burns towards white. Slowly at first, or the sun's glow would have an edge where that begins.
   float w = clamp((n - 2.0) / 14.0, 0.0, 1.0);
-  return mix(o, vec3(t), sqrt(w) * (1.0 - 0.15 * w));
+  return mix(o, vec3(t), w * sqrt(w) * (1.06 - 0.16 * w) / (w + 0.06));
 }
 `;
 function curve(x: number): number {
@@ -252,7 +253,7 @@ export function film(c: V3, out: V3): V3 {
   const n = Math.max(c[0], c[1], c[2], 1e-5);
   const t = curve(n);
   const w = Math.min(1, Math.max(0, (n - 2) / 14));
-  const burn = Math.sqrt(w) * (1 - 0.15 * w);
+  const burn = (w * Math.sqrt(w) * (1.06 - 0.16 * w)) / (w + 0.06);
   for (let i = 0; i < 3; i++) {
     const o = curve(c[i]) * (1 - FILM.keep) + c[i] * (t / n) * FILM.keep;
     out[i] = o + (t - o) * burn;

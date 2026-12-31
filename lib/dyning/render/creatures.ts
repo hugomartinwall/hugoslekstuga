@@ -20,7 +20,7 @@
  * the red taken out of it, and as faint as the glare on the surface allows.
  *
  * Once it runs nothing is allocated, and the sea is asked for its height
- * some fifty times a frame.
+ * some twenty times a frame.
  */
 import * as THREE from "three";
 import type { Cue } from "../audio/cues";
@@ -206,10 +206,8 @@ ${WING_GLSL}
 void dyShape(inout vec3 p, inout vec3 n) {
   float back = max(-0.95 - p.z, 0.0);
   p.x += back * 0.10 * sin(iA.x * 0.5 + back * 1.3); p.y += back * 0.08 * sin(iA.x - 1.2 - back);
-  float body = 1.0 - smoothstep(0.0, 0.5, uv.y);
   dyWing(p, n, 0.2, 1.9);
   p.y -= iA.y * 0.20 * sin(iA.x - 0.5);
-  p.y += body * 0.0;
   dyBow(p, n, iA.z);
 }
 `,
@@ -259,11 +257,32 @@ float dyNet(vec2 p, float t) {
   float b = 1.0 - a; b *= b;
   return 0.62 + 1.45 * b * b;
 }
-// A lit colour after \`run\` metres of water, from something \`deep\` under it, over a floor \`bed\` down.
-vec3 dyThrough(vec3 lit, float run, float deep, float bed) {
-  vec3 entering = uSun * max(uSunDir.y, 0.0) + uSkyUp * 1.15;
-  vec3 back = (vec3(0.0035, 0.056, 0.088) + vec3(0.012, 0.135, 0.15) * exp(-bed * 0.16)) * entering;
-  return lit * exp(-DY_EXT * (run + deep / max(uSunDir.y, 0.45) * 0.8)) + back * (1.0 - exp(-run * 0.16));
+// What the water sends back by itself, all the way down, over a floor \`bed\` down.
+vec3 dyBack(float bed) {
+  return (vec3(0.0035, 0.056, 0.088) + vec3(0.012, 0.135, 0.15) * exp(-bed * 0.16)) * (uSun * max(uSunDir.y, 0.0) + uSkyUp * 1.15);
+}
+`;
+
+/**
+ * The small water where an animal meets it. The sea's own ripples are in textures of water.ts; these are a few sines in
+ * their manner, close enough for a strip as wide as an animal.
+ */
+const LAP_GLSL = /* glsl */ `
+// How much higher than its flat piece the water stands at a body, -1..1.
+float dyLap(vec2 p, float t) {
+  return 0.46 * sin(p.x * 3.1 + p.y * 1.7 - t * 3.1 + 1.3 * sin(p.y * 1.3 + t)) + 0.33 * sin(p.y * 5.3 - p.x * 2.9 + t * 4.3) + 0.21 * sin(p.x * 9.1 + p.y * 7.3 - t * 6.1);
+}
+`;
+const RIPPLE_GLSL = /* glsl */ `
+// Which way the ripples lean, those that are not too fine for a pixel this wide.
+vec2 dyRipple(vec2 p, float t, float px) {
+  vec2 s = vec2(0.0); float k = 1.7;
+  for (int i = 0; i < 6; i++) {
+    float a = 2.33 + 1.15 * sin(float(i) * 2.7 + 0.6); vec2 d = vec2(cos(a), sin(a));
+    vec2 g = d * (cos(dot(d, p) * k - sqrt(9.81 * k) * t + float(i) * 2.4) * 0.085 * (1.0 - smoothstep(0.5, 1.9, k * px)));
+    s += g; p += g * 2.2 / k; k *= 1.63;
+  }
+  return s;
 }
 `;
 
@@ -303,13 +322,13 @@ const ghostVert = (shape: string): string => /* glsl */ `
 precision highp float; precision highp int;
 in vec3 position; in vec3 normal; in vec2 uv; in vec4 color; in mat4 instanceMatrix; in vec4 iA; in vec4 iW; in vec2 iS;
 uniform mat4 viewMatrix; uniform mat4 projectionMatrix; uniform vec3 uCam; uniform float uTime; uniform float uFar;
-centroid out vec3 vN; centroid out vec3 vCol; centroid out vec3 vAt; centroid out vec3 vTop; centroid out vec4 vHow; centroid out float vBed;
+centroid out vec3 vN; centroid out vec3 vCol; centroid out vec3 vAt; centroid out vec3 vTop; centroid out vec4 vHow; centroid out vec3 vSea;
 ${shape}
 ${OUT_GLSL}
 void main() {
   vec3 p = position; vec3 n = normal; dyShape(p, n);
   vec3 w = (instanceMatrix * vec4(p, 1.0)).xyz; vec3 o = instanceMatrix[3].xyz; vec3 on = vec3(o.x, iW.x, o.z);
-  vN = mat3(instanceMatrix) * n; vCol = color.rgb; vAt = w; vBed = iS.x;
+  vN = mat3(instanceMatrix) * n; vCol = color.rgb; vAt = w; vSea = vec3(iW.yz, iS.x);
   // The ripples between it and the eye never hold still.
   float under = clamp(on.y - w.y, 0.0, 2.0) * 0.045;
   w.xz += under * vec2(sin(w.z * 3.1 + uTime * 2.3) + sin(w.x * 1.7 - uTime * 1.6), cos(w.x * 2.8 - uTime * 2.0) + sin(w.z * 1.9 + uTime * 1.4));
@@ -322,11 +341,11 @@ void main() {
 
 const GHOST_FRAG = /* glsl */ `
 precision highp float; precision highp int;
-centroid in vec3 vN; centroid in vec3 vCol; centroid in vec3 vAt; centroid in vec3 vTop; centroid in vec4 vHow; centroid in float vBed;
+centroid in vec3 vN; centroid in vec3 vCol; centroid in vec3 vAt; centroid in vec3 vTop; centroid in vec4 vHow; centroid in vec3 vSea;
 out vec4 outColor;
 ${AIR_GLSL}
 ${UNDER_GLSL}
-${GLARE_GLSL}
+${RIPPLE_GLSL}
 void main() {
   // A hand's breadth over the water too: the sea is rough, and may stand higher here than it was asked to.
   if (vHow.x < -0.4 || vHow.w < 0.004) discard;
@@ -336,19 +355,41 @@ void main() {
   vec3 L = vec3(uSunDir.x * 0.75, 0.0, uSunDir.z * 0.75); L.y = sqrt(1.0 - dot(L.xz, L.xz));
   float net = mix(1.0, dyNet(vAt.xz + L.xz / L.y * deep, uTime), smoothstep(0.0, 0.5, deep) * exp(-deep * 0.07));
   vec3 lit = clamp(vCol, 0.0, 1.0) * (uSun * max(uSunDir.y, 0.0) / L.y * max(dot(N, L), 0.0) * net + mix(uBounce * 0.9, uSkyUp * 0.95, N.y * 0.5 + 0.5));
-  vec3 c = dyThrough(lit, vHow.y, deep, vBed);
+  // Light spreads out as it leaves the water, so whatever is dipped goes dark at once: that is what draws a waterline.
+  vec3 c = lit * mix(1.0, 0.62, smoothstep(0.0, 0.05, deep)) * exp(-DY_EXT * (vHow.y + 0.25 + deep / max(uSunDir.y, 0.45) * 0.8));
   // At night the sea lights up where it is stirred, and an animal is drawn in it as a rim of cold fire.
   float rim = 1.0 - abs(dot(N, normalize(uCam - vAt)));
   float fire = (0.03 + 1.1 * rim * rim * rim) * (0.25 + 0.9 * dyNet(vAt.xz * 2.1 + vAt.y * 1.7, uTime * 1.6));
   c += vec3(0.012, 0.34, 0.50) * uNight * fire * exp(-deep * 0.35) * 0.6;
-  float a = dyClear(vHow.z) * vHow.w * 0.96;
-  outColor = vec4(max(dyAir(c, vTop), 0.0) * a, a);
+  // The sea that is already drawn here is the water in front of it and the water behind it. What is in front stays, more of it
+  // the deeper the animal is; over a near floor there is no water behind it but the floor, and that has to go.
+  float front = exp(-vHow.y * 0.16);
+  float a = mix(front, 1.0, smoothstep(16.0, 6.0, vSea.z));
+  c += dyBack(vSea.z) * (a - front);
+  // The surface goes with it, so it is laid on again: ripples, with the sky in them and the sun.
+  vec3 V = normalize(uCam - vTop); vec2 s = vSea.xy + dyRipple(vTop.xz, uTime, length(fwidth(vTop.xz)));
+  vec3 W = normalize(vec3(-s.x, 1.0, -s.y)); float nv = dot(W, V); if (nv < 0.03) { W = normalize(W + V * (0.03 - nv)); nv = 0.03; }
+  float F = 0.02 + 0.98 * pow(1.0 - nv, 3.8) / 1.6; vec3 R = reflect(-V, W);
+  vec3 H = normalize(V + uSunDir); float nh = max(dot(W, H), 0.0); float dd = nh * nh * (0.006 - 1.0) + 1.0;
+  vec3 glint = uSun * min(0.0011 / (dd * dd) * (0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0)) * max(dot(W, uSunDir), 0.0) / (nv * 4.0 + 0.1), 40.0);
+  c = c * (1.0 - F) + (dySky(normalize(vec3(R.x, abs(R.y) * 0.9 + 0.02, R.z)), 0.2) * F + glint) * a;
+  // Water is not quite clear: what is deep in it has no hard edge.
+  float show = vHow.w * mix(1.0, smoothstep(0.0, 0.5, abs(dot(N, V))), smoothstep(0.4, 4.0, vHow.y) * 0.75);
+  outColor = vec4(max(dyAir(c / a, vTop), 0.0), 1.0) * (a * show);
 }
 `;
 
+/** Of a skin: how rough, how wet, how much light comes through its thin parts, how white the water breaks on it; how far off it is lost from sight under water, m; half its length, m. */
+type Look = { rough: number; wet: number; thin: number; white: number; far: number; reach: number };
+
 /** The animal itself, where it is out of the water (or where the eye is in it): three's own light, plus what is special about the skin. */
-function skinOf(name: Name, look: { rough: number; wet: number; thin: number; far: number }): THREE.MeshStandardMaterial {
+function skinOf(name: Name, look: Look): THREE.MeshStandardMaterial {
   const swims = look.far > 0;
+  // The larger it is, the larger the water that laps at it.
+  const big = Math.sqrt(look.reach);
+  const lap = (0.038 * big).toFixed(4);
+  const fine = (1.7 / big).toFixed(3);
+  const line = (0.022 * big).toFixed(4);
   const m = new THREE.MeshStandardMaterial({ name, vertexColors: true, roughness: look.rough, metalness: 0 });
   m.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader
@@ -361,7 +402,7 @@ function skinOf(name: Name, look: { rough: number; wet: number; thin: number; fa
     s.fragmentShader = s.fragmentShader
       .replace("#include <common>", `#include <common>\nvarying float vThin;${swims ? "\nvarying float vDeep;" : ""}`)
       // It ends at the piece of water the other drawing of it begins at. Where the real sea is lower than that, both would show.
-      .replace("void main() {", `${UNDER_GLSL}\nvoid main() {${swims ? "\n  if (vDeep > 0.01 && uUnder < 0.5) discard;" : ""}`)
+      .replace("void main() {", `${UNDER_GLSL}${LAP_GLSL}\nvoid main() {${swims ? `\n  float dyPx = fwidth(vDeep); float dyDeep = vDeep + ${lap} * dyLap(vDyWorld.xz * ${fine}, uTime);\n  if (dyDeep > 0.01 && uUnder < 0.5) discard;` : ""}`)
       .replace(
         "#include <opaque_fragment>",
         /* glsl */ `
@@ -378,6 +419,19 @@ function skinOf(name: Name, look: { rough: number; wet: number; thin: number; fa
       look.thin > 0
         ? `// Held against the sun, feathers and fins let it through.
     outgoingLight += diffuseColor.rgb * uSun * max(dot(-dyN, uSunDir), 0.0) * ${look.thin.toFixed(2)} * smoothstep(0.0, 0.25, vThin);`
+        : ""
+    }
+    ${
+      swims
+        ? `// The waterline: just over it the skin is dark from the last ripple, and along it runs a thread of white that breaks and closes.
+    if (uUnder < 0.5) {
+      float dyLevel = max(sqrt(max(1.0 - dyN.y * dyN.y, 0.0)), 0.22); float dyOff = (0.01 - dyDeep) / dyLevel; dyPx /= dyLevel;
+      outgoingLight *= 1.0 - 0.42 * smoothstep(${line} * 6.0, 0.0, dyOff);
+      float dyTorn = smoothstep(-0.35, 0.6, dyLap(vDyWorld.xz * ${fine} * 2.7 + 5.0, uTime * 0.6)); float dyWide = ${line} * (0.25 + 1.9 * dyTorn) + dyPx * 1.5;
+      vec3 dyFoam = vec3(0.86, 0.91, 0.93) * (mix(uSun, vec3(dot(uSun, vec3(0.3, 0.5, 0.2))), 0.7) * max(uSunDir.y, 0.0) + uSkyUp) * 0.86 + vec3(0.012, 0.34, 0.50) * uNight * 0.5;
+      // Not right down to the edge: that is cut off pixel by pixel, and dark against dark it does not show.
+      outgoingLight = mix(outgoingLight, dyFoam, smoothstep(0.0, dyWide * 0.45, dyOff) * smoothstep(dyWide, dyWide * 0.55, dyOff) * (0.08 + 0.92 * dyTorn) * ${look.white.toFixed(2)});
+    }`
         : ""
     }
   }
@@ -422,7 +476,7 @@ class Herd {
   private above = false;
   private below = false;
 
-  constructor(scene: THREE.Object3D, readonly name: Name, most: number, look: { rough: number; wet: number; thin: number; far: number; reach: number }, group: THREE.Group) {
+  constructor(scene: THREE.Object3D, readonly name: Name, most: number, look: Look, group: THREE.Group) {
     this.most = most;
     this.reach = look.reach;
     this.a = new Float32Array(most * 4);
@@ -623,9 +677,11 @@ function drawMarks(herds: Record<Name, Herd>): THREE.DataTexture {
           }
         return 1 - smooth(0, 0.62, two - one);
       });
-      const r = Math.hypot(u - 0.5, v - 0.5) * 2 + 0.34 * noise(u * 4 + 3, v * 4 + 11) + 0.16 * noise(u * 11, v * 11);
+      const mid = Math.hypot(u - 0.5, v - 0.5) * 2;
+      const r = mid * 0.9 + 0.62 * noise(u * 3.4 + 3, v * 3.4 + 11) + 0.36 * noise(u * 8 + 5, v * 8) + 0.16 * noise(u * 19, v * 19);
       const thick = 0.5 + 0.7 * noise(u * 6 + 70, v * 6);
-      px[y * w + FOAM * CELL + x] = clamp(smooth(0.96, 0, r) * (0.26 + 0.42 * lace[0] + 0.42 * lace[1] * (0.4 + thick) + 0.16 * noise(u * 40, v * 40)), 0, 1);
+      // Mostly gaps: what holds together is the net, and it is only close where the most of it was thrown.
+      px[y * w + FOAM * CELL + x] = clamp(smooth(1, 0, r) * smooth(1, 0.7, mid) * (0.12 + 0.5 * lace[0] ** 1.5 + 0.44 * lace[1] ** 1.5 * (0.25 + thick) + 0.14 * noise(u * 40, v * 40)), 0, 1);
     }
   // The sun is not a point, and water is not glass: soften the shade.
   for (let pass = 0; pass < 2; pass++) {
@@ -652,8 +708,8 @@ uniform mat4 viewMatrix; uniform mat4 projectionMatrix; uniform vec3 uCam;
 out vec2 vUv; out vec4 vHow; out vec3 vTop; out vec2 vKind;
 ${OUT_GLSL}
 void main() {
-  // iC: the middle, half the side. iD: which way it is turned, the picture, how much, how far worn away. iW: the water over it.
-  vec2 c = position.xz * iC.w; float s = sin(iD.x); float k = cos(iD.x);
+  // iC: the middle, half the side. iD: which way it is turned, the picture, how much, how far worn away. iW: the water over it, and how much longer than wide it is.
+  vec2 c = position.xz * iC.w * vec2(1.0, 1.0 + iW.w); float s = sin(iD.x); float k = cos(iD.x);
   vec3 w = iC.xyz + vec3(c.x * k + c.y * s, 0.0, -c.x * s + c.y * k);
   vec3 on = vec3(iC.x, iW.x, iC.z);
   if (iD.y > 2.5) w.y = on.y + dot(iW.yz, w.xz - on.xz) + 0.02;
@@ -677,7 +733,9 @@ void main() {
     float soft = 0.16 + 0.4 * clamp(length(fwidth(vUv)) * 40.0, 0.0, 1.0); float lo = max(vKind.y - soft, 0.04);
     float a = smoothstep(lo, lo + 2.0 * soft, t) * vHow.w;
     if (a < 0.004) discard;
-    vec3 c = vec3(0.90, 0.93, 0.94) * (uSun * max(uSunDir.y, 0.0) + uSkyUp) * 0.92 + vec3(0.012, 0.34, 0.50) * uNight * 0.5;
+    // White at every hour, as the sea's own is.
+    vec3 sun = mix(uSun, vec3(dot(uSun, vec3(0.3, 0.5, 0.2))) * vec3(1.0, 0.985, 0.95), 0.75);
+    vec3 c = vec3(0.86, 0.91, 0.93) * (sun * max(uSunDir.y, 0.0) + uSkyUp) * 0.9 + vec3(0.012, 0.34, 0.50) * uNight * 0.5;
     outColor = vec4(dyAir(c, vTop) * a, a);
   } else {
     float a = t * vHow.w * dyClear(vHow.z) * exp(-vHow.y * 0.12);
@@ -720,7 +778,7 @@ class Marks {
   clear(): void {
     this.n = 0;
   }
-  add(x: number, y: number, z: number, half: number, yaw: number, cell: number, much: number, worn: number, wet: Wet): void {
+  add(x: number, y: number, z: number, half: number, yaw: number, cell: number, much: number, worn: number, wet: Wet, long = 0): void {
     if (this.n >= this.most) return;
     const o = this.n++ * 4;
     this.c[o] = x;
@@ -734,6 +792,7 @@ class Marks {
     this.w[o] = wet.y;
     this.w[o + 1] = wet.sx;
     this.w[o + 2] = wet.sz;
+    this.w[o + 3] = long;
   }
   flush(under: boolean): void {
     this.g.instanceCount = this.n;
@@ -873,7 +932,7 @@ void main() {
   }
   vec2 Y = vec2(-X.y, X.x);
   vec4 mv = viewMatrix * vec4(iP.xyz, 1.0); float away = -mv.z;
-  vec2 off = X * position.x * half_.x + Y * position.y * half_.y;
+  vec2 off = X * position.x * half_.x + Y * position.y * half_.y; if (iQ.z < 0.5) off.y *= 0.6;
   // Drawn a little nearer than it is, at the same place on the screen, so that it is not cut off flat by the sea.
   float pull = min(r * 0.5, away * 0.3);
   mv.xy = (mv.xy + off) * (away - pull) / max(away, 1e-3); mv.z += pull;
@@ -887,7 +946,9 @@ void main() {
   vL = vec3(dot(s.xy, X), dot(s.xy, Y), s.z); vU = vec3(dot(u.xy, X), dot(u.xy, Y), u.z);
   // Fine drops throw the light on ahead: spray against the sun is a lamp.
   vec3 V = normalize(iP.xyz - uCam); float mu = dot(V, uSunDir);
-  vKey = uSun; vGlow = uSun * min(0.12 / pow(1.52 - 1.44 * mu, 1.5), 2.4);
+  // As on all the foam: what the light only falls on is white, whatever the hour, and what it comes through is gilded.
+  vec3 plain = vec3(dot(uSun, vec3(0.3, 0.5, 0.2))) * vec3(1.0, 0.985, 0.95);
+  vKey = mix(uSun, plain, 0.75); vGlow = mix(uSun, plain, 0.35) * min(0.12 / pow(1.52 - 1.44 * mu, 1.5), 2.4);
   vec3 rim = dySky(normalize(vec3(V.x, 0.12, V.z)), 1.0);
   vSky = mix(rim, uSkyUp, 0.55); vLow = mix(rim, uSkyUp, 0.4) * vec3(0.42, 0.64, 0.68) + vec3(0.0, 0.3, 0.38) * uNight * 0.5;
   vAdd = dyAir(vec3(0.0), iP.xyz); vMul = dyAir(vec3(1.0), iP.xyz) - vAdd;
@@ -903,7 +964,7 @@ void main() {
     vec2 k = vec2(0.97 / 4.0, 0.97); t = textureGrad(uPix, vec2(0.25, 0.0) + (fract(vUv) + 0.015) * k, dFdx(vUv) * k, dFdy(vUv) * k);
     // Fewer of them further out, and a mist between them that is drops too small to see.
     float mist = texture(uPix, vec2((2.5 + vOn.x * 0.485) / 4.0, 0.5 + vOn.y * 0.485)).a;
-    e = max(e, dot(vOn, vOn) * 0.8); t.a = clamp((t.a - e) / 0.55, 0.0, 1.0) + 0.3 * mist * (1.0 - vMix.y);
+    e = max(e, dot(vOn, vOn) * 0.8); t.a = clamp((t.a - e) / 0.55, 0.0, 1.0) + 0.12 * mist * (1.0 - vMix.y);
   } else t = texture(uPix, vUv);
   float a = (drops ? min(t.a, 1.0) : clamp((t.a - e) / (0.25 + 0.65 * (1.0 - e)), 0.0, 1.0)) * vMix.x * smoothstep(-0.4, 0.8, vMix.w);
   if (a < 0.004) discard;
@@ -996,8 +1057,10 @@ class Spouts {
     const some = clamp(0.6 + size * 0.8, 0.7, 2.6);
     const put = (kind: number, rise: number, out: number, secs: number, half: number, grow: number, much: number, drag: number): void => {
       const a = roll() * TAU;
-      const along = Math.cos(a) * size * long;
-      const across = Math.sin(a) * size;
+      // From all over the hole. From its rim alone it is two heaps when seen from the side, one at each end.
+      const d = 0.2 + 0.85 * Math.sqrt(roll());
+      const along = Math.cos(a) * size * long * d;
+      const across = Math.sin(a) * size * d;
       const push = size * out;
       this.throw(
         kind, x + fx * along - fz * across, sea + 0.03, z + fz * along + fx * across,
@@ -1005,11 +1068,16 @@ class Spouts {
         secs, half, grow, much, drag, sea,
       );
     };
-    for (let i = 0; i < 7 * some; i++) put(TORN, 0.45 + 0.4 * roll(), 1 + 1.6 * roll(), air_ * (0.4 + 0.25 * roll()), high * (0.26 + 0.26 * roll()), high * 0.3, 0.7, 0.35);
+    // Sheets first, and no two of a size; what flies highest is torn the smallest.
+    for (let i = 0; i < 9 * some; i++) {
+      const k = roll();
+      put(TORN, 0.3 + 0.62 * k, 1.2 + 1.9 * roll(), air_ * (0.32 + 0.36 * k), high * (0.15 + 0.36 * roll() ** 2), high * 0.26, 0.5 + 0.45 * roll(), 0.35);
+    }
     // A big splash has more drops, not bigger ones.
-    for (let i = 0; i < 10 * some; i++) put(DROPS, 0.55 + 0.6 * roll(), 1 + 1.6 * roll(), air_ * (0.8 + 0.4 * roll()), Math.min(0.7, high * (0.16 + 0.2 * roll()) + size * 0.12), Math.min(0.9, high * 0.42), 0.9, 0.3);
-    for (let i = 0; i < 9 * some; i++) put(PUFF, 0.2 + 0.32 * roll(), 0.5 + 0.8 * roll(), air_ * (0.4 + 0.35 * roll()), size * (0.2 + 0.16 * roll()) + high * 0.05, size * 0.3, 0.8, 0.8);
-    for (let i = 0; i < 3 * some; i++) put(HAZE, 0.5 * roll(), 0.4, air_ * 0.9 + 0.5 + size * 0.5 * roll(), size * 0.6 + high * 0.2, size * 0.6 + high * 0.25, 0.24 + 0.05 * Math.min(4, size), 1.2);
+    for (let i = 0; i < 18 * some; i++) put(DROPS, 0.35 + 0.9 * roll(), 1.1 + 2.3 * roll(), air_ * (0.55 + 0.5 * roll()), Math.min(0.6, high * (0.1 + 0.18 * roll()) + size * 0.09), Math.min(0.85, high * 0.4), 0.95, 0.3);
+    // The white at its foot stays low, and is rags and no balls.
+    for (let i = 0; i < 8 * some; i++) put(PUFF, 0.06 + 0.26 * roll(), 0.7 + 1.3 * roll(), air_ * (0.28 + 0.3 * roll()), size * (0.1 + 0.24 * roll() ** 2) + 0.03, size * 0.24, 0.85, 0.8);
+    for (let i = 0; i < 1.4 * some; i++) put(HAZE, 0.4 * roll(), 0.5, air_ * 0.7 + 0.2 + size * 0.4 * roll(), size * 0.5 + high * 0.15, size * 0.5 + high * 0.22, 0.1 + 0.055 * Math.min(4, size), 1.2);
   }
 
   /** One gasp of breath: up, wider as it goes, and then away on the wind. */
@@ -1020,7 +1088,12 @@ class Spouts {
       const a = roll() * TAU;
       const wide = high * 0.55 * Math.sqrt(roll());
       const wet = roll() < 0.3;
-      this.throw(wet ? DROPS : HAZE, x, y, z, vx + Math.cos(a) * wide, Math.sqrt(2.6 * G * high) * k, vz + Math.sin(a) * wide, (0.5 + 0.42 * Math.sqrt(high)) * (0.7 + 0.6 * roll()), high * 0.055, high * (0.12 + 0.12 * k), (wet ? 0.6 : 1) * much, wet ? 0.9 : 1.9, y - 4);
+      const ux = Math.cos(a) * wide;
+      const uy = Math.sqrt(2.6 * G * high) * k;
+      const uz = Math.sin(a) * wide;
+      // Some of it is on its way already, or for a moment it is one ball.
+      const on = roll() * 0.12;
+      this.throw(wet ? DROPS : HAZE, x + ux * on, y + uy * on, z + uz * on, vx + ux, uy, vz + uz, (0.5 + 0.42 * Math.sqrt(high)) * (0.7 + 0.6 * roll()), high * 0.055, high * (0.12 + 0.12 * k), (wet ? 0.6 : 1) * much, wet ? 0.9 : 1.9, y - 4);
     }
   }
 
@@ -1059,7 +1132,7 @@ class Spouts {
       p[o + 2] = pz[i];
       p[o + 3] = r;
       q[o] = seen(px[i], py[i], pz[i], r, 900) ? much[i] * smooth(0, 0.08, t) * (light ? (1 - t) ** 1.4 : 1 - smooth(0.75, 1, t)) : 0;
-      q[o + 1] = light ? t * 0.3 : kind === PUFF ? 0.12 + 0.8 * t : 0.75 * t * t;
+      q[o + 1] = light ? t * 0.3 : kind === PUFF ? 0.34 + 0.62 * t : 0.75 * t * t;
       q[o + 3] = py[i] - sea[i];
     }
   }
@@ -1085,7 +1158,7 @@ type Manta = Body & { v: number; beat: number; amp: number; glide: number; show:
 type Frigate = Body & { a: number; r: number; way: number; high: number; v: number; beat: number; flap: number; rest: number; seed: number; local: boolean };
 type Tern = Body & { v: number; vy: number; yr: number; lat: number; fwd: number; h: number; left: number; beat: number; flap: number; wet: Wet };
 type Flyer = Body & { v: number; way: number; left: number; long: number; high: number; beat: number; open: number; wet: Wet };
-type Foam = { x: number; z: number; yaw: number; half: number; grow: number; age: number; life: number; wet: Wet };
+type Foam = { x: number; z: number; yaw: number; long: number; half: number; grow: number; age: number; life: number; wet: Wet };
 
 const body = (): Body => ({ x: 0, y: -50, z: 0, yaw: 0, pitch: 0, roll: 0 });
 const many = <T>(n: number, make: (i: number) => T): T[] => Array.from({ length: n }, (_, i) => make(i));
@@ -1112,16 +1185,16 @@ export function createCreatures(gltf: { scene: THREE.Group }, env: CreatureEnv, 
   const group = new THREE.Group();
   group.name = "creatures";
 
-  const herd = (name: Name, most: number, rough: number, wet: number, thin: number, far: number, reach: number): Herd => new Herd(gltf.scene, name, most, { rough, wet, thin, far, reach }, group);
+  const herd = (name: Name, most: number, rough: number, wet: number, thin: number, white: number, far: number, reach: number): Herd => new Herd(gltf.scene, name, most, { rough, wet, thin, white, far, reach }, group);
   const herds: Record<Name, Herd> = {
-    dolphin: herd("dolphin", MOST.dolphins, 0.3, 0.95, 0, 90, 1.4),
-    whale: herd("whale", 1, 0.36, 0.85, 0, 420, 7.5),
-    turtle: herd("turtle", MOST.turtles, 0.5, 0.22, 0, 85, 0.35),
-    manta: herd("manta", MOST.mantas, 0.5, 0.5, 0, 120, 1.0),
-    fish: herd("fish", MOST.fish, 0.32, 0.4, 0, 60, 0.12),
-    frigatebird: herd("frigatebird", MOST.frigates, 0.8, 0, 0.35, 0, 1),
-    tern: herd("tern", MOST.terns, 0.85, 0, 0.62, 0, 0.4),
-    flying_fish: herd("flying_fish", MOST.flying, 0.25, 0.8, 0.8, 0, 0.2),
+    dolphin: herd("dolphin", MOST.dolphins, 0.42, 0.6, 0, 0.9, 90, 1.4),
+    whale: herd("whale", 1, 0.44, 0.7, 0, 0.8, 420, 7.5),
+    turtle: herd("turtle", MOST.turtles, 0.42, 0.4, 0, 0.6, 85, 0.35),
+    manta: herd("manta", MOST.mantas, 0.5, 0.5, 0, 0.5, 120, 1.0),
+    fish: herd("fish", MOST.fish, 0.32, 0.4, 0, 0, 60, 0.12),
+    frigatebird: herd("frigatebird", MOST.frigates, 0.8, 0, 0.35, 0, 0, 1),
+    tern: herd("tern", MOST.terns, 0.85, 0, 0.62, 0, 0, 0.4),
+    flying_fish: herd("flying_fish", MOST.flying, 0.25, 0.8, 0.8, 0, 0, 0.2),
   };
   const all = Object.values(herds);
   const marks = drawMarks(herds);
@@ -1135,6 +1208,8 @@ export function createCreatures(gltf: { scene: THREE.Group }, env: CreatureEnv, 
   /** The rider, and the way he is going, steadied: what follows him should not twitch when he does. */
   const him = { x: 0, z: 0, vx: 0, vz: 0, v: 0, hx: 0, hz: -1, seen: false };
   let now = 0;
+  /** How much of a new slope is believed at once. Measured thirty times a second or a hundred, it settles in the same time. */
+  let quick = 0.6;
 
   const seen = (x: number, y: number, z: number, r: number, far: number): boolean => {
     const dx = x - eye.x;
@@ -1148,8 +1223,8 @@ export function createCreatures(gltf: { scene: THREE.Group }, env: CreatureEnv, 
     w.y = env.heightAt(x, z, now);
     w.turn = !w.turn;
     const s = clamp((env.heightAt(x + (w.turn ? step : 0), z + (w.turn ? 0 : step), now) - w.y) / step, -1.6, 1.6);
-    if (w.turn) w.sx += (s - w.sx) * 0.6;
-    else w.sz += (s - w.sz) * 0.6;
+    if (w.turn) w.sx += (s - w.sx) * quick;
+    else w.sz += (s - w.sz) * quick;
     return w;
   };
 
@@ -1184,11 +1259,12 @@ export function createCreatures(gltf: { scene: THREE.Group }, env: CreatureEnv, 
   };
 
   // ---------- foam that is left lying ----------
-  const foams: Foam[] = many(14, () => ({ x: 0, z: 0, yaw: 0, half: 0, grow: 0, age: 1, life: 0, wet: wetOf() }));
-  const lay = (x: number, z: number, half: number, grow: number, life: number): void => {
+  const foams: Foam[] = many(14, () => ({ x: 0, z: 0, yaw: 0, long: 0, half: 0, grow: 0, age: 1, life: 0, wet: wetOf() }));
+  /** Given a way, it is drawn out along it: `long` times its width more. */
+  const lay = (x: number, z: number, half: number, grow: number, life: number, yaw = roll() * TAU, long = 0.25): void => {
     let f = foams[0];
     for (const g of foams) if (g.life - g.age < f.life - f.age) f = g;
-    Object.assign(f, { x, z, yaw: roll() * TAU, half, grow, age: 0, life });
+    Object.assign(f, { x, z, yaw, long, half, grow, age: 0, life });
     look(f.wet, x, z);
     look(f.wet, x, z);
   };
@@ -1339,8 +1415,8 @@ export function createCreatures(gltf: { scene: THREE.Group }, env: CreatureEnv, 
         const hard = clamp(Math.abs(d.vy) / 6, 0.25, 1.1);
         if (Math.abs(d.vy) > 1) {
           spouts.splash(d.x, d.wet.y, d.z, d.vx, d.vz, (out ? 0.42 : 0.62) * hard + 0.12, (out ? 0.35 : 0.8) * hard);
-          if (!out || hard > 0.6) lay(d.x, d.z, 0.35 + 0.4 * hard, 0.7, 2.4);
-          if (out && roll() < 0.6) spouts.blow(d.x + Math.sin(d.yaw) * 0.75, d.wet.y + 0.4, d.z + Math.cos(d.yaw) * 0.75, d.vx * 0.6, d.vz * 0.6, 0.8, 9, 0.55);
+          if (!out || hard > 0.6) lay(d.x, d.z, 0.34 + 0.34 * hard, 0.5, 2, d.yaw + between(-0.3, 0.3), 1.1);
+          if (out && roll() < 0.6) spouts.blow(d.x + Math.sin(d.yaw) * 0.75, d.wet.y + 0.4, d.z + Math.cos(d.yaw) * 0.75, d.vx * 0.6, d.vz * 0.6, 0.8, 9, 0.34);
         }
       }
       // It points where it goes, and bends the way its path does.
@@ -1438,7 +1514,8 @@ export function createCreatures(gltf: { scene: THREE.Group }, env: CreatureEnv, 
       const floor = -u.bed + 0.26 * u.size;
       const near = seen(u.x, u.y, u.z, 2, 95);
       if (near || u.does !== "graze") through(u.wet, u);
-      const top = u.wet.y - 0.12 * u.size;
+      // It floats, it does not stand: the crown of the shell and the head are all that comes out.
+      const top = u.wet.y - 0.2 * u.size;
       u.left -= dt;
       u.show = Math.min(1, u.show + dt * 0.7);
       if (away < 6.5 && him.v > 3 && u.does !== "flee") {
@@ -1632,10 +1709,10 @@ export function createCreatures(gltf: { scene: THREE.Group }, env: CreatureEnv, 
 
   /** Deep water a good way off, where the eye may well be looking. */
   const placeWhale = (): boolean => {
-    const look = Math.atan2(eye.fx, eye.fz);
+    const facing = Math.atan2(eye.fx, eye.fz);
     const near = env.depthAt(him.x, him.z) > 15;
     for (let i = 0; i < 14; i++) {
-      const a = look + between(-1.15, 1.15) * (i < 9 ? 0.7 : 2.4);
+      const a = facing + between(-1.15, 1.15) * (i < 9 ? 0.7 : 2.4);
       const r = near ? between(75, 210) : between(150, 420);
       const x = eye.x + Math.sin(a) * r;
       const z = eye.z + Math.cos(a) * r;
@@ -1658,6 +1735,17 @@ export function createCreatures(gltf: { scene: THREE.Group }, env: CreatureEnv, 
     on.y = whale.y + along * sp + up * cp;
     on.z = whale.z + Math.cos(whale.yaw) * (along * cp - up * sp);
     return on;
+  };
+
+  /** White water where the surface cuts it, once at each of these moments. */
+  const wash = (dt: number, half: number, long: number, ...at: readonly number[]): void => {
+    const u = whale;
+    for (let i = 0; i < at.length; i++) {
+      if (u.t < at[i] || u.t - dt >= at[i]) continue;
+      const sp = Math.sin(u.pitch);
+      onWhale(Math.abs(sp) > 0.2 ? clamp((u.wet.y - u.y) / sp, -6.5, 6.5) : between(-2.5, 2), 0);
+      lay(on.x, on.z, half, half * 0.8, 5.5, u.yaw + between(-0.2, 0.2), long);
+    }
   };
 
   function runWhale(dt: number): void {
@@ -1710,6 +1798,7 @@ export function createCreatures(gltf: { scene: THREE.Group }, env: CreatureEnv, 
         pitch = 0.24 * Math.cos(Math.PI * clamp(k, 0, 1));
         bow = 0.055 * lift;
         ease = 4;
+        wash(dt, 1.1, 1.5, 2.2, 3.7, 5.1);
         if (!u.blown && (onWhale(2.7, 0.62).y > sea || k > 0.42)) {
           u.blown = true;
           u.breath = 0.9;
@@ -1764,6 +1853,7 @@ export function createCreatures(gltf: { scene: THREE.Group }, env: CreatureEnv, 
         amp = 0.35 * (1 - smooth(0.1, 0.35, k));
         v = 2.6;
         ease = 5;
+        wash(dt, 1.25, 0.4, 2, 3.1, 4.3, 5.6);
         onWhale(-7.6, 0);
         u.drip += dt * 26;
         while (u.drip > 1) {
@@ -2027,6 +2117,7 @@ export function createCreatures(gltf: { scene: THREE.Group }, env: CreatureEnv, 
     cues.length = 0;
     now = f.time;
     const step = clamp(dt, 0, 0.1);
+    quick = Math.max(gone(55, step), 0.2);
     const { pos, forward, up } = f.camera;
     eye.x = pos[0];
     eye.y = pos[1];
@@ -2094,7 +2185,7 @@ export function createCreatures(gltf: { scene: THREE.Group }, env: CreatureEnv, 
       if (!seen(o.x, o.wet.y, o.z, o.half + o.grow, 500)) continue;
       look(o.wet, o.x, o.z);
       const t = o.age / o.life;
-      froth.add(o.x, 0, o.z, o.half + o.grow * Math.sqrt(t), o.yaw, FOAM, 0.66 * smooth(0, 0.05, t) * (1 - smooth(0.55, 1, t)), 0.3 + 0.45 * t, o.wet);
+      froth.add(o.x, 0, o.z, o.half + o.grow * Math.sqrt(t), o.yaw, FOAM, 0.72 * smooth(0, 0.05, t) * (1 - smooth(0.5, 1, t)), 0.3 + 0.42 * t, o.wet, o.long);
     }
     spouts.update(step, seen);
 
