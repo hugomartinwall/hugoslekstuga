@@ -55,8 +55,9 @@ export type HouseOptions = {
   /** The first real picture is on the canvas. */
   onReady?: () => void;
   /** Somebody went on to a page whose rooms have not come yet: the still
-   *  picture has them. `onReady` again when they are here. */
-  onWait?: () => void;
+   *  picture has them. `onReady` again when they are here. Not `coming`: one
+   *  of them never came, and only another house will ask for it again. */
+  onWait?: (coming: boolean) => void;
   /** There will be no picture, or no more of them. `taken`: the browser took
    *  the graphics card away, and another house may well get it back. */
   onLost?: (taken: boolean) => void;
@@ -1051,7 +1052,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     if (!ready) return greet();
     ready = false;
     point();
-    opts.onWait?.();
+    opts.onWait?.(!allHere);
   }
 
   /** Once somebody is looking, a picture between every two pieces of work: then nothing holds up the scrolling. */
@@ -1186,6 +1187,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     await compile(world);
     if (dead || lost) return;
     allHere = true;
+    if (!ready) return opts.onWait?.(false); // somebody stands before the one that did not come
     idle = 0;
     // and open them, one storey after the other
     const swing = (door: Spring) => (reduced ? door.set(1) : void (door.target = 1));

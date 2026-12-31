@@ -303,7 +303,7 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
           still: () => shown(stills),
           onProgress: (d) => setDone((was) => Math.max(was, d)),
           onReady: () => setPhase("here"),
-          onWait: () => setPhase("loading"),
+          onWait: (coming) => (coming ? setPhase("loading") : anew.current()),
           onLost: (taken) => {
             arrive?.(); // whoever was on the way in goes in
             setPhase("still");
