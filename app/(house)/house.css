@@ -794,6 +794,13 @@ html[data-live] .scene:not([data-here]) .caption {
     background: linear-gradient(rgb(7 11 26 / 0.5), rgb(7 11 26 / 0.34) 55%, transparent);
   }
 
+  /* further in, one of the lamps is a sign as white as the links are, and the picture is behind all of them */
+  .bar[data-ground]::before {
+    background: linear-gradient(rgb(7 11 26 / 0.9), rgb(7 11 26 / 0.8) 62%, transparent);
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
   .plank {
     width: min(100%, 27rem);
   }
