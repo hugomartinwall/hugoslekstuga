@@ -72,8 +72,6 @@ export default function Client() {
     const life = new AbortController();
     const html = document.documentElement;
     html.classList.add("game-open");
-    // In the old playhouse a mascot lives in the corner: wherever he does, he yields the screen.
-    window.dispatchEvent(new CustomEvent("hugoslekstuga:hugo-stage", { detail: { present: true } }));
 
     // A graphics context that has been given back is not to be had again from the same canvas, so each life has its own.
     const canvas = document.createElement("canvas");
@@ -140,7 +138,6 @@ export default function Client() {
       words.destroy();
       canvas.remove();
       html.classList.remove("game-open");
-      window.dispatchEvent(new CustomEvent("hugoslekstuga:hugo-stage", { detail: { present: false } }));
       setDoor("loading");
       setNow(null);
     };

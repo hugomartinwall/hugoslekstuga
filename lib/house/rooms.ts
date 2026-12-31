@@ -36,6 +36,6 @@ export const WORKS: readonly Work[] = [
     href: "/games/dyning",
     action: "Play Dyning",
     room: "surf",
-    ready: false,
+    ready: true,
   },
 ];
