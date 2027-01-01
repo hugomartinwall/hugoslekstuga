@@ -303,12 +303,15 @@ describe.skipIf(!existsSync(LAND))("an evening with somebody who does everything
       stand(4);
       wait(1);
     }
-    // And when he has heard her, and has something from her, nothing is in the way of anything.
+    // And when he has heard her out, and has something from her, nothing is in the way of anything.
     stand(0);
     wait(1);
     g.frame(REST, { ...HANDS(), act: true }, 0, 1 / 60);
     wait(8);
     expect(g.errands.line).not.toBeNull();
+    // She is still saying where it goes.
+    expect(offered()).toBe("Barbro");
+    wait(4);
     stand(0);
     wait(1);
     expect(offered()).toBe(lies.note);
