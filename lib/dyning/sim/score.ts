@@ -128,7 +128,11 @@ type Ride = {
   height: number;
   topSpeed: number;
   metres: number;
+  /** Seconds in tubes, by the clock he sees in there. */
   barrel: number;
+  /** His longest one, s, and whether it came down on his back. */
+  longest: number;
+  washed: boolean;
   /** Seconds where it counts, weighed by how near. */
   near: number;
   /** The wave's worth over the ride, by where it counted. */
@@ -137,11 +141,12 @@ type Ride = {
   turns: number;
   airs: number;
   tubes: number;
-  /** Seconds of tube, weighed by how deep and how big: come out of, and in now. And by the clock, in now, and of those at the back wall. */
+  /** Seconds of tube, weighed by how deep and how big: come out of, and in now. And only by how deep, in now, and of those at the back wall. By the clock, in now. */
   tube: number;
   inside: number;
   insideFor: number;
   deepFor: number;
+  since: number;
   counts: Map<TrickName, number>;
   sinceTrick: number;
   chain: { name: TrickName; points: number; count: number }[];
@@ -236,7 +241,7 @@ export function createScorer(): Scorer {
   function begin(r: Rider, w: Water, where: BreakId | null, events: RideEvent[]): void {
     forget();
     ride = {
-      break: where, k: w.k, seconds: JUDGE.begin, height: w.H, topSpeed: 0, metres: 0, barrel: 0, near: 0, size: 0, turns: 0, airs: 0, tubes: 0, tube: 0, inside: 0, insideFor: 0, deepFor: 0,
+      break: where, k: w.k, seconds: JUDGE.begin, height: w.H, topSpeed: 0, metres: 0, barrel: 0, longest: 0, washed: false, near: 0, size: 0, turns: 0, airs: 0, tubes: 0, tube: 0, inside: 0, insideFor: 0, deepFor: 0, since: 0,
       counts: new Map(), sinceTrick: 99, chain: [],
     };
     const side: V3 = [-w.nz, 0, w.nx];
@@ -272,6 +277,7 @@ export function createScorer(): Scorer {
       made,
       best: [],
     };
+    if (q.washed) result.washed = true;
     if (was - score > JUDGE.missed) result.cut = { from: was, by: left ? "left" : q.insideFor > 0 ? "shut" : "fell" };
     events.push({ k: "ride-over", ride: result });
   }
@@ -453,7 +459,8 @@ export function createScorer(): Scorer {
       q.inside += (JUDGE.tubeMouth + (1 - JUDGE.tubeMouth) * smooth01(0.35, 1, w.B)) * r.barrel * sizeWorth(w.H) * dt;
       q.deepFor += smooth01(0.55, 1.75, w.B) * r.barrel * dt;
       q.insideFor += dt * r.barrel;
-      q.barrel += dt * r.barrel;
+      q.since += dt;
+      q.barrel += dt;
       q.sinceTrick = 0;
       return;
     }
@@ -461,10 +468,16 @@ export function createScorer(): Scorer {
     // Out, one way or the other: a fall has been dealt with before this.
     const secs = q.insideFor;
     const deep = q.deepFor / secs > 0.24;
+    if (q.since > q.longest) {
+      q.longest = q.since;
+      // Some boards take a small lip on their back, and him with it.
+      q.washed = r.doused > 0;
+    }
     q.tube += q.inside;
     q.inside = 0;
     q.insideFor = 0;
     q.deepFor = 0;
+    q.since = 0;
     if (secs < 0.6) return;
     tell(q, secs > 2.6 && deep ? "deep barrel" : "barrel", 0.5 + 0.5 * smooth01(0.6, 3.5, secs), w.H, events);
   }

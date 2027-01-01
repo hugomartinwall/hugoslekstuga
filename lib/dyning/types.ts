@@ -291,6 +291,7 @@ export type RideResult = {
   height: number;
   /** m/s over the ground. */
   topSpeed: number;
+  /** Seconds in the tube, all of them, as the clock in there counts them. */
   barrel: number;
   metres: number;
   tricks: { name: TrickName; count: number }[];
@@ -298,6 +299,8 @@ export type RideResult = {
   made: boolean;
   /** What stood in the corner at its last moment, when it came to less than that, and what took the rest: he fell, the wave shut on him in the tube, or he left it from in there. */
   cut?: { from: number; by: "fell" | "shut" | "left" };
+  /** His longest tube came down on his back, and the board took it: he has not come out at its other end. */
+  washed?: true;
   /** Which records it broke. */
   best: ("score" | "height" | "speed" | "barrel" | "metres")[];
 };
