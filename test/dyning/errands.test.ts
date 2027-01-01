@@ -426,6 +426,13 @@ describe("something for the bag", () => {
     v.hour = 0.36;
     v.wait(1);
     expect(v.errands.bag!.left).toBe(4);
+    // Nor is it one when he has lain down and been carried home before it was dark, and moves the sun by hand when he is there.
+    v.wait(0.5, [{ k: "use", what: "hammock", id: "hemma-hangmatta", pos: [0, 0, 0], note: null }]);
+    v.wait(10);
+    v.hour = 0.74;
+    v.wait(1);
+    expect(v.errands.bag!.left).toBe(4);
+    expect(v.said()).not.toContain(c.lost!.slept);
   });
 
   it("whoever has slept on the way was not quick, and what he took before he went to bed he still has in the morning", () => {
