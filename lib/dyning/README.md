@@ -395,15 +395,19 @@ be seen. `hud.frame` answers each picture with a `Page`: whether the hint was th
 read, and whether there is room for a name; the rules are given it as `state.page`.
 Behind a card, a prompt or the clock of a barrel a hint waits, and after twelve seconds
 in vain it goes and may come again later. So whatever new thing is laid over a hint has
-to be in that answer. An invitation also waits for a quiet moment, never on a wave or in
-the air (`invitation()` in `sim/game-state.ts`), and is the last line under the result of
-a ride: the card makes room for it (`lift` in `ui/hud.ts`). What is said in other words
-to somebody on land is in `ASHORE`, beside `HINTS`; it is one thing to learn.
+to be in that answer. An invitation also waits for a quiet moment, never on a wave, in
+the air or while he is being carried somewhere (`invitation()` in `sim/game-state.ts`),
+and is the last line under the result of a ride: the card makes room for it (`lift` in
+`ui/hud.ts`). What is said in other words to somebody on land is in `ASHORE`, beside
+`HINTS`; it is one thing to learn. Nothing is put up that the next moment takes down
+again: no hint in a tube or under a card that is leaving, and no old result in the last
+two seconds before a wave.
 
 **Where he is, is the smallest circle he stands in that has a name**, whether he knows it
 or not, and a larger one when he walks out into it: never one after the other on one
 spot. What he picked on the map is always told, when the light is back, before anything
-else, and long enough to be read. What a first visit pays is paid with the name, so that
+else, and long enough to be read: news he has had no time for, such as how the ride went
+that he left for it, comes after it. What a first visit pays is paid with the name, so that
 he sees what it is for. On his feet he keeps the result of a ride for three seconds at the
 most, or it would stand where the name ought to.
 

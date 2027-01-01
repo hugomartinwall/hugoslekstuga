@@ -67,7 +67,7 @@ export type Hud = {
 };
 
 /** How long each stands there, s. */
-const STAY = { trick: 2.7, card: 6.4, best: 8, photo: 8.5, first: 5, again: 2.8, float: 3.6, wait: 12, leave: 0.55, read: 3.2, bell: 8.5, note: 5 } as const;
+const STAY = { trick: 2.7, card: 6.4, best: 8, photo: 8.5, first: 5, again: 2.8, float: 3.6, wait: 12, leave: 0.55, read: 3.2, bell: 8.5, note: 5, blink: 2 } as const;
 /** The most tricks that hang in the air at once. */
 const ROWS = 4;
 /** The tallest wave the scale has room for, m. */
@@ -339,7 +339,9 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
     }
     if (!next) return;
     nextFor += dt;
-    if (nextFor > STAY.wait) next = last = null;
+    // What has waited in vain is no news any more. Nor is what comes up for a blink before the next wave has him: he would see it and not read it.
+    const wave = nextFor > STAY.leave * 2 && NEWS.has(next.kind) && s.incoming !== null && s.incoming.seconds < STAY.blink;
+    if (nextFor > STAY.wait || wave) next = last = null;
     else if (!card && (next.kind !== "name" || !riding)) {
       card = next;
       next = last;
@@ -547,8 +549,8 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
       // It lies there as long as the result does, and is out of the way the moment there is a wave to look at instead.
       light(print, !!card?.print && leaving <= 0 && !riding);
       // What a key does here and now comes before what it could be taught to do. Where he could go next is read under how
-      // the ride went: between two waves there is no other quiet moment.
-      const beside = card?.kind === "result" && s.invite === true && s.mode !== "foot";
+      // the ride went: between two waves there is no other quiet moment. Under one that is leaving already nothing begins.
+      const beside = card?.kind === "result" && (leaving <= 0 || hintWas !== "") && s.invite === true && s.mode !== "foot";
       const key = (card && !beside) || afoot.asks || afoot.post ? null : lesson;
       const hands = (root.dataset.hands as HintHands | undefined) ?? "keys";
       const ashore = s.mode === "foot" && key ? ASHORE[key] : undefined;
