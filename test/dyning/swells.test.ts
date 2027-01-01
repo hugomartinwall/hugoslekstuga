@@ -4,6 +4,7 @@
  * many pictures have been.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { bearsWorker } from "../../lib/dyning/ui/swells";
 import { runSwells } from "../../lib/dyning/ui/swells-run";
 
 class Sheet {
@@ -108,6 +109,23 @@ describe("the drawn sea", () => {
       expect([sheet.painted, sheet.width, sheet.pictures - had]).toEqual([true, w, 1]);
     }
     expect(frames).toHaveLength(0);
+  });
+
+  it("is drawn by the page itself in the one browser that falls over when a worker draws it", () => {
+    const webkit = (on: string, rest: string): string => `Mozilla/5.0 (${on}) AppleWebKit/605.1.15 (KHTML, like Gecko) ${rest}`;
+    for (const agent of [webkit("X11; Ubuntu; Linux x86_64", "Version/60.5 Safari/605.1.15"), webkit("X11; Linux aarch64", "Version/26.0 Safari/605.1.15 Epiphany/605.1.15")]) {
+      expect(bearsWorker(agent), agent).toBe(false);
+    }
+    const chrome = (on: string, rest = "Safari/537.36"): string => `Mozilla/5.0 (${on}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 ${rest}`;
+    for (const agent of [
+      webkit("Macintosh; Intel Mac OS X 10_15_7", "Version/26.1 Safari/605.1.15"),
+      webkit("iPhone; CPU iPhone OS 18_7 like Mac OS X", "Version/26.1 Mobile/15E148 Safari/604.1"),
+      webkit("iPhone; CPU iPhone OS 18_7 like Mac OS X", "CriOS/143.0.0.0 Mobile/15E148 Safari/604.1"),
+      chrome("X11; Linux x86_64"),
+      chrome("Linux; Android 10; K", "Mobile Safari/537.36"),
+      chrome("Windows NT 10.0; Win64; x64"),
+      "Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0",
+    ]) expect(bearsWorker(agent), agent).toBe(true);
   });
 
   it("shows nothing before its first picture, and nothing new after it has gone", () => {
