@@ -624,8 +624,10 @@ describe("a route once more, on the page", () => {
     // Not only out of sight: out of the way of a finger, of the Tab key and of a screen reader.
     expect(own).toMatch(/visibility: hidden/);
     expect(own).toMatch(/display: none/);
-    const shown = [...css.matchAll(/\n([^\n{}]*\.dy-again[^\n{}]*) \{[^}]*display: (?!none)/g)].map((m) => m[1]);
+    const shown = [...css.matchAll(/\n([^\n{}]*\.dy-again[^\n{} ]*) \{[^}]*display: (?!none)/g)].map((m) => m[1]);
     expect(shown).toEqual(['[data-hands="touch"] .dy-again']);
+    // Nor is it under a price tag that hangs in its corner: a finger on that would be a journey to the flag.
+    expect(css).toMatch(/\n\.dy-afoot:has\(> \.dy-tag\[data-fixed\]\[data-at="in"\]\) > \.dy-again \{\s*visibility: hidden;/);
   });
 });
 

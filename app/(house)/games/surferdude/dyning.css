@@ -1920,12 +1920,26 @@ html.game-open:has(.dy) body {
     left: var(--dy-left);
   }
 }
+/* Upright the time of the run stands as far down for it as what has just come in under the small map: that keeps to its own corner. */
+@media (max-width: 640px) and (max-aspect-ratio: 1/1) {
+  [data-hands="touch"] .dy-hud[data-mode="foot"]:has(.dy-again[data-at="in"]) .dy-gain {
+    max-width: calc(2 * (var(--dy-mini-right) + var(--dy-mini) / 2 - 12px));
+  }
+  [data-hands="touch"] .dy-hud[data-mode="foot"]:has(.dy-again[data-at="in"]) .dy-gain > * {
+    display: block;
+    margin: 0;
+  }
+}
 /* He walks left of the middle: the lines under the medal end before him all the same. */
 @media (min-aspect-ratio: 1/1) {
   [data-hands="touch"] .dy-hud[data-mode="foot"]:has(.dy-again[data-at="in"]):not(:has(.dy-run[data-at="in"])) .dy-low:not([data-kind="result"]) > :is(.dy-name-line, .dy-result-line, .dy-facts) {
     max-width: calc(43vw - var(--dy-left) - 60px);
     text-wrap: balance;
   }
+}
+/* A price tag hangs in that corner where there is no other room for it, clock and all: nobody presses a key he cannot see. */
+.dy-afoot:has(> .dy-tag[data-fixed][data-at="in"]) > .dy-again {
+  visibility: hidden;
 }
 /* He is on his board again, and there the same key is the way back to the line-up. */
 .dy-hud:not([data-mode="foot"]) .dy-once {
