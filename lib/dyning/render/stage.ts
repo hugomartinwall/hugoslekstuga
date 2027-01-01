@@ -166,6 +166,10 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
   let quality = o.quality;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, powerPreference: "high-performance" });
   done.push(() => renderer.forceContextLoss(), () => renderer.dispose());
+  // Three counts what a program reads against what one half of it may read, sixteen pictures on most cards. The ground reads
+  // sixteen below and one above (the light of the lamps): that is allowed and is drawn, and three would complain in every frame.
+  const gl = renderer.getContext();
+  renderer.capabilities.maxTextures = Math.max(renderer.capabilities.maxTextures, gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS) as number);
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.info.autoReset = false;
   // Three asks the card about every program it uses for the first time, four questions each, and waits for the answers in
