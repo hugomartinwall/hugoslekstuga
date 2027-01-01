@@ -575,6 +575,9 @@ for where somebody waits: a new mark goes in there too. The flags of the routes 
 all: each is drawn as near to its post as it can be told from the others with nothing written
 under it, at most `FLAG.aside` away. Where one of them finds no such place the chart has none,
 and his phone then says that it is the small map that shows them (`PHONE.moreRoutes`).
+His pictures hang, on an upright page,
+in the corner of the clock and of the key for once more: under what is there when they are laid
+down (`data-print`), and there they stay. One that hung there before the clock goes for it.
 
 **A thumb beside another thumb sends no click.** While one is on its stick a phone gives
 the other a `pointerdown` and a `pointerup`, and that is all. So a button on the glass has

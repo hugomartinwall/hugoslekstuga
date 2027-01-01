@@ -6,10 +6,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { makeWalkPose } from "../../lib/dyning/sim/afoot";
 import type { Frame, HudState } from "../../lib/dyning/types";
 import type { Eye } from "../../lib/dyning/ui/place";
+import { createHud } from "../../lib/dyning/ui/hud";
 import { createPocket } from "../../lib/dyning/ui/pocket";
 import { READ, along, arrange, beside, clear, foot, meets, rings, sold, stretch, tie, tight, type Part, type Rect } from "../../lib/dyning/ui/room";
+import { El, standIn } from "./page";
 
 const box = (x0: number, y0: number, x1: number, y1: number): Rect => ({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
 const part = (name: string, up: boolean, ...boxes: Rect[]): Part => ({ name, up, boxes, by: null });
@@ -358,6 +361,7 @@ describe("what the key does, in the last line of the page", () => {
 
 describe("the picture he has just had taken", () => {
   const css = readFileSync(join(__dirname, "..", "..", "app", "(house)", "games", "surferdude", "dyning.css"), "utf8");
+  afterEach(() => void vi.unstubAllGlobals());
 
   it("lies clear of the thumb's key on a phone that lies, with the hole for a camera on that side as well", () => {
     // The key that takes another one is there for as long as he stands there, and this one hangs nowhere afterwards: behind the key nobody would ever see it.
@@ -375,9 +379,83 @@ describe("the picture he has just had taken", () => {
     expect(on).toEqual([]);
   });
 
-  it("is out of the way of the clock when he starts a route meanwhile: on an upright page both have the upper left corner", () => {
+  /** A page so wide and so high, with him on his feet, and a second of it after each thing that is told. */
+  function page(w: number, h: number) {
+    const root = new El("div");
+    root.dataset.hands = "touch";
+    [root.clientWidth, root.clientHeight] = [w, h];
+    const hud = createHud(root as unknown as HTMLElement, { onMap() {} });
+    const [home, print] = [root.querySelector(".dy-hud")!, root.querySelector(".dy-print")!];
+    let s = { mode: "foot", ride: null, hint: null, incoming: null, prompt: null, ware: null, route: null, again: null, veil: 0, flow: 0, money: 0, stoke: 0 } as unknown as HudState;
+    const run = (seconds: number) => ({ id: "x", name: "x", seconds, gate: 0, gates: 9, coins: 0, of: 20, next: null });
+    const tell = (did: string | null, now: Partial<HudState>, seconds = 1): string => {
+      s = { ...s, ...now };
+      for (let t = 0; t < seconds; t += 1 / 60) {
+        const events = did && t === 0 ? [{ k: "route", id: "x", did, seconds: 0, medal: null, best: false, gate: did === "start" ? 0 : 3 }] : [];
+        hud.frame(s, { dt: 1 / 60, day: 0.5, time: 0, events, man: { pos: [0, 0, 0], yaw: 0, pose: makeWalkPose() }, rider: { pos: [0, 0, 0], forward: [0, 0, 1] }, camera: { pos: [0, 2, -4], forward: [0, 0, 1], up: [0, 1, 0], fov: 50, under: 0 } } as unknown as Frame);
+      }
+      // What lies there, and under what it has been laid.
+      return print.dataset.at === "in" ? `there, ${home.dataset.print || "with nothing over it"}` : "gone";
+    };
+    return {
+      snap: () => hud.snap(new El("canvas") as unknown as HTMLCanvasElement, "Bryggan"),
+      rest: (seconds?: number) => tell(null, {}, seconds),
+      start: () => tell("start", { route: run(0), again: "x" }),
+      stop: () => tell("lost", { route: null }),
+      far: () => tell(null, { again: null }),
+    };
+  }
+
+  it("goes when a route starts, and one he takes on the way is there as well: under the clock, for on an upright page both have the upper left corner", () => {
+    standIn();
+    const up = page(390, 664);
+    up.snap();
+    expect(up.rest()).toBe("there, with nothing over it");
+    expect(up.start()).toBe("gone");
+    up.snap();
+    expect(up.rest()).toBe("there, clock");
+    // It stays where he has begun to look at it, whatever becomes of the clock.
+    expect(up.stop()).toBe("there, clock");
+    expect(up.rest(7)).toBe("gone");
+    // The key for once more is still there, and that it hangs under until its time is over as well.
+    up.rest(10);
+    up.snap();
+    expect(up.rest()).toBe("there, key");
+    expect(up.far()).toBe("there, key");
+    expect(up.rest(7)).toBe("gone");
+
+    // On a page that lies it has a place of its own.
+    const flat = page(844, 390);
+    flat.snap();
+    expect(flat.rest()).toBe("there, with nothing over it");
+    expect(flat.start()).toBe("there, with nothing over it");
+  });
+
+  it("lies clear of the clock and of the key for once more on an upright page, and ends over his head", () => {
     const upright = [...css.matchAll(/@media \(max-aspect-ratio: 1\/1\) \{((?:[^{}]*\{[^{}]*\})*)/g)].map((m) => m[1]).join("");
-    expect(/\.dy-hud:has\(\.dy-run\[data-at="in"\]\) > \.dy-print \{([^}]*)\}/.exec(upright)?.[1] ?? "nothing is said about it").toMatch(/opacity: 0;/);
+    const under = (what: string): string => new RegExp(`\\.dy-hud\\[data-print="${what}"\\] > \\.dy-print \\{([^}]*)\\}`).exec(upright)?.[1] ?? "";
+    const clock = /top: calc\(var\(--dy-top\) \+ max\((\d+)px, (\d+)px \+ ([\d.]+)vw\)\);\s*width: calc\(([\d.]+) \* var\(--dy-print\)\);/.exec(under("clock"))?.slice(1).map(Number) ?? [4, 4, 0, 1];
+    const key = /top: calc\(var\(--dy-top\) \+ (\d+)px\);/.exec(under("key"))?.slice(1).map(Number) ?? [4];
+    const on: string[] = [];
+    // With where his head is when he runs, as the camera has him (`ui.test.ts`, "he, on the page"), and the hole for a camera.
+    for (const [w, h, head, notch] of [[320, 568, 258, 0], [360, 560, 255, 0], [375, 553, 251, 0], [375, 667, 303, 0], [390, 664, 302, 0], [390, 844, 384, 47], [412, 915, 416, 0], [430, 740, 337, 0], [430, 932, 424, 59], [600, 960, 437, 0], [768, 1024, 462, 0], [820, 1180, 535, 0]]) {
+      const phone = w <= 640;
+      const [x, top] = [Math.max(20, Math.min(0.055 * w, 96)), Math.max(18, Math.min(0.046 * h, 56), notch + 10)];
+      const mini = phone ? (w <= 350 ? 84 : 92) + 14 : Math.max(150, Math.min(0.117 * w, 0.21 * h, 196)) + x - 10;
+      const wide = Math.max(118, Math.min((h - 412) * 1.2, w - x - mini - 26, 440));
+      for (const [what, from, size, over] of [["clock", top + Math.max(clock[0], clock[1] + (clock[2] * w) / 100), clock[3], top + (phone ? 65 : 74)], ["key", top + key[0], 1, top + 43]] as const) {
+        // The picture with its white edge, a little askew.
+        const [pw, ph] = [size * wide, size * wide * 0.69];
+        const lean = Math.sin((2.4 * Math.PI) / 180) * (pw / 2);
+        if (from - lean < over) on.push(`${w} by ${h}: it lies on the ${what}`);
+        if (what === "clock" && from + ph + lean > head) on.push(`${w} by ${h}: it lies on his head, ${(from + ph + lean - head).toFixed(0)} px of it`);
+      }
+    }
+    expect(on).toEqual([]);
+    // What it is of can take five lines on the narrowest of them, and those would be his head.
+    expect(upright).toMatch(/\.dy-hud\[data-print="clock"\] \.dy-paper > p \{\s*display: none;/);
+    // And nothing takes it away while the clock runs: what he has just taken he wants to see.
+    expect(upright).not.toMatch(/\.dy-run[^{}]*\.dy-print[^{}]*\{[^}]*opacity: 0/);
   });
 });
 
