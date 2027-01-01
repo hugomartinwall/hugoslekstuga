@@ -428,11 +428,14 @@ happened to him: a board that leaves the lip by itself has taught nobody to crou
 **A wave is promised only when it will lift him.** The figure in the corner speaks of any
 wave that stands up somewhere round him (`nextWave` in `sim/world.ts`). The line that says
 what to do about it is another matter: it is put up when the rules have tried it out.
-`lifts()` takes a copy of him, lets it go on as it is while it reads, for a second and a
-half and again for three, and then point at the beach and push, on the same sea some
-seconds on. That is a tenth of a millisecond a step, only while a wave is on its way, and
-only until he has been lifted once. Where two have gone by and neither would have had him,
-he is told how he gets back out instead.
+`lifts()` takes a copy of him, lets it go on as it is while it reads, and then point at the
+beach and push, on the same sea some seconds on: somebody who acts at once, somebody who
+reads for two seconds, and one who takes nearly four. It has to be true for all three, and
+it is the quick one who is missed most easily: more than seven seconds before a wave nobody
+holds him back yet (`waitFor`), and he runs away from it. That is a tenth of a millisecond
+a step, only while a wave is on its way, and only until one that he waited for has lifted
+him. Where two have gone by and neither would have had him, he is told how he gets back out
+instead.
 
 **A record is one that can be read.** What is kept is finer than what the card of a ride
 and the clock of a route show, and "new best" under the same figure as last time is not

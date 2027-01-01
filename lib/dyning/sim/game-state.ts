@@ -435,9 +435,9 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     const next = asks.next();
     if (!next.done) return;
     asks = null;
-    if (!next.value) return;
-    lifts.k = ahead.k;
-    lifts.at = clock();
+    // What was so a moment ago and is no longer is not said any more.
+    lifts.at = next.value ? clock() : -Infinity;
+    if (next.value) lifts.k = ahead.k;
   }
 
   /** The things that can be taught now, the most pressing first. */
@@ -501,8 +501,8 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     been.crouched = c.crouch ? been.crouched + dt : 0;
     if (r.barrelTime > 1.2) learn("stall");
     // Where he could go is no matter for somebody who is on his way, on a wave or through the dark. What a key does is none for somebody under water.
-    // And one that has waited for its place is not put up for the last second before a wave.
-    const late = hint === "catch" && hintFor === 0 && (ahead?.seconds ?? 0) < STATE.soon;
+    // And one that has waited for its place has to be as true by then, and as early, as when it was thought of.
+    const late = hint === "catch" && hintFor === 0 && !(willLift() && ahead!.seconds > STATE.liftTo);
     const gone = hint !== null && INVITES.has(hint) ? scorer.riding || leaves() || (hintFor === 0 && waveNear()) : r.mode === "fall" || veil > 0.4 || late;
     show(dt, gone, lessonOver, lesson);
   }

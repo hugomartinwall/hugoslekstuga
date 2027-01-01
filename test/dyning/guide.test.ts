@@ -348,7 +348,7 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
       expect(w.play(4, () => line(w).length > 0, { steer: 0.12 + 0.3 })).toBe(true);
     });
 
-    it("he is told of a wave that is coming only where it will lift him, in time to read it, and it does when he does as he is told", () => {
+    it("he is told of a wave that is coming only where it will lift him, in time to read it, and it does when he does as he is told, at once or three seconds later", () => {
       const coming = (v: Visit): boolean => says(v.hint(), HINTS.catch.keys);
       const w = makeWater();
       let told = 0;
@@ -365,8 +365,8 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
           const where = `${at}, ${time}: told at ${v.s.simTime.toFixed(1)}`;
           told++;
           expect(v.s.hud().incoming!.seconds, where).toBeGreaterThan(4);
-          // One reads it in a second, and one in three. Whoever is quick about it is a little ahead of the wave, and it has to come up with him.
-          v.play(told % 2 ? 1 : 2.6, undefined, { lean });
+          // One acts at once, one reads it in a second, and one in three. Whoever is quick about it is a little ahead of the wave, and it has to come up with him.
+          v.play([0, 1, 3][told % 3], undefined, { lean });
           let lifted = false;
           for (let i = 0; i < 60 * 15 && !lifted; i++) {
             const { f, a, b } = v.s.rider;
