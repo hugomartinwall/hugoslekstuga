@@ -4170,7 +4170,7 @@ html.game-open:has(.dy) body {
 .dy[data-calm] .dy-low[data-at="in"] > .dy-hair {
   animation: dy-show 0.22s ease both;
 }
-.dy[data-calm] .dy-low[data-up] {
+.dy[data-calm] .dy-low[data-up][data-at="in"] {
   animation: none;
 }
 .dy[data-calm] :is(.dy-door-step, .dy-door-way, .dy-print[data-at="in"], .dy-map-wall .dy-paper) {
