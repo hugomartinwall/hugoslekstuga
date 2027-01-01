@@ -2510,6 +2510,10 @@ html.game-open:has(.dy) body {
     right: 0;
     scale: -1 1;
   }
+  /* One long word is no wider than its card, or it would end under the map. */
+  [data-hands="touch"][data-lefty] .dy-hud[data-mode="foot"] :is(.dy-low, .dy-post) > .dy-name {
+    max-width: max(calc(43vw - var(--dy-left)), 5.6em);
+  }
   /* The clock of a route is not in its way there. */
   [data-hands="touch"][data-lefty] .dy-hud[data-mode="foot"]:has(.dy-run[data-at="in"]) .dy-low:not([data-kind="result"]) {
     top: var(--dy-top);
@@ -2531,6 +2535,13 @@ html.game-open:has(.dy) body {
   }
   [data-hands="touch"][data-lefty] .dy-hud > :is(.dy-low, .dy-hint[data-beside]) {
     left: calc(max(26px, calc(env(safe-area-inset-left) + 18px)) + 126px);
+  }
+}
+/* The lowest: the key of his board reaches up to the last line under a medal, so the one over that is broken in two and all of it stands further over. */
+@media (max-height: 345px) and (min-aspect-ratio: 1/1) {
+  [data-hands="touch"][data-lefty] .dy-low[data-kind="bell"] > .dy-result-line {
+    max-width: 46vw;
+    text-wrap: balance;
   }
 }
 /* On land the keys are wider than the ring, and on a tablet they are larger and come in from the side. */
@@ -2628,8 +2639,8 @@ html.game-open:has(.dy) body {
     margin: 0;
   }
 }
-/* And where it is short besides, that has the place of what somebody waits for until it has been read: under both would be the thumb's key. */
-@media (max-height: 640px) and (max-aspect-ratio: 1/1) {
+/* And where it is short besides, that has the place of what somebody waits for until it has been read: under both would be the thumb's key, or the edge of the page. */
+@media (max-height: 640px) and (max-aspect-ratio: 1/1), (max-height: 389px) {
   .dy-pocket:has(> .dy-gain[data-at="in"]) > .dy-errand {
     display: none;
   }
