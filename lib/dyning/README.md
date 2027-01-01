@@ -208,7 +208,8 @@ not free of all claims keeps its line there and in the game.
   `content/shop.ts`), and until anything else has come he has his first
   clothes on (`FIRST_LOOK` in `content/wardrobe.ts`).
 - What people say and what is so: a number in a line of `content/errands.ts`
-  is the number in the table beside it, and a test reads both.
+  is the number in the table beside it, and a test reads both. What is on a tag in
+  Brädgården (`content/wardrobe.ts`) is read with the thing itself before him.
 - The board shop's clothes. He tries on what he stands before and sees both, so what
   hangs there is the piece he gets, out of `wear.v1.glb`. `town_low.py` builds empty
   hangers, wooden heads and pegs (`hanger`, `head`, `nose`), and the light that is baked

@@ -3,7 +3,8 @@
  * public/dyning/man.v1.glb (the first tank top, shorts and hair) and
  * wear.v1.glb (the rest), and what a `Look` is made of. One tank top and
  * one pair of shorts are his from the start; everything else hangs in
- * Tygboden with a price on it, in kronor.
+ * Brädgården with a price on it, in kronor. He reads the tag with the thing
+ * itself before him (render/wares.ts): what it says there has to be so.
  */
 import type { Look } from "../types";
 
@@ -21,7 +22,7 @@ export const WARDROBE: readonly Item[] = [
   { id: "linne", name: "Linne", line: "It has been to more beaches than you have.", price: 0, part: "top" },
   { id: "shorts", name: "Shorts", line: "The knot has held since the ferry.", price: 0, part: "legs" },
   { id: "tshirt", name: "T-shirt", line: "The sun on the chest is a print. The other one is included.", price: 180, part: "top" },
-  { id: "skjorta", name: "Skjorta", line: "Eleven leaves, two buttons, no hurry.", price: 420, part: "top" },
+  { id: "skjorta", name: "Skjorta", line: "Thirty-four leaves, five buttons, no hurry.", price: 420, part: "top" },
   { id: "troja", name: "Tröja", line: "For when it drops to twenty-two.", price: 520, part: "top" },
   { id: "vatdrakt", name: "Våtdräkt", line: "Two millimetres between you and a good excuse.", price: 1200, part: "top" },
   { id: "shorts_korall", name: "Shorts, korall", line: "Easy to spot. That is not always the idea.", price: 260, part: "legs" },

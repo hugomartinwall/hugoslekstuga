@@ -14,7 +14,7 @@ import { MeshoptDecoder } from "meshoptimizer/decoder";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { FIRST_LOOK, WARDROBE } from "@/lib/dyning/content/wardrobe";
+import { FIRST_LOOK, itemById, WARDROBE } from "@/lib/dyning/content/wardrobe";
 import { unpackLand, type Spot } from "@/lib/dyning/land/format";
 import { SURFACES, unpackMesh, type Decoder, type MeshCell, type MeshFile } from "@/lib/dyning/land/mesh";
 import { createWardrobe } from "@/lib/dyning/render/skin";
@@ -329,5 +329,28 @@ describe("what is for sale in Brädgården", () => {
     await new Promise((r) => setTimeout(r, 300));
     expect(w.group.children.length).toBeLessThan(2);
     expect(shows).toBe(0);
+  });
+});
+
+describe("what it says on the tags", () => {
+  it("is true of the shirt: so many leaves, so many buttons", () => {
+    const cut = readFileSync("scripts/dyning/blender/man.py", "utf8");
+    const leaves = +cut.match(/def paint_skjorta[^]*?scattered\(t, (\d+),/)![1];
+    // The buttons are sewn to nothing: each is a piece by itself, of the same few corners.
+    const { array } = thing(wares, "skjorta").geometry.index!;
+    const root = new Map<number, number>();
+    const find = (i: number): number => {
+      let r = i;
+      while ((root.get(r) ?? r) !== r) r = root.get(r)!;
+      root.set(i, r);
+      return r;
+    };
+    for (let i = 0; i < array.length; i += 3) for (const j of [1, 2]) root.set(find(array[i]), find(array[i + j]));
+    const pieces = new Map<number, number>();
+    for (let i = 0; i < array.length; i += 3) pieces.set(find(array[i]), (pieces.get(find(array[i])) ?? 0) + 1);
+    const buttons = [...pieces.values()].filter((n) => n === 27).length;
+    const said = ["no", "one", "two", "three", "four", "five", "six", "seven"];
+    expect({ leaves, buttons }).toEqual({ leaves: 34, buttons: 5 });
+    expect(itemById("skjorta")!.line.toLowerCase()).toContain(`thirty-four leaves, ${said[buttons]} buttons`);
   });
 });
