@@ -194,7 +194,8 @@ export function lampLight(list: readonly Lamp[]): LampLight {
   const hit = makeTouch();
   const from: V3 = [0, 0, 0];
   const dir: V3 = [0, 0, 0];
-  /** How much of each he sees, and when he was last asked. */
+  /** What each of his looks last said of each lamp, how much of it he sees by now, and when he was last asked. */
+  const told = new Uint8Array(all.length * LOOKS.length);
   const seen = new Float32Array(all.length);
   const when = new Int32Array(all.length).fill(-2);
   let turn = 0;
@@ -258,8 +259,15 @@ export function lampLight(list: readonly Lamp[]): LampLight {
         if (solid && far[k] < 1) {
           if (!his) gets = atOnce(p, l.p);
           else if (LAMPS_ON.uLampsOn.value > 0) {
-            if (when[i] !== turn - 1) seen[i] = atOnce(p, l.p);
-            else seen[i] += ((sees(p, LOOKS[turn % LOOKS.length], l.p) ? 1 : 0) - seen[i]) * 0.15;
+            // One look a picture is enough, as long as the others still say what they said last. Each for itself had him lit and dark by
+            // turns, twenty times a second, wherever his eyes see over what his knees do not.
+            const fresh = when[i] !== turn - 1;
+            let part = 0;
+            for (let j = 0; j < LOOKS.length; j++) {
+              if (fresh || j === turn % LOOKS.length) told[i * LOOKS.length + j] = sees(p, LOOKS[j], l.p) ? 1 : 0;
+              part += told[i * LOOKS.length + j] / LOOKS.length;
+            }
+            seen[i] = fresh ? part : seen[i] + (part - seen[i]) * 0.15;
             when[i] = turn;
             gets = seen[i];
           }

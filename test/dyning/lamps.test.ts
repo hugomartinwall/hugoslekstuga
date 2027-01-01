@@ -34,6 +34,39 @@ function floor(set: LampSet, p: V3): number {
   return bright(sum);
 }
 
+/** What a set gives a white thing at p, as the shader reckons it: those behind a wall give less. */
+function onHim(set: LampSet, p: V3): number {
+  let sum = 0;
+  set.uLampAt.value.forEach((l, i) => {
+    const d2 = (l.x - p[0]) ** 2 + (l.y - p[1]) ** 2 + (l.z - p[2]) ** 2;
+    const h = set.uLampHue.value[i];
+    sum += (bright([h.x, h.y, h.z]) * h.w * Math.max(1 - d2 * d2 * l.w, 0) ** 2 * ROUND.share) / (d2 + ROUND.soft);
+  });
+  return sum;
+}
+/** A wall at x = 2, so high and endless. */
+const wallOf = (high: number): Pick<Solid, "ray" | "ground"> => ({
+  ground: () => 0,
+  ray(p, d, far, out) {
+    const t = (2 - p[0]) / (d[0] || 1e-9);
+    const y = p[1] + d[1] * t;
+    if (t < 0 || t > far || y < 0 || y > high) return false;
+    out.d = t;
+    return true;
+  },
+});
+/** With all the lamps on. What is his own, the set that is asked for once a frame, is empty afterwards. */
+function byNight(what: () => void): void {
+  const was = LAMPS_ON.uLampsOn.value;
+  LAMPS_ON.uLampsOn.value = 1;
+  try {
+    what();
+  } finally {
+    LAMPS_ON.uLampsOn.value = was;
+    lampLight([]).near([0, 0, 0], NEAREST);
+  }
+}
+
 describe("the island's lamps", () => {
   let land: Land;
   let town: MeshFile;
@@ -111,16 +144,9 @@ describe("the island's lamps", () => {
     const light = lampLight(land.lamps);
     light.behind(solid);
     const set = lampSet();
-    /** A white thing there, as the shader reckons it: those behind a wall give less. */
     const his = (p: V3): number => {
       light.near(p, set);
-      let sum = 0;
-      set.uLampAt.value.forEach((l, i) => {
-        const d2 = (l.x - p[0]) ** 2 + (l.y - p[1]) ** 2 + (l.z - p[2]) ** 2;
-        const h = set.uLampHue.value[i];
-        sum += (bright([h.x, h.y, h.z]) * h.w * Math.max(1 - d2 * d2 * l.w, 0) ** 2 * ROUND.share) / (d2 + ROUND.soft);
-      });
-      return sum;
+      return onHim(set, p);
     };
     const much: number[] = [];
     let wide = 0;
@@ -212,17 +238,8 @@ describe("the island's lamps", () => {
   }, 30_000);
 
   it("light what a wall leaves to them: the sand in front of it and not behind it, and him little by little", () => {
-    // A wall at x = 2, three metres high and endless; a lamp at two metres and a half, two metres before it.
-    const wall: Pick<Solid, "ray" | "ground"> = {
-      ground: () => 0,
-      ray(p, d, far, out) {
-        const t = (2 - p[0]) / (d[0] || 1e-9);
-        const y = p[1] + d[1] * t;
-        if (t < 0 || t > far || y < 0 || y > 3) return false;
-        out.d = t;
-        return true;
-      },
-    };
+    // A wall at x = 2, three metres high; a lamp at two metres and a half, two metres before it.
+    const wall = wallOf(3);
     const one: Lamp = { p: [0, 2.5, 0], colour: [1, 0.5, 0.2], size: 0.3, power: 1 };
     const made = lamplightOf([one], wall);
     const on = (x: number, z: number): number => (made.light[(Math.round(z - made.z) * made.nx + Math.round(x - made.x)) * 4] / 255) ** 2 * LAMP_MOST;
@@ -235,9 +252,7 @@ describe("the island's lamps", () => {
 
     const light = lampLight([one]);
     light.behind(wall);
-    const was = LAMPS_ON.uLampsOn.value;
-    LAMPS_ON.uLampsOn.value = 1;
-    try {
+    byNight(() => {
       const has = (x: number): number => {
         light.near([x, 1.4, 0], NEAREST);
         return NEAREST.uLampHue.value[0].w;
@@ -247,11 +262,53 @@ describe("the island's lamps", () => {
       const way = Array.from({ length: 60 }, () => has(2.6));
       for (let i = 1; i < way.length; i++) expect(Math.abs(way[i] - way[i - 1])).toBeLessThan(0.11);
       expect(way[59]).toBeCloseTo(ROUND.hid, 2);
-    } finally {
-      LAMPS_ON.uLampsOn.value = was;
-      lampLight([]).near([0, 0, 0], NEAREST);
-    }
+    });
   });
+
+  it("stand still while he does and go one way at a time while he walks, also where only his eyes look over the wall", () => {
+    // A metre and sixty of wall: right behind it his eyes see the lamp, from 3.2 m on his chest does too, and from 4.4 m his knees.
+    const light = lampLight([{ p: [0, 2.5, 0], colour: [1, 0.5, 0.2], size: 0.3, power: 1 }]);
+    light.behind(wallOf(1.6));
+    byNight(() => {
+      const has = (x: number): number => {
+        light.near([x, 1.4, 0], NEAREST);
+        return NEAREST.uLampHue.value[0].w;
+      };
+      // A second and a half to get used to the place, and from then on nothing may move.
+      for (const [x, sees] of [[1, 3], [2.6, 1], [4, 2], [5, 3]]) {
+        for (let i = 0; i < 90; i++) has(x);
+        const now = Array.from({ length: 9 }, () => has(x));
+        expect(Math.max(...now) - Math.min(...now), `${x} m`).toBeLessThan(1e-3);
+        expect(now[8], `${x} m`).toBeCloseTo(ROUND.hid + ((1 - ROUND.hid) * sees) / 3, 3);
+      }
+      // Past the wall at a walk, 60 pictures a second: into its shadow and out of it again, and that is once down and once up.
+      for (let i = 0; i < 90; i++) has(1);
+      const way = Array.from({ length: 260 }, (_, i) => has(1 + (i * 1.4) / 60));
+      const ways = way.slice(1).map((v, i) => v - way[i]).filter((d) => Math.abs(d) > 1e-5).map(Math.sign);
+      expect(Math.min(...way)).toBeLessThan(ROUND.hid + 0.25);
+      expect(ways.filter((d, i) => i > 0 && d !== ways[i - 1])).toEqual([1]);
+    });
+  });
+
+  it("stand still on him wherever one can stand on this island", () => {
+    const light = lampLight(land.lamps);
+    light.behind(solid);
+    byNight(() => {
+      const moves: string[] = [];
+      let lit = 0;
+      for (const s of land.spots) {
+        const p: V3 = [s.p[0], s.p[1] + 1.4, s.p[2]];
+        for (let i = 0; i < 60; i++) light.near(p);
+        const now = [0, 1, 2].map(() => (light.near(p), onHim(NEAREST, p)));
+        if (now[0] < 0.05) continue;
+        lit++;
+        const by = (Math.max(...now) - Math.min(...now)) / now[0];
+        if (by > 0.005) moves.push(`${s.k} at ${s.p.map((v) => v.toFixed(1)).join(", ")}: ${(by * 100).toFixed(1)} %`);
+      }
+      expect(lit).toBeGreaterThan(100);
+      expect(moves).toEqual([]);
+    });
+  }, 30_000);
 
   it("have a map that comes back out of its file as it went in, and lies where the ground does", async () => {
     const one: Lamplight = { x: -3, z: 7, step: 2, nx: 2, nz: 3, light: new Uint8Array(24).map((_, i) => i * 9), out: [1, 0.25] };
