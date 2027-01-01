@@ -328,6 +328,11 @@ describe("the picture he has just had taken", () => {
     }
     expect(on).toEqual([]);
   });
+
+  it("is out of the way of the clock when he starts a route meanwhile: on an upright page both have the upper left corner", () => {
+    const upright = [...css.matchAll(/@media \(max-aspect-ratio: 1\/1\) \{((?:[^{}]*\{[^{}]*\})*)/g)].map((m) => m[1]).join("");
+    expect(/\.dy-hud:has\(\.dy-run\[data-at="in"\]\) > \.dy-print \{([^}]*)\}/.exec(upright)?.[1] ?? "nothing is said about it").toMatch(/opacity: 0;/);
+  });
 });
 
 describe("the mark of the next gate", () => {

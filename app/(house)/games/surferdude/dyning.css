@@ -2808,6 +2808,12 @@ html.game-open:has(.dy) body {
   .dy-hud[data-print] > .dy-now > .dy-cue {
     top: calc(0.69 * var(--dy-print) + 20px);
   }
+  /* The clock of a route has that corner as well, and once it runs it is what he looks at. */
+  .dy-hud:has(.dy-run[data-at="in"]) > .dy-print {
+    opacity: 0;
+    animation: none;
+    transition: opacity 0.16s ease;
+  }
 }
 
 /* ------------------------------------------------------------ the page behind it: the chart, and what can be set */
