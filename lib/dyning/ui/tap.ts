@@ -12,6 +12,8 @@
 const BESIDE = 12;
 /** So long after a finger a click is still that finger's, ms. */
 const ECHO = 700;
+/** And so long after it another finger is the second of two quick taps, ms: what the first has brought is under it now, or what was beneath, and it meant neither. A slow page hears of it late, but it says when it was. */
+const TWICE = 400;
 /** When a finger last pressed something, whatever it was. */
 let last = -Infinity;
 
@@ -19,7 +21,7 @@ let last = -Infinity;
 export function onTap(el: HTMLElement, act: () => void): () => void {
   let finger: number | null = null;
   const down = (e: PointerEvent): void => {
-    if (e.pointerType !== "mouse") finger = e.pointerId;
+    if (e.pointerType !== "mouse" && e.timeStamp - last > TWICE) finger = e.pointerId;
   };
   const up = (e: PointerEvent): void => {
     if (e.pointerId !== finger) return;

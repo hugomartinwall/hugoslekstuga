@@ -826,6 +826,20 @@ describe("his board when he is not on it", () => {
     expect(g.s.board().pos[1]).toBeCloseTo(FLOOR + lies[0], 2);
   });
 
+  it("he does not put it down in whoever stands before him", () => {
+    const g = play();
+    g.ashore();
+    g.walk(50, -40);
+    const { pos: [x, , z], yaw } = g.s.man();
+    const [hx, hz] = [x + Math.sin(yaw) * 1.1, z + Math.cos(yaw) * 1.1];
+    g.s.invite(() => ({ step() {}, stands: (q) => Math.hypot(q[0] - hx, q[2] - hz) < 1.1 }));
+    g.press("board");
+    const { at, pos } = g.s.board();
+    expect(at).toBe("ground");
+    expect(Math.hypot(pos[0] - hx, pos[2] - hz)).toBeGreaterThan(1.1);
+    expect(Math.hypot(pos[0] - x, pos[2] - z)).toBeLessThan(PLANK.reach);
+  });
+
   it("is up on it when he wades out, standing, at a walk as well", () => {
     const g = play();
     g.ashore();

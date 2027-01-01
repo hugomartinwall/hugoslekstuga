@@ -380,6 +380,40 @@ describe("dyning: the people, on a square of boxes", () => {
       return wayside({ id: "gamla", at: "ground", pos: how.p, forward: how.f, up: how.n });
     }, 0, 0));
 
+    it("and whoever turns round where his way ends, or before his double, does not leap to the other side of it", () => {
+      let many = 0;
+      for (let seed = 1; seed < 80; seed++) for (const [id, way] of go(seed, [])) {
+        for (let i = 1; i < way.length; i++) {
+          const d = flat(way[i], way[i - 1]);
+          // Further than this it is another one, who came where nobody looks.
+          if (d < 3) expect(d, `${id} of ${seed} at ${i}`).toBeLessThan(0.1);
+        }
+        // So far he goes in every second: one way at first, and back later on.
+        const legs = way.filter((_, i) => i % 30 === 0).map((q, i, a) => (i ? [q[0] - a[i - 1][0], q[2] - a[i - 1][2]] : [0, 0]));
+        if (legs.some((q, i) => legs.slice(i).some((o) => q[0] * o[0] + q[1] * o[1] < -0.4))) many++;
+      }
+      expect(many).toBeGreaterThan(2);
+    });
+
+    it("and whoever stops beside it stands beside it, and not on it, until he walks on", () => {
+      const { tail, nose, wide } = boardOf("lagom").size;
+      let many = 0;
+      for (let seed = 1; seed < 200 && many < 4; seed++) for (const [id, way] of go(seed, [])) {
+        // Here he has just come to a stop, and stands for three seconds and more.
+        const i = way.findIndex((q, k) => k > 90 && k + 90 < way.length && flat(q, way[k + 90]) < 0.05 && flat(q, way[k - 15]) > 0.15);
+        if (way.length < 30 * 16 || i < 0) continue;
+        many++;
+        for (const yaw of [0, 0.8, 1.6]) {
+          const now = go(seed, [wayside({ id: "lagom", at: "ground", pos: way[i], forward: [Math.sin(yaw), 0, Math.cos(yaw)], up: [0, 1, 0] })]).get(id)!;
+          expect(Math.min(...now.slice(60).map((q) => from(q, way[i], yaw, tail, nose))), `${id} of ${seed}, it lies at ${yaw}`).toBeGreaterThan(wide / 2 + 0.05);
+          // Nor does he shuffle about there.
+          expect(flat(now[i + 45], now[i + 85]), `${id} of ${seed}, it lies at ${yaw}`).toBeLessThan(0.05);
+        }
+        if (many >= 4) break;
+      }
+      expect(many).toBeGreaterThan(1);
+    });
+
     it("and not one that is under his arm", () => {
       for (const at of ["feet", "arm", "water", "rack"] as const) expect(wayside({ id: "gamla", at, pos: [0, FLOOR, 0], forward: [0, 0, 1], up: [0, 1, 0] }).runs, at).toBe(true);
     });
@@ -643,6 +677,24 @@ describe.runIf(existsSync(LAND))("dyning: the people, on the real island", async
     expect(him()?.busy).toBe("talk");
     for (let i = 0; i < 450; i++) p.step(1 / 30, still(0.3, eye, { camera: cam }));
     expect(him()?.busy).toBe("hips");
+  });
+
+  it.each([5, 7])("nobody who is out walking stands for ever before somebody he cannot get past: he turns round (%i)", (seed) => {
+    // The pier of the bath house is narrow, and they sit and stand on both sides of it.
+    const eye: V3 = [-92, 8, 14];
+    const p = createPeople(land, { ground: survey.groundAt, solid, seed });
+    p.most = 40;
+    const stood = new Map<string, { p: V3; since: number }>();
+    for (let i = 0; i < 30 * 75; i++) {
+      p.step(1 / 30, { ...still(0.45, eye, { time: 1000 + i / 30 }), man: [eye[0], 200, eye[2]] });
+      for (const q of p.list) {
+        if (!q.id.startsWith("walk-")) continue;
+        const s = stood.get(q.id);
+        if (!s || flat(s.p, q.p) > 0.3) stood.set(q.id, { p: [...q.p], since: i });
+        // Nobody halts for longer than twelve seconds of his own accord.
+        else expect((i - s.since) / 30, `${q.id} at ${q.p.map((v) => v.toFixed(1))}`).toBeLessThan(14);
+      }
+    }
   });
 
   /** Where he is most: the square, the bar, the dance floor, the pier, the beach, the trees, the high town, the lighthouse's mast, the village. */

@@ -673,7 +673,7 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
     const { move } = man.pose;
     if (plank.at === "arm") {
       if (!STANDS.has(move)) return null;
-      const how = setdown(solid, plank.id, p, yaw);
+      const how = setdown(solid, plank.id, p, yaw, stands);
       if (!how) {
         gesture("shake", 0.6);
         return "no-room";

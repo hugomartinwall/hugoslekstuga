@@ -30,10 +30,11 @@ const DOWN = {
   nearer: 0.1,
   /** It lies across his way and not along it, if it can. */
   lies: [-Math.PI / 2, 0, -Math.PI / 4, Math.PI / 4],
-  /** Not further down than he can reach, and not higher than his hip. Nor where the next wave takes it. */
+  /** Not further down than he can reach, and not higher than his hip. Nor where the next wave takes it: in the sand, and on everything else. */
   low: 0.8,
   high: 1,
   dry: 0.55,
+  wet: 0.35,
   /** No steeper than this, as the height of what it lies on for every metre along it. */
   steep: 0.4,
   /** How far up and down from there what is under its ends may be: a step or two. */
@@ -41,8 +42,9 @@ const DOWN = {
   under: 0.65,
   /** More air than this under any part of it, m, and it does not lie even. */
   air: 0.18,
-  /** The rails, as parts of its width; the heights over what it lies on at which something would be in it or right over it; and so far apart it is looked across it, from its middle and out to past both rails, m. */
+  /** The rails, as parts of its width; and where it is looked along it between them, the far ones first: a post is not as broad as his hand. The heights over what it lies on at which something would be in it or right over it; and so far apart it is looked across it, from its middle and out to past both rails, m. */
   rail: 0.44,
+  along: [0, -1, 1, -0.5, 0.5, -0.17, 0.17, -0.34, 0.34, -0.67, 0.67, -0.84, 0.84],
   in: [0.05, 0.16],
   across: 0.16,
   wall: {
@@ -74,10 +76,23 @@ const pane = (t: Touch): boolean => t.fabric === "glass";
 /** So many places along it, each so far from its middle, and what is under it there: how high. */
 const line = { n: 0, mid: 0, s: new Float64Array(64), h: new Float64Array(64) };
 
-/** Where whoever stands at q and looks along `facing` can put it: null when there is no room for it, and he keeps it. */
-export function setdown(solid: Solid, id: BoardId, q: V3, facing: number): Down | null {
+/** Somebody is there. */
+type Taken = (q: V3) => boolean;
+const nobody: Taken = () => false;
+
+/** Where whoever stands at q and looks along `facing` can put it: null when there is no room for it, and he keeps it. Not in anybody, if it can be helped. */
+export function setdown(solid: Solid, id: BoardId, q: V3, facing: number, taken: Taken = nobody): Down | null {
+  let met = false;
+  const how = place(solid, id, q, facing, (at) => taken(at) && (met = true));
+  return how || !met ? how : place(solid, id, q, facing, nobody);
+}
+
+function place(solid: Solid, id: BoardId, q: V3, facing: number, taken: Taken): Down | null {
+  const { tail, nose } = boardOf(id).size;
+  /** Some of it is where somebody is: its middle, its nose or its tail. */
+  const meets = ({ p, f }: { p: V3; f: V3 }): boolean => [0, nose, tail].some((k) => taken([p[0] + f[0] * k, p[1] + f[1] * k, p[2] + f[2] * k]));
   const wall = against(solid, id, q, facing);
-  if (wall) return wall;
+  if (wall && !meets(wall)) return wall;
   for (const turn of DOWN.turns) {
     const an = facing + turn;
     const dir: V3 = [Math.sin(an), 0, Math.cos(an)];
@@ -87,7 +102,7 @@ export function setdown(solid: Solid, id: BoardId, q: V3, facing: number): Down 
       const z = q[2] + dir[2] * far;
       if (!solid.floor(x, q[1] + 1.1, z, 1.9, floor)) continue;
       const y = floor.p[1];
-      if (y < q[1] - DOWN.low || y > q[1] + DOWN.high || floor.n[1] < 0.8) continue;
+      if (y < q[1] - DOWN.low || y > q[1] + DOWN.high || y < DOWN.wet || floor.n[1] < 0.8) continue;
       const land = y <= solid.ground(x, z) + 0.02;
       const up: V3 = land ? slopeAt(solid, x, z) : [...floor.n];
       if (up[1] < 0.8) continue;
@@ -95,12 +110,12 @@ export function setdown(solid: Solid, id: BoardId, q: V3, facing: number): Down 
         if (y < DOWN.dry) continue;
         // It stands, its deck to him.
         const how = standing(id, x, y, z, an + Math.PI, PLANK.dug);
-        if (free(solid, id, how, 0.6, 1, 0.03)) return { ...how, y, stands: true, even: true };
+        if (!meets(how) && free(solid, id, how, 0.6, 1, 0.03)) return { ...how, y, stands: true, even: true };
         continue;
       }
       for (const lie of DOWN.lies) {
         const how = flat(solid, id, x - dir[0] * DOWN.nearer, y, z - dir[2] * DOWN.nearer, an + lie, up);
-        if (how) return { ...how, y, stands: false };
+        if (how && !meets(how)) return { ...how, y, stands: false };
       }
     }
   }
@@ -121,7 +136,12 @@ function free(solid: Solid, id: BoardId, { p, f, n }: { p: V3; f: V3; n: V3 }, b
     for (let i = 0; i < 3; i++) from[i] = p[i] + f[i] * (tail + begins + l) + side[i] * r + n[i] * lift;
     return from;
   };
-  for (const r of [0, -rail, rail]) if (solid.ray(start(0, r), f, long, hit)) return false;
+  // A look that begins in the hill meets nothing of it. (Where its middle is under the ground as well there is a room, and no hill.)
+  const open = solid.ground(p[0], p[2]) <= p[1];
+  for (const r of DOWN.along) {
+    start(0, rail * r);
+    if ((open && solid.ground(from[0], from[2]) > from[1]) || solid.ray(from, f, long, hit)) return false;
+  }
   // Along it nobody sees a step that one of its rails is in from one end to the other.
   for (let l = 0; l <= long; l += DOWN.across) {
     start(l, 0);
@@ -159,7 +179,7 @@ function against(solid: Solid, id: BoardId, q: V3, facing: number): Down | null 
     const sz = z + oz * 0.15 - q[2];
     const sees = Math.hypot(sx, sz);
     if (solid.ray([q[0], q[1] + 0.9, q[2]], [sx / sees, 0, sz / sees], sees, hit)) continue;
-    if (!solid.floor(x, q[1] + 0.6, z, 1.1, floor) || Math.abs(floor.p[1] - q[1]) > wall.floor || floor.n[1] < 0.95 || (floor.fabric === "sand" && floor.p[1] < DOWN.dry)) continue;
+    if (!solid.floor(x, q[1] + 0.6, z, 1.1, floor) || Math.abs(floor.p[1] - q[1]) > wall.floor || floor.n[1] < 0.95 || floor.p[1] < (floor.fabric === "sand" ? DOWN.dry : DOWN.wet)) continue;
     const y = floor.p[1];
     for (let h = tip; h > wall.often / 2; h -= wall.often) for (const r of [-DOWN.rail, DOWN.rail]) {
       from[0] = x + ox * 0.5 - oz * r * wide;

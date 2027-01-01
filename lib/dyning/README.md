@@ -578,7 +578,8 @@ the other a `pointerdown` and a `pointerup`, and that is all. So a button on the
 its press from `onTap` (`ui/tap.ts`), as the small map does, or from the first touch when
 it has to be quick, as the key for once more does (`ui/afoot.ts`). In a panel there is no
 stick, and a click is enough, but for what closes the chart: it opens under the free thumb,
-and the other one may not have left its stick yet (`useTap`).
+and the other one may not have left its stick yet (`useTap`). Two quick taps are one press
+there: a slow page hears of the second when the chart is up already, and goes by when it was.
 
 **What is measured on the page is measured again when the page takes another shape**, not
 only when it takes another size: the chart lies in three ways (`data-shape`), and in the
