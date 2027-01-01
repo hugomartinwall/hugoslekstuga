@@ -262,7 +262,9 @@ export function touchDown(b: Body): void {
   b.spin = 0;
   b.dive = false;
   b.stuck = 0;
-  if (b.under.hold & FACE.bounce) {
+  const gone = Math.hypot(p[0] - b.off[0], p[2] - b.off[2]);
+  // Down again as soon as he was off: there is a roof close over it, and no room to bounce in. He stands on it, or he would be held there.
+  if (b.under.hold & FACE.bounce && b.time > 0.1) {
     const up = clamp(hard * 0.86 + 4.3, 8.4, 13) * (b.hands.jump ? 1.08 : 1);
     v[1] = up;
     p[1] = Math.max(p[1], h);
@@ -273,11 +275,13 @@ export function touchDown(b: Body): void {
     b.asked = 0;
     b.shock = Math.max(b.shock, hard * 0.5);
     b.tell.push({ k: "bounce", hard });
-    flowed(b);
+    // Up and down on one spot is no row of moves.
+    if (gone > 3) flowed(b);
+    for (let i = 0; i < 3; i++) b.off[i] = p[i];
     go(b, "air");
     return;
   }
-  if (Math.hypot(p[0] - b.off[0], p[2] - b.off[2]) > 3 && b.pace > 3) flowed(b);
+  if (gone > 3 && b.pace > 3) flowed(b);
   b.shock = Math.max(b.shock, hard);
   v[1] = 0;
   b.lifts = 0;
