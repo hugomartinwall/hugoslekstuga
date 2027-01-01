@@ -380,6 +380,21 @@ describe("dyning: the people, on a square of boxes", () => {
       return wayside({ id: "gamla", at: "ground", pos: how.p, forward: how.f, up: how.n });
     }, 0, 0));
 
+    it("and whoever turns round where his way ends, or before his double, does not leap to the other side of it", () => {
+      let many = 0;
+      for (let seed = 1; seed < 80; seed++) for (const [id, way] of go(seed, [])) {
+        for (let i = 1; i < way.length; i++) {
+          const d = flat(way[i], way[i - 1]);
+          // Further than this it is another one, who came where nobody looks.
+          if (d < 3) expect(d, `${id} of ${seed} at ${i}`).toBeLessThan(0.1);
+        }
+        // So far he goes in every second: one way at first, and back later on.
+        const legs = way.filter((_, i) => i % 30 === 0).map((q, i, a) => (i ? [q[0] - a[i - 1][0], q[2] - a[i - 1][2]] : [0, 0]));
+        if (legs.some((q, i) => legs.slice(i).some((o) => q[0] * o[0] + q[1] * o[1] < -0.4))) many++;
+      }
+      expect(many).toBeGreaterThan(2);
+    });
+
     it("and not one that is under his arm", () => {
       for (const at of ["feet", "arm", "water", "rack"] as const) expect(wayside({ id: "gamla", at, pos: [0, FLOOR, 0], forward: [0, 0, 1], up: [0, 1, 0] }).runs, at).toBe(true);
     });

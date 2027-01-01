@@ -533,6 +533,13 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
     return solid.floor(x, y + 0.55, z, 1.25, touch) ? touch.p[1] : want;
   }
 
+  /** He turns round on the spot: what was the right of his way is the left of it now, and he crosses over when he walks on. */
+  function turns(b: Body): void {
+    b.dir = -b.dir;
+    b.side = -b.side;
+    b.sideTo = -b.sideTo;
+  }
+
   function walk(b: Body, dt: number): void {
     const w = b.way as Way;
     // Whoever runs a route has it to himself: people stand back and watch.
@@ -570,7 +577,7 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
         const d = Math.hypot(dx, dz);
         if (d < PEOPLE.apart + 1.2 && (dx * Math.sin(b.yaw) + dz * Math.cos(b.yaw)) > 0) {
           if (b.over <= 0) {
-            b.dir = -b.dir;
+            turns(b);
             b.halt = 1.2;
             b.over = 6;
           } else go = 0;
@@ -595,7 +602,7 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
       b.s = clamp(b.s, 0, w.long);
       if (b.halt <= 0) {
         b.halt = 2.5 + 6 * luck(b);
-        b.dir = -b.dir;
+        turns(b);
       }
     }
     b.side += clamp(b.sideTo - b.side, -1.3 * dt, 1.3 * dt);
