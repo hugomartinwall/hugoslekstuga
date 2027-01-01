@@ -185,8 +185,11 @@ he gets into and not out of again. `sim/walk/stuck.ts` watches for it: whoever
 has pushed for five seconds (ten, if he has not jumped) and found every way
 round shut is put back where he last stood well, in the dark that also follows a
 fall, and the second time within half a minute on the beach. Whoever leans on a
-wall, turns on the spot or plays with the stick is left alone. It is a net and
-no more: a corner that somebody finds wants mending all the same.
+wall, turns on the spot or plays with the stick is left alone. In the open, on
+land or in the water, quick keys do not get him going either, so a way that he
+pushes only for moments counts as shut only while something is at his sides
+(`rubs` in `sim/walker.ts`). It is a net and no more: a corner that somebody
+finds wants mending all the same.
 
 **A board lies where he puts it** (`sim/life/setdown.ts`). He leans it on the
 wall before him, stands it in the sand, or lays it down on its fins and its
@@ -200,7 +203,9 @@ board (`size.lies` and `size.leans` in `content/boards.ts`).
 that alone: half way he gets off it only on to a floor that it stands close to,
 never on to what it stands on or on to the top of a wall beside it, and with the
 last rung in his hands or a roof over his head he takes whatever his hands can
-reach (`climbStep` in `sim/walk/climb.ts`). What a ladder asks of a district is
+reach (`climbStep` in `sim/walk/climb.ts`). Down it is the same: who pushes on at
+its foot is off it, on to the ground a step further down or into the water, and
+only where there is neither does he hold on. What a ladder asks of a district is
 room for him all the way up, and a floor within his arm's length of its last rung.
 `test/dyning/ladders.test.ts` climbs every one of them on the packed island: a
 porch or a rail that is moved can shut one off, and it looks no different for that.

@@ -1730,6 +1730,17 @@ describe.skipIf(!existsSync(LAND))("the island itself", () => {
     }
   });
 
+  it("what the captain left on board stands on something, and his cap hangs on the wheel", () => {
+    // How far under each of them it is, m: the wheel's foot, the barrel, the chair, and the rim of the tub the duck sits in.
+    const over: Record<string, readonly [number, number]> = { cap: [0.5, 0.8], mug: [-0.06, 0.02], log: [-0.06, 0.02], duck: [-0.35, 0.02] };
+    for (const f of CAP.finds) {
+      const d = under(f.p);
+      expect(d, f.id).not.toBeNull();
+      expect(d!, f.id).toBeGreaterThan(over[f.id][0]);
+      expect(d!, f.id).toBeLessThan(over[f.id][1]);
+    }
+  });
+
   it("Skorpan sits on something, wherever she sits", () => {
     for (const r of CAT.roofs) {
       const d = under(r.p);

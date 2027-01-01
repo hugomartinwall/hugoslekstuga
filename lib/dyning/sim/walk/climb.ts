@@ -17,6 +17,9 @@ const axis = { x: 0, z: 0, low: 0, high: 0, r: 0 };
 
 /** What is lower than this over his feet is beside him, and no roof, m: a rail has its upper edge at his elbow. */
 const OVER = 1.25;
+/** Off the lower end by pushing on, m: so deep he is in the water there, or so far over the ground. */
+const WET = 0.5;
+const STEP = 0.6;
 /** How far his chest is from what he climbs. */
 const GAP = { ladder: 0.36, pole: 0.3, trunk: 0.24, holds: 0.36 } as const;
 
@@ -158,8 +161,8 @@ export function climbStep(b: Body): void {
       return;
     }
     if (y < axis.low - 0.1) {
-      // The lower end of it, and nothing under that.
-      if (b.hands.down && b.pace2 < -3) {
+      // The lower end of it. Who pushes on is off it where the ground is only a step further down, or the water has him. Where there is nothing under it he holds on.
+      if ((b.hands.down && b.pace2 < -3) || (want < 0 && (b.sea - p[1] > WET || near.under(p[0], p[1], p[2], 0.18, 0.12, STEP, b.under)))) {
         leaveIt(b);
         drop(b);
         return;
