@@ -260,6 +260,29 @@ describe("what lies or sits somewhere by itself", () => {
     v.dispose();
   });
 
+  it("is not there when the camera is inside him: what he has on his back, with its straps", () => {
+    const v = view();
+    const drawn = (): number => {
+      let n = 0;
+      v.group.traverseVisible((o) => void ((o as THREE.Mesh).isMesh && n++));
+      return n;
+    };
+    const buns = { ...nothing, bag: { thing: "buns", left: 6 } } as ErrandsSeen;
+    for (const top of ["", "skjorta"]) {
+      v.wear({ top } as Parameters<typeof v.wear>[0]);
+      v.update(1 / 60, buns, frame, his);
+      const all = drawn();
+      expect(all, top).toBeGreaterThan(1);
+      v.hide(true);
+      expect(drawn(), top).toBe(0);
+      // And the next picture is taken from further off.
+      v.update(1 / 60, buns, frame, his);
+      v.hide(false);
+      expect(drawn(), top).toBe(all);
+    }
+    v.dispose();
+  });
+
   it("has the light of its place: what the captain left, on board and on his bench, and the crates", () => {
     const v = view();
     const all = CAP.finds.map((f) => ({ ...f, at: f.p }));

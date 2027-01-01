@@ -38,6 +38,8 @@ export type ErrandsView = {
   /** What he has on: over a thick jersey the straps lie further out. */
   wear(look: Look): void;
   update(dt: number, seen: ErrandsSeen | null, frame: Frame, eye: V3): void;
+  /** The camera is inside him: what he has on his back is not drawn either. After `update`. */
+  hide(gone: boolean): void;
   /** Those Pelle is one of have come, and later than this did. */
   meet(islanders: Islanders): void;
   /** Nothing swings that need not: for whoever has asked for that. */
@@ -520,6 +522,9 @@ export function createErrandsView(gltf: Model, man: THREE.SkinnedMesh, islanders
       const thick = THICK.includes(look.top ?? "");
       over.visible = thick;
       straps.visible = !thick;
+    },
+    hide(gone) {
+      if (gone) sack.visible = false;
     },
     update(dt, seen, frame, eye) {
       const bag = seen?.bag ?? null;
