@@ -311,7 +311,7 @@ function dryLine(r: RideResult): string {
     return r.height >= 8 ? "She did warn you." : "The water is warm, at least.";
   }
   if (r.score >= 9.5) return "Nobody will believe you.";
-  if (r.barrel >= 3 && !r.cut) return r.washed ? "It shut on you. The board shrugged." : "In one end and out the other.";
+  if (r.barrel >= 3 && !r.cut && !r.inside) return r.washed ? "It shut on you. The board shrugged." : "In one end and out the other.";
   if (r.score >= 8) return "The whole beach looked up.";
   if (r.score >= 6) return "Somebody on the beach looked up.";
   if (r.score >= 4) return "Tidy.";

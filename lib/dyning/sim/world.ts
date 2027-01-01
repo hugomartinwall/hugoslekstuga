@@ -285,12 +285,19 @@ export function createWorldRules(sea: Sea, solids: readonly Solid[]): WorldRules
     return face;
   }
 
-  /** One reads a line in a second, and one in three. It is true when it is true for both. */
-  const READS = [1.4, 2.8] as const;
+  /**
+   * One acts at once, one reads a line in a second, and one in three. It is true when it is true for all of them. By the time
+   * it is said he was looked at up to a second ago, so it is counted from there. Of whom it is least true is whoever is quick:
+   * where nobody makes him wait yet (`waitFor`) he runs away from the wave.
+   */
+  const READS = [0.5, 2, 3.7] as const;
+  const copied = (r: Rider): Rider => ({ ...r, p: [...r.p], v: [...r.v], f: [...r.f], n: [...r.n] });
   function* lifts(r: Rider, t: number, seconds: number, lean: number): Generator<undefined, boolean, undefined> {
     const dt = 1 / 60;
+    // While one after the other is tried he goes on. They all begin where he is now.
+    const from = copied(r);
     for (const read of READS) {
-      const scout: Rider = { ...r, p: [...r.p], v: [...r.v], f: [...r.f], n: [...r.n] };
+      const scout = copied(from);
       const wait = patience();
       const hands: Controls = { steer: 0, lean, crouch: false };
       let had = 0;

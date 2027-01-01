@@ -470,15 +470,26 @@ and is the last line under the result of a ride: the card makes room for it (`li
 again: no hint in a tube or under a card that is leaving, and no old result in the last
 two seconds before a wave. And a thing is learned when he has done it, not when it has
 happened to him: a board that leaves the lip by itself has taught nobody to crouch and spring.
+(An older game thought so, and wrote it down: "spring" in a save counts when "crouch" stands
+there too.) That line is for the flat water, with no wave upon him, and goes when one has him.
 
 **A wave is promised only when it will lift him.** The figure in the corner speaks of any
 wave that stands up somewhere round him (`nextWave` in `sim/world.ts`). The line that says
 what to do about it is another matter: it is put up when the rules have tried it out.
-`lifts()` takes a copy of him, lets it go on as it is while it reads, for a second and a
-half and again for three, and then point at the beach and push, on the same sea some
-seconds on. That is a tenth of a millisecond a step, only while a wave is on its way, and
-only until he has been lifted once. Where two have gone by and neither would have had him,
-he is told how he gets back out instead.
+`lifts()` takes a copy of him, lets it go on as it is while it reads, and then point at the
+beach and push, on the same sea some seconds on: somebody who acts at once, somebody who
+reads for two seconds, and one who takes nearly four. It has to be true for all three, and
+it is the quick one who is missed most easily: more than seven seconds before a wave nobody
+holds him back yet (`waitFor`), and he runs away from it. That is a tenth of a millisecond
+a step, only while a wave is on its way, and only until one that he waited for has lifted
+him. Where two have gone by and neither would have had him, he is told how he gets back out
+instead; what went by somewhere else does not count.
+
+**The seconds in a tube are counted once**, by the judge (`barrel` in `sim/score.ts`). The
+clock in there shows what he has (`ui/hud.ts`), rounded as on the card that says it again,
+and waits while the board is in the air in there: a hop is not the end of a tube. Whoever
+is told how long it was when he is out (`barrel-out`: a man with a camera asks for two
+seconds) is told that figure. Only the points ask how deep it was.
 
 **A record is one that can be read.** What is kept is finer than what the card of a ride
 and the clock of a route show, and "new best" under the same figure as last time is not

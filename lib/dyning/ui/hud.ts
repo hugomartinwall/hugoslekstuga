@@ -396,7 +396,13 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
   let inside = 0;
   let insideFor = 0;
   let lingers = 0;
-  let tubeWas = -1;
+  let tubeText = "";
+  /** The seconds he has been in tubes on this ride, as the judge counts them: at the last picture, when this tube began, and at the end of a ride that is over now. */
+  let tubes = 0;
+  let before = 0;
+  let over: number | null = null;
+  /** This tube has just come to its end. */
+  let ends = false;
   let veilWas = -1;
   let cueWas = -1;
   let cueGone = 9;
@@ -421,16 +427,19 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
       if (e.k === "trick") hang(e);
       else if (e.k === "barrel-in") {
         insideFor = 0;
+        before = tubes;
         inside = 1;
       } else if (e.k === "barrel-out") {
+        ends = true;
         inside = 0;
-        insideFor = Math.max(insideFor, e.seconds);
         lingers = 1.5;
       } else if (e.k === "fall") {
+        ends ||= inside === 1;
         inside = 0;
         lingers = 0;
         drop();
       } else if (e.k === "ride-over") {
+        over = e.ride.barrel;
         drop();
         // The figure in the corner runs after the real one. What stands there last is the one the card speaks of.
         score.textContent = scoreText(e.ride.cut?.from ?? e.ride.score);
@@ -533,14 +542,16 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
       // ---------- the clock inside ----------
       // He comes out by himself, or it falls on him. Whoever is carried out of there, by the map or back to where a wave comes, says neither.
       if (s.veil > 0.5 || s.mode === "foot") inside = lingers = 0;
-      if (inside) insideFor += dt;
-      else lingers -= dt;
+      // On a ride it shows what the judge counts, rounded as on the card: the two are read one after the other. A board that hops in there is in the air for a moment, and he waits for it.
+      const counted = s.ride?.barrel ?? over;
+      if (counted !== null && (inside || ends)) insideFor = Math.max(insideFor, counted - before);
+      else if (inside) insideFor += dt;
+      if (!inside) lingers -= dt;
       const covered = (inside === 1 && insideFor > 0.3) || lingers > 0;
-      if (covered) {
-        const t = Math.floor(insideFor * 10);
-        if (t !== tubeWas) {
-          tubeWas = t;
-          tubeTime.textContent = (t / 10).toFixed(1);
+      if (covered || ends) {
+        const text = insideFor.toFixed(1);
+        if (text !== tubeText) {
+          tubeTime.textContent = tubeText = text;
           // The longer he is in there the more it weighs.
           const k = Math.min(1, insideFor / 4.5);
           tubeTime.style.fontWeight = String(Math.round(400 + 300 * k));
@@ -548,6 +559,10 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
         }
       }
       light(tube, covered);
+      tubes = s.ride?.barrel ?? 0;
+      if (!s.ride) before = 0;
+      over = null;
+      ends = false;
 
       // ---------- names, floats, results, and one thing to learn: one of them at a time ----------
       const lesson = s.hint && s.hint in HINTS && !covered ? (s.hint as HintKey) : null;

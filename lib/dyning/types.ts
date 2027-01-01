@@ -302,6 +302,8 @@ export type RideResult = {
   cut?: { from: number; by: "fell" | "shut" | "left" };
   /** His longest tube came down on his back, and the board took it: he has not come out at its other end. */
   washed?: true;
+  /** Nor here: he was still in it when the ride was over, because he fell or because he was carried away from in there. */
+  inside?: true;
   /** Which records it broke. */
   best: ("score" | "height" | "speed" | "barrel" | "metres")[];
 };
