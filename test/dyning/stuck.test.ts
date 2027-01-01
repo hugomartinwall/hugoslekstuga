@@ -61,6 +61,13 @@ describe("he is stuck", () => {
     // Every key a little beside where it was the last time.
     expect(watch(well, [0, 0, 0], 20, (t) => { const a = Math.floor(t / 0.6) * (Math.PI / 2 + 0.15); return { x: Math.sin(a), z: Math.cos(a), jump: t % 2 > 1.7 }; }).after).toBeLessThan(STUCK.after + 5);
   });
+  it("also with a stick that goes round and round, once in a second and a half, and with keys that are only tapped", () => {
+    for (const wide of [0.6, 0.8, 1]) {
+      const well = yard(shaft(wide, 7));
+      for (const turn of [1.6, 2, 3, 4]) expect(watch(well, [0, 0, 0], 25, (t) => ({ x: Math.sin(t * turn), z: Math.cos(t * turn), jump: t % 2 > 1.7 })).after ?? Infinity, `${wide} m, ${turn} a second`).toBeLessThan(STUCK.after + 4);
+      expect(watch(well, [0, 0, 0], 25, keys(0.5)).after ?? Infinity, `${wide} m`).toBeLessThan(STUCK.after + 1);
+    }
+  });
   it("in a steep pit he slides back down into, whichever way he runs up", () => {
     const pit = yard([], (x, z) => Math.min(9, Math.max(0, Math.hypot(x, z) - 0.2) * 4));
     expect(watch(pit, [0, 0, 0], 30, keys(1)).after).not.toBeNull();

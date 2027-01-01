@@ -54,10 +54,13 @@ export function createStuck(): Stuck {
   let wx = 0;
   let wz = 0;
   let slow = 0;
+  /** And for how much longer he has hardly moved each of the sixteen ways while he pushed it than he has moved, s: a stick that goes round is never long at one. */
+  const tried = new Float64Array(16);
 
   function begin(p: V3): void {
     for (let i = 0; i < 3; i++) at[i] = p[i];
     shut = pushed = slow = 0;
+    tried.fill(0);
     hopped = false;
   }
   function round(): boolean {
@@ -95,8 +98,10 @@ export function createStuck(): Stuck {
         slow = 0;
       }
       slow = x * wx + z * wz < STUCK.slowly * dt ? slow + dt : 0;
-      if (slow < STUCK.held) return false;
-      shut |= 1 << (Math.round((Math.atan2(ux, uz) / Math.PI) * 8) & 15);
+      const way = Math.round((Math.atan2(ux, uz) / Math.PI) * 8) & 15;
+      tried[way] = Math.max(0, tried[way] + (x * ux + z * uz < STUCK.slowly * dt ? dt : -dt));
+      if (slow < STUCK.held && tried[way] < STUCK.held) return false;
+      shut |= 1 << way;
       if (pushed < (hopped ? STUCK.after : STUCK.slow) || !round()) return false;
       begin(p);
       return true;
