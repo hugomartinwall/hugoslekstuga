@@ -1241,7 +1241,7 @@ def tub(f, h, at, yaw=0.0, tint=None, tip=0.0, fill=None, hard=True, roll=0.0):
     """A bath tub on four feet. Sigrid carried four hundred of them, and the coast has never been so clean."""
     q = f.on(at[0], at[1], at[2], 0, RY(yaw) @ RX(tip) @ RZ(roll)); n = 14; a = np.arange(n + 1) / n * TAU; P = []
     ring = lambda L, B, y, r=0.7: np.stack([np.sign(np.cos(a)) * np.abs(np.cos(a)) ** r * B, a * 0 + y, np.sign(np.sin(a)) * np.abs(np.sin(a)) ** r * L], 1)
-    out = [ring(0.42, 0.16, 0.13), ring(0.60, 0.245, 0.17), ring(0.70, 0.31, 0.34), ring(0.75, 0.35, 0.56), ring(0.81, 0.40, 0.58), ring(0.80, 0.395, 0.61), ring(0.74, 0.34, 0.605), ring(0.68, 0.29, 0.36), ring(0.57, 0.22, 0.21), ring(0.2, 0.08, 0.19)]
+    out = [ring(0.42, 0.16, 0.13), ring(0.60, 0.245, 0.17), ring(0.70, 0.31, 0.34), ring(0.75, 0.35, 0.56), ring(0.81, 0.40, 0.58), ring(0.80, 0.395, 0.61), ring(0.74, 0.34, 0.605), ring(0.68, 0.29, 0.36), ring(0.57, 0.22, 0.21), ring(0.2, 0.08, 0.19), ring(0.02, 0.008, 0.188)]
     P = np.array(out); g = sheet(P, h.tone(lin("#f3f1e8") if tint is None else tint, 0.03)); m = g.p - [0, 0.36, 0]; outer = np.zeros(len(g.p), bool); outer[: 5 * (n + 1)] = True
     if (g.n[(n + 1):(3 * (n + 1))] * (m[(n + 1):(3 * (n + 1))] * [1, 0.2, 0.3])).sum() < 0:
         g.n = -g.n; g.wind_up()
