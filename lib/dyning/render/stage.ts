@@ -300,7 +300,7 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
   const prints = createPrints(WALLS, land.lampsNear);
   done.push(prints.dispose);
   scene.add(prints.group);
-  const tokens = createTokens();
+  const tokens = createTokens(land.lampAt);
   done.push(tokens.dispose);
   scene.add(tokens.group);
 

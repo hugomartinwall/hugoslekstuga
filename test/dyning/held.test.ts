@@ -24,6 +24,7 @@ import { createErrandsView, type ErrandsSeen } from "../../lib/dyning/render/err
 import { LAMPS_ON, NEAREST, ROUND, lampLight, lampSet, type LampLight, type LampSet } from "../../lib/dyning/render/lamps";
 import { createPeopleView } from "../../lib/dyning/render/people";
 import { createPrints } from "../../lib/dyning/render/prints";
+import { createTokens } from "../../lib/dyning/render/tokens";
 import { unpackWorld } from "../../lib/dyning/sea/field";
 import { makeWalkPose } from "../../lib/dyning/sim/afoot";
 import { createOranges } from "../../lib/dyning/sim/errands/oranges";
@@ -490,5 +491,42 @@ describe("what he has left behind him", () => {
     const stage = readFileSync("lib/dyning/render/stage.ts", "utf8");
     expect(stage).toMatch(/land\.lampsNear\(lamp\);\s*overHis\.follow\(frame\);/);
     expect(stage).toMatch(/land\.lampsBehind\(solid\);[^}]*prints\.light\(\);/);
+  });
+});
+
+describe("a coin", () => {
+  it("shines in a lit street, as much as the street does, from wherever one looks, and goes out with the lamps", () => {
+    let on = 1;
+    const coins = solid.land.routes.flatMap((r) => r.coins.map((p) => ({ p, gone: false, route: r.id })));
+    const tokens = createTokens((p, out) => {
+      island.at(p, out);
+      for (let i = 0; i < 3; i++) out[i] *= on;
+      return out;
+    });
+    tokens.coins(coins, 1);
+    const drawn = (eye: V3): { got: V3; due: V3; p: V3 }[] => {
+      for (let i = 0; i < 30; i++) tokens.update(eye, { keyDir: [0, 1, 0] } as never, i / 60, 1 / 60, 1);
+      return (tokens.group.children as THREE.Mesh[]).flatMap((m) => {
+        const [at, lit] = [m.geometry.getAttribute("aAt"), m.geometry.getAttribute("aLit")];
+        if (!lit) return [];
+        expect(((m.material as THREE.RawShaderMaterial).vertexShader.match(/vLit = aLit;/g) ?? []).length).toBe(1);
+        expect((m.material as THREE.RawShaderMaterial).fragmentShader).toContain("s += vLit;");
+        return Array.from({ length: (m.geometry as THREE.InstancedBufferGeometry).instanceCount }, (_, i) => {
+          const c = coins.find(({ p }) => Math.hypot(p[0] - at.getX(i), p[1] - at.getY(i), p[2] - at.getZ(i)) < 0.06)!;
+          return { got: [lit.getX(i), lit.getY(i), lit.getZ(i)] as V3, due: island.at(c.p, [0, 0, 0]), p: c.p };
+        });
+      });
+    };
+    // In the town, on the pier, and out at the light.
+    for (const eye of [[44, 6, -71], [-93, 6, -12], [-500, 20, 40]] as V3[]) {
+      const all = drawn(eye);
+      expect(all.length, eye.join(", ")).toBeGreaterThan(10);
+      for (const { got, due, p } of all) for (let i = 0; i < 3; i++) expect(got[i], p.join(", ")).toBeCloseTo(due[i], 5);
+      expect(Math.max(...all.map(({ got }) => bright(got))), eye.join(", ")).toBeGreaterThan(0.2);
+    }
+    on = 0;
+    for (const { got } of drawn([44, 6, -71])) expect(got).toEqual([0, 0, 0]);
+    tokens.dispose();
+    expect(readFileSync("lib/dyning/render/stage.ts", "utf8")).toContain("createTokens(land.lampAt)");
   });
 });

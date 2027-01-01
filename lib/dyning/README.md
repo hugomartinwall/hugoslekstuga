@@ -240,7 +240,7 @@ not free of all claims keeps its line there and in the game.
   is somewhere else asks for the lamps of its own place. What stays there has a set of its
   own (`lampSet`, `land.lampsNear`: the cat, the boards in the shop, his photographs, and
   his own board once he has left it somewhere), and what walks about has one answer for all
-  of it (`land.lampAt`: people and what they hold, mopeds). Walls stand before lamps in both
+  of it (`land.lampAt`: people and what they hold, mopeds, coins). Walls stand before lamps in both
   halves too: for him a line is drawn to the nearest of them, for the ground it is worked
   out beforehand (`land/lamplight.ts`).
 - How white water is lit: the shader in `render/water.ts`, and `sunAt`, `white` and

@@ -34,6 +34,8 @@ const COIN = {
   /** Radians a second, and how much later the next one along a route turns. */
   spin: 1.7,
   lag: 0.34,
+  /** One in so many is asked in each picture what the lamps give it. */
+  asks: 24,
   /** Gone in, back in, s. */
   take: 0.46,
   come: 0.38,
@@ -216,14 +218,15 @@ function strike(): THREE.DataTexture {
 
 const COIN_VERT = /* glsl */ `
 precision highp float;
-in vec3 position; in vec3 normal; in vec2 uv; in vec4 aAt; in float aSize;
+in vec3 position; in vec3 normal; in vec2 uv; in vec4 aAt; in float aSize; in vec3 aLit;
 uniform mat4 viewMatrix; uniform mat4 projectionMatrix;
-out vec3 vWorld; out vec3 vN; out vec3 vT; out vec3 vAt; out vec2 vUv;
+out vec3 vWorld; out vec3 vN; out vec3 vT; out vec3 vAt; out vec2 vUv; out vec3 vLit;
 vec3 turn(vec3 v, float c, float s) { return vec3(c * v.x + s * v.z, v.y, c * v.z - s * v.x); }
 void main() {
   float c = cos(aAt.w), s = sin(aAt.w);
   vAt = position;
   vUv = uv;
+  vLit = aLit;
   vN = turn(normal, c, s);
   vT = turn(vec3(position.z >= 0.0 ? 1.0 : -1.0, 0.0, 0.0), c, s);
   vWorld = aAt.xyz + turn(position * aSize, c, s);
@@ -232,7 +235,7 @@ void main() {
 `;
 const COIN_FRAG = /* glsl */ `
 precision highp float; precision highp int; precision highp sampler2D;
-in vec3 vWorld; in vec3 vN; in vec3 vT; in vec3 vAt; in vec2 vUv; out vec4 outColor;
+in vec3 vWorld; in vec3 vN; in vec3 vT; in vec3 vAt; in vec2 vUv; in vec3 vLit; out vec4 outColor;
 uniform sampler2D uStruck;
 ${AIR_GLSL}
 void main() {
@@ -260,13 +263,15 @@ void main() {
   // Gold under a blue sky looks like lead: let it remember the sun. And under trees, where all it could mirror is dark, it still has its own shine.
   s = mix(s, vec3(1.2, 1.0, 0.74) * dot(s, vec3(0.32, 0.48, 0.20)), 0.65);
   s = max(s, vec3(0.24, 0.2, 0.15) * mix(1.0, 0.5, uNight));
+  // In a lit street it mirrors the walls, with the lamps on them.
+  s += vLit;
   vec3 h = normalize(uSunDir + v);
   float shine = pow(max(dot(n, h), 0.0), 160.0) * 3.2 + pow(max(dot(n, h), 0.0), 22.0) * 0.5;
   vec3 col = F * (s * (0.5 + 0.5 * high) + uSun * shine * step(0.0, dot(n, uSunDir)));
   col += gold * gold * (uSun * max(dot(n, uSunDir), 0.0) * 0.16 + mix(uBounce, uSkyUp, n.y * 0.5 + 0.5) * 0.10);
   // A mirror the size of a hand is a dark speck when it is thirty metres off. From there it is what one thinks of when one hears gold.
   float away = smoothstep(7.0, 34.0, distance(uCam, vWorld));
-  vec3 paint = vec3(1.0, 0.66, 0.10) * (uSun * 0.34 + uSkyUp * 0.5 + uBounce * 0.4 + 0.05) * (0.45 + 0.75 * high * nv);
+  vec3 paint = vec3(1.0, 0.66, 0.10) * (uSun * 0.34 + uSkyUp * 0.5 + uBounce * 0.4 + vLit + 0.05) * (0.45 + 0.75 * high * nv);
   col = mix(col, max(col, paint), away);
   outColor = vec4(dyAir(col, vWorld), 1.0);
 }
@@ -299,7 +304,8 @@ void main() {
 
 const ease = (k: number): number => 1 - (1 - k) * (1 - k);
 
-export function createTokens(): Tokens {
+/** `lamps`: what those of the island give a white thing somewhere (LandView.lampAt). */
+export function createTokens(lamps: (p: V3, out: V3) => V3): Tokens {
   const group = new THREE.Group();
   group.name = "coins";
   const struck = strike();
@@ -312,14 +318,16 @@ export function createTokens(): Tokens {
   const kinds = [disc(44, false), disc(16, true)].map((g) => {
     const at = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4).setUsage(THREE.DynamicDrawUsage);
     const size = new THREE.InstancedBufferAttribute(new Float32Array(MOST), 1).setUsage(THREE.DynamicDrawUsage);
+    const lit = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 3), 3).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute("aAt", at);
     g.setAttribute("aSize", size);
+    g.setAttribute("aLit", lit);
     const geometry = g as THREE.InstancedBufferGeometry;
     geometry.instanceCount = 0;
     const mesh = new THREE.Mesh(geometry, look);
     mesh.frustumCulled = false;
     group.add(mesh);
-    return { geometry, mesh, at, size, n: 0 };
+    return { geometry, mesh, at, size, lit, n: 0 };
   });
 
   const winks = new THREE.BufferGeometry();
@@ -355,6 +363,10 @@ export function createTokens(): Tokens {
   let there = new Uint8Array(0);
   let since = new Float32Array(0);
   let phase = new Float32Array(0);
+  /** And what the lamps give each, asked by turns: they come on slowly, and a coin stays where it is. */
+  let glow = new Float32Array(0);
+  let turns = 0;
+  const gets: V3 = [0, 0, 0];
   const sparks = Array.from({ length: SPARKS }, () => ({ p: [0, 0, 0] as V3, v: [0, 0, 0] as V3, life: 0, all: 1 }));
   let next = 0;
 
@@ -377,6 +389,7 @@ export function createTokens(): Tokens {
         there = new Uint8Array(now.length);
         since = new Float32Array(now.length).fill(-9);
         phase = new Float32Array(now.length);
+        glow = new Float32Array(now.length * 3);
         const along = new Map<string, number>();
         for (let i = 0; i < now.length; i++) {
           const { route } = now[i];
@@ -412,6 +425,7 @@ export function createTokens(): Tokens {
       px.value = pixels * 26;
       for (const k of kinds) k.n = 0;
       const sun = light.keyDir;
+      turns++;
       let w = 0;
       let n = 0;
       for (let i = 0; i < list.length; i++) {
@@ -423,6 +437,7 @@ export function createTokens(): Tokens {
         const d = Math.hypot(dx, eye[1] - p[1], dz);
         if (d > reach) continue;
         n++;
+        if ((turns + i) % COIN.asks === 0) glow.set(lamps(p, gets), i * 3);
         let size = 1;
         let y = p[1] + 0.045 * Math.sin(time * 1.9 + phase[i]);
         let a = time * COIN.spin + phase[i];
@@ -442,6 +457,7 @@ export function createTokens(): Tokens {
         const kind = kinds[d < COIN.near ? 0 : 1];
         if (kind.n < MOST) {
           kind.at.setXYZW(kind.n, p[0], y, p[2], a);
+          kind.lit.setXYZ(kind.n, glow[i * 3], glow[i * 3 + 1], glow[i * 3 + 2]);
           kind.size.setX(kind.n++, size);
         }
         if (w >= MOST) continue;
@@ -471,7 +487,7 @@ export function createTokens(): Tokens {
       for (const k of kinds) {
         k.geometry.instanceCount = k.n;
         k.mesh.visible = k.n > 0;
-        k.at.needsUpdate = k.size.needsUpdate = k.n > 0;
+        k.at.needsUpdate = k.size.needsUpdate = k.lit.needsUpdate = k.n > 0;
       }
     },
     dispose() {
