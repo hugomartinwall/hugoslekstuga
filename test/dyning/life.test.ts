@@ -27,7 +27,7 @@ import { createHere, type Offer } from "../../lib/dyning/sim/life/here";
 import { doorOf, MORNING, yardOf } from "../../lib/dyning/sim/life/doors";
 import { homeRacks, whose } from "../../lib/dyning/sim/life/island";
 import { createPurse } from "../../lib/dyning/sim/life/purse";
-import { sees } from "../../lib/dyning/sim/life/teach";
+import { createTeacher, sees } from "../../lib/dyning/sim/life/teach";
 import { createGhost, packTrack, unpackTrack, type Track } from "../../lib/dyning/sim/life/track";
 import { ROAM, type Roam, type Seat } from "../../lib/dyning/sim/roam";
 import { createWalker, type Walker } from "../../lib/dyning/sim/walker";
@@ -1404,6 +1404,19 @@ describe("what he is told, and when", () => {
     g.lift([-20, survey.groundAt(-20, -46), -46]);
     expect(hints(g, 50, { y: 0.02 })).toContain("put");
     expect(g.s.hud().route).toBeNull();
+  });
+
+  it("the key for the board once: whoever has just read it beside a wall is not told again in other words", () => {
+    const teacher = createTeacher(() => {});
+    const said: { key: string; at: number }[] = [];
+    for (let t = 0; t < 80; t += 1 / 60) {
+      // He carries it about, and after half a minute he wants up somewhere with it.
+      teacher.step({ speed: 1, move: "ground", board: "arm", gap: 0, shore: false, rich: false, flag: false, high: false, far: false, jump: false, wants: t > 30 && t < 31 }, 1 / 60, []);
+      const key = teacher.next((k, when) => (when && (k === "hands" || k === "put") ? k : null));
+      if (key && said.at(-1)?.key !== key) said.push({ key, at: t });
+    }
+    expect(said.map((w) => w.key)).toEqual(["hands", "put"]);
+    expect(said[1].at - said[0].at).toBeGreaterThan(30);
   });
 
   it("three times what he will not do, in however many visits, and as often as he needs it what he needs", () => {
