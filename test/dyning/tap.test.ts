@@ -43,15 +43,29 @@ describe("a press on the glass", () => {
     expect(g.presses()).toBe(2);
   });
 
+  it("is not one on what lies beneath as well: what closes the chart is gone when its click comes, and the small map is there", () => {
+    const shut = glass();
+    const map = glass();
+    shut.send("pointerdown", { time: 4000 });
+    shut.send("pointerup", { time: 4080 });
+    map.send("click", { time: 4095 });
+    expect([shut.presses(), map.presses()]).toEqual([1, 0]);
+    // The next finger is another matter, however quick it is.
+    map.send("pointerdown", { time: 4300 });
+    map.send("pointerup", { time: 4380 });
+    shut.send("click", { time: 4390 });
+    expect([shut.presses(), map.presses()]).toEqual([1, 1]);
+  });
+
   it("is a click for a mouse, for the keyboard and for a voice", () => {
     const g = glass();
-    g.send("pointerdown", { by: "mouse", time: 1000 });
-    g.send("pointerup", { by: "mouse", time: 1080 });
+    g.send("pointerdown", { by: "mouse", time: 6000 });
+    g.send("pointerup", { by: "mouse", time: 6080 });
     expect(g.presses()).toBe(0);
-    g.send("click", { by: "mouse", time: 1081 });
+    g.send("click", { by: "mouse", time: 6081 });
     expect(g.presses()).toBe(1);
     // No pointer at all.
-    g.send("click", { by: "", time: 1400 });
+    g.send("click", { by: "", time: 6400 });
     expect(g.presses()).toBe(2);
   });
 

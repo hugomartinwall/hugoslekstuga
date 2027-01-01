@@ -4,18 +4,20 @@
  * With the other thumb on its stick a phone sends no click: a click is for
  * a finger that is alone. So a finger that comes down here and goes up
  * again is the press. A mouse, the keyboard and a voice still click, and a
- * click that follows a finger all the same finds the press made.
+ * click that follows a finger all the same finds the press made, also where
+ * the press took away what lay there and the click falls on what is beneath.
  */
 
 /** So far beside it a thumb still means it, px. */
 const BESIDE = 12;
 /** So long after a finger a click is still that finger's, ms. */
 const ECHO = 700;
+/** When a finger last pressed something, whatever it was. */
+let last = -Infinity;
 
 /** Gives back what lets go of it. */
 export function onTap(el: HTMLElement, act: () => void): () => void {
   let finger: number | null = null;
-  let last = -Infinity;
   const down = (e: PointerEvent): void => {
     if (e.pointerType !== "mouse") finger = e.pointerId;
   };

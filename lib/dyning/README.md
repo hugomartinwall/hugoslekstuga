@@ -523,7 +523,8 @@ for where somebody waits: a new mark goes in there too.
 the other a `pointerdown` and a `pointerup`, and that is all. So a button on the glass has
 its press from `onTap` (`ui/tap.ts`), as the small map does, or from the first touch when
 it has to be quick, as the key for once more does (`ui/afoot.ts`). In a panel there is no
-stick, and a click is enough.
+stick, and a click is enough, but for what closes the chart: it opens under the free thumb,
+and the other one may not have left its stick yet (`useTap`).
 
 **What is measured on the page is measured again when the page takes another shape**, not
 only when it takes another size: the chart lies in three ways (`data-shape`), and in the

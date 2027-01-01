@@ -37,6 +37,7 @@ import { onward, Pause, type PauseActs } from "./pause";
 import { Phone, PhoneLying, type Errand, type PhoneActs, type PhoneRadio } from "./phone";
 import type { Town } from "./town";
 import { trap } from "./trap";
+import { useTap } from "./use-tap";
 
 export type { Island } from "./map";
 
@@ -120,6 +121,7 @@ export function Chart(p: ChartProps) {
 
   // ---------- the panel ----------
   const close = useEffectEvent(p.onBack);
+  const shut = useTap<HTMLButtonElement>(p.onBack);
   useEffect(() => {
     const el = panel.current;
     if (!el || leaving || held) return;
@@ -542,7 +544,7 @@ export function Chart(p: ChartProps) {
           </div>
         )}
         {wide && lying}
-        <button type="button" className="dy-round dy-map-close" aria-label={onward(view)} onClick={p.onBack} dangerouslySetInnerHTML={CLOSE} />
+        <button ref={shut} type="button" className="dy-round dy-map-close" aria-label={onward(view)} dangerouslySetInnerHTML={CLOSE} />
       </div>
       {phone.here && (
         <Phone view={view} day={p.day} stoke={p.stoke} coming={coming} land={p.land} radio={radio} errand={p.errand} leaving={phone.leaving} onClose={() => setHeld(false)} onBack={p.onBack} onWear={p.onWear} onRide={p.onRide} />
