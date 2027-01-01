@@ -137,6 +137,8 @@ type Ride = {
   near: number;
   /** The wave's worth over the ride, by where it counted. */
   size: number;
+  /** The most that the two of them have come to: a wave runs out and gets lower, and what he has he keeps. */
+  stood: number;
   /** Credit for turns and for airs, before their limits, and for having come out of tubes. */
   turns: number;
   airs: number;
@@ -227,7 +229,7 @@ export function createScorer(): Scorer {
     upTo(JUDGE.turns, q.turns) +
     upTo(JUDGE.airs, q.airs) +
     JUDGE.tube * (1 - Math.exp(-(((q.tube + q.inside) / JUDGE.tubeTime) ** JUDGE.tubeLate))) +
-    (q.near > 0 ? (q.size / q.near) * JUDGE.ride * (1 - Math.exp(-q.near / JUDGE.rideTime)) : 0);
+    q.stood;
 
   function forget(): void {
     onFor = offFor = behindFor = 0;
@@ -241,7 +243,7 @@ export function createScorer(): Scorer {
   function begin(r: Rider, w: Water, where: BreakId | null, events: RideEvent[]): void {
     forget();
     ride = {
-      break: where, k: w.k, seconds: JUDGE.begin, height: w.H, topSpeed: 0, metres: 0, barrel: 0, longest: 0, washed: false, near: 0, size: 0, turns: 0, airs: 0, tubes: 0, tube: 0, inside: 0, insideFor: 0, deepFor: 0, since: 0,
+      break: where, k: w.k, seconds: JUDGE.begin, height: w.H, topSpeed: 0, metres: 0, barrel: 0, longest: 0, washed: false, near: 0, size: 0, stood: 0, turns: 0, airs: 0, tubes: 0, tube: 0, inside: 0, insideFor: 0, deepFor: 0, since: 0,
       counts: new Map(), sinceTrick: 99, chain: [],
     };
     const side: V3 = [-w.nz, 0, w.nx];
@@ -517,6 +519,7 @@ export function createScorer(): Scorer {
       const near = Math.max(JUDGE.edge, nearness(w, r) * (0.75 + 0.25 * smooth01(8, 17, flat))) * on * dt;
       q.near += near;
       q.size += sizeWorth(w.H) * near;
+      if (q.near > 0) q.stood = Math.max(q.stood, (q.size / q.near) * JUDGE.ride * (1 - Math.exp(-q.near / JUDGE.rideTime)));
       if (r.onFace > 0.4) q.height = Math.max(q.height, w.H);
       const along = (r.f[0] * -w.nz + r.f[2] * w.nx) * line;
       turns(q, r, w, dt, events);

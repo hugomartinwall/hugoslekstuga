@@ -485,6 +485,19 @@ describe("the judge: what it is worth", () => {
     expect(score(6, 0)).toBeGreaterThan(1.25 * score(6, -0.5));
   });
 
+  it("takes nothing back from whoever stays on while the wave gets lower under him", () => {
+    const f = film();
+    f.ride();
+    f.to({}, 12);
+    let was = f.judge.live()!.score;
+    for (let H = 5; H > 1.4; H -= 0.1) {
+      f.to({ H }, 1);
+      const now = f.judge.live()!.score;
+      expect(now, `${H.toFixed(1)} m`).toBeGreaterThanOrEqual(was);
+      was = now;
+    }
+  });
+
   it("gives little for a tube nobody came out of", () => {
     const tube = (end: "out" | "fall" | "lifted"): number => {
       const f = film();
