@@ -122,6 +122,9 @@ const HARD = {
   /** He gives nothing back in the same breath: so long after the last press, s, the key begins to say so, and only when it has said so for so long does it do it. */
   breath: 1.2,
   sure: 0.45,
+  /** Who has something for him has the first word when he comes as near as this, m, for so long, s. Then what lies before him is there as well. */
+  before: 2.8,
+  first: 3.5,
 } as const;
 
 const reads = (text: string): number => Math.max(2.4, Math.min(7, 1.2 + text.length * 0.052));
@@ -718,6 +721,17 @@ export function createErrands(w: ErrandWorld): Errands {
     { x: TWINS, when: () => book.said === 0 && wants("twins", TWINS.after) },
   ];
 
+  /** How long he has stood before one of them without asking, s. */
+  let stands = 0;
+  function waits(dt: number): void {
+    const p = w.him();
+    const before = ({ x, when }: (typeof askers)[number]): boolean => {
+      const spot = spots.get(x.from);
+      return spot !== undefined && x.voice !== "" && Math.hypot(spot.p[0] - p[0], spot.p[2] - p[2]) < HARD.before && Math.abs(spot.p[1] - p[1]) < 3 && w.somebody(x.from) && when();
+    };
+    stands = !book.now && askers.some(before) ? stands + dt : 0;
+  }
+
   const list: Offer[] = [];
   function offers(p: V3): readonly Offer[] {
     list.length = 0;
@@ -744,12 +758,12 @@ export function createErrands(w: ErrandWorld): Errands {
     }
     const boy = pelle.offer(p);
     if (boy) list.push(boy);
-    // Who has something on his mind is not overlooked for the sunglasses that lie on the counter before him.
+    // Who has something on his mind is not overlooked for the sunglasses that lie on the counter before him. But whoever stays there has seen them both, and may want those.
     if (!now) {
       for (const { x, when } of askers) {
         const spot = spots.get(x.from);
         if (!spot || x.voice === "" || !by(spot.p) || !w.somebody(x.from) || !when()) continue;
-        list.push({ id: x.from, key: "talk", name: x.voice, spot, at: spot.p, reach: 2.1, wide: 1.2, pull: 0.9, use: () => speak(x.voice, spot) });
+        list.push({ id: x.from, key: "talk", name: x.voice, spot, at: spot.p, reach: 2.1, wide: 1.2, pull: stands < HARD.first ? 0.9 : 0, use: () => speak(x.voice, spot) });
       }
     }
     // The key at the one who gave it says that he gives it back: in the place of their name, and no louder than that was.
@@ -895,6 +909,7 @@ export function createErrands(w: ErrandWorld): Errands {
     if (roofs.length > 0) mind(dt, own);
     pose(own);
     turn(dt);
+    waits(dt);
     pelle.step(dt, own);
     gather(dt, events);
 

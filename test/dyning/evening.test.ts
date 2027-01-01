@@ -281,6 +281,39 @@ describe.skipIf(!existsSync(LAND))("an evening with somebody who does everything
     }
   });
 
+  it("whoever has something for him has the first word at their counter; then what lies on it is there as well, until he comes again", () => {
+    const g = table(w, new Disk());
+    const lies = w.land.spots.find((s) => s.note === "glasogon_sport")!;
+    const wait = (seconds: number): void => {
+      for (let t = 0; t < seconds; t += 1 / 60) expect(g.frame(REST, HANDS(), 0, 1 / 60)).toBeNull();
+    };
+    const offered = (): string | null => {
+      const { prompt, ware } = g.state.hud();
+      return ware?.id ?? prompt?.name ?? null;
+    };
+    const stand = (away: number): void => g.state.put([lies.p[0] + away, lies.p[1] + 0.05, lies.p[2] + 1.1 + away], Math.PI);
+    g.state.goTo("shop");
+    wait(2);
+    for (let i = 0; i < 2; i++) {
+      stand(0);
+      wait(1.5);
+      expect(offered()).toBe("Barbro");
+      wait(4);
+      expect(offered()).toBe(lies.note);
+      stand(4);
+      wait(1);
+    }
+    // And when he has heard her, and has something from her, nothing is in the way of anything.
+    stand(0);
+    wait(1);
+    g.frame(REST, { ...HANDS(), act: true }, 0, 1 / 60);
+    wait(8);
+    expect(g.errands.line).not.toBeNull();
+    stand(0);
+    wait(1);
+    expect(offered()).toBe(lies.note);
+  });
+
   it("the map takes him there, whatever he was in the middle of", () => {
     const g = table(w, new Disk());
     const wrong: string[] = [];
