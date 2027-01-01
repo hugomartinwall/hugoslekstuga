@@ -23,7 +23,7 @@ import { Door, stands, type Caller } from "../../lib/dyning/ui/door";
 import { comingTo } from "../../lib/dyning/ui/forecast";
 import { boardDrawing, spell } from "../../lib/dyning/ui/glyphs";
 import { doorsOf, marksOf } from "../../lib/dyning/ui/hud";
-import { MINI, dishOf, lightAt, onRim, rangeAt, stepped, toGlass, turnTo } from "../../lib/dyning/ui/minimap";
+import { MINI, dishOf, fromAfar, lightAt, onRim, rangeAt, stepped, toGlass, turnTo } from "../../lib/dyning/ui/minimap";
 import { onward } from "../../lib/dyning/ui/pause";
 import { Phone, PhoneLying } from "../../lib/dyning/ui/phone";
 import { lens, toRim } from "../../lib/dyning/ui/place";
@@ -174,6 +174,12 @@ describe("the small map", () => {
         expect(Math.atan2(ry - d.mid, rx)).toBeCloseTo(Math.atan2(y - d.mid, x), 6);
       }
     }
+  });
+
+  it("has the way home in its ring from however far off, from the sea as well, where one sign is enough for the town", () => {
+    const signs = ["home", "shop", "flag", "bell", "board"] as const;
+    expect(signs.filter((k) => fromAfar(k, true))).toEqual(["home", "shop", "board"]);
+    expect(signs.filter((k) => fromAfar(k, false))).toEqual(["home", "board"]);
   });
 
   it("turns the shorter way, and in steps that do not tremble", () => {

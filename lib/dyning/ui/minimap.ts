@@ -299,6 +299,12 @@ function createDish(canvas: HTMLCanvasElement, world: World): Drawn | null {
   };
 }
 
+/**
+ * Is the way to it in the ring from however far off? Flags and bells are for those who are near; the way home, to the shop
+ * and to the board one may want from anywhere. Seen from the sea home and the shop are one town, and home stands for it.
+ */
+export const fromAfar = (kind: MarkKind, foot: boolean): boolean => kind === "home" || kind === "board" || (kind === "shop" && foot);
+
 const TAU = Math.PI * 2;
 const FOAM = "#fff8ec";
 const SUN = "#ffc65c";
@@ -536,9 +542,7 @@ export function createMiniMap(button: HTMLElement, calm: () => boolean): MiniMap
     for (const m of loose) {
       let q = at(m.x, m.z);
       const here = inside(q, 5);
-      // Flags and bells are for those who are near; the way home, to the shop and to the board one may want from anywhere.
-      if (!here && (m.kind === "flag" || m.kind === "bell")) continue;
-      if (!here && !foot && m.kind !== "board") continue;
+      if (!here && !fromAfar(m.kind, foot)) continue;
       if (!here) q = onRim(d, d.map - 5, q[0], q[1]);
       g.save();
       g.translate(q[0], q[1]);
