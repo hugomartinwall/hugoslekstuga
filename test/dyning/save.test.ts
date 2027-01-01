@@ -476,7 +476,7 @@ describe("a storage that says no", () => {
       throw new Error("QuotaExceededError");
     };
     const store = createStore(disk);
-    const buys = (life: Life, id: string, price: number): Life => store.keepLife({ ...life, money: life.money - price, boards: [...life.boards, id], board: id });
+    const buys = (life: Life, id: "bordet" | "sillen", price: number): Life => store.keepLife({ ...life, money: life.money - price, boards: [...life.boards, id], board: id });
     let life = buys(store.readLife(), "bordet", 900);
     expect(life).toMatchObject({ money: 8110, earned: 9010 });
     // The tab was away for a moment, and what stands on the device is still what he had before.
