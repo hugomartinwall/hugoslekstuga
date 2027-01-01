@@ -289,6 +289,7 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
           leaving = 0;
           low.innerHTML = "";
           paper.replaceChildren();
+          home.removeAttribute("data-print");
         }
       } else if (cardFor > card.stay || (riding && NEWS.has(card.kind) && cardFor > 1) || (lesson && card.kind === "name" && cardFor > STAY.read)) leave();
     }

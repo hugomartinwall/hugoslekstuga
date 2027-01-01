@@ -2624,6 +2624,12 @@ html.game-open:has(.dy) body {
     display: none;
   }
 }
+/* Upright the picture of a ride lies where the next wave is told: that is told under it, for as long. */
+@media (max-aspect-ratio: 1/1) {
+  .dy-hud[data-print] > .dy-now > .dy-cue {
+    top: calc(0.69 * var(--dy-print) + 20px);
+  }
+}
 
 /* ------------------------------------------------------------ the page behind it: the chart, and what can be set */
 
