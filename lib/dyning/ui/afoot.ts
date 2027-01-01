@@ -26,13 +26,13 @@ import type { Frame, HudState, Life, Medal, Move, RideEvent, V3, Ware } from "..
 import { COIN, spell } from "./glyphs";
 import { medal } from "./medal";
 import type { Eye } from "./place";
-import { foot, tie, type Rect, type Stretch } from "./room";
+import { foot, tie, type Rect, type Room } from "./room";
 
 export type AfootHooks = {
   calm(): boolean;
   hands(): HintHands;
-  /** What is free at that height of the page, from left to right (room.ts). */
-  free(y: number, h: number): Stretch;
+  /** What is free on the page, and where. */
+  room(): Pick<Room, "free" | "along" | "rings">;
   /** What stands on the thumb's own key, or nothing. */
   act(words: string | null): void;
   /** The thumbs' key for a route once more was pressed. */
@@ -266,7 +266,7 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
     // It ends over the line of the key; and where people speak at the foot of the page, over that.
     const under = hooks.hands() === "touch" ? 96 : foot(eye.w, eye.h);
     hung.y = Math.max(24, Math.min(eye.h - tagH - under, p.y - tagH * 0.32));
-    const { from, to } = hooks.free(hung.y, tagH);
+    const { from, to } = hooks.room().free(hung.y, tagH);
     ({ x: hung.x, side: tagSide } = tie(p.x, half, tagW, from, to, tagOn ? tagSide : 0));
     hung.w = tagW;
     hung.h = tagH;
@@ -372,9 +372,12 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
       ring.style.width = ring.style.height = `${size.toFixed(1)}px`;
       gate.style.opacity = "";
       gateFar.style.transform = `translate(-50%, ${(size / 2 + 6).toFixed(1)}px)`;
+      // It has to be round that gate, whatever is written there.
+      gate.toggleAttribute("data-over", hooks.room().rings(at.x, at.y, size / 2));
     } else {
       const e = eye.rim(at, box);
-      put(gate, e.x, e.y);
+      const { x, y } = hooks.room().along(e.x, e.y, eye.h - box.bottom);
+      put(gate, x, y);
       arrow.style.transform = `rotate(${((e.turn * 180) / Math.PI).toFixed(1)}deg)`;
       gateFar.style.transform = "translate(-50%, 22px)";
     }
@@ -489,7 +492,7 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
       if (seen) {
         over.y = Math.max(16, at.y - lineH);
         // Beside his money and a clock that runs, and not across them, whoever it is that stands behind those.
-        const { from, to } = hooks.free(over.y, lineH);
+        const { from, to } = hooks.room().free(over.y, lineH);
         over.x = Math.max(from, Math.min(to - lineW, at.x - lineW / 2));
         over.w = lineW;
         over.h = lineH;

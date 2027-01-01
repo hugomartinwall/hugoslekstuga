@@ -470,11 +470,12 @@ its place in the stylesheet, and on a small page two of those can be the same on
 read in an order (`READ`), what somebody says before all the rest: what would lie on
 something that is read before it steps back (`data-back`) for as long as that stands, and
 its time stands still, for nobody has read it. Whatever else says with `data-at` that it is
-there never steps back, and a line goes round it. Look at a new one with left hands as well:
-on a phone that lies down their keys reach up to where the words are, and those stand on the
-other side of him then ("the other way round" in `dyning.css`). On the chart it is a name
-that makes way (`makeWay` in `ui/chart-plan.ts`), for him, for a door and for where somebody
-waits: a new mark goes in there too.
+there never steps back, and a line goes round it. So does the mark of the next gate (`along`),
+and where that is a ring round the gate itself the ring goes pale on a word. Look at a new one
+with left hands as well: on a phone that lies down their keys reach up to where the words are,
+and those stand on the other side of him then ("the other way round" in `dyning.css`). On the
+chart it is a name that makes way (`makeWay` in `ui/chart-plan.ts`), for him, for a door and
+for where somebody waits: a new mark goes in there too.
 
 **A thumb beside another thumb sends no click.** While one is on its stick a phone gives
 the other a `pointerdown` and a `pointerup`, and that is all. So a button on the glass has

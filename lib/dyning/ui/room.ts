@@ -9,6 +9,8 @@
  *   const room = createRoom(root, home);
  *   room.free(y, h)          what is free at that height, from left to right: for a tag beside its board and a line over
  *                            somebody's head
+ *   room.along(x, y, b)      where the mark of the next gate can go along the edge of the picture, and no lower than `b`
+ *   room.rings(x, y, r)      whether its ring is on a word
  *   room.frame(tag, line)    once a drawn frame, when all the rest is written: where those two are, if they go with
  *                            something in the world
  *   room.by(what)            for whom that one has stepped back, or nobody: what cannot be read has not been read
@@ -46,6 +48,11 @@ const SHORT = 16;
 const AIR = 14;
 /** A line that has to fit in beside something is not made narrower than this, px: it would be a column. */
 const LEAST = 230;
+/** What the mark of the next gate takes from its middle, px: to both sides, up, and down with the metres under it. */
+const MARK = { side: 24, up: 22, down: 44 } as const;
+/** To leave its place for another one costs it so much of the way, and never more than so much, px: it does not go to and fro on the two sides of a word. */
+const LEAVES = 0.4;
+const LOATH = 24;
 /** Letters larger than this are taken as high as they are, with so much air over and under them, px. */
 const LARGE = 40;
 const LEAD = 4;
@@ -113,6 +120,59 @@ export function tie(x: number, half: number, w: number, from: number, to: number
   return { x: Math.max(from, Math.min(to - w, on > 0 ? x + half + STRING : x - half - STRING - w)), side: on };
 }
 
+/**
+ * The next gate is not in the picture: its mark goes along the edge of that, and there the words are. It keeps off them
+ * and is as near to where it would be as it can. `top` and `bottom`: how high and how low it may go. `out`: where it was
+ * the last time, and where it is now.
+ */
+export function along(x: number, y: number, top: number, bottom: number, w: number, stands: readonly Rect[], out = { x: 0, y: 0 }): { x: number; y: number } {
+  const was = { ...out };
+  y = Math.max(top, y);
+  out.x = x;
+  out.y = y;
+  let best = Infinity;
+  const look = (at: number): void => {
+    if (at < top || at > bottom || Math.abs(at - y) >= best) return;
+    const [over, under] = [at - MARK.up, at + MARK.down];
+    const go = (to: number): void => {
+      const far = Math.hypot(to - x, at - y) + Math.min(LOATH, LEAVES * Math.hypot(to - was.x, at - was.y));
+      if (far >= best || (to !== x && (to < MARK.side || to > w - MARK.side))) return;
+      for (const s of stands) if (s.y < under && s.y + s.h > over && to - MARK.side < s.x + s.w + NEAR && to + MARK.side > s.x - NEAR) return;
+      best = far;
+      out.x = to;
+      out.y = at;
+    };
+    go(x);
+    for (const s of stands) {
+      if (s.y >= under || s.y + s.h <= over) continue;
+      go(s.x - NEAR - MARK.side);
+      go(s.x + s.w + NEAR + MARK.side);
+    }
+  };
+  look(y);
+  for (const s of stands) {
+    look(s.y - MARK.down);
+    look(s.y + s.h + MARK.up);
+  }
+  return out;
+}
+
+/**
+ * The gate can be seen, and a ring goes round it with its metres under that: is one of them on a word, or nearer to it
+ * than so much? What is inside of the ring can be read.
+ */
+export function rings(x: number, y: number, r: number, stands: readonly Rect[], by = 4): boolean {
+  const under = y + r + 4;
+  for (const s of stands) {
+    const [l, t, e, b] = [s.x - x, s.y - y, s.x + s.w - x, s.y + s.h - y];
+    const near = Math.hypot(Math.max(l, 0, -e), Math.max(t, 0, -b));
+    const far = Math.hypot(Math.max(-l, e), Math.max(-t, b));
+    if (near < r + by && far > r - by) return true;
+    if (l < MARK.side + by && e > -MARK.side - by && s.y < under + 20 + by && s.y + s.h > under - by) return true;
+  }
+  return false;
+}
+
 /** So much of a page, from below, belongs to whoever speaks at its foot: two lines and a name, and what is under them (.dy-line in dyning.css). */
 export const foot = (w: number, h: number): number => Math.max(18, Math.min(0.046 * h, 56)) + 0.014 * h + 7 * Math.max(18, Math.min(0.0145 * w, 22)) + NEAR;
 
@@ -138,8 +198,9 @@ const LIGHT: ReadonlySet<string> = new Set(["gain", "hint", "errand", "cue", "fl
 const FIRM = ".dy-mini, .dy-sum, .dy-stoke, .dy-ring, .dy-tap";
 /**
  * Nor on whatever else comes and goes, for as long as it is there: a clock, a
- * score, what the key does. Three are no matter: the mark of the next gate and
- * a shade have no words, and for a word about a key the style sheet makes room.
+ * score, what the key does. Three are no matter: the mark of the next gate
+ * goes round all of these by itself (`along`), a shade has no words, and for
+ * a word about a key the style sheet makes room.
  */
 const COMES = ':is([data-at="in"], [data-at="out"]):not(.dy-gate, .dy-shade, .dy-said)';
 /** What is written in these grows while they stand there. */
@@ -149,6 +210,8 @@ const NEWS = ["data-at", "data-here", "data-fixed", "data-there", "data-sign", "
 
 export type Room = {
   free(y: number, h: number): Stretch;
+  along(x: number, y: number, bottom: number): { x: number; y: number };
+  rings(x: number, y: number, r: number): boolean;
   frame(tag: Rect | null, line: Rect | null): void;
   by(what: Name): string | null;
   destroy(): void;
@@ -158,7 +221,7 @@ type Share = Part & { el: HTMLElement; boxes: Rect[]; said: string };
 
 export function createRoom(root: HTMLElement, home: HTMLElement): Room {
   // Where a page cannot tell what happens on it (the stand-ins of the tests) everybody stays where the style sheet has them.
-  if (typeof MutationObserver === "undefined") return { free: (y, h) => stretch(y, h, root.clientWidth, []), frame() {}, by: () => null, destroy() {} };
+  if (typeof MutationObserver === "undefined") return { free: (y, h) => stretch(y, h, root.clientWidth, []), along: (x, y) => ({ x, y }), rings: () => false, frame() {}, by: () => null, destroy() {} };
 
   const parts: Share[] = READ.map((name) => ({ name, el: home.querySelector<HTMLElement>(`.dy-${name}`)!, up: false, boxes: [], by: null, said: "" }));
   const part = (name: Name): Share => parts[READ.indexOf(name)];
@@ -178,7 +241,13 @@ export function createRoom(root: HTMLElement, home: HTMLElement): Room {
   let firm: Rect[] = [];
   /** The same and what somebody waits for: that stands there for a long time, so a tag does not hang over it. */
   let held: Rect[] = [];
+  /** And all that can be read now. */
+  let written: Rect[] = [];
   const open: Stretch = { from: 0, to: 0 };
+  /** Where the mark of the next gate is, how high it may go (as high as the small map: over that there can be the hole for a camera), and whether its ring is pale. */
+  const mark = { x: 0, y: 0 };
+  let high = 0;
+  let pale = false;
 
   // ---------- what has happened ----------
   let stale = true;
@@ -266,6 +335,7 @@ export function createRoom(root: HTMLElement, home: HTMLElement): Room {
       if (known.has(el) || el.offsetWidth === 0 || (key && el.dataset.here !== "1") || el.dataset.at === "out") continue;
       const at = el.matches(".dy-do") ? rowsOf(el) : [placeOf(el)];
       firm.push(...at);
+      if (el.matches(".dy-mini")) high = at[0].y + MARK.up;
       if (key) Object.assign(act, { up: true, boxes: at });
     }
     held = errand.up ? [...firm, ...errand.boxes] : firm;
@@ -311,6 +381,9 @@ export function createRoom(root: HTMLElement, home: HTMLElement): Room {
 
   return {
     free: (y, h) => stretch(y, h, w, held, open),
+    along: (x, y, bottom) => along(x, y, high, bottom, w, written, mark),
+    // Once it is pale it stays so until it is well clear: his head goes up and down when he runs.
+    rings: (x, y, r) => (pale = rings(x, y, r, written, pale ? 12 : 4)),
     frame(tagAt, lineAt) {
       note(watch.takeRecords());
       const moved = stale;
@@ -323,14 +396,17 @@ export function createRoom(root: HTMLElement, home: HTMLElement): Room {
       spoke = false;
       if (!moved && !(tag.up && tagAt) && !(line.up && lineAt)) return;
       arrange(his ? news : order);
+      let other = moved;
       for (const p of parts) {
         const now = p.by?.name ?? "";
         // What is on its way out goes as it was: it would be there again for the length of its leaving.
         if (!p.up || now === p.said) continue;
         p.said = now;
+        other = true;
         if (now) p.el.dataset.back = now;
         else delete p.el.dataset.back;
       }
+      if (other) written = [...firm, ...parts.filter((p) => p.up && !p.by).flatMap((p) => p.boxes)];
     },
     by: (what) => part(what).by?.name ?? null,
     destroy() {
