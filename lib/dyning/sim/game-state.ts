@@ -666,8 +666,8 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     if (roam.mode === "foot" && !again) island?.gone(fresh);
     roam.arrive(to.p, to.yaw, fresh, again !== null);
     if (again) island?.back(again, fresh);
+    else island?.arrived(to.p);
     if (again?.wheels) for (const g of guests) g.again?.(to.p, to.yaw);
-    island?.arrived(to.p);
     keys.act = keys.board = true;
     exit = null;
     ahead = null;

@@ -2252,6 +2252,8 @@ describe.runIf(existsSync(LAND))("the real island", () => {
       expect(g.s.man().pose.move, r.id).toBe("ground");
       expect(g.all("route").at(-1)!.did, r.id).toBe("again");
       expect(Math.abs(wrap(g.s.man().yaw - yaw)), r.id).toBeLessThan(1);
+      // He has come for the clock: no view asks him for a picture first.
+      expect(g.s.hud().prompt?.key, r.id).not.toBe("photo");
       // Straight on, as he looks.
       const view = g.s.man().yaw;
       for (let i = 0; i < 60 && g.all("route").at(-1)!.did === "again"; i++) g.step({}, { y: 1, run: true }, view);
