@@ -309,6 +309,8 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
         const { ride } = v.all("ride-over")[n - 1];
         expect(ride.made).toBe(false);
         expect(Math.abs(ride.cut!.from - was)).toBeLessThan(0.1);
+        // That figure runs after the real one while he rides. Now it is over, and it is the one the card speaks of.
+        expect(Number(corner.textContent)).toBe(ride.cut!.from);
         v.play(1);
         for (const words of [v.card(), v.heard()]) {
           expect(words).toContain(ride.score.toFixed(2));

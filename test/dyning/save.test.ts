@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { rideFacts } from "../../lib/dyning/content/copy";
 import { WARDROBE } from "../../lib/dyning/content/wardrobe";
 import { better, createStore, KEY, meetLives, noSave, parseLife, parseSave, type StorageLike } from "../../lib/dyning/save";
 import { newLife } from "../../lib/dyning/sim/afoot";
@@ -100,6 +101,22 @@ describe("the record", () => {
     expect(last.save.breaks.langdans).toEqual({ score: 9.1, height: 6, speed: 18, barrel: 6.2, metres: 900, rides: 4 });
     // Out on the open sea there is nothing to beat.
     expect(s.rideEnded(ride({ break: null, score: 10 })).best).toEqual([]);
+  });
+
+  it("calls nothing a record that cannot be read off the card, and keeps it all the same", () => {
+    const s = createStore(new Memory());
+    s.rideEnded(ride({ barrel: 0 }));
+    const inside = (r: RideResult): boolean => rideFacts(r).some((f) => f.of === "seconds inside");
+    // A look into the tube, and no figure on the card speaks of it.
+    for (const [barrel, told] of [[0.08, false], [0.5, false], [0.7, true], [0.72, false], [0.83, true]] as const) {
+      const r = ride({ barrel });
+      expect(s.rideEnded(r).best, `${barrel}`).toEqual(told ? ["barrel"] : []);
+      expect(told && !inside(r), `${barrel}`).toBe(false);
+    }
+    expect(s.readSave().breaks.langdans!.barrel).toBe(0.83);
+    // 4.8 metres and 4.8 metres, 55 km/h and 55 km/h, and a step further out.
+    expect(s.rideEnded(ride({ barrel: 0, height: 4.83, topSpeed: 15.3, metres: 320.3 })).best).toEqual([]);
+    expect(s.rideEnded(ride({ barrel: 0, height: 4.93, topSpeed: 15.6, metres: 324 })).best).toEqual(["height", "speed", "metres"]);
   });
 
   it("does not count a float or a place twice", () => {

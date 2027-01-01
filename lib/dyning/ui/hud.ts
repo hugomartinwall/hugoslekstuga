@@ -432,6 +432,8 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
         drop();
       } else if (e.k === "ride-over") {
         drop();
+        // The figure in the corner runs after the real one. What stands there last is the one the card speaks of.
+        score.textContent = scoreText(e.ride.cut?.from ?? e.ride.score);
         fresh = e.ride.seconds >= 2 || e.ride.score >= 1 ? resultCard(e) : null;
         if (fresh) offer(fresh);
       } else if (e.k === "float") offer(floatCard(e.found, e.total, e.found === 1));

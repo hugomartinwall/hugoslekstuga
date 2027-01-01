@@ -334,6 +334,10 @@ const copyLife = (l: Life): Life => ({
 });
 
 const BESTS = ["score", "height", "speed", "barrel", "metres"] as const;
+/** A record is one that can be read off the card, and so fine is each of them written there (rideFacts in content/copy.ts). */
+const READ: Readonly<Record<(typeof BESTS)[number], number>> = { score: 0.01, height: 0.1, speed: 1 / 3.6, barrel: 0.1, metres: 1 };
+/** A shorter look into the tube than this, s, is not spoken of there at all. */
+const GLIMPSE = 0.6;
 
 export function createStore(local: StorageLike | null): Store {
   // What has been written, kept here as well: where storage is blocked
@@ -408,7 +412,7 @@ export function createStore(local: StorageLike | null): Store {
       if (!ride.break) return { save: write(s), best: [] };
       const was = s.breaks[ride.break];
       const now = parseBest({ score: ride.score, height: ride.height, speed: ride.topSpeed, barrel: ride.barrel, metres: ride.metres, rides: 1 })!;
-      const best = was ? BESTS.filter((k) => now[k] > was[k]) : (["score"] as RideResult["best"]);
+      const best = was ? BESTS.filter((k) => Math.round(now[k] / READ[k]) > Math.round(was[k] / READ[k]) && (k !== "barrel" || now.barrel >= GLIMPSE)) : (["score"] as RideResult["best"]);
       s.breaks[ride.break] = {
         score: Math.max(now.score, was?.score ?? 0),
         height: Math.max(now.height, was?.height ?? 0),
