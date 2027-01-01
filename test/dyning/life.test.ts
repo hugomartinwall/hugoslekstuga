@@ -843,6 +843,22 @@ describe("his board when he is not on it", () => {
     expect(seen).toBe(false);
   });
 
+  it("looks in the same order each time he whistles: the second time it stands in the rack as well", () => {
+    const g = play();
+    leaves(g, -30, -42);
+    for (const time of ["first", "second"]) {
+      g.walk(-68.5, -42.5);
+      const { b } = whistles(g, 0);
+      expect(b.at, `the ${time} time`).toBe("rack");
+      g.walk(b.pos[0], -46.2, 0.4);
+      g.press("board", 1);
+      expect(g.s.board().at).toBe("arm");
+      g.walk(-30, -42);
+      g.press("board", 1);
+      expect(g.s.board().at).toBe("ground");
+    }
+  });
+
   it("stays where it is when it is near him already, and says so", () => {
     const g = play();
     leaves(g, 20, -42);
@@ -875,6 +891,19 @@ describe("his board when he is not on it", () => {
     g.press("act", 1);
     expect(s.board()).toMatchObject({ id: "sillen", at: "arm" });
     expect(places()).toEqual({ bordet, gamla: expect.closeTo(x, 5) });
+    // That one comes home as well when he whistles, to where it has stood. Whichever he then takes on the phone, no rack holds two.
+    g.walk(-30, -42);
+    g.press("board", 1);
+    g.walk(sillen + 1.7, -42.5, 0.4);
+    const own = whistles(g, 0).b;
+    expect(own).toMatchObject({ id: "sillen", at: "rack" });
+    for (const id of ["gamla", "bordet", "sillen"] as const) {
+      expect(s.ride(id)).toBe(true);
+      expect(s.board()).toMatchObject({ id, at: "rack", pos: own.pos });
+      const at = [own.pos[0], ...Object.values(places())].sort((a, b) => a - b);
+      expect(at).toHaveLength(3);
+      for (let i = 1; i < at.length; i++) expect(at[i] - at[i - 1], `${id}: ${at}`).toBeGreaterThan(0.5);
+    }
   });
 
   it("on a pier it lies on the boards of it, all of it", () => {

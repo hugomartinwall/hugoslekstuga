@@ -86,8 +86,9 @@ export function createFetch({ solid, place, rack, sees, stands }: FetchWays): Fe
   /** Counts up whenever he is off his feet. */
   let leg = 0;
   let hung = false;
-  /** Which of all the places is next. */
+  /** Which of all the places is next. And how long he had waited at the last look: no longer than that now, and he has whistled again. */
   let turn = 0;
+  let asked = 0;
   const hit = makeTouch();
   const wall = makeTouch();
   const from: V3 = [0, 0, 0];
@@ -243,6 +244,9 @@ export function createFetch({ solid, place, rack, sees, stands }: FetchWays): Fe
     },
     clears,
     look(p, view, waited, racks) {
+      // Each whistle begins at the first place: where the last one ended, that was below him perhaps, and here there is room beside him.
+      if (waited <= asked) turn = 0;
+      asked = waited;
       if (waited > FETCH.patience) return nearest(p, racks);
       const k = turn++;
       if (k === 0) return inRack(p, racks);
