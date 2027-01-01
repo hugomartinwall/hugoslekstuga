@@ -9,11 +9,11 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { FIRST_LOOK } from "@/lib/dyning/content/wardrobe";
+import { FIRST_LOOK, WARDROBE } from "@/lib/dyning/content/wardrobe";
 import { createGhost } from "@/lib/dyning/render/ghost";
 import { createWardrobe } from "@/lib/dyning/render/skin";
 import type { Ghost as Seen } from "@/lib/dyning/sim/life/track";
-import type { Frame, Light } from "@/lib/dyning/types";
+import type { Frame, Light, Look } from "@/lib/dyning/types";
 
 type Words = { images?: unknown; textures?: unknown; samplers?: unknown; extensionsUsed?: string[]; extensionsRequired?: string[]; materials: { name: string }[] };
 
@@ -82,5 +82,28 @@ describe("he who ran here before him", () => {
       expect(drawn(ghost.group), say).toEqual(first);
     }
     ghost.dispose();
+  });
+});
+
+describe("what he has on", () => {
+  it("is always something below, and one thing, whatever is written down about him and whatever has not come yet", async () => {
+    const man = await read("man.v1.glb");
+    const kit = createWardrobe(man);
+    const of = (part: keyof Look): string[] => WARDROBE.filter((i) => i.part === part).map((i) => i.id);
+    const trousers = new Set([...of("legs"), "vatdrakt"]);
+    const through = (when: string): void => {
+      for (const top of [...of("top"), null, "nothing of ours", "jeans"]) {
+        for (const legs of [...of("legs"), "nothing of ours", "linne", "body", null as unknown as string]) {
+          kit.wear({ ...FIRST_LOOK, top, legs });
+          const on = Object.keys(drawn(man.scene));
+          expect(on.filter((n) => trousers.has(n)).length, `${when}: ${top}, ${legs}`).toBe(1);
+          expect(on, `${when}: ${top}, ${legs}`).toContain("body");
+        }
+      }
+    };
+    through("before the rest has come");
+    kit.more(await read("wear.v1.glb"));
+    through("when it is all there");
+    kit.dispose();
   });
 });

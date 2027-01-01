@@ -731,7 +731,7 @@ function paled(c: THREE.Color): THREE.Color {
   return c.lerp(new THREE.Color(grey, grey, grey), 0.24).multiplyScalar(1.1);
 }
 
-/** Where he has nothing of what is asked for, this is what he has on: there is always something. */
+/** Where he has nothing of what is asked for, this is what he has on: there is always something. Nobody goes without trousers, whatever is written down about him. */
 const STANDS_IN: Partial<Record<(typeof PARTS)[number], string>> = { top: "linne", legs: "shorts" };
 
 export function createWardrobe(gltf: { scene: THREE.Object3D }): Wardrobe {
@@ -822,7 +822,8 @@ export function createWardrobe(gltf: { scene: THREE.Object3D }): Wardrobe {
     for (const part of PARTS) {
       if (suit && part === "legs") continue;
       const id = look[part];
-      const there = id && !byName.has(id) ? STANDS_IN[part] : id;
+      const own = id && (byName.get(id)?.userData as Extras | undefined)?.part === part;
+      const there = own ? id : id || part === "legs" ? STANDS_IN[part] : null;
       if (there && byName.has(there)) on.push(there);
     }
     for (const h of hues) paled(h.color.set(look.dye));
