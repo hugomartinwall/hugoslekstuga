@@ -548,7 +548,7 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
       rack();
       shop.visible = Math.hypot(mid.x - c.pos[0], mid.z - c.pos[2]) < 160;
       wares?.update(c.pos, lit);
-      surfer.group.visible = (shot.fade ?? 0) < 0.5;
+      surfer.hide((shot.fade ?? 0) >= 0.5);
       shade.update(light, at);
       if (glass && floatAt) glass.update(c.pos, light, frame.time, pixels, (i, out) => floatAt(i, frame.time, out), found ?? none);
       water.update(renderer, frame, shot.eye, frame.dt > 0 ? track(frame) : []);

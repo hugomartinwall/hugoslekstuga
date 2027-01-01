@@ -44,6 +44,8 @@ export type IslandSurfer = {
   readonly group: THREE.Group;
   readonly body: THREE.SkinnedMesh;
   update(dt: number, frame: Frame): void;
+  /** The camera is inside him: nothing is drawn of him nor of what he has in his arm. A board he has put down lies where it lies. After `update`. */
+  hide(gone: boolean): void;
   wear(look: Look): void;
   /** The rest of his clothes. `fine`: his skin at twice the fineness too. */
   more: ReturnType<typeof createFigure>["more"];
@@ -60,7 +62,7 @@ export function createSurfer(parts: Parts, opts?: FigureOptions): IslandSurfer;
 export function createSurfer(from: { scene: THREE.Group } | Parts, opts: FigureOptions = {}): Surfer | IslandSurfer {
   if ("man" in from) {
     const f = createFigure(from, opts);
-    return { group: f.group, body: f.body, update: f.update, wear: f.wear, more: f.more, setBoard: f.setBoard, setGround: f.setGround, setBoardArt: f.setBoardArt, dispose: f.dispose };
+    return { group: f.group, body: f.body, update: f.update, hide: f.hide, wear: f.wear, more: f.more, setBoard: f.setBoard, setGround: f.setGround, setBoardArt: f.setBoardArt, dispose: f.dispose };
   }
   const f = createFigure({ man: from }, opts);
   return { group: f.group, body: f.body, board: f.board() as THREE.Mesh, update: f.surf, setBoardArt: f.setBoardArt, dispose: f.dispose };

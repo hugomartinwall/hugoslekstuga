@@ -51,6 +51,8 @@ export type Figure = {
   surf(dt: number, pose: RiderPose, time: number): void;
   /** All of a frame: puts itself where he is. */
   update(dt: number, frame: Frame): void;
+  /** The camera is inside him: nothing is drawn of him, nor of what he has in his arm. */
+  hide(gone: boolean): void;
   wear(look: Look): void;
   /** The rest of his clothes has come (wear.v1.glb). Gives the new meshes: their materials want dressing. */
   more(gltf: { scene: THREE.Object3D }, fine?: boolean): readonly THREE.SkinnedMesh[];
@@ -158,6 +160,8 @@ export function createFigure(parts: Parts, opts: FigureOptions = {}): Figure {
     deck = { top: () => 0.06, half: () => 0.26, plug: PLUG_Z, thick: 0.064 };
   }
   const board: THREE.Object3D = ownBoard ?? plank;
+  /** He has put it down somewhere, or left it. */
+  let left = false;
 
   function deckOf(id: BoardId, kitOf: Boards): Deck & Shape {
     const { size } = boardOf(id);
@@ -448,6 +452,7 @@ export function createFigure(parts: Parts, opts: FigureOptions = {}): Figure {
     },
     update(dt, frame) {
       if (frame.board && parts.boards) setBoard(frame.board.id);
+      left = frame.mode === "foot" && frame.board.at !== "arm";
       if (frame.mode === "foot") {
         show(() => walkOn(dt, frame), dt);
         dressed(num(dt, 0, 0.1), num(frame.man.pose.wet, 0, 1), /^(swim|under)$/.test(frame.man.pose.move) ? 0 : 1);
@@ -458,6 +463,10 @@ export function createFigure(parts: Parts, opts: FigureOptions = {}): Figure {
         }, dt);
         dressed(num(dt, 0, 0.1), 1, 0);
       }
+    },
+    hide(gone) {
+      figure.visible = !gone;
+      board.visible = !gone || left;
     },
     wear(look) {
       kit?.wear(look);
