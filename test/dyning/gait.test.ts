@@ -569,7 +569,9 @@ describe("off the board and on it", () => {
     s.hide(true);
     expect(drawn(s.body) || drawn(plank)).toBe(false);
     s.dispose();
-    expect(readFileSync("lib/dyning/render/stage.ts", "utf8")).toMatch(/surfer\.hide\(\(shot\.fade \?\? 0\) >= 0\.5\);/);
+    // The bag of an errand hangs in a group of its own, and goes with him.
+    const stage = readFileSync("lib/dyning/render/stage.ts", "utf8");
+    expect(stage).toMatch(/const inside = \(shot\.fade \?\? 0\) >= 0\.5;\s+surfer\.hide\(inside\);\s+wanted\?\.hide\(inside\);/);
   });
 
   it("is one body all the way", () => {
