@@ -474,6 +474,22 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
         expect(lies(visit({ time: 94, local: known(LONG, 4) }), 4, 20)).toBe(false);
         expect(lies(visit({ time: 94, local: known(LONG, 5) }), 4, 20)).toBe(true);
       });
+
+      it("he is told who has it written down that he knows, by a game that took his board's leaps for his: once, and until he has done it", () => {
+        const local = known([...LONG, "catch", "stall", "out", "spring", "back"], 30);
+        const v = visit({ time: 94, local });
+        expect(lies(v, 4, 20)).toBe(true);
+        v.play(2.5);
+        v.play(0.5, undefined, { crouch: true });
+        v.play(0.5);
+        expect(crouch(v)).toBe(false);
+        expect(lies(visit({ time: 94, local }), 4, 20)).toBe(false);
+        // And whoever does it before he is told needs no telling.
+        const w = visit({ time: 94, local: known([...LONG, "catch", "spring"], 30) });
+        w.play(0.5, undefined, { crouch: true });
+        w.play(0.5);
+        expect(lies(w, 4, 20)).toBe(false);
+      });
     });
 
     it("nothing new is said to him in a tube: its clock has the place there, and it would be a blink", () => {

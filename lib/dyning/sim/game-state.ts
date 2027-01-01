@@ -345,6 +345,8 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
   /** When he was last invited somewhere. */
   let asked = -Infinity;
   const taught = new Set<string>(save.taught);
+  // An older game took a board's leap over the lip for the key. Who has held it has "crouch" written down as well.
+  if (!taught.has("crouch")) taught.delete("spring");
   /** How long each of these has been going on, s. */
   const been = { afloat: 0, steering: 0, jetting: 0, still: 0, handsOn: 0, handsOff: 0, fast: 0, ride: 0, inside: 0, passed: 0, crouched: 0 };
   let turned = 0;
@@ -505,7 +507,10 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     if (been.handsOff > 2.5 && taught.has("steer")) learn("line");
     if (turned >= 3) learn("carve");
     // A board leaves the water by itself as well, over the lip. The key is known to whoever has held it for a moment, and let go.
-    if (r.pop === 1 && been.crouched > STATE.crouched) learn("spring");
+    if (r.pop === 1 && been.crouched > STATE.crouched) {
+      learn("spring");
+      learn("crouch");
+    }
     been.crouched = c.crouch ? been.crouched + dt : 0;
     if (r.barrelTime > 1.2) learn("stall");
     // Where he could go is no matter for somebody who is on his way, on a wave or through the dark. What a key does is none for somebody under water.
