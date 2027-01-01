@@ -1126,7 +1126,7 @@ const FRAGMENT_LIGHT = /* glsl */ `
     // Water lies over the cracks: it shines the way the ground lies, not the way each crack does.
     vec3 film = normalize(mix(flatN, N, 0.35)); float c = max(dot(film, toEye), 0.0);
     vec3 r = reflect(-toEye, film); r.y = abs(r.y);
-    totalEmissiveRadiance += dySky(r, 0.4) * (0.02 + 0.7 * pow(1.0 - c, 5.0)) * gloss * open
+    totalEmissiveRadiance += dySky(r, 0.4) * (0.02 + 0.7 * pow(1.0 - min(c, 1.0), 5.0)) * gloss * open
       + uSun * pow(max(dot(r, uSunDir), 0.0), 60.0) * 0.5 * gloss * sunHere;
   }
 `;

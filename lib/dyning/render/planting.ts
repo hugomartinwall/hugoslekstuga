@@ -1379,7 +1379,7 @@ const STONE_LIGHT = /* glsl */ `
     vec3 film = normalize(mix(normalize(vNo), st.n, 0.35));
     vec3 toEye = (uEye - vP) / max(away, 1e-3);
     vec3 r = reflect(-toEye, film); r.y = abs(r.y);
-    totalEmissiveRadiance += (dySky(r, 0.4) * (0.02 + 0.6 * pow(1.0 - max(dot(film, toEye), 0.0), 5.0)) + uSun * pow(max(dot(r, uSunDir), 0.0), 50.0) * 0.4 * sunHere) * st.wet;
+    totalEmissiveRadiance += (dySky(r, 0.4) * (0.02 + 0.6 * pow(1.0 - clamp(dot(film, toEye), 0.0, 1.0), 5.0)) + uSun * pow(max(dot(r, uSunDir), 0.0), 50.0) * 0.4 * sunHere) * st.wet;
   }
 `;
 

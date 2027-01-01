@@ -255,7 +255,7 @@ void main() {
   vec3 v = normalize(uCam - vWorld);
   float nv = max(dot(n, v), 0.0);
   vec3 gold = mix(vec3(0.62, 0.36, 0.11), vec3(1.0, 0.74, 0.31), high);
-  vec3 F = gold + (1.0 - gold) * pow(1.0 - nv, 5.0);
+  vec3 F = gold + (1.0 - gold) * pow(1.0 - min(nv, 1.0), 5.0);
   vec3 s = dySky(reflect(-v, n), 0.14 + 0.3 * (1.0 - high));
   // Gold under a blue sky looks like lead: let it remember the sun. And under trees, where all it could mirror is dark, it still has its own shine.
   s = mix(s, vec3(1.2, 1.0, 0.74) * dot(s, vec3(0.32, 0.48, 0.20)), 0.65);

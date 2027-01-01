@@ -8,6 +8,7 @@
  * public/dyning/land.v1.bin, and unpackLand reads that. No three and no
  * DOM: the rules, the robots and the tests read it too.
  */
+import { inflateHere } from "../inflate";
 import type { V3 } from "../types";
 
 /** What a face is made of: how it sounds, and what one can do with it. The number in a file is the place in this list. */
@@ -185,9 +186,4 @@ export async function unpackLand(file: ArrayBuffer, inflate: (b: Uint8Array) => 
     corners[i] = last[i % 3] * STEP;
   }
   return { corners, fabric: raw.slice(0, faces), ...rest };
-}
-
-export async function inflateHere(b: Uint8Array): Promise<Uint8Array> {
-  const stream = new Blob([b as BlobPart]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
 }

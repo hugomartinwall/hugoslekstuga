@@ -248,7 +248,7 @@ export function createPeopleView(o: { people: { scene: THREE.Object3D }; moves: 
       const dy = low + 0.9 - eye.y;
       const dz = p.p[2] - eye.z;
       const far = Math.hypot(dx, dy, dz);
-      if (p.ball) props.ball(p, far);
+      if (p.ball) props.ball(state, p, far);
       const in1 = far < 3.5 || dx * ahead.x + dy * ahead.y + dz * ahead.z > 0.45 * far - 2;
       f.fine = n < tier.fine && far < tier.near + (f.fine ? 1.2 : 0);
       mesh.geometry = f.fine ? model.fine : model.plain;

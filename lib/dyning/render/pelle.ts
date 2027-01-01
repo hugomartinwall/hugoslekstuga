@@ -1,7 +1,7 @@
 /**
  * Pelle, nine, at a flag and on a route.
  *
- *   const boy = createBoy(people, moves);          // people.v1.glb, moves.v1.bin; null when he is not in the file
+ *   const boy = createBoy(people, moves, land.lampAt);          // people.v1.glb, moves.v1.bin; null when he is not in the file
  *   scene.add(boy.group);
  *   boy.update(dt, errands.racer, solid, frame, camera.pos);
  *
@@ -15,10 +15,10 @@ import type { Racer } from "../sim/errands/pelle";
 import type { Frame, V3 } from "../types";
 import type { Moves } from "./gait/clips";
 import { createFigure, type Figure } from "./gait/figure";
-import { underLamps } from "./lamps";
 import { dress } from "./light";
 import { receives } from "./shade";
 import { livingMaterial } from "./skin";
+import { inTheirLight } from "./wares";
 
 const BOY = {
   /** Which of the twelve he is (content/people.ts). */
@@ -67,7 +67,7 @@ function tucked(m: THREE.MeshStandardMaterial): void {
 /** The loader gives a name that comes twelve times a number of its own. What it is called is written beside it. */
 const called = (o: THREE.Object3D): string => (typeof o.userData.name === "string" ? o.userData.name : o.name);
 
-export function createBoy(people: { scene: THREE.Object3D }, moves: ArrayBuffer | Moves): Boy | null {
+export function createBoy(people: { scene: THREE.Object3D }, moves: ArrayBuffer | Moves, lamps?: (p: V3, out: V3) => V3): Boy | null {
   const theirs: THREE.SkinnedMesh[] = [];
   let node: THREE.Object3D | null = null;
   people.scene.traverse((o) => {
@@ -88,8 +88,8 @@ export function createBoy(people: { scene: THREE.Object3D }, moves: ArrayBuffer 
 
   // He is made at once, though nobody sees him yet: what the graphics card has to learn for him it learns with the rest,
   // and not while somebody runs up to his flag.
-  const { body, stuff } = make();
-  function make(): { body: Figure; stuff: THREE.MeshStandardMaterial } {
+  const { body, stuff, lit } = make();
+  function make(): { body: Figure; stuff: THREE.MeshStandardMaterial; lit: THREE.Vector3 } {
     // His bones a second time, by their right names. The shape and the pictures are the ones that are there.
     const scene = new THREE.Group();
     const twin = root.clone(true);
@@ -120,17 +120,23 @@ export function createBoy(people: { scene: THREE.Object3D }, moves: ArrayBuffer 
     stuff.name = "folk-pelle";
     livingMaterial(stuff, "folk");
     tucked(stuff);
-    receives(underLamps(dress(stuff)), true);
+    const lit = inTheirLight(dress(stuff));
+    receives(stuff, true);
     stuff.userData.dressed = true;
     mesh.material = stuff;
     group.add(made.group);
-    return { body: made, stuff };
+    return { body: made, stuff, lit };
   }
+  const chest: V3 = [0, 0, 0];
+  const glow: V3 = [0, 0, 0];
+  const now = new THREE.Vector3();
+  let turn = 0;
 
   return {
     group,
     update(dt, racer, solid, frame, eye) {
       const far = racer ? Math.hypot(racer.p[0] - eye[0], racer.p[1] - eye[1], racer.p[2] - eye[2]) : Infinity;
+      const fresh = !group.visible;
       group.visible = far < BOY.sees;
       if (!racer || !group.visible) return;
       if (ground !== solid) {
@@ -138,6 +144,13 @@ export function createBoy(people: { scene: THREE.Object3D }, moves: ArrayBuffer 
         body.setGround(solid);
       }
       const { p, yaw } = racer;
+      // The lamps where he is, as everybody has them who lives here (people/index.ts).
+      if (lamps && (fresh || ++turn % 6 === 0)) {
+        chest[0] = p[0];
+        chest[1] = p[1] + 1.3;
+        chest[2] = p[2];
+        lit.lerp(now.fromArray(lamps(chest, glow)), fresh ? 1 : 0.4);
+      }
       const pose = { ...racer.pose, stride: racer.pose.stride * steps };
       body.update(dt, {
         ...frame,

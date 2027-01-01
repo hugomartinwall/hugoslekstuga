@@ -42,7 +42,7 @@ const FRAG = /* glsl */ `
 uniform vec3 uTint; uniform float uK;
 varying vec3 vN; varying vec3 vE;
 void main() {
-  float edge = 1.0 - abs(dot(normalize(vN), normalize(vE)));
+  float edge = 1.0 - min(abs(dot(normalize(vN), normalize(vE))), 1.0);
   float a = (0.07 + 0.70 * pow(edge, 2.4)) * uK;
   gl_FragColor = vec4(uTint * a, a * 0.5);
 }

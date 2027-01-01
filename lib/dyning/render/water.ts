@@ -352,7 +352,8 @@ void main() {
   // Behind the crest the wave has just passed: its own white water is still there.
   float level = vWorld.y + vRest.w;                                      // water standing over the ground
   float lap = sin(q.x * 0.043 + q.y * 0.031 + uTime * 0.36) * 0.5 + 0.5;
-  float shore = (1.0 - smoothstep(0.02, 0.35 + 0.5 * lap, level)) * smoothstep(-0.6, -0.05, level) * 0.85 + 0.5 * exp(-pow((level - 0.55 - 0.5 * lap) / 0.12, 2.0)) * dySm(1.4, 0.4, level);
+  float line = (level - 0.55 - 0.5 * lap) / 0.12; // Squares are multiplied, as in the board's track (foam.ts).
+  float shore = (1.0 - smoothstep(0.02, 0.35 + 0.5 * lap, level)) * smoothstep(-0.6, -0.05, level) * 0.85 + 0.5 * exp(-line * line) * dySm(1.4, 0.4, level);
   // Close to, the last metres are clear water with froth on it, in rows and in rags, and not a sheet of white: the wave
   // that is spent has a white front as wide as a man is tall, and what it leaves behind is lace after a second or two.
   float beside = 1.0 - smoothstep(16.0, 90.0, vRest.z);
@@ -370,9 +371,10 @@ void main() {
     float rows = 0.0;
     for (int i = 0; i < 3; i++) {
       float at = 0.07 + 0.13 * float(i) + 0.05 * sin(uTime * (0.31 + 0.07 * float(i)) + q.x * 0.05 + float(i) * 2.1) + 0.12 * (broad - 0.5);
-      rows = max(rows, exp(-pow((level - at) / (0.014 + 0.010 * float(i)), 2.0)) * smoothstep(0.30, 0.55, rag) * (0.9 - 0.2 * float(i)));
+      float by = (level - at) / (0.014 + 0.010 * float(i));
+      rows = max(rows, exp(-by * by) * smoothstep(0.30, 0.55, rag) * (0.9 - 0.2 * float(i)));
     }
-    float rim = exp(-pow((level - 0.012) / 0.016, 2.0));
+    float brink = (level - 0.012) / 0.016, rim = exp(-brink * brink);
     shore = mix(shore, max(max(rim, rows), 0.36 * torn * (1.0 - smoothstep(0.2, 1.0, level))) * smoothstep(-0.6, -0.05, level), beside);
   }
   float cover = 1.0 - (1.0 - own) * (1.0 - left) * (1.0 - clamp(wake.r * 0.72, 0.0, 0.9)) * (1.0 - shore * 0.8);
@@ -469,7 +471,7 @@ void main() {
   float s2 = rough2 + 0.0011 + 0.0007 * dist / (dist + 60.0) + 0.012 * away;
   float rough = sqrt(s2);
   float F0 = 0.02;
-  float fres = F0 + (1.0 - F0) * pow(1.0 - nv, 5.0 * exp(-2.69 * rough)) / (1.0 + 22.7 * pow(rough, 1.5));
+  float fres = F0 + (1.0 - F0) * pow(1.0 - min(nv, 1.0), 5.0 * exp(-2.69 * rough)) / (1.0 + 22.7 * pow(rough, 1.5));
   vec3 R = reflect(-V, Nw);
   vec3 col;
   if (below) {
@@ -507,7 +509,7 @@ void main() {
     float dd = nh * nh * (a2 - 1.0) + 1.0;
     float D = a2 / (3.14159 * dd * dd);
     float k = sqrt(a2) * 0.5; float G = 1.0 / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k) * 4.0 + 1e-3);
-    float Fs = F0 + (1.0 - F0) * pow(1.0 - vh, 5.0);
+    float Fs = F0 + (1.0 - F0) * pow(1.0 - min(vh, 1.0), 5.0);
     col += uKey * min(D * G * Fs * nl, 60.0) * sunOn * (1.0 - foam) * 1.0;
 
     // ---------------- the foam on it ----------------

@@ -65,6 +65,7 @@ swell to a lip that lands to white water.
 | `lib/dyning/ui/`, `input/` | the front door, the words on the water, the small map in the corner (`minimap.ts`), the chart with the settings beside it; keys, thumbs, a gamepad |
 | `lib/dyning/game.ts` | the running game: `createDyning(root, canvas, opts)` gives a handle with `destroy()` |
 | `lib/dyning/load.ts` | what is fetched before one can play, and what comes after, the nearest first |
+| `lib/dyning/inflate.ts` | unpacks it: the browser's own way, and where a browser has none, the unpacker that comes with three, fetched only then |
 | `lib/dyning/pace.ts` | fewer pixels, then a plainer sea, when a machine drags |
 
 **There is a photographer in the channel** (`render/photo.ts`). Once a
@@ -233,9 +234,13 @@ not free of all claims keeps its line there and in the game.
   Where they part, he stands in a bright room as a shadow. Nobody's lamps belong in the
   scene's own light: that falls on the whole island, and by night it is the sky and
   nothing else. So a new thing that is not baked in Blender asks for the lamps itself
-  (`underLamps` in `render/lamps.ts`), or it is black in a lit street. Walls stand before
-  lamps in both halves too: for him a line is drawn to the nearest of them, for the ground
-  it is worked out beforehand (`land/lamplight.ts`).
+  (`underLamps` in `render/lamps.ts`), or it is black in a lit street. Those are the lamps
+  nearest to him, and a dozen metres off they say nothing any more: what one sees while he
+  is somewhere else asks for the lamps of its own place. What stays there has a set of its
+  own (`lampSet`, `land.lampsNear`: the cat, the boards in the shop), and what walks about
+  has one answer for all of it (`land.lampAt`: people and what they hold, mopeds). Walls
+  stand before lamps in both halves too: for him a line is drawn to the nearest of them,
+  for the ground it is worked out beforehand (`land/lamplight.ts`).
 - How white water is lit: the shader in `render/water.ts`, and `sunAt`, `white` and
   `green` in `render/spray.ts`. Where they part, drops have another colour than the foam
   they leave.

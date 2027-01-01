@@ -7,7 +7,8 @@
  * the world asks here:
  *
  *   lampLight(list).at(p, out)    one answer for a whole person: a white thing at p, lit from all sides
- *   underLamps(material)          each spot of it by itself, by the lamps nearest to him: he, a board, the cat
+ *   underLamps(material)          each spot of it by itself, by the lamps nearest to him (he, a board) or to where it is (the cat)
+ *   litEach(material)             many of one thing, each by one answer as a person is: what people hold
  *   LAMPLIGHT_GLSL                     the ground, and what grows low on it: from the map of it (land/lamplight.ts)
  *   LAMPS_GLSL                    trees and stones, and in which way the sand's ripples are lit
  *
@@ -168,6 +169,25 @@ export function underLamps<M extends THREE.Material>(m: M, set: LampSet = NEARES
   return m;
 }
 
+/**
+ * Lights many of one thing that are drawn in one go, each by one answer (`at`, below), as those are lit who live here
+ * (people/index.ts): they are seen from further off than the lamps nearest to him reach. The shape says what each has, in "aLit".
+ */
+export function litEach<M extends THREE.Material>(m: M): M {
+  const [before, key] = [m.onBeforeCompile, m.customProgramCacheKey];
+  m.onBeforeCompile = (s, r) => {
+    before.call(m, s, r);
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 aLit; varying vec3 vDyLit;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvDyLit = aLit;");
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vDyLit;").replace(
+      "#include <lights_fragment_maps>",
+      `#include <lights_fragment_maps>
+  irradiance += vDyLit * PI * (1.0 + 0.17 * inverseTransformDirection(geometryNormal, viewMatrix).y);`,
+    );
+  };
+  m.customProgramCacheKey = () => `${key.call(m)}|lit-each`;
+  return m;
+}
+
 export type LampLight = {
   /** What a white thing somewhere gets of all of them, when they are on: once over, from all sides. */
   at(p: Readonly<V3>, out: V3): V3;
@@ -194,7 +214,8 @@ export function lampLight(list: readonly Lamp[]): LampLight {
   const hit = makeTouch();
   const from: V3 = [0, 0, 0];
   const dir: V3 = [0, 0, 0];
-  /** How much of each he sees, and when he was last asked. */
+  /** What each of his looks last said of each lamp, how much of it he sees by now, and when he was last asked. */
+  const told = new Uint8Array(all.length * LOOKS.length);
   const seen = new Float32Array(all.length);
   const when = new Int32Array(all.length).fill(-2);
   let turn = 0;
@@ -258,8 +279,15 @@ export function lampLight(list: readonly Lamp[]): LampLight {
         if (solid && far[k] < 1) {
           if (!his) gets = atOnce(p, l.p);
           else if (LAMPS_ON.uLampsOn.value > 0) {
-            if (when[i] !== turn - 1) seen[i] = atOnce(p, l.p);
-            else seen[i] += ((sees(p, LOOKS[turn % LOOKS.length], l.p) ? 1 : 0) - seen[i]) * 0.15;
+            // One look a picture is enough, as long as the others still say what they said last. Each for itself had him lit and dark by
+            // turns, twenty times a second, wherever his eyes see over what his knees do not.
+            const fresh = when[i] !== turn - 1;
+            let part = 0;
+            for (let j = 0; j < LOOKS.length; j++) {
+              if (fresh || j === turn % LOOKS.length) told[i * LOOKS.length + j] = sees(p, LOOKS[j], l.p) ? 1 : 0;
+              part += told[i * LOOKS.length + j] / LOOKS.length;
+            }
+            seen[i] = fresh ? part : seen[i] + (part - seen[i]) * 0.15;
             when[i] = turn;
             gets = seen[i];
           }
