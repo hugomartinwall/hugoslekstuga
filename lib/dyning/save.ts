@@ -292,11 +292,10 @@ const finer = (a: Medal | null, b: Medal | null): Medal | null => MEDALS[Math.ma
  * buy and sell at once end up with one honest sum.
  */
 export function meetLives(disk: Life, was: Life, now: Life): Life {
-  // Less than there was: it has been emptied meanwhile. What this tab knew still holds.
-  const kept = disk.earned < was.earned ? was : disk;
   const spent = (l: Life): number => l.earned - l.money;
-  const earned = kept.earned + Math.max(0, now.earned - was.earned);
-  const gone = spent(kept) + Math.max(0, spent(now) - spent(was));
+  // Both only ever grow. Less than there was: it has been emptied meanwhile, or there was no room to write it down. What this tab knew still holds.
+  const earned = Math.max(disk.earned, was.earned) + Math.max(0, now.earned - was.earned);
+  const gone = Math.max(spent(disk), spent(was)) + Math.max(0, spent(now) - spent(was));
   const routes: Life["routes"] = {};
   for (const id of union(Object.keys(disk.routes), Object.keys(was.routes), Object.keys(now.routes))) {
     const all = [disk.routes[id], was.routes[id], now.routes[id]].filter((q) => q !== undefined);

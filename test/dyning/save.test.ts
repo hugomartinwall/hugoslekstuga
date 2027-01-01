@@ -322,6 +322,30 @@ describe("his life on land", () => {
     expect(life).toMatchObject({ money: 705, earned: 905, boards: ["gamla", "lagom"], done: ["ashore"] });
   });
 
+  it("a storage that can be read and takes nothing more gives him nothing back of what he has paid, however often he looks", () => {
+    const local = new Memory();
+    createStore(local).keepLife(rich({ money: 5000, earned: 5000 }));
+    const full: StorageLike = {
+      getItem: (key) => local.getItem(key),
+      setItem() {
+        throw new Error("QuotaExceededError");
+      },
+    };
+    const p = createPurse(createStore(full));
+    const left = [900, 1900, 600].map((price) => {
+      p.meet();
+      p.spend(price);
+      p.keep(true);
+      return p.life.money;
+    });
+    expect(left).toEqual([4100, 2200, 1600]);
+    p.meet();
+    expect(p.life).toMatchObject({ money: 1600, earned: 5000 });
+    // It was emptied, and somebody has begun again there and made more since: what has been paid here is still paid.
+    const was = rich({ money: 100, earned: 900, boards: ["gamla", "lagom"] });
+    expect(meetLives(rich({ money: 1000, earned: 1000 }), was, was)).toMatchObject({ money: 200, earned: 1000, boards: ["gamla", "lagom"] });
+  });
+
   it("anything that is not a life is none, and what can be read of a broken one is kept", () => {
     for (const raw of [null, "", "{", "null", "7", "[]", "{}", '{"v":2,"money":9}']) expect(parseLife(raw)).toEqual(newLife());
     const raw = JSON.stringify({
