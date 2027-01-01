@@ -1573,6 +1573,10 @@ html.game-open:has(.dy) body {
     margin: 0;
     text-align: right;
   }
+  /* Not further than the tag in the other corner. */
+  [data-hands="touch"] .dy-pocket > .dy-gain {
+    max-width: min(36vw, 320px);
+  }
   [data-hands="touch"] .dy-hud:not([data-print]) > .dy-pocket > .dy-gain {
     top: auto;
     bottom: calc(100% + 8px);
@@ -1585,7 +1589,43 @@ html.game-open:has(.dy) body {
     background: radial-gradient(closest-side, rgb(3 34 54 / 0.42), rgb(3 34 54 / 0.32) 44%, rgb(3 34 54 / 0.1) 76%, rgb(3 34 54 / 0));
   }
   [data-hands="touch"] .dy-errand i {
-    margin-right: 0;
+    margin: 1px 0 0 auto;
+  }
+}
+/* Lower still, as in a browser that keeps its bars, that key would stand on the hands and on the sum as well: all of it stands
+   beside the small map then. What came in has the place of what somebody waits for, for as long as it is read. */
+@media (max-height: 389px) {
+  [data-hands="touch"] .dy-pocket {
+    top: calc(var(--dy-mini-top) + 2px);
+    right: calc(var(--dy-mini-right) + var(--dy-mini) + 12px);
+  }
+  [data-hands="touch"] .dy-pocket > p {
+    min-width: 0;
+    text-align: right;
+  }
+  [data-hands="touch"] .dy-stoke {
+    justify-content: flex-end;
+  }
+  [data-hands="touch"] .dy-hud > .dy-pocket > :is(.dy-errand, .dy-gain),
+  [data-hands="touch"] .dy-hud:not([data-print]) > .dy-pocket > :is(.dy-errand, .dy-gain) {
+    position: absolute;
+    top: calc(100% + 2px);
+    right: 0;
+    bottom: auto;
+    margin: 0;
+    max-width: min(34vw, 236px);
+    line-height: 1.22;
+  }
+  [data-hands="touch"] .dy-pocket:has(> .dy-gain[data-at="in"]) > .dy-errand {
+    opacity: 0;
+    animation: none;
+  }
+  /* The picture of a ride beside that, and a word about a key where all of this stood. */
+  [data-hands="touch"] .dy-print {
+    right: calc(var(--dy-right) + 200px);
+  }
+  [data-hands="touch"] .dy-hud:has(> .dy-pocket:not([hidden])) > .dy-said {
+    top: calc(var(--dy-mini-top) + var(--dy-mini) + 12px);
   }
 }
 
