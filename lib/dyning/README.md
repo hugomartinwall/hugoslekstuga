@@ -486,7 +486,10 @@ and where that is a ring round the gate itself the ring goes pale on a word. Loo
 with left hands as well: on a phone that lies down their keys reach up to where the words are,
 and those stand on the other side of him then ("the other way round" in `dyning.css`). On the
 chart it is a name that makes way (`makeWay` in `ui/chart-plan.ts`), for him, for a door and
-for where somebody waits: a new mark goes in there too.
+for where somebody waits: a new mark goes in there too. The flags of the routes come last of
+all: each is drawn as near to its post as it can be told from the others with nothing written
+under it, at most `FLAG.aside` away. Where one of them finds no such place the chart has none,
+and his phone then says that it is the small map that shows them (`PHONE.moreRoutes`).
 
 **A thumb beside another thumb sends no click.** While one is on its stick a phone gives
 the other a `pointerdown` and a `pointerup`, and that is all. So a button on the glass has

@@ -493,7 +493,11 @@ export const PHONE = {
   routes: "Routes",
   /** Before the first bell. */
   noRoutes: "No bell has been rung. Look for a post with a flag.",
-  moreRoutes: (n: number): string => (n <= 0 ? "Every bell has been rung. They can be rung faster." : `${n} more ${n === 1 ? "post" : "posts"} with a flag. The map has them.`),
+  /** `large`: they are all on the big map. Where there is no room for one of them it has none, and the small one shows what is near him. */
+  moreRoutes: (n: number, large: boolean): string =>
+    n <= 0
+      ? "Every bell has been rung. They can be rung faster."
+      : `${n} more ${n === 1 ? "post" : "posts"} with a flag. ${large ? `The map has ${n === 1 ? "it" : "them"}.` : `The small map shows ${n === 1 ? "it" : "one"} when you are near.`}`,
   runs: (n: number): string => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`),
   found: "Found",
   places: (n: number): string => `${n} ${n === 1 ? "place" : "places"}`,

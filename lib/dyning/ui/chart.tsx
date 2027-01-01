@@ -27,7 +27,7 @@ import type { HandsPrefs } from "../input/controls";
 import type { Land } from "../land/format";
 import { unpackWorld, type World } from "../sea/field";
 import type { BoardId, BreakId, DyningHandle, DyningView } from "../types";
-import { REACH, makeWay, placeOf, planChart, shapeOf, toPage, type Box, type DoorId, type Mark } from "./chart-plan";
+import { FLAG, REACH, makeWay, placeOf, planChart, shapeOf, toPage, type Box, type DoorId, type FlagMark, type Mark } from "./chart-plan";
 import { comingTo, type Coming } from "./forecast";
 import { ICON, boardDrawing } from "./glyphs";
 import { doorsOf } from "./hud";
@@ -92,6 +92,7 @@ const PUT = 300;
 
 /** Held here and not made on the way: React writes markup anew for every new object, and a drawing that is renewed under a press takes the click with it. */
 const CLOSE = { __html: ICON.close };
+const NO_FLAGS: readonly FlagMark[] = [];
 
 export function Chart(p: ChartProps) {
   const { view, island, calm, leaving, near } = p;
@@ -187,7 +188,8 @@ export function Chart(p: ChartProps) {
   const seen = view.save.places;
   const { land } = p;
   const doors = useMemo(() => (land ? doorsOf(land) : []), [land]);
-  const plan = useMemo(() => (page && (world || plain) ? planChart({ ...page, world, seen, doors }) : null), [page, world, plain, seen, doors]);
+  const posts = useMemo(() => (land ? land.routes.map((r) => ({ id: r.id, x: r.start[0], z: r.start[2] })) : []), [land]);
+  const plan = useMemo(() => (page && (world || plain) ? planChart({ ...page, world, seen, doors, flags: posts }) : null), [page, world, plain, seen, doors, posts]);
 
   const { here } = view;
   const waits = p.errand?.at ?? null;
@@ -198,6 +200,7 @@ export function Chart(p: ChartProps) {
     if (waits) marks.push([...toPage(plan.view, plan.w, plan.h, waits[0], waits[2]), REACH.wanted]);
     return makeWay(plan, marks, page.keep);
   }, [plan, page, here, waits]);
+  const flags = (way ?? plan)?.flags ?? NO_FLAGS;
 
   const { time } = p;
   useEffect(() => {
@@ -432,13 +435,18 @@ export function Chart(p: ChartProps) {
               </g>
             ))}
           </g>
+          {/* Under the flags: at the wreck there is one of each. */}
+          {view.save.floats.map((i) => {
+            const f = FLOATS[i];
+            if (!f) return null;
+            const [x, y] = at(f.x, f.z);
+            return <circle key={i} className="dy-map-float" cx={x} cy={y} r={wide ? 4 : 3.2} fill={`url(#${id}glass)`} />;
+          })}
           {/* Every post with a flag, his own door, and the one with the boards behind it: what there is to go ashore for. */}
           <g className="dy-map-town">
-            {wide &&
-              land?.routes.map((r) => {
-                const [x, y] = at(r.start[0], r.start[2]);
-                return <path key={r.id} data-flag={view.life.routes[r.id]?.medal ?? "none"} d={`M${x} ${y}V${y - 10}L${x + 7} ${y - 7.6}L${x} ${y - 5.2}`} />;
-              })}
+            {flags.map((f) => (
+              <path key={f.id} data-flag={view.life.routes[f.id]?.medal ?? "none"} transform={`translate(${f.at[0].toFixed(1)} ${f.at[1].toFixed(1)}) scale(${wide ? 1 : FLAG.small})`} d="M0 0V-10L7-7.6 0-5.2" />
+            ))}
             {plan.doors.map((d) => (
               <g key={d.id} className="dy-map-door" data-on={on === d.id || undefined} data-pale={d.pale || undefined}>
                 {wide && <path className="dy-map-leader" d={d.line} />}
@@ -451,12 +459,6 @@ export function Chart(p: ChartProps) {
               </g>
             ))}
           </g>
-          {view.save.floats.map((i) => {
-            const f = FLOATS[i];
-            if (!f) return null;
-            const [x, y] = at(f.x, f.z);
-            return <circle key={i} className="dy-map-float" cx={x} cy={y} r={wide ? 4 : 3.2} fill={`url(#${id}glass)`} />;
-          })}
           {plan.breaks.map((b) => (
             <g key={b.id} className="dy-map-break" data-on={on === b.id || undefined} data-pale={b.pale || undefined}>
               {/* Whoever waits right there is mark enough. */}
@@ -545,7 +547,7 @@ export function Chart(p: ChartProps) {
         <button type="button" className="dy-round dy-map-close" aria-label={onward(view)} onClick={p.onBack} dangerouslySetInnerHTML={CLOSE} />
       </div>
       {phone.here && (
-        <Phone view={view} day={p.day} stoke={p.stoke} coming={coming} land={p.land} radio={radio} errand={p.errand} leaving={phone.leaving} onClose={() => setHeld(false)} onBack={p.onBack} onWear={p.onWear} onRide={p.onRide} />
+        <Phone view={view} day={p.day} stoke={p.stoke} coming={coming} land={p.land} flagged={flags.length > 0} radio={radio} errand={p.errand} leaving={phone.leaving} onClose={() => setHeld(false)} onBack={p.onBack} onWear={p.onWear} onRide={p.onRide} />
       )}
     </div>
   );
