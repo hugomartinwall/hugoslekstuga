@@ -40,6 +40,7 @@ import { createSurfer } from "./surfer";
 import { cutPicture, unpackSurfaces } from "./surfaces";
 import { LAND, STONE, ZONE } from "./terrain";
 import { createTokens, type CoinSeen } from "./tokens";
+import { createWares, type Wares } from "./wares";
 import { createWater } from "./water";
 
 /** How far the board itself goes over on its rail, radians. */
@@ -425,6 +426,8 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
   /** Who one of them is drawn from: the boy who runs the routes beside him. */
   let islanders: Parameters<typeof createErrandsView>[2] = null;
   let driven: MopedsView | null = null;
+  /** And what else the shop sells: that is his own wardrobe, once more. */
+  let wares: Wares | null = null;
   let guests: Guests = { errands: null, mopeds: null };
   let racked: Things["racked"] | null = null;
   /** Boards that have come home, or been taken out. */
@@ -520,6 +523,7 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
       prints.update(c.pos);
       rack();
       shop.visible = Math.hypot(mid.x - c.pos[0], mid.z - c.pos[2]) < 160;
+      wares?.update(c.pos);
       surfer.group.visible = (shot.fade ?? 0) < 0.5;
       shade.update(light, at);
       if (glass && floatAt) glass.update(c.pos, light, frame.time, pixels, (i, out) => floatAt(i, frame.time, out), found ?? none);
@@ -589,6 +593,14 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
       },
       async wear(gltf) {
         const fine = quality !== "low" && !small;
+        // The shop first: his wardrobe takes the file apart.
+        wares = createWares(gltf.scene, ashore.spots, fine, async (group) => {
+          attire(group);
+          if (!(await rehearse([group]))) return;
+          shade.cast(group);
+          scene.add(group);
+        });
+        done.push(wares.dispose);
         await unpack(picturesFor(fine ? [...partsOf(wears), "skin_fine"] : partsOf(wears), gltf.scene));
         if (over) return;
         surfer.more(gltf, fine);
@@ -694,7 +706,7 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
       water.wake.clear(renderer);
       land.cut();
     },
-    ready: land.ready,
+    ready: (at) => land.ready(at) && (wares?.ready(at) ?? true),
     async warm(first) {
       stand(first);
       const deep = shade.prepare(scene);

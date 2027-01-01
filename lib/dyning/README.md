@@ -166,6 +166,7 @@ put its times into `content/routes.ts`: gold is 1.12 of the robot's, silver
 | `render/follow.ts` | the camera on land |
 | `render/{tokens,ghost,prints,errands,pelle,moped}.ts` | coins, his own best run in light, his photographs on the walls, what is carried, the boy who races him, what is driven |
 | `render/pictures.ts` | the pictures of the models: unpacked when somebody wears or sees them, half as large on a phone |
+| `render/{wares,hung}.ts` | what hangs in the board shop: the clothes of his own wardrobe, folded flat as they are when nobody is in them |
 | `audio/{ashore,feet,places,people,radio,moped,errant}.ts` | what one hears there: `scripts/dyning/sound-land.py` makes the strips and `cuts.ts` together |
 
 **After a journey the picture stays dark** until what stands there is laid
@@ -208,6 +209,12 @@ not free of all claims keeps its line there and in the game.
   clothes on (`FIRST_LOOK` in `content/wardrobe.ts`).
 - What people say and what is so: a number in a line of `content/errands.ts`
   is the number in the table beside it, and a test reads both.
+- The board shop's clothes. He tries on what he stands before and sees both, so what
+  hangs there is the piece he gets, out of `wear.v1.glb`. `town_low.py` builds empty
+  hangers, wooden heads and pegs (`hanger`, `head`, `nose`), and the light that is baked
+  there knows of the clothes by boxes nobody sees (`stock`); `PLACES` in `render/wares.ts`
+  hangs them there, and `HOW` says by which height in the file each is hung. Something
+  more to buy needs a spot of the kind `wear` and a line in `HOW`.
 - Seat, grips, pegs, rack and lamp of a moped: `MACHINE` in
   `content/moped.ts` and in `scripts/dyning/blender/moped.py`; the suite
   compares them through the file. His body on it is a clip, so a seat or a
@@ -245,7 +252,8 @@ lies in `public/`, but a page from yesterday may still be open: `.v1.` becomes
 **A copy of a model is not a copy of its shapes.** `clone()` gives him new bones
 and the same body, and the wardrobe cuts in that body. Whoever wears something
 else than he does needs shapes of his own (`render/ghost.ts`,
-`test/dyning/ghost.test.ts`).
+`test/dyning/ghost.test.ts`). For the same reason the shop is handed `wear.v1.glb`
+before the wardrobe is (`rest.wear` in `stage.ts`).
 
 **`state.events` are those of the last call of `state.step` only**, in which there
 may be no tick of 1/120 s or twelve of them. Whoever calls it more than once
@@ -284,7 +292,9 @@ half as wide, the small surfaces, and a district only when he is within 240 m
 of it. Whoever changes how something looks looks at it there too. What it
 carried when this was written, all six districts walked through: 138 MB in
 JavaScript, 313 MB on the card, 60 to 130 calls and 210 to 490 thousand triangles
-a picture, no program made in the middle of play, 26 MB after `destroy()`.
+a picture, no program made in the middle of play, 26 MB after `destroy()`. The
+clothes in the board shop came after that: 13 calls and 41 thousand triangles more
+while he is there, and 10 MB on the card.
 
 **The storage may be full, blocked, or somebody else's.** Only `save.ts` touches
 it. Two tabs meet in the better of each: the sea's record and the errands by the more
