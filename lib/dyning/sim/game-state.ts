@@ -677,7 +677,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     if (roam.landed && roam.mode === "surf" && !carry) {
       roam.afloat(h);
       const asks = pressed(foot);
-      if (roam.beached(r, c.lean) || (asks && Math.hypot(r.v[0], r.v[2]) < ROAM.slow)) getOff(now, false, fresh);
+      if (roam.beached(r, c.lean) || (asks && (exit !== null || Math.hypot(r.v[0], r.v[2]) < ROAM.slow))) getOff(now, false, fresh);
       offers(now);
     } else pressed(foot);
     book(fresh, told);
@@ -766,9 +766,12 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
 
   function getOff(now: number, any: boolean, fresh: RideEvent[]): boolean {
     if (!roam.landed || rider.mode !== "ride") return false;
-    const to = roam.exit(rider, now);
+    const anew = roam.exit(rider, now);
+    // What he is offered holds: it is looked for five times a second, and until he presses he has glided on, or a wave has pushed him.
+    const holds = exit !== null && Math.hypot(exit.p[0] - rider.p[0], exit.p[2] - rider.p[2]) < ROAM.far + 0.8;
+    const to = holds && (!anew || anew.k === "deep") ? exit : anew;
     if (!to || (any && to.k === "deep")) return false;
-    // He has just read that he can climb up there, and has glided on since. That was no wish to be in the water.
+    // He read a moment ago that he can climb up there, and has glided past it. That was no wish to be in the water.
     if (to.k === "deep" && sinceExit < STATE.read) return false;
     // The wave has done what it could for him.
     if (scorer.riding) scorer.stop(fresh);

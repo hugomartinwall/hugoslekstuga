@@ -226,4 +226,35 @@ describe("every ladder on the island", () => {
     expect(up).toBeGreaterThan(20);
     expect(wet.join("; "), "he is back in the water").toBe("");
   }, 120_000);
+
+  it("and so is he who comes gliding and presses what he has just read: the board is half a metre further on by then", () => {
+    const village = land.lines.filter((l) => l.k === "ladder" && ends(l)[0][1] < -0.5 && Math.hypot(l.a[0] - 475, l.a[2] + 75) < 48);
+    const state = createGameState(sea, SOLIDS, createStore(null), solid, { time: 40, at: "plask" });
+    const wait = (steps: number, act = false, stop = (): boolean => false): void => {
+      for (let n = 0; n < steps && !stop(); n++) state.step({ surf: { steer: 0, lean: 0, crouch: false }, foot: { x: 0, y: 0, lookX: 0, lookY: 0, run: false, jump: false, down: false, act, board: false } }, 0, 1 / 60);
+    };
+    const offered = (): boolean => state.mode === "surf" && state.hud().prompt?.name === "up";
+    let pressed = 0;
+    const left: string[] = [];
+    for (const l of village) {
+      const [foot] = ends(l);
+      for (const aside of [-0.9, -0.5, 0, 0.5, 0.9]) for (const after of [6, 11]) for (const speed of [2, 2.9]) {
+        const way = (l.yaw ?? 0) + aside;
+        if (state.mode !== "surf") state.goTo("plask");
+        wait(60);
+        placeRider(state.rider, sea, { a: foot[0] - Math.sin(way) * 3.5, b: foot[2] - Math.cos(way) * 3.5, fx: Math.sin(way), fz: Math.cos(way), speed, wave: null }, state.simTime);
+        // What he was offered where he came from is gone first.
+        wait(13);
+        wait(240, false, offered);
+        wait(after);
+        if (!offered()) continue;
+        pressed++;
+        wait(2, true);
+        wait(100);
+        if (state.mode === "surf" || state.man().pos[1] < 0.3) left.push(`${foot.map((v) => v.toFixed(0))} ${aside} ${after}: ${state.mode}`);
+      }
+    }
+    expect(pressed).toBeGreaterThan(40);
+    expect(left.join("; "), "he has pressed it, and is not up there").toBe("");
+  }, 120_000);
 });

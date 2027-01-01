@@ -695,9 +695,8 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
   }
 
   const close = (): boolean => {
-    // Who swims, hangs or climbs beside one that lies on something cannot bend down for it. For him it is away, and comes when he whistles.
-    const move = man?.pose.move;
-    if (plank.at !== "water" && (!move || SWIMS.has(move) || move === "hang" || move === "climb")) return false;
+    // Who swims beside one that lies on something cannot bend down for it. For him it is away, and comes when he whistles.
+    if (plank.at !== "water" && (!man || SWIMS.has(man.pose.move))) return false;
     const flat = Math.hypot(plank.p[0] - p[0], plank.p[2] - p[2]);
     if (plank.at === "water") return flat < PLANK.swimReach && Math.abs(plank.p[1] - p[1]) < 2.2;
     // It stands on its tail: that is what is by his feet, not the middle of it.
@@ -1019,7 +1018,8 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
     board,
     climb: () => climb(),
     get near() {
-      return close();
+      // Hanging from an edge or on a ladder he has no hand free for what lies there. What floats at its foot he can get on to.
+      return close() && (plank.at === "water" || !man || !GRIPS.has(man.pose.move));
     },
     gesture,
     settle,

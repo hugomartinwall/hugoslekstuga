@@ -872,6 +872,27 @@ describe("his board when he is not on it", () => {
     expect(s.mode).toBe("surf");
   });
 
+  it("and whoever hangs from the edge it lies beside has no hand free for it: nothing is offered, and it stays where he has put it", () => {
+    const [x, z] = [80, 10];
+    const g = play({ land: createSolid(toyLand(survey.groundAt, [{ at: [x, -3, z], size: [4, 5, 4], fabric: "wood" }]), survey.groundAt, groundFabric(survey)) });
+    const { s } = g;
+    g.ashore();
+    g.lift([x + 1.3, 2, z], 0.4);
+    g.press("board");
+    expect(s.board().at).toBe("ground");
+    const lay = [...s.board().pos];
+    for (let i = 0; i < 240 && s.man().pose.move !== "hang"; i++) g.step({}, { y: 1, down: true }, Math.PI / 2);
+    g.wait(0.4);
+    expect(s.man().pose.move).toBe("hang");
+    expect(Math.hypot(g.pos()[0] - lay[0], g.pos()[2] - lay[2])).toBeLessThan(1.5);
+    expect(["mount", "pick"]).not.toContain(s.hud().prompt?.key);
+    const n = g.all("board").length;
+    g.press("board");
+    expect(g.all("board").slice(n).map((e) => e.did)).toEqual([]);
+    expect(s.board().pos).toEqual(lay);
+    expect(s.man().pose.move).toBe("hang");
+  });
+
   it("he puts it in the sand, where it stands, and takes it up again", () => {
     const g = play();
     g.ashore();
