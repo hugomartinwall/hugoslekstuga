@@ -15,20 +15,23 @@ import { FIRST_LOOK } from "../../lib/dyning/content/wardrobe";
 import { FABRICS, joinLand, unpackLand, type DistrictFile, type Fabric, type Land, type Route, type Spot } from "../../lib/dyning/land/format";
 import { createSolid, groundFabric, makeTouch, type Solid } from "../../lib/dyning/land/solid";
 import { surveyOf, type Survey } from "../../lib/dyning/land/survey";
+import { createRig } from "../../lib/dyning/render/camera";
 import { createStore, type StorageLike } from "../../lib/dyning/save";
 import { unpackWorld } from "../../lib/dyning/sea/field";
 import { createSea, type Sea } from "../../lib/dyning/sea/sea";
+import { makeWalkPose } from "../../lib/dyning/sim/afoot";
 import { createGameState, type Guest, type Ways } from "../../lib/dyning/sim/game-state";
 import { createPlank, PLANK, standing } from "../../lib/dyning/sim/life/board";
 import { createChannels } from "../../lib/dyning/sim/life/channels";
 import { createCoins, hidingPlaces } from "../../lib/dyning/sim/life/coins";
 import { createGossip, fill, took } from "../../lib/dyning/sim/life/gossip";
 import { createHere, type Offer } from "../../lib/dyning/sim/life/here";
-import { doorOf, MORNING, yardOf } from "../../lib/dyning/sim/life/doors";
+import { doorOf, MORNING, postOf, yardOf } from "../../lib/dyning/sim/life/doors";
 import { homeRacks, whose } from "../../lib/dyning/sim/life/island";
 import { createPurse } from "../../lib/dyning/sim/life/purse";
 import { sees } from "../../lib/dyning/sim/life/teach";
 import { createGhost, packTrack, unpackTrack, type Track } from "../../lib/dyning/sim/life/track";
+import { makeRider } from "../../lib/dyning/sim/rider";
 import { ROAM, type Roam, type Seat } from "../../lib/dyning/sim/roam";
 import { createWalker, type Walker } from "../../lib/dyning/sim/walker";
 import type { BreakId, Controls, Life, LooseBoard, RideEvent, RideResult, Steps, V3 } from "../../lib/dyning/types";
@@ -2446,6 +2449,41 @@ describe.runIf(existsSync(LAND))("the real island", () => {
       const view = g.s.man().yaw;
       for (let i = 0; i < 60 && g.all("route").at(-1)!.did === "again"; i++) g.step({}, { y: 1, run: true }, view);
       expect(g.all("route").at(-1), r.id).toMatchObject({ id: r.id, did: "start" });
+    }
+  });
+
+  it("by every flag he is set down on free ground as high as the flag's own: in no step and no stone, under none, on no edge, and one sees him from behind", () => {
+    const hit = makeTouch();
+    for (const r of land.routes) {
+      const { p, yaw } = postOf(solid, r);
+      const [x, y, z] = p;
+      // What one sees from above at that place is what he stands on, and so it is a hand's breadth from his heels and his toes.
+      expect(solid.floor(x, y + 1, z, 1.3, hit), r.id).toBe(true);
+      expect(Math.abs(hit.p[1] - y), `${r.id}: the floor over his feet`).toBeLessThan(0.08);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        expect(solid.floor(x + Math.sin(a) * 0.2, y + 0.5, z + Math.cos(a) * 0.2, 0.9, hit), `${r.id}: on an edge`).toBe(true);
+      }
+      expect(solid.floor(r.start[0], r.start[1] + 1, r.start[2], 1.6, hit), r.id).toBe(true);
+      expect(Math.abs(hit.p[1] - y), `${r.id}: as high as the flag`).toBeLessThan(0.3);
+      // All round him there is air: for his feet (the ground may rise beside them), and for the rest of him.
+      for (const [h, wide] of [[0.15, 0.12], [0.3, 0.25], [0.45, 0.25], [0.9, 0.25], [1.5, 0.25]]) {
+        for (let i = 0; i < 16; i++) {
+          const a = (i / 16) * Math.PI * 2;
+          expect(solid.ray([x, y + h, z], [Math.sin(a), 0, Math.cos(a)], wide, hit), `${r.id}: ${h} m up, in something`).toBe(false);
+        }
+      }
+      // And whoever looks over his shoulder has him before him down to his hips, on a wide page and on an upright one.
+      for (const aspect of [16 / 9, 390 / 844]) {
+        const rig = createRig();
+        rig.cut();
+        for (let i = 0; i < 150; i++) rig.update({ rider: makeRider(), p, sea, time: 60, dt: 1 / 60, aspect, calm: false, rumble: 0, mode: "foot", man: { pos: p, vel: [0, 0, 0], yaw, pose: makeWalkPose() }, solid });
+        for (const h of [0.95, 1.35, 1.65]) {
+          const to: V3 = [rig.pos[0] - x, rig.pos[1] - y - h, rig.pos[2] - z];
+          const l = Math.hypot(...to);
+          expect(solid.ray([x, y + h, z], [to[0] / l, to[1] / l, to[2] / l], l - 0.05, hit, true), `${r.id}: hidden ${h} m up at ${aspect.toFixed(2)}`).toBe(false);
+        }
+      }
     }
   });
 
