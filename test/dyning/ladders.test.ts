@@ -11,6 +11,7 @@ import { unpackWorld } from "../../lib/dyning/sea/field";
 import { createSea, type Sea } from "../../lib/dyning/sea/sea";
 import { createGameState } from "../../lib/dyning/sim/game-state";
 import { createWalker, type Walker } from "../../lib/dyning/sim/walker";
+import { placeRider } from "../../lib/dyning/sim/world";
 import type { V3 } from "../../lib/dyning/types";
 
 /**
@@ -145,4 +146,38 @@ describe("every ladder on the island", () => {
     expect(village.length).toBeGreaterThanOrEqual(12);
     for (const l of village) expect(feet(l).slice(0, 3).every((p) => climbs(l, p)), ends(l)[0].join(" ")).toBe(true);
   }, 60_000);
+  it("and whoever lies on his board behind one of them and is told that he can climb up is up there then, and not on a rim of the wall that pushes him off it again", () => {
+    const village = land.lines.filter((l) => l.k === "ladder" && ends(l)[0][1] < -0.5 && Math.hypot(l.a[0] - 475, l.a[2] + 75) < 48);
+    const t = makeTouch();
+    let up = 0;
+    const wet: string[] = [];
+    for (const l of village) {
+      const [foot] = ends(l);
+      const state = createGameState(sea, SOLIDS, createStore(null), solid, { time: 40, at: "plask" });
+      const wait = (steps: number, act = false, stop = (): boolean => false): void => {
+        for (let n = 0; n < steps && !stop(); n++) state.step({ surf: { steer: 0, lean: 0, crouch: false }, foot: { x: 0, y: 0, lookX: 0, lookY: 0, run: false, jump: false, down: false, act, board: false } }, 0, 1 / 60);
+      };
+      const offered = (): boolean => state.mode === "surf" && state.hud().prompt?.name === "up";
+      for (let i = 0; i < 12; i++) {
+        const way = (i / 12) * Math.PI * 2;
+        const [x, z] = [foot[0] - Math.sin(way) * 1.15, foot[2] - Math.cos(way) * 1.15];
+        // Under a floor nobody lies on a board.
+        if (solid.floor(x, 2.2, z, 2.1, t)) continue;
+        if (state.mode !== "surf") state.goTo("plask");
+        wait(90);
+        placeRider(state.rider, sea, { a: x, b: z, fx: Math.sin(way), fz: Math.cos(way), speed: 0, wave: null }, state.simTime);
+        wait(90, false, offered);
+        if (!offered()) continue;
+        wait(2, true);
+        wait(90);
+        // His board never lies quite still: when the key comes too late he has glided on.
+        if (state.mode === "surf") continue;
+        up++;
+        const [, y] = state.man().pos;
+        if (y < 0.3) wet.push(`from ${x.toFixed(1)} ${z.toFixed(1)}: ${y.toFixed(1)}`);
+      }
+    }
+    expect(up).toBeGreaterThan(20);
+    expect(wet.join("; "), "he is back in the water").toBe("");
+  }, 120_000);
 });

@@ -329,6 +329,27 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
 
   // ---------------------------------------------------------------- off
 
+  /**
+   * What stands nearer to him there than he is wide pushes him away from it, and he has to have the floor under him there as
+   * well: on the rim behind a house he would be back in the water before he had looked up. `q` is moved to where he ends up.
+   */
+  function stays(q: V3): boolean {
+    const [x, , z] = q;
+    const nearer = (than: number): boolean => {
+      let any = false;
+      for (const up of [0.35, 0.95, 1.55]) {
+        for (const a of AROUND) {
+          if (!solid!.ray([q[0], q[1] + up, q[2]], a, than, wall)) continue;
+          any = true;
+          q[0] -= a[0] * (than - wall.d);
+          q[2] -= a[2] * (than - wall.d);
+        }
+      }
+      return any;
+    };
+    if (!nearer(LEGS.radius)) return true;
+    return Math.hypot(q[0] - x, q[2] - z) < 0.5 && solid!.floor(q[0], q[1] + 0.3, q[2], 0.6, hit) && !nearer(LEGS.radius - 0.05);
+  }
   const DIRS = 16;
   function upFrom(r: Rider): Exit | null {
     if (!solid) return null;
@@ -354,6 +375,7 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
         // Up beside it, and then over the edge.
         if (solid.ray(chest, sky, Math.max(0.3, h + 0.5), wall)) continue;
         if (solid.ray([x, q[1] + 0.45, z], [dx, 0, dz], d, wall)) continue;
+        if (!stays(q)) continue;
         least = score;
         best = { k: "up", p: q };
       }
@@ -1086,6 +1108,8 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
   }
 }
 
+/** Eight ways round him. */
+const AROUND: readonly V3[] = Array.from({ length: 8 }, (_, i): V3 => [Math.sin((i * Math.PI) / 4), 0, Math.cos((i * Math.PI) / 4)]);
 /** Hands that do nothing: it is dark. */
 const LAP: Steps = { x: 0, y: 0, lookX: 0, lookY: 0, run: false, jump: false, down: false, act: false, board: false };
 

@@ -70,6 +70,8 @@ export const STATE = {
   hintWait: 12,
   /** The same for what he gets on without: he has read it. */
   hintAgain: 50,
+  /** What was offered to him on his board is still what he means by the key, s, when he has glided on meanwhile. */
+  read: 0.5,
   /** On a hollow wave: below this state of it, B, the lip is seconds away, and above it he has his hands full. */
   calm: -0.08,
   /** Between two of those that are no key but an invitation (the map, the shop, the town, the water): nobody wants to be asked ashore twice in a minute. */
@@ -738,6 +740,8 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
   const keys = { act: true, board: true, used: false };
   let exit: Exit | null = null;
   let exitLook = 0;
+  /** So long ago it was offered last, s. */
+  let sinceExit = Infinity;
   /** Seen from the water, as somebody who only swims by: for the floats and the names of places. */
   const swimmer = makeRider();
   let waits: RideEvent[] = [];
@@ -765,6 +769,8 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     if (!roam.landed || rider.mode !== "ride") return false;
     const to = roam.exit(rider, now);
     if (!to || (any && to.k === "deep")) return false;
+    // He has just read that he can climb up there, and has glided on since. That was no wish to be in the water.
+    if (to.k === "deep" && sinceExit < STATE.read) return false;
     // The wave has done what it could for him.
     if (scorer.riding) scorer.stop(fresh);
     if (!roam.leave(rider, to, now, fresh)) return false;
@@ -813,6 +819,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
 
   /** At sea there is one thing to do with that key: on to something he lies beside. */
   function offers(now: number): void {
+    sinceExit = exit ? 0 : sinceExit + h;
     exitLook -= h;
     if (exitLook > 0) return;
     exitLook = 0.2;
