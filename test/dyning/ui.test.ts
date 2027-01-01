@@ -24,7 +24,7 @@ import { Door } from "../../lib/dyning/ui/door";
 import { comingTo } from "../../lib/dyning/ui/forecast";
 import { boardDrawing, spell } from "../../lib/dyning/ui/glyphs";
 import { bellCard, doorsOf, lostCard, marksOf } from "../../lib/dyning/ui/hud";
-import { MINI, dishOf, lightAt, onRim, rangeAt, stepped, toGlass, turnTo } from "../../lib/dyning/ui/minimap";
+import { MINI, atHeels, dishOf, lightAt, onRim, rangeAt, stepped, toGlass, turnTo } from "../../lib/dyning/ui/minimap";
 import { onward } from "../../lib/dyning/ui/pause";
 import { Phone, PhoneLying } from "../../lib/dyning/ui/phone";
 import { lens, toRim, type Eye } from "../../lib/dyning/ui/place";
@@ -185,6 +185,26 @@ describe("the small map", () => {
     expect(stepped(0, one * 0.5)).toBe(0);
     expect(stepped(one, one * 0.5)).toBe(one);
     expect(stepped(0, one * 0.9)).toBeCloseTo(one);
+  });
+
+  it("has his board beside his own mark when it lies at his heels, and not under it", () => {
+    for (const size of [84, 112, 150, 168]) {
+      const d = dishOf(size);
+      const scale = (d.map + d.mid) / MINI.nearFoot;
+      // He has whistled: it is somewhere round him, no further off than this, m.
+      for (const far of [0.8, 2.5, 4.5, 9]) {
+        for (let a = 0; a < 6.2; a += 0.3) {
+          const [x, y] = atHeels(d, ...toGlass(d, scale, 0, Math.sin(a) * far, Math.cos(a) * far));
+          // His own is some ten px from its middle to its end, and the board's is half as long.
+          expect(Math.hypot(x, y - d.mid), `${far} m, ${size} px`).toBeGreaterThan(size < 130 ? 12 : 16);
+          expect(Math.atan2(x, y - d.mid)).toBeCloseTo(Math.atan2(Math.sin(a), Math.cos(a)), 6);
+        }
+      }
+      // Further away it is where it is, and the one he stands on is as well.
+      const there = toGlass(d, scale, 0, 20, 30);
+      expect(atHeels(d, ...there)).toEqual(there);
+      expect(atHeels(d, 0, d.mid)).toEqual([0, d.mid]);
+    }
   });
 
   it("is dim by night and never dark", () => {
