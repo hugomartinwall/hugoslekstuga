@@ -173,6 +173,11 @@ export function runSwells(canvas: HTMLCanvasElement | OffscreenCanvas, tell: (wh
           dpr = msg.dpr;
           fit();
           if (still) wake();
+          else if (painted && !ended) {
+            // A new size empties the canvas, and the next frame may be a while: the same moment once more, at the new size.
+            m.dt = 0;
+            draw();
+          }
           break;
         case "word":
           hasWord = msg.word !== null;
