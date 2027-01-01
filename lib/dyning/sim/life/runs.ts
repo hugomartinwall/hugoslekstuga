@@ -229,7 +229,9 @@ export function createRuns(solid: Solid, book: GhostBook, lay: (route: string) =
     },
     afloat(out) {
       if (on) drop(out);
-      else if (rang) last = null;
+      // What its bell has stopped was not stopped by the water. And whoever has only walked past a flag was on no route: nothing
+      // tells him that a clock has stopped.
+      if (rang || gate === 0) last = null;
       at = waits = null;
     },
     sea(dt, rides) {

@@ -604,6 +604,34 @@ describe("a route once more", () => {
       adds(g, 0);
     });
 
+    it("for as long as it is the flag's nobody is told that it takes him to the waves, however many go by under him", () => {
+      let told = 0;
+      for (const time of [88, 90, 92, 94]) {
+        const g = overboard(onTheWay({ time }));
+        for (let i = 0; i < 45 * 60; i++) {
+          g.step();
+          const { hint, again } = g.s.hud();
+          if (hint !== "back") continue;
+          expect(again, `${time}`).toBeNull();
+          told++;
+        }
+      }
+      // And when it is the line-up's again he is.
+      expect(told).toBeGreaterThan(0);
+    });
+
+    it("whoever has only walked past a flag on his way to the water was on no route: no card says that a clock has stopped, and the key is the line-up's", () => {
+      const g = play({ life: { done: ["ashore"] } });
+      g.ashore();
+      g.walk(30, -44);
+      expect(g.s.hud().route).toMatchObject({ gate: 0 });
+      overboard(g);
+      const lost = g.all("route").at(-1)!;
+      expect(lost).toMatchObject({ did: "lost", gate: 0 });
+      expect(g.s.hud().again).toBeNull();
+      toTheLineUp(g);
+    });
+
     it("when they are over it is the way back to the line-up, as it always was", () => {
       const g = overboard(onTheWay());
       const from = g.s.simTime;

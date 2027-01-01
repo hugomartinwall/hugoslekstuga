@@ -637,7 +637,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     let told = book(fresh, 0);
     island?.runs.sea(h, scorer.riding);
     // For as long as that key is the flag's, nobody is told that it takes him back out.
-    if (island?.runs.again) been.inside = 0;
+    if (island?.runs.again) been.inside = been.passed = 0;
 
     // ---------- carried ----------
     const nowhere = r.mode === "ride" && !scorer.riding && w.depth + r.p[1] < STATE.shoal && Math.hypot(r.p[0] - strandedAt[0], r.p[2] - strandedAt[1]) < STATE.astray;
