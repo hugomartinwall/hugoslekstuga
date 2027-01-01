@@ -379,10 +379,15 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
   /** Has he the money for a board that is not his? */
   const affords = (): boolean => purse.life.money >= (BOARDS.find((b) => !purse.hasBoard(b.id))?.price ?? Infinity);
 
+  /** He is on his way to somewhere, and not only up from under the water: where else he could go is no matter now. */
+  const leaves = (): boolean => carry !== null && (rider.mode !== "fall" || carry.to !== null || carry.land !== null);
+
+  const waveNear = (): boolean => ahead !== null && ahead.seconds < STATE.soon;
+
   /** Where he could go. It is asked when the ride is over and the next wave not here yet: under water with the result before him is as quiet as it gets. */
   function invitation(): string | null {
     const { idle } = scorer;
-    if (idle < STATE.quiet || idle > 40 || (ahead !== null && ahead.seconds < STATE.soon)) return null;
+    if (leaves() || idle < STATE.quiet || idle > 40 || waveNear()) return null;
     return (
       // Whoever never goes ashore would never hear of it: what he has earned is worth something, and where.
       can("shop", roam.landed && affords() && idle < 30) ??
@@ -448,7 +453,8 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     if (sprung) learn("spring");
     if (r.barrelTime > 1.2) learn("stall");
     // Where he could go is no matter for somebody who is on his way, on a wave or through the dark. What a key does is none for somebody under water.
-    const gone = hint !== null && INVITES.has(hint) ? scorer.riding || (carry !== null && r.mode !== "fall") : r.mode === "fall" || veil > 0.4;
+    // And one that has waited for its place is not put up for the last second before a wave.
+    const gone = hint !== null && INVITES.has(hint) ? scorer.riding || leaves() || (hintFor === 0 && waveNear()) : r.mode === "fall" || veil > 0.4;
     show(dt, gone, lessonOver, lesson);
   }
 

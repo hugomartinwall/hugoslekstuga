@@ -396,7 +396,7 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
         expect(clock.dataset.at, `${(v.s.simTime - light).toFixed(1)} s after it`).toBe("out");
         v.step();
       }
-      if (to) expect(v.read("hint", light).length).toBeGreaterThan(0);
+      if (to === "home") expect(v.read("hint", light).length).toBeGreaterThan(0);
     });
 
     /** Was he on a wave just then? */
@@ -404,7 +404,7 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
 
     it("who goes from one wave to another reads where he is before he reads how it went where he was", () => {
       // The next one lets him wait for a while.
-      const v = visit();
+      const v = visit({ time: 101 });
       expect(v.play(60, () => v.s.hud().ride !== null)).toBe(true);
       v.play(5);
       const light = carried(v, "strupen");
@@ -444,6 +444,37 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
       expect(long(told)).toBeGreaterThan(2.4);
       // What he has not read of it he may read after that, unless the next wave has him by then.
       for (const d of v.read("card", told.to)) expect(rode(v, d.from), `${d.kind} at ${d.from.toFixed(1)}`).toBe(false);
+    });
+
+    it.each([0.9, 1.3, 1.9, 2.6, 3.4])("%f s after a ride: he is not asked anywhere while he is on his way, nor before he knows where he is", (after) => {
+      const v = visit({ life: { money: 5000, earned: 5000 } });
+      expect(v.play(60, () => v.all("ride-over").length > 0)).toBe(true);
+      v.s.learn("map");
+      v.play(after);
+      const asks = v.s.simTime;
+      const light = carried(v, "strupen");
+      v.play(8);
+      const name = v.read("card", light).find((d) => d.words.includes("Strupen"))!;
+      for (const d of v.read("hint", asks + 0.1)) expect(d.from - light, d.words).toBeGreaterThan(name.to - light);
+    });
+
+    it.each([0.1, 0.6, 1.2, 1.35])("back to the start in the middle of a ride, and %f s later by the map: nothing is there for a blink", (after) => {
+      const v = visit({ life: { money: 5000, earned: 5000 }, time: 300 });
+      expect(v.play(60, () => v.s.hud().ride !== null)).toBe(true);
+      v.play(4);
+      carried(v, null);
+      v.play(after);
+      v.s.learn("map");
+      const light = carried(v, "langdans");
+      expect(v.play(20, () => v.s.hud().ride !== null)).toBe(true);
+      const on = v.s.simTime;
+      v.play(2);
+      for (const what of ["hint", "card", "print"] as const) {
+        for (const d of v.read(what, light - 0.5).filter((q) => q.from > light - 0.5 && q.from < on)) {
+          // When the wave has him it is his ride that counts, and how the last one went is over.
+          expect((what === "hint" ? d.to : Math.min(d.to, on)) - d.from, `${what} at ${(d.from - light).toFixed(2)}: ${d.words}`).toBeGreaterThan(1.2);
+        }
+      }
     });
 
     it.each([["plask", "Plask", 0, "strupen", "Strupen"], ["home", "Hemma", 0.1, "shop", "Brädgården"], ["home", "Hemma", 0.3, "plask", "Plask"], ["mormor", "Mormor", 0, "home", "Hemma"]] as const)(
