@@ -4478,7 +4478,8 @@ html.game-open:has(.dy) body {
     forced-color-adjust: auto;
     border: 1px solid CanvasText;
   }
-  .dy-map .dy-side {
+  .dy .dy-map .dy-side,
+  .dy .dy-map .dy-side::after {
     background: Canvas;
   }
   /* Paper and metal are what they are; a glass is a plate with an edge. */
@@ -4503,7 +4504,7 @@ html.game-open:has(.dy) body {
   .dy-errand i::before {
     background: CanvasText;
   }
-  .dy-phone,
+  .dy .dy-map .dy-phone,
   .dy-phone-lying,
   .dy-phone-row {
     border: 1px solid CanvasText;
