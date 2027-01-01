@@ -153,6 +153,10 @@ export type Facts = {
   /** There is land under him to walk on, and people who see him. */
   landed: boolean;
   watched: boolean;
+  /** He has something on his feet. */
+  shod: boolean;
+  /** The board he whistled for came over the water. */
+  swam?: boolean;
 };
 
 export type Line = {
@@ -283,7 +287,8 @@ export const LINES: readonly Line[] = [
   { on: "route", who: "posten", text: "He took my stairs. All of them. I have carried letters up those since 1998.", if: about("trapporna") },
   { on: "route", who: "anders", text: "A man climbed past the clock, on the outside. He nodded. Very polite.", if: about("klocktornet") },
   { on: "route", who: "hotell", text: "The pool is closed. Today it was used for something else. It looked good.", if: about("skalen") },
-  { on: "route", who: "bjorn", text: "Visitor in the trees. Shoes off next time.", if: about("tradtopparna") },
+  { on: "route", who: "bjorn", text: "Visitor in the trees. Shoes off next time.", if: (f) => about("tradtopparna")(f) && f.shod },
+  { on: "route", who: "bjorn", text: "Visitor in the trees. No shoes on. Somebody has brought him up well.", if: (f) => about("tradtopparna")(f) && !f.shod },
   { on: "route", who: "bjorn", text: "The aqueduct was built for water. It takes surfers as well.", if: about("akvedukten") },
   { on: "route", who: "ek", text: "He climbed a waterfall in order to jump off it. I have questions.", if: about("duschen") },
   { on: "route", who: "blom", text: "He went under the pier, over the pier and round my chair.", if: about("bryggan") },
@@ -335,7 +340,8 @@ export const LINES: readonly Line[] = [
   { on: "haircut", who: "maja", text: "New hair on the surfer. I would have used a bowl." },
   { on: "haircut", who: "pelle", text: "he has new HAIR. i did not know one could just do that" },
 
-  { on: "whistle", who: "blom", text: "Somebody whistled and a board came swimming. I have known dogs who did less." },
+  { on: "whistle", who: "blom", text: "Somebody whistled and a board came swimming. I have known dogs who did less.", if: (f) => f.swam === true },
+  { on: "whistle", who: "posten", text: "One whistle, and the board was there. The Post needs two days and an address.", if: (f) => f.swam === false },
   { on: "bell", who: "anders", text: "That was not the hour. But it was a nice ring." },
   { on: "bell", who: "sven", text: "Somebody rang.", then: ["siv", "It is not always for you, Sven."] },
   { on: "station", who: "radio", text: "Somebody changed the station. We are all the stations. Welcome back." },
@@ -456,6 +462,21 @@ export const SOLD: readonly string[] = [
 ];
 /** When it is the one in the glass case. What comes of it is on the radio (LINES, "board"). */
 export const SOLD_LAST = "%. I never wrote a receipt for that one. I have to sit down.";
+
+/** The shop is open all night, and she is not. Then the same stands on a note on the counter, which has thought of everything. */
+export const AWAY: { short: readonly string[]; sold: readonly string[]; last: string } = {
+  short: [
+    "Back soon. You are % kr short. I can tell from here.",
+    "Back soon. Bring % kr more. And a towel.",
+    "Back soon. The till has not gone anywhere. It says % kr more.",
+  ],
+  sold: [
+    "Back soon. % is yours. The others need not know.",
+    "Back soon. % is a good choice. It says so on all my notes.",
+    "Back soon. Say goodbye to % for me. I am not good at it.",
+  ],
+  last: "Back soon. If % is gone, I am sitting down somewhere.",
+};
 
 /** What people say when they are spoken to: by the note of their spot. Nobody in the list says what stands under "". */
 export const CHATS: Readonly<Record<string, readonly string[]>> = {

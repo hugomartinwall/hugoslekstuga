@@ -524,6 +524,9 @@ export function createNear(solid: Solid) {
       if (mesh.ground(px - nx * 0.05, pz - nz * 0.05) > h - 0.05) continue;
       if (!open(px + nx * 0.06, h + 0.12, pz + nz * 0.06, px - nx * 0.07, h + 0.14, pz - nz * 0.07)) continue;
       if (!open(x, h + 0.12, z, px + nx * 0.06, h + 0.12, pz + nz * 0.06)) continue;
+      // What he stands under he does not get through: from his chest up to it the way is free, where he is or close to the wall.
+      const [hx, hz] = [px + nx * 0.33, pz + nz * 0.33];
+      if (h > y + 0.9 && !open(x, y + 0.9, z, x, h + 0.12, z) && !open(hx, y + 0.9, hz, hx, h + 0.12, hz)) continue;
       let room: 0 | 1 | 2 = 0;
       let ax = px;
       let az = pz;
@@ -533,6 +536,9 @@ export function createNear(solid: Solid) {
         const sx = px - nx * off;
         const sz = pz - nz * off;
         if (!under(sx, h, sz, 0.08, 0.36, 0.36, step) || step.steep > 1.15) continue;
+        // Higher than the rim: a step one can take, or the top of a roof that lies on the wall, with him still inside.
+        const over = step.h + 0.16;
+        if (step.h > h + 0.05 && !(open(px + nx * 0.06, h + 0.12, pz + nz * 0.06, px + nx * 0.06, over, pz + nz * 0.06) && open(px + nx * 0.06, over, pz + nz * 0.06, sx, over, sz))) continue;
         const can = fits(sx, step.h, sz, 1.78) ? 2 : fits(sx, step.h, sz, 1.05) ? 1 : 0;
         if (can <= room) continue;
         room = can;

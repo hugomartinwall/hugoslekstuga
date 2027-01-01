@@ -19,7 +19,7 @@ export const TAGLINE = "Big waves. Warm water. Nowhere to be.";
 
 /** The root's label for a screen reader: what this is and how to play it, in a breath. */
 export const ROOT_LABEL =
-  "Surferdude, a surfing game on a small island with four waves and a town. On the board: left and right turn, up goes faster, down slows, Space crouches and springs, R takes you back to the line-up. Ride up on a beach and you walk: W, A, S and D, Shift to run, Space to jump, E for the thing in front of you, B for the board. M opens the map and pauses.";
+  "Surferdude, a surfing game on a small island with four waves and a town. On the board: left and right turn, up goes faster, down slows, Space crouches and springs, R takes you back to the line-up. Ride up on a beach and you walk: W, A, S and D, Shift to run, Space to jump, E for the thing in front of you, B for the board, R for a route once more. M opens the map and pauses.";
 
 // ---------------------------------------------------------------- the front door
 
@@ -202,12 +202,21 @@ export const HINTS = {
   },
   moped: {
     keys: "[W] gas, [S] brake, [A] [D] turn. [E] gets off.",
-    touch: "[walk] Ahead is gas, back is brake. To the side it turns.",
+    touch: "[walk] Ahead is gas, back is brake. To the side it turns. [act] gets off.",
     pad: "[stick] gas, brake and turn. [X] gets off.",
   },
 } as const satisfies Record<string, Hint>;
 
 export type HintKey = keyof typeof HINTS;
+
+/** What is said in other words to somebody on land. It is one thing to learn, wherever he hears of it. */
+export const ASHORE: Partial<Record<HintKey, Hint>> = {
+  map: {
+    keys: "[M] is the map. Four waves, the shop and your bed are on it.",
+    touch: "Press the small map. Four waves, the shop and your bed are on it.",
+    pad: "[View] is the map. Four waves, the shop and your bed are on it.",
+  },
+};
 
 // ---------------------------------------------------------------- the ride
 
@@ -263,19 +272,30 @@ export function rideFacts(r: RideResult): { figure: string; of: string }[] {
 
 /** The same for somebody who hears it: once, in one sentence or two. */
 export function rideSpoken(r: RideResult, best: string | null): string {
+  const seconds = Math.round(r.seconds);
   const inside = r.barrel >= 0.6 ? `, ${r.barrel.toFixed(1)} of them inside` : "";
-  return `${scoreText(r.score)} out of ten. ${Math.round(r.seconds)} seconds${inside}, on a wave of ${metresText(r.height)} metres.${best ? ` ${best}.` : ""} ${rideLine(r)}`;
+  return `${scoreText(r.score)} out of ten. ${seconds} ${seconds === 1 ? "second" : "seconds"}${inside}, on a wave of ${metresText(r.height)} metres.${best ? ` ${best}.` : ""} ${rideLine(r)}`;
 }
 
-/** One dry line for the card. The judge is somewhere on the beach, and has seen worse. */
-export function rideLine(r: RideResult): string {
+/** Why it came to less than what had stood in the corner a moment before. */
+const CUT: Readonly<Record<NonNullable<RideResult["cut"]>["by"], string>> = {
+  fell: "until you fell.",
+  shut: "until the wave shut on you.",
+  left: "until you left.",
+};
+
+/** One dry line for the card, and before it what became of the rest of the figure. */
+export const rideLine = (r: RideResult): string => `${r.cut ? `${scoreText(r.cut.from)}, ${CUT[r.cut.by]} ` : ""}${dryLine(r)}`;
+
+/** The judge is somewhere on the beach, and has seen worse. */
+function dryLine(r: RideResult): string {
   if (!r.made) {
     if (r.score >= 7) return "Worth the swim.";
     if (r.score >= 4) return "It was going so well.";
     return r.height >= 8 ? "She did warn you." : "The water is warm, at least.";
   }
   if (r.score >= 9.5) return "Nobody will believe you.";
-  if (r.barrel >= 3) return "In one end and out the other.";
+  if (r.barrel >= 3 && !r.cut) return "In one end and out the other.";
   if (r.score >= 8) return "The whole beach looked up.";
   if (r.score >= 6) return "Somebody on the beach looked up.";
   if (r.score >= 4) return "Tidy.";
@@ -330,7 +350,7 @@ export function promptWords(p: NonNullable<HudState["prompt"]>, ware: Ware | nul
   switch (p.key) {
     case "buy":
       // Whoever has not saved up for it is told how far he is from it. That is an answer, and not a purchase.
-      if (ware && !ware.can) return { line: `Ask about ${p.name}`, short: "Ask" };
+      if (ware && !ware.can) return ware.note ? { line: `Read about ${p.name}`, short: "Read the note" } : { line: `Ask about ${p.name}`, short: "Ask" };
       return { line: ware ? `Buy ${p.name}, ${kronor(ware.price)} kr` : `Buy ${p.name}`, short: `Buy ${p.name}` };
     case "ride":
       return same(`Take ${p.name}`);
@@ -402,6 +422,11 @@ export const ROUTE = {
   /** How far it was to the next one. */
   from: (medal: Medal): string => `from ${medal}`,
   lost: "The clock has stopped. The flag is still there.",
+  /** Under both, at the bell and where the clock has stopped: the key that sets him down at the flag again. */
+  again: { keys: "[R] once more", touch: "[again] once more", pad: "[R3] once more" } satisfies Hint,
+  againSpoken: { keys: "Once more: R.", touch: "Once more: the key in the upper left corner.", pad: "Once more: the right stick, pressed in." } satisfies Hint,
+  /** For a screen reader, on the thumbs' key for it. */
+  againKey: (name: string): string => `${name} once more, from the flag`,
   spoken: (name: string, seconds: number, medal: Medal | null, best: boolean): string => `${name}, ${clockText(seconds)} seconds. ${medal ? `${MEDAL_WORD[medal]}.` : ""}${best ? " Your best yet." : ""}`,
 } as const;
 
@@ -564,6 +589,7 @@ export const LEGEND: Readonly<Record<HintHands, { title: string; rows: readonly 
       { on: "sea", keys: ["down"], does: "Slow down, lean back" },
       { on: "sea", keys: ["Space"], does: "Hold to crouch, let go to spring" },
       { on: "sea", keys: ["E"], does: "Off the board, when it is slow" },
+      { on: "sea", keys: ["R"], does: "Back to the line-up" },
       { on: "land", keys: ["W", "A", "S", "D"], does: "Walk" },
       { on: "land", keys: ["Shift"], does: "Run" },
       { on: "land", keys: ["Space"], does: "Jump, and hold on" },
@@ -573,7 +599,7 @@ export const LEGEND: Readonly<Record<HintHands, { title: string; rows: readonly 
       { on: "land", keys: ["mouse"], does: "Look around" },
       { on: "land", keys: ["W", "S"], does: "On a moped: gas, brake" },
       { on: "land", keys: ["E"], does: "On a moped: get off" },
-      { on: "both", keys: ["R"], does: "Back to the line-up" },
+      { on: "land", keys: ["R"], does: "A route once more. Swimming: the line-up" },
       { on: "both", keys: ["M", "Esc"], does: "Map and pause" },
       { on: "both", keys: ["N"], does: "Sound" },
     ],
@@ -591,6 +617,8 @@ export const LEGEND: Readonly<Record<HintHands, { title: string; rows: readonly 
       { on: "land", keys: ["duck"], does: "Down: slide, let go, dive" },
       { on: "land", keys: ["board"], does: "The board: down, up, or whistle" },
       { on: "land", keys: ["walk"], does: "On a moped: ahead is gas, back is brake" },
+      { on: "land", keys: ["act"], does: "On a moped: get off" },
+      { on: "land", keys: ["again"], does: "A route once more, from its flag" },
     ],
   },
   pad: {
@@ -609,6 +637,7 @@ export const LEGEND: Readonly<Record<HintHands, { title: string; rows: readonly 
       { on: "land", keys: ["Y"], does: "The board: down, up, or whistle" },
       { on: "land", keys: ["stick"], does: "On a moped: gas, brake and turn" },
       { on: "land", keys: ["X"], does: "On a moped: get off" },
+      { on: "land", keys: ["R3"], does: "A route once more. Swimming: the line-up" },
       { on: "sea", keys: ["Y"], does: "Back to the line-up" },
       { on: "both", keys: ["View"], does: "Map and pause" },
     ],

@@ -3,7 +3,7 @@
  *
  *   const view = createPeopleView({ people: gltf, moves, quality, lamps: land.lampAt });   // people.v1.glb, moves.v1.bin
  *   scene.add(view.group); shade.cast(view.group, true);
- *   view.update(dt, people.list, camera, lit);                          // once a frame, after people.step
+ *   view.update(dt, people.list, camera);                               // once a frame, after people.step
  *
  * Twelve models, each in two finenesses, stand for forty people: one mesh a
  * head, its clothes in other colours. The bones are worked out here
@@ -25,8 +25,7 @@ import { createPuppet, makeState, type State } from "./puppet";
 
 export type PeopleView = {
   readonly group: THREE.Group;
-  /** `lit`: what of the lamps is in the scene's own light already (stage.ts gives it the light where he stands). */
-  update(dt: number, list: readonly Person[], camera: THREE.Camera, lit?: V3): void;
+  update(dt: number, list: readonly Person[], camera: THREE.Camera): void;
   setQuality(q: QualityTier): void;
   /** Less sudden heads and no jumps for joy. */
   calm: boolean;
@@ -150,8 +149,8 @@ export function createPeopleView(o: { people: { scene: THREE.Object3D }; moves: 
     put(3, LOOKS[p.look].age > 60 ? (n % 3 ? undefined : "#b9b2a4") : from(HAIR, 31, 0.35), 1);
   }
 
-  /** The lamps he stands under, less those that light the camera's man: they are in everybody's light already. */
-  function light(f: Figure, p: Person, lit: V3 | undefined, all: boolean): void {
+  /** The lamps he stands under. */
+  function light(f: Figure, p: Person, all: boolean): void {
     if (o.lamps) {
       spot[0] = p.p[0];
       spot[1] = p.p[1] + (p.does === "sit" ? 0.5 : 1.3);
@@ -160,7 +159,7 @@ export function createPeopleView(o: { people: { scene: THREE.Object3D }; moves: 
     }
     const m = f.bones.boneMatrices;
     for (let c = 0; c < 3; c++) {
-      const want = o.lamps ? glow[c] - (lit ? lit[c] : 0) : 0;
+      const want = o.lamps ? glow[c] : 0;
       const { lit: was } = f.state;
       was[c] += (want - was[c]) * (all ? 1 : 0.4);
       m[LIT * 4 + c] = was[c];
@@ -195,7 +194,7 @@ export function createPeopleView(o: { people: { scene: THREE.Object3D }; moves: 
     place.compose(seat, half, size);
   }
 
-  function update(dt: number, list: readonly Person[], camera: THREE.Camera, lit?: V3): void {
+  function update(dt: number, list: readonly Person[], camera: THREE.Camera): void {
     turn++;
     camera.getWorldPosition(eye);
     camera.getWorldDirection(ahead);
@@ -234,8 +233,8 @@ export function createPeopleView(o: { people: { scene: THREE.Object3D }; moves: 
         f.due = 0;
         f.wait = 0;
         dye(f, p);
-        light(f, p, lit, true);
-      } else if ((turn + n) % 6 === 0) light(f, p, lit, false);
+        light(f, p, true);
+      } else if ((turn + n) % 6 === 0) light(f, p, false);
       f.wait += dt;
       const s = p.tall * model.scale;
       const low = p.does === "sit" ? p.p[1] - p.seat : p.p[1];
@@ -434,7 +433,7 @@ function colours(m: THREE.MeshStandardMaterial): void {
       "#include <lights_fragment_maps>",
       `#include <lights_fragment_maps>
   // From all sides, softly, as they light the walls.
-  irradiance = max(irradiance + vDyLit * PI * mix(0.5, 0.7, normal.y * 0.5 + 0.5), vec3(0.0));`,
+  irradiance += vDyLit * PI * (1.0 + 0.17 * inverseTransformDirection(geometryNormal, viewMatrix).y);`,
     ).replace(
       "#include <alphamap_fragment>",
       `#include <alphamap_fragment>

@@ -15,6 +15,7 @@ import type { Racer } from "../sim/errands/pelle";
 import type { Frame, V3 } from "../types";
 import type { Moves } from "./gait/clips";
 import { createFigure, type Figure } from "./gait/figure";
+import { underLamps } from "./lamps";
 import { dress } from "./light";
 import { receives } from "./shade";
 import { livingMaterial } from "./skin";
@@ -119,7 +120,7 @@ export function createBoy(people: { scene: THREE.Object3D }, moves: ArrayBuffer 
     stuff.name = "folk-pelle";
     livingMaterial(stuff, "folk");
     tucked(stuff);
-    receives(dress(stuff), true);
+    receives(underLamps(dress(stuff)), true);
     stuff.userData.dressed = true;
     mesh.material = stuff;
     group.add(made.group);

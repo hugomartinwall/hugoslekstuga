@@ -993,9 +993,12 @@ function inLanterns(lamps: readonly Lamp[], puts: MeshHead["puts"]): Lamp[] {
     if (!own) continue;
     const [c, s] = [Math.cos(yaw) * scale, Math.sin(yaw) * scale];
     const here = (l: Lamp): boolean => Math.hypot(l.p[0] - x, l.p[2] - z) < 0.7 * scale && l.p[1] > y + 1.2 * scale && l.p[1] < y + 3 * scale;
-    const colour = all.find(here)?.colour ?? [1, 0.4233, 0.1022];
+    const was = all.find(here);
+    const colour = was?.colour ?? [1, 0.4233, 0.1022];
+    // Between them the lanterns of a post give what its lamp gave. Where the builder had none, nothing was lit by it: a weak one.
+    const power = Math.round(((was ? (was.power ?? 1) : 0.6) / Math.sqrt(own.length)) * 1e3) / 1e3;
     all = all.filter((l) => !here(l));
-    for (const [a, b, d, size] of own) all.push({ p: [x + c * a + s * d, y + b * scale, z - s * a + c * d], colour: colour.map((q) => q / Math.sqrt(own.length)) as V3, size: size * scale });
+    for (const [a, b, d, size] of own) all.push({ p: [x + c * a + s * d, y + b * scale, z - s * a + c * d], colour: colour.map((q) => q / Math.sqrt(own.length)) as V3, size: size * scale, power });
   }
   return all;
 }

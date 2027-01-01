@@ -44,8 +44,7 @@ class Yard {
     return this.hexa([r(x0, y0, z0), r(x1, y0, z0), r(x1, y0, z1), r(x0, y0, z1), r(x0, y1, z0), r(x1, y1, z0), r(x1, y1, z1), r(x0, y1, z1)], fabric, hold);
   }
   /** Rises towards +z. */
-  ramp(x0: number, x1: number, z0: number, z1: number, y0: number, y1: number): this {
-    const t = 0.3;
+  ramp(x0: number, x1: number, z0: number, z1: number, y0: number, y1: number, t = 0.3): this {
     return this.hexa([[x0, y0 - t, z0], [x1, y0 - t, z0], [x1, y1 - t, z1], [x0, y1 - t, z1], [x0, y0, z0], [x1, y0, z0], [x1, y1, z1], [x0, y1, z1]], "stone", 0);
   }
   line(k: LineKind, a: V3, b: V3, yaw?: number): this {
@@ -268,6 +267,15 @@ describe("on his feet", () => {
     expect(r.w.p[2]).toBeGreaterThan(12);
     expect(heard(r, "slide")).toHaveLength(1);
   });
+  it("gets down from a box again that he sits on under an awning", () => {
+    // A stall on the square: a table, a box of oranges on it, and the cloth no higher over that than he is on his knees.
+    const stall = new Yard().box(-1.2, 1.2, 0, 0.86, -0.5, 0.5).box(-0.3, 0.3, 0.86, 1.18, -0.3, 0.1).box(-1.3, 1.3, 2.28, 2.36, -0.8, 0.8).solid();
+    for (let way = 0; way < 8; way++) {
+      const [x, z] = [Math.sin((way / 8) * 2 * Math.PI), Math.cos((way / 8) * 2 * Math.PI)];
+      const r = run(stall, [0, 1.18, -0.1], 2.5, (t) => (t < 0.3 ? {} : { x, z, run: true }));
+      expect(r.w.p[1], `way ${way}`).toBeCloseTo(0, 2);
+    }
+  });
 });
 
 describe("the gaps a route is built by", () => {
@@ -312,6 +320,22 @@ describe("with his hands", () => {
     expect(fast.w.p[1]).toBeCloseTo(LEGS.reachRunning - 0.05, 1);
     const no = run(block(4.4), [0, 0, 0], 3.2, (t) => ({ ...running, jump: Math.sin(t * 9) > 0 }));
     expect(no.w.p[1]).toBeLessThan(2);
+  });
+  it("does not pull himself up through a roof: the one that lies on the wall, nor one he stands under", () => {
+    // As the board shop is built: a wall of 3.2 m with a sill on top, and the roof comes down over it a hand's breadth higher.
+    const house = new Yard().box(-3, 3, -1, 3.2, 5, 5.9).ramp(-3, 3, 2, 6.6, 5.05, 2.75, 0.15).solid();
+    // And a wall of 3.2 m with a floor let into it at 2.7 m, which he runs at from below.
+    const under = new Yard().box(-3, 3, -1, 3.2, 5, 5.9).box(-3, 3, 2.5, 2.7, -4, 5).solid();
+    for (const [name, y] of [["house", house], ["under", under]] as const)
+      for (const jump of [() => false, (_: number, w: Walker) => w.p[2] > 4 && w.p[1] < 0.1, (t: number) => Math.sin(t * 9) > 0]) {
+        const r = run(y, [0, 0, 0], 4, (t, w) => ({ ...running, jump: jump(t, w) }));
+        // He may hang from it, and kick off from the wall: up to where his head is under the roof.
+        expect(r.top, name).toBeLessThan(2.7);
+        expect(r.w.p[2], name).toBeLessThan(5);
+      }
+    // With nothing over it he gets up there.
+    const free = run(new Yard().box(-3, 3, -1, 3.2, 5, 5.9).solid(), [0, 0, 0], 1.9, () => running);
+    expect(free.top).toBeGreaterThan(3.1);
   });
   it("hangs from an edge, shimmies along it, and drops when he lets go", () => {
     const y = new Yard().box(-3, 3, 2.2, 2.5, 1, 1.1).box(-3, 3, 0, 9, 1.1, 2).solid();

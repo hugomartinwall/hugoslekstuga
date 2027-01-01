@@ -401,8 +401,28 @@ void main() {
       v = mix(v, v * 0.62 + texture(uFoamTile, q / 1.7 + 0.6).r * 0.38, bubbles);
       soft = mix(soft, 0.14, bubbles);
     }
-    foam = lace(v, clamp(cover, 0.0, 1.0), soft);
     lump = mix(t2.g, t1.g, 0.45); lumpG += (t1.ba - 0.5) * 0.9 + (t2.ba - 0.5) * 1.1;
+    // Close to the eye it is threads and bubbles. The water in a lip is drawn out to many times its length and every picture
+    // on it with it, until it looks like paper: this one is laid on nearly as fine as the stretch asks for, and that is measured
+    // from where the crest is now. So two copies slide and take turns here as well.
+    float close = (1.0 - smoothstep(4.0, 16.0, dist)) * on;
+    if (close > 0.01) {
+      float drawnOut = max(0.5 * log2(stretch) - 0.9, 0.0), k0 = floor(drawnOut), kf = smoothstep(0.2, 0.8, drawnOut - k0);
+      float fineLod = max(log2(max(dist, 0.4) * 1.37) - 10.0 + log2(float(textureSize(uFoamTile, 0).x)), 0.0);
+      float ph = uTime / 1.9, f0 = fract(ph), f1 = fract(ph + 0.5), s = sigma * vWave.y, go = vWave.z * 1.9;
+      float x0 = exp2(k0) - 1.0, x1 = exp2(k0 + 1.0) - 1.0;
+      vec2 at0 = q / 1.63, at1 = q / 1.63 + 0.41, by0 = n * (s + go * f0) / 1.63, by1 = n * (s + go * f1) / 1.63;
+      vec4 d0 = mix(textureLod(uFoamTile, at0 + by0 * x0, fineLod), textureLod(uFoamTile, at0 + by0 * x1, fineLod), kf);
+      vec4 d1 = mix(textureLod(uFoamTile, at1 + by1 * x0, fineLod), textureLod(uFoamTile, at1 + by1 * x1, fineLod), kf);
+      vec4 fine = mix(d0, d1, abs(1.0 - 2.0 * f0));
+      v = mix(v, v * 0.45 + fine.r * 0.55, close);
+      lump = mix(lump, lump * 0.45 + fine.g * 0.55, close);
+      lumpG += (fine.ba - 0.5) * 1.4 * close;
+      // The sheet is never so white that no water shows between the threads.
+      cover = min(cover, mix(1.0, 0.8, close * standing));
+      soft = mix(soft, 0.16, close);
+    }
+    foam = lace(v, clamp(cover, 0.0, 1.0), soft);
     airy = smoothstep(0.0, 0.75, cover);
     milk = airy * 0.75;
   }
@@ -457,10 +477,16 @@ void main() {
     vec3 T = refract(-V, Nw, 1.333);
     float win = dot(T, T) > 0.0 ? 1.0 - (0.02 + 0.98 * pow(1.0 - clamp(dot(-T, Nw), 0.0, 1.0), 5.0)) : 0.0;
     vec3 out1 = dot(T, T) > 0.0 ? dySky(normalize(vec3(T.x, abs(T.y), T.z)), 0.2) + uKey * 3.0 * pow(max(dot(T, L), 0.0), 220.0) : vec3(0.0);
-    vec3 in1 = DEEP * entering * 2.4 + vec3(0.01, 0.10, 0.12) * entering * 0.5;
-    col = mix(in1, out1 * vec3(0.72, 0.95, 1.0), win);
-    vec3 fl = vec3(0.62, 0.86, 0.9) * entering * 0.34;
-    col = mix(col, fl, foam * 0.85);
+    // It is the light of the water he is in, whatever the shade in the hollow on the other side of it.
+    vec3 lit = uKey * max(L.y, 0.0) + skyUp * 1.15;
+    vec3 in1 = (DEEP * 2.4 + vec3(0.005, 0.05, 0.06)) * lit * mix(1.0, 0.72 + 0.5 * clamp(R.y + 0.35, 0.0, 1.0), inTube);
+    // Through the wall of a hollow one sees the other wall of it, and no sky.
+    out1 = mix(out1 * vec3(0.72, 0.95, 1.0), lit * vec3(0.03, 0.20, 0.21) + roof * 0.5, inTube);
+    col = mix(in1, out1, win);
+    // White water from below is a ceiling of clouds: light where it is thin, dark where it hangs down into the sea.
+    float cloud = clamp(mix(lump, drawn, 0.55 * inTube) + 0.35 * dot(lumpG, L.xz), 0.0, 1.0);
+    vec3 fl = mix(vec3(0.035, 0.20, 0.25), vec3(0.30, 0.62, 0.66), smoothstep(0.12, 0.88, cloud) * mix(1.0, 0.45 + 0.55 * room, boil)) * lit * (0.8 + 0.6 * toward);
+    col = mix(col, fl, foam * 0.9);
   } else {
     // A steep face looks at the sea in front of it, not at the sky.
     float up = R.y;

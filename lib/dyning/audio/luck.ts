@@ -187,7 +187,13 @@ export function createLuck(v: Voices, rand: () => number): Luck {
               v.piece("near", `board-up-${n}` as NearCut, { vol: 0.4, rate: 1.1 });
               return;
             case "come":
+            case "here": {
+              // Somebody has put it down over there. Over the water he has heard its motor.
+              if (!e.pos) return;
+              const s = h.from(e.pos, 14);
+              v.piece("near", `board-${soft ? "sand" : "stone"}-${n}` as NearCut, { vol: (soft ? 0.95 : 0.8) * s.vol, rate: about(1, 0.05), pan: s.pan, hz: s.hz });
               return;
+            }
           }
           return;
         }

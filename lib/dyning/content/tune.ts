@@ -87,4 +87,10 @@ export const TUNE = {
   /** Seconds under water: the least, and per metre of wave. */
   fallMin: 1.7,
   fallPerMetre: 0.11,
+  /** In water too shallow to go under in he rolls about on the bottom: his middle so high over it, m. */
+  fallLies: 0.35,
+
+  /** Flown up on the beach: what dry sand leaves him of his speed, and the most of it, m/s. */
+  sandKeeps: 0.3,
+  sandMost: 2.4,
 } as const;

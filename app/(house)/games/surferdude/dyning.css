@@ -981,7 +981,7 @@ html.game-open:has(.dy) body {
 @media (max-aspect-ratio: 1/1) {
   .dy-hud {
     /* What the words and the thumbs leave of the height, what the corner leaves of the width, and never wider than looks well. */
-    --dy-print: clamp(118px, calc((100 * var(--dy-1vh) - 400px) * 1.2), min(100vw - var(--dy-left) - var(--dy-mini-right) - var(--dy-mini) - 26px, 440px));
+    --dy-print: clamp(118px, calc((100 * var(--dy-1vh) - 412px) * 1.2), min(100vw - var(--dy-left) - var(--dy-mini-right) - var(--dy-mini) - 26px, 440px));
   }
   .dy-print {
     top: calc(var(--dy-top) + 4px);
@@ -1094,11 +1094,42 @@ html.game-open:has(.dy) body {
   text-shadow: var(--dy-small-dark);
 }
 
+/* An invitation can come while the result of a ride still stands: it is the last line under that then, and the card moves up for it. */
+.dy-hud > .dy-hint[data-beside] {
+  left: var(--dy-left);
+  bottom: var(--dy-bottom);
+  max-width: calc(100vw - var(--dy-left) - var(--dy-right));
+  translate: none;
+  text-align: left;
+}
+.dy-low[data-up] {
+  margin-bottom: calc(var(--dy-up) + 12px);
+}
+.dy-low[data-up][data-at="in"] {
+  animation: dy-make-room 0.5s var(--dy-spring) both;
+}
+@keyframes dy-make-room {
+  from {
+    transform: translateY(var(--dy-from));
+  }
+}
+@media (min-aspect-ratio: 1/1) and (min-height: 521px) {
+  .dy-water:not([data-hands="touch"]) .dy-hud[data-print] > .dy-hint[data-beside] {
+    max-width: calc(100vw - var(--dy-left) - var(--dy-right) - var(--dy-print) - 40px);
+  }
+}
+/* Where the page is too short for both, the small figures give way to it. */
+@media (max-height: 640px) and (max-aspect-ratio: 1/1), (max-height: 339px) {
+  .dy-low[data-up] > .dy-facts {
+    display: none;
+  }
+}
+
 /* What is drawn among the words has the same edge as they have. */
-.dy-hint :is(.dy-key, .dy-thumb) {
+:is(.dy-hint, .dy-once) :is(.dy-key, .dy-thumb) {
   filter: drop-shadow(0 0 1.5px rgb(3 34 54 / 0.8)) drop-shadow(0 0 4px rgb(3 34 54 / 0.4));
 }
-.dy-hint .dy-key {
+:is(.dy-hint, .dy-once) .dy-key {
   background: rgb(3 34 54 / 0.34);
   text-shadow: none;
 }
@@ -1565,7 +1596,7 @@ html.game-open:has(.dy) body {
 
 /* A low page under two thumbs: the thumb's own key stands right under the five hands, so what is written there stands beside them. */
 @media (max-height: 520px) {
-  [data-hands="touch"] .dy-hud:not([data-print]) > .dy-pocket > :is(.dy-errand, .dy-gain) {
+  [data-hands="touch"]:not([data-lefty]) .dy-hud:not([data-print]) > .dy-pocket > :is(.dy-errand, .dy-gain) {
     position: absolute;
     top: 1px;
     right: calc(var(--dy-mini-right) + var(--dy-mini) + 4px);
@@ -1573,19 +1604,59 @@ html.game-open:has(.dy) body {
     margin: 0;
     text-align: right;
   }
-  [data-hands="touch"] .dy-hud:not([data-print]) > .dy-pocket > .dy-gain {
+  /* Not further than the tag in the other corner. */
+  [data-hands="touch"] .dy-pocket > .dy-gain {
+    max-width: min(36vw, 320px);
+  }
+  [data-hands="touch"]:not([data-lefty]) .dy-hud:not([data-print]) > .dy-pocket > .dy-gain {
     top: auto;
     bottom: calc(100% + 8px);
   }
-  [data-hands="touch"] .dy-hud:not([data-print]) > .dy-pocket > :is(.dy-errand, .dy-gain)::before {
+  [data-hands="touch"]:not([data-lefty]) .dy-hud:not([data-print]) > .dy-pocket > :is(.dy-errand, .dy-gain)::before {
     content: "";
     position: absolute;
     z-index: -1;
     inset: -24px -40px;
     background: radial-gradient(closest-side, rgb(3 34 54 / 0.42), rgb(3 34 54 / 0.32) 44%, rgb(3 34 54 / 0.1) 76%, rgb(3 34 54 / 0));
   }
-  [data-hands="touch"] .dy-errand i {
-    margin-right: 0;
+  [data-hands="touch"]:not([data-lefty]) .dy-errand i {
+    margin: 1px 0 0 auto;
+  }
+}
+/* Lower still, as in a browser that keeps its bars, that key would stand on the hands and on the sum as well: all of it stands
+   beside the small map then. What came in has the place of what somebody waits for, for as long as it is read. */
+@media (max-height: 389px) {
+  [data-hands="touch"]:not([data-lefty]) .dy-pocket {
+    top: calc(var(--dy-mini-top) + 2px);
+    right: calc(var(--dy-mini-right) + var(--dy-mini) + 12px);
+  }
+  [data-hands="touch"]:not([data-lefty]) .dy-pocket > p {
+    min-width: 0;
+    text-align: right;
+  }
+  [data-hands="touch"]:not([data-lefty]) .dy-stoke {
+    justify-content: flex-end;
+  }
+  [data-hands="touch"]:not([data-lefty]) .dy-hud > .dy-pocket > :is(.dy-errand, .dy-gain),
+  [data-hands="touch"]:not([data-lefty]) .dy-hud:not([data-print]) > .dy-pocket > :is(.dy-errand, .dy-gain) {
+    position: absolute;
+    top: calc(100% + 2px);
+    right: 0;
+    bottom: auto;
+    margin: 0;
+    max-width: min(34vw, 236px);
+    line-height: 1.22;
+  }
+  [data-hands="touch"]:not([data-lefty]) .dy-pocket:has(> .dy-gain[data-at="in"]) > .dy-errand {
+    opacity: 0;
+    animation: none;
+  }
+  /* The picture of a ride beside that, and a word about a key where all of this stood. */
+  [data-hands="touch"]:not([data-lefty]) .dy-print {
+    right: calc(var(--dy-right) + 200px);
+  }
+  [data-hands="touch"]:not([data-lefty]) .dy-hud:has(> .dy-pocket:not([hidden])) > .dy-said {
+    top: calc(var(--dy-mini-top) + var(--dy-mini) + 12px);
   }
 }
 
@@ -1865,6 +1936,87 @@ html.game-open:has(.dy) body {
   animation: dy-sink 0.3s ease-in both;
 }
 
+/* Once more: a key for thumbs, who have no R. It has the corner, where no thumb is while he runs, for as long as it would do something;
+   the clock stands beside it, and when the clock has gone, what is written up there makes room for it. */
+.dy-again {
+  position: absolute;
+  top: calc(var(--dy-top) - 5px);
+  left: calc(var(--dy-left) - 2px);
+  display: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgb(3 34 50 / 0.4);
+  box-shadow:
+    inset 0 0 0 1.6px rgb(255 248 236 / 0.74),
+    0 0 20px 3px rgb(3 34 50 / 0.3);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: auto;
+  transform: scale(0.8);
+  transition:
+    transform 0.32s var(--dy-spring),
+    background-color 0.16s ease,
+    opacity 0.16s ease,
+    visibility 0s 0.2s;
+}
+[data-hands="touch"] .dy-again {
+  display: grid;
+}
+[data-hands="touch"] .dy-again[data-at="in"] {
+  opacity: 0.94;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+[data-hands="touch"] .dy-again[data-at="in"]:active {
+  opacity: 1;
+  background: rgb(150 176 178 / 0.62);
+  transform: scale(0.92);
+  transition-duration: 0.08s;
+}
+.dy .dy-again:focus-visible {
+  border-radius: 50%;
+}
+[data-hands="touch"] .dy-run {
+  left: calc(var(--dy-left) + 60px);
+}
+[data-hands="touch"] .dy-hud[data-mode="foot"]:has(.dy-again[data-at="in"]):not(:has(.dy-run[data-at="in"])) :is(.dy-low:not([data-kind="result"]), .dy-post) {
+  left: calc(var(--dy-left) + 60px);
+}
+@media (max-aspect-ratio: 1/1) {
+  [data-hands="touch"] .dy-hud[data-mode="foot"]:has(.dy-again[data-at="in"]):not(:has(.dy-run[data-at="in"])) :is(.dy-low:not([data-kind="result"]), .dy-post) {
+    top: calc(var(--dy-top) + 56px);
+    left: var(--dy-left);
+  }
+}
+/* Upright the time of the run stands as far down for it as what has just come in under the small map: that keeps to its own corner. */
+@media (max-width: 640px) and (max-aspect-ratio: 1/1) {
+  [data-hands="touch"] .dy-hud[data-mode="foot"]:has(.dy-again[data-at="in"]) .dy-gain {
+    max-width: calc(2 * (var(--dy-mini-right) + var(--dy-mini) / 2 - 12px));
+  }
+  [data-hands="touch"] .dy-hud[data-mode="foot"]:has(.dy-again[data-at="in"]) .dy-gain > * {
+    display: block;
+    margin: 0;
+  }
+}
+/* He walks left of the middle: the lines under the medal end before him all the same. */
+@media (min-aspect-ratio: 1/1) {
+  [data-hands="touch"] .dy-hud[data-mode="foot"]:has(.dy-again[data-at="in"]):not(:has(.dy-run[data-at="in"])) .dy-low:not([data-kind="result"]) > :is(.dy-name-line, .dy-result-line, .dy-facts) {
+    max-width: calc(43vw - var(--dy-left) - 60px);
+    text-wrap: balance;
+  }
+}
+/* A price tag hangs in that corner where there is no other room for it, clock and all: nobody presses a key he cannot see. */
+.dy-afoot:has(> .dy-tag[data-fixed][data-at="in"]) > .dy-again {
+  visibility: hidden;
+}
+/* He is on his board again, and there the same key is the way back to the line-up. */
+.dy-hud:not([data-mode="foot"]) .dy-once {
+  display: none;
+}
+
 /* The next gate: a ring round where it is, and on the edge of the picture when it is not in it. */
 .dy-gate {
   position: absolute;
@@ -2141,8 +2293,9 @@ html.game-open:has(.dy) body {
   left: 50%;
   bottom: calc(var(--dy-bottom) + 1.4vh + 3.1em);
   width: max-content;
-  max-width: min(86vw, 560px);
-  translate: -50% 0;
+  /* Where something is written beside it, it moves over for that, and takes the room there is (room.ts). */
+  max-width: min(86vw, 560px, var(--dy-room, 100vw));
+  translate: calc(-50% + var(--dy-aside, 0px)) 0;
   font-size: clamp(18px, 1.45vw, 22px);
   line-height: 1.36;
   text-align: center;
@@ -2199,10 +2352,10 @@ html.game-open:has(.dy) body {
   [data-hands="touch"] .dy-line:not([data-there]) {
     left: var(--dy-left);
     width: auto;
-    max-width: calc(100vw - var(--dy-left) - var(--dy-mini-right) - var(--dy-mini) - 14px);
+    max-width: min(calc(100vw - var(--dy-left) - var(--dy-mini-right) - var(--dy-mini) - 14px), var(--dy-room, 100vw));
     text-align: left;
     text-wrap: wrap;
-    translate: none;
+    translate: var(--dy-aside, 0px) 0;
   }
   /* The words begin at the left here, and with a name: the shade as well. */
   [data-hands="touch"] .dy-line:not([data-there])::before {
@@ -2215,7 +2368,7 @@ html.game-open:has(.dy) body {
 }
 @media (max-height: 520px) {
   [data-hands="touch"] .dy-line:not([data-there]) {
-    max-width: 42vw;
+    max-width: min(42vw, var(--dy-room, 100vw));
     font-size: 17px;
   }
   .dy-bars > div {
@@ -2256,7 +2409,7 @@ html.game-open:has(.dy) body {
 
 /* Under two thumbs nothing can be read: the words move up out of their way. */
 [data-hands="touch"] .dy-low {
-  bottom: max(150px, calc(env(safe-area-inset-bottom) + 146px));
+  bottom: max(158px, calc(env(safe-area-inset-bottom) + 154px));
 }
 @media (max-aspect-ratio: 1/1) {
   [data-hands="touch"] .dy-tube {
@@ -2273,6 +2426,9 @@ html.game-open:has(.dy) body {
     bottom: calc(max(30px, calc(env(safe-area-inset-bottom) + 22px)) + 124px);
   }
 }
+[data-hands="touch"] .dy-hud > .dy-hint[data-beside] {
+  bottom: max(150px, calc(env(safe-area-inset-bottom) + 146px));
+}
 /* A short phone held upright: the surfer's feet are close above. */
 @media (max-height: 640px) and (max-aspect-ratio: 1/1) {
   [data-hands="touch"] .dy-tube {
@@ -2285,6 +2441,24 @@ html.game-open:has(.dy) body {
     font-size: 15px;
   }
 }
+/* And the picture of a ride is close above what is written about it. */
+@media (max-height: 700px) and (max-aspect-ratio: 1/1) {
+  .dy-facts {
+    gap: 2px 18px;
+    font-size: 15px;
+  }
+}
+@media (max-height: 640px) and (max-aspect-ratio: 1/1) {
+  .dy-result-line {
+    font-size: 18px;
+  }
+  .dy-facts {
+    margin-top: 8px;
+  }
+  .dy-hud > .dy-hint[data-beside] {
+    line-height: 1.36;
+  }
+}
 @media (max-aspect-ratio: 1/1) {
   [data-hands="touch"] .dy-shade[data-of="hint"] {
     bottom: 0;
@@ -2295,7 +2469,7 @@ html.game-open:has(.dy) body {
     bottom: var(--dy-bottom);
   }
   /* The ring has the corner. */
-  [data-hands="touch"] .dy-facts {
+  [data-hands="touch"] :is(.dy-facts, .dy-result-line) {
     max-width: calc(100vw - var(--dy-left) - max(26px, calc(env(safe-area-inset-right) + 18px)) - 136px);
   }
   .dy-facts {
@@ -2310,6 +2484,10 @@ html.game-open:has(.dy) body {
     max-width: 44vw;
     font-size: 17px;
     line-height: 1.4;
+  }
+  [data-hands="touch"] .dy-hud > .dy-hint[data-beside] {
+    bottom: var(--dy-bottom);
+    max-width: calc(100vw - var(--dy-left) - max(26px, calc(env(safe-area-inset-right) + 18px)) - 136px);
   }
   [data-hands="touch"] .dy-shade[data-of="hint"] {
     bottom: -14vh;
@@ -2334,7 +2512,7 @@ html.game-open:has(.dy) body {
     font-size: clamp(42px, min(6.6vw, 13vh), 112px);
     text-wrap: balance;
   }
-  .dy-hud[data-mode="foot"] :is(.dy-low, .dy-post) > .dy-name-line {
+  .dy-hud[data-mode="foot"] :is(.dy-low, .dy-post) > :is(.dy-name-line, .dy-hair) {
     max-width: calc(41vw - var(--dy-left));
   }
 }
@@ -2443,6 +2621,171 @@ html.game-open:has(.dy) body {
   }
   .dy-result {
     font-size: 100px;
+  }
+}
+
+/* ------------------------------------------------------------ the other way round */
+
+/*
+ * With the stick under his right thumb the keys have the lower left, and on a page that lies down they reach far up into what
+ * is written on that side. So that stands on the other side of him, close to the small map, and his money with all that comes
+ * in under the map, where no key is now. What is written at the foot of the page begins beside the keys.
+ */
+@media (max-height: 520px) and (min-aspect-ratio: 1/1) {
+  /* Whatever has them move over on the other side does not do so here. */
+  [data-hands="touch"][data-lefty] .dy-hud[data-mode="foot"] :is(.dy-low:not([data-kind="result"]), .dy-post) {
+    left: auto !important;
+    width: max-content;
+    max-width: calc(100vw - var(--dy-left) - var(--dy-mini-right) - var(--dy-mini) - 14px);
+  }
+  [data-hands="touch"][data-lefty] .dy-tag[data-fixed] {
+    left: auto;
+    right: calc(var(--dy-mini-right) + var(--dy-mini) + 14px);
+  }
+  [data-hands="touch"][data-lefty] .dy-hud[data-mode="foot"] > .dy-shade[data-of="low"]:not([data-for="result"]) {
+    left: auto;
+    right: 0;
+    scale: -1 1;
+  }
+  /* One long word is no wider than its card, or it would end under the map. */
+  [data-hands="touch"][data-lefty] .dy-hud[data-mode="foot"] :is(.dy-low, .dy-post) > .dy-name {
+    max-width: max(calc(43vw - var(--dy-left)), 5.6em);
+  }
+  /* The clock of a route is not in its way there. */
+  [data-hands="touch"][data-lefty] .dy-hud[data-mode="foot"]:has(.dy-run[data-at="in"]) .dy-low:not([data-kind="result"]) {
+    top: var(--dy-top);
+  }
+  /* Right under that clock: the key of his board reaches up to where it stood. */
+  [data-hands="touch"][data-lefty] .dy-flow {
+    top: 25%;
+  }
+  [data-hands="touch"][data-lefty] .dy-pocket > .dy-gain {
+    max-width: var(--dy-mini);
+  }
+  [data-hands="touch"][data-lefty] .dy-pocket > .dy-gain > * {
+    display: block;
+    margin: 0;
+  }
+  /* The picture of a ride goes close to the map as well: what the ride came to begins further in, and what stands under that. */
+  [data-hands="touch"][data-lefty] .dy-print {
+    right: calc(var(--dy-mini-right) + var(--dy-mini) + 20px);
+  }
+  [data-hands="touch"][data-lefty] .dy-hud > :is(.dy-low, .dy-hint[data-beside]) {
+    left: calc(max(26px, calc(env(safe-area-inset-left) + 18px)) + 126px);
+  }
+}
+/* The lowest: the key of his board reaches up to the last line under a medal, so the one over that is broken in two and all of it stands further over. */
+@media (max-height: 345px) and (min-aspect-ratio: 1/1) {
+  [data-hands="touch"][data-lefty] .dy-low[data-kind="bell"] > .dy-result-line {
+    max-width: 46vw;
+    text-wrap: balance;
+  }
+}
+/* On land the keys are wider than the ring, and on a tablet they are larger and come in from the side. */
+@media (min-aspect-ratio: 1/1) {
+  [data-hands="touch"][data-lefty] .dy-hud[data-mode="foot"] > .dy-low[data-kind="result"] {
+    left: calc(max(18px, calc(env(safe-area-inset-left) + 12px)) + 176px);
+  }
+}
+@media (min-width: 900px) and (min-height: 700px) and (min-aspect-ratio: 1/1) {
+  [data-hands="touch"][data-lefty] .dy-hud[data-mode="foot"] > .dy-low[data-kind="result"] {
+    left: 226px;
+  }
+}
+
+/* ------------------------------------------------------------ who makes room for whom (room.ts) */
+
+/*
+ * On a small page two of these can want one place. What is read first stays, and what somebody says is read before all the
+ * rest; the other one steps back for as long as that stands, and comes back.
+ */
+.dy-hud [data-back] {
+  opacity: 0;
+  animation: none;
+  transition: opacity 0.16s ease;
+}
+.dy-low,
+.dy-post {
+  transition: opacity 0.24s ease;
+}
+/* What belongs to it goes with it: the string of a tag, and the shade under a card. */
+.dy-afoot:has(> .dy-tag[data-back]) > .dy-string {
+  opacity: 0;
+}
+.dy-hud:has(:is(.dy-low, .dy-post)[data-back]) > .dy-shade[data-of="low"] {
+  opacity: 0;
+  animation: none;
+}
+/* The ring of the next gate is where that is: what is written there is read through it. */
+.dy-gate > :is(i, span) {
+  transition: opacity 0.16s ease;
+}
+.dy-gate[data-over]:not([data-rim]) > i {
+  opacity: 0.34;
+}
+.dy-gate[data-over]:not([data-rim]) > span {
+  opacity: 0;
+}
+/* A word about a key that was pressed comes now or not at all: it has the place under the hands to itself. */
+.dy-hud:has(> .dy-said[data-at="in"]) > .dy-pocket > :is(.dy-errand, .dy-gain) {
+  opacity: 0;
+  animation: none;
+}
+/* What came in keeps to the width of the corner while a tag hangs beside it. */
+@media (min-height: 521px) {
+  .dy-hud:has(.dy-tag[data-at="in"]) .dy-gain {
+    max-width: var(--dy-mini);
+  }
+  .dy-hud:has(.dy-tag[data-at="in"]) .dy-gain > * {
+    display: block;
+    margin: 0;
+  }
+}
+/* On a low page that is so without thumbs: under two of them it stands beside the small map. */
+@media (max-height: 520px) {
+  .dy-water:not([data-hands="touch"]) .dy-hud:has(.dy-tag[data-at="in"]) .dy-gain {
+    max-width: var(--dy-mini);
+  }
+  .dy-water:not([data-hands="touch"]) .dy-hud:has(.dy-tag[data-at="in"]) .dy-gain > * {
+    display: block;
+    margin: 0;
+  }
+}
+/* There a print lies beside it as well, and on a narrow page there is always something. */
+@media (min-height: 390px) and (max-height: 520px) {
+  .dy-hud[data-print] .dy-gain {
+    max-width: var(--dy-mini);
+    margin-top: 2px;
+    line-height: 1.2;
+  }
+  .dy-hud[data-print] .dy-gain > * {
+    display: block;
+    margin: 0;
+  }
+  /* What is out of sight for a print's sake leaves its place as well, or this would stand among the keys. */
+  .dy-hud[data-print] > .dy-pocket > .dy-errand {
+    display: none;
+  }
+}
+@media (max-width: 640px) and (max-aspect-ratio: 1/1) {
+  .dy-pocket > .dy-gain {
+    max-width: calc(2 * (var(--dy-mini-right) + var(--dy-mini) / 2 - 12px));
+  }
+  .dy-gain > * {
+    display: block;
+    margin: 0;
+  }
+}
+/* And where it is short besides, that has the place of what somebody waits for until it has been read: under both would be the thumb's key, or the edge of the page. */
+@media (max-height: 640px) and (max-aspect-ratio: 1/1), (max-height: 389px) {
+  .dy-pocket:has(> .dy-gain[data-at="in"]) > .dy-errand {
+    display: none;
+  }
+}
+/* Upright the picture of a ride lies where the next wave is told: that is told under it, for as long. */
+@media (max-aspect-ratio: 1/1) {
+  .dy-hud[data-print] > .dy-now > .dy-cue {
+    top: calc(0.69 * var(--dy-print) + 20px);
   }
 }
 
@@ -3205,8 +3548,13 @@ html.game-open:has(.dy) body {
  * scrolls, so a thumb, a wheel and a Tab key all know how.
  */
 .dy-map:not([data-shape="wide"]) .dy-map-panel {
+  display: flex;
+  flex-direction: column;
+  /* What lies on top of what in here is its own business: the phone comes over all of it. */
+  isolation: isolate;
   overflow: hidden auto;
   overscroll-behavior: contain;
+  scroll-padding-top: var(--dy-rim);
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
 }
@@ -3216,28 +3564,64 @@ html.game-open:has(.dy) body {
 }
 .dy-map:not([data-shape="wide"]) {
   --dy-goes: clamp(29px, 8.6vw, 46px);
+  /* How high the closing key may go with the page, and how much of the drawer's rim stays for it: the key is 48px. */
+  --dy-shut: max(10px, calc(env(safe-area-inset-top) + 4px));
+  --dy-rim: calc(var(--dy-shut) + 60px);
+}
+/* The key goes along no further than that, or whoever had set something far down would have no way back in sight. */
+.dy-map:not([data-shape="wide"]) .dy-map-close {
+  position: sticky;
+  z-index: 3;
+  top: var(--dy-shut);
+  order: -1;
+  flex: none;
+  align-self: flex-end;
+  /* Where it always hung, and it takes no room there. */
+  margin: calc(var(--dy-top) - 4px) 0 calc(-44px - var(--dy-top));
 }
 .dy-map:not([data-shape="wide"]) .dy-side {
   position: relative;
   inset: auto;
+  flex: none;
   width: auto;
   overflow: visible;
+}
+/* And the rim stays with it: what is pulled up goes out of sight under that, never under the key. */
+.dy-map:not([data-shape="wide"]) .dy-side::after {
+  content: "";
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  order: -1;
+  flex: none;
+  height: var(--dy-rim);
+  mask-image: linear-gradient(#000 calc(100% - 12px), transparent);
+}
+.dy-map:not([data-shape="wide"]) .dy-side > .dy-go {
+  z-index: 2;
 }
 .dy-map[data-shape="tall"] .dy-side {
   --dy-edge: max(22px, calc(env(safe-area-inset-left) + 14px));
   min-height: calc(100% - 42 * var(--dy-1vh));
   margin: clamp(206px, calc(42 * var(--dy-1vh)), 620px) 0 0;
   padding: 30px var(--dy-edge) max(18px, calc(env(safe-area-inset-bottom) + 8px));
+  /* Under a notch its rim is higher than what it shows of it down here. */
+  overflow: clip;
   border-radius: 22px 22px 0 0;
   background: linear-gradient(rgb(9 62 75 / 0.93), rgb(6 44 54 / 0.97) 320px);
   box-shadow:
     inset 0 1px 0 rgb(255 248 236 / 0.3),
     0 -14px 40px rgb(4 40 50 / 0.4);
 }
+.dy-map[data-shape="tall"] .dy-side::after {
+  margin: calc(46px - var(--dy-rim)) calc(-1 * var(--dy-edge)) -46px;
+  background: rgb(9 62 75);
+}
 /* What it is pulled up by. */
 .dy-map[data-shape="tall"] .dy-side::before {
   content: "";
   position: absolute;
+  z-index: 2;
   top: 10px;
   left: 50%;
   width: 40px;
@@ -3256,14 +3640,24 @@ html.game-open:has(.dy) body {
 }
 /* On its side: the chart on the left, the drawer on the right, from the top to the bottom. */
 .dy-map[data-shape="low"] .dy-side {
+  --dy-edge: max(22px, calc(env(safe-area-inset-right) + 14px));
   width: min(47vw, 440px);
   min-height: 100%;
   margin: 0 0 0 auto;
-  padding: calc(var(--dy-top) + 2px) max(22px, calc(env(safe-area-inset-right) + 14px)) max(14px, env(safe-area-inset-bottom)) 30px;
+  padding: calc(var(--dy-top) + 2px) var(--dy-edge) max(14px, env(safe-area-inset-bottom)) 30px;
   background: linear-gradient(90deg, rgb(8 58 70 / 0), rgb(8 56 68 / 0.9) 46px, rgb(7 49 60 / 0.95));
+}
+.dy-map[data-shape="low"] .dy-side::after {
+  margin: calc(-2px - var(--dy-top)) calc(-1 * var(--dy-edge)) -50px -30px;
+  background: linear-gradient(90deg, rgb(8 57 69 / 0), rgb(8 57 69 / 0.3) 10px, rgb(8 56 68 / 0.76) 20px, rgb(8 56 68) 30px, rgb(7 49 60));
 }
 .dy-map[data-shape="low"] {
   --dy-goes: 29px;
+  --dy-shut: calc(var(--dy-top) - 8px);
+}
+/* The key stands in the same row. */
+.dy-map[data-shape="low"] .dy-side > .dy-go {
+  margin-right: 46px;
 }
 .dy-map[data-shape="low"] .dy-mark {
   left: -17px;
@@ -3271,8 +3665,8 @@ html.game-open:has(.dy) body {
   height: 9px;
 }
 .dy-map[data-shape="low"] .dy-map-close {
-  top: calc(var(--dy-top) - 8px);
   right: max(12px, calc(env(safe-area-inset-right) + 4px));
+  margin: var(--dy-shut) 0 calc(-48px - var(--dy-shut));
 }
 .dy-map-row {
   display: grid;
@@ -3745,6 +4139,11 @@ html.game-open:has(.dy) body {
   left: -12px;
   width: calc(100% + 24px);
 }
+/* The shortest of them comes first, and has nobody to its left. */
+.dy-radio .dy-pick label:first-child input {
+  left: -20px;
+  width: calc(100% + 32px);
+}
 .dy-phone-page .dy-radio > .dy-phone-small {
   position: absolute;
   top: 0;
@@ -3850,7 +4249,7 @@ html.game-open:has(.dy) body {
 }
 .dy-pick label {
   position: relative;
-  min-width: 40px;
+  min-width: 44px;
   min-height: 44px;
   padding: 0;
 }
@@ -4099,7 +4498,7 @@ html.game-open:has(.dy) body {
 .dy[data-calm] .dy-map[data-leaving] {
   animation: dy-hide var(--dy-go) ease both;
 }
-.dy[data-calm] :is(.dy-mini, .dy-mini-grip) {
+.dy[data-calm] :is(.dy-mini, .dy-mini-grip, .dy-again) {
   transition: none;
   transform: none;
 }
@@ -4113,6 +4512,9 @@ html.game-open:has(.dy) body {
 .dy[data-calm] .dy-low[data-at="in"] > :is(.dy-name, .dy-result) > span,
 .dy[data-calm] .dy-low[data-at="in"] > .dy-hair {
   animation: dy-show 0.22s ease both;
+}
+.dy[data-calm] .dy-low[data-up][data-at="in"] {
+  animation: none;
 }
 .dy[data-calm] :is(.dy-door-step, .dy-door-way, .dy-print[data-at="in"], .dy-map-wall .dy-paper) {
   animation: dy-show 0.22s ease both;
@@ -4163,13 +4565,14 @@ html.game-open:has(.dy) body {
 
 /* Nothing to be looked through. */
 @media (prefers-reduced-transparency: reduce) {
-  .dy .dy-map .dy-side {
+  .dy .dy-map .dy-side,
+  .dy .dy-map .dy-side::after {
     background: #07333d;
   }
 }
 /* Nothing said quietly. */
 @media (prefers-contrast: more) {
-  .dy :is(.dy-choice span, .dy-choice > p, .dy-legend dd, .dy-credits p, .dy-folds button, .dy-map-floats b, .dy-cue-when, .dy-chain b, .dy-facts, .dy-round, .dy-pocket, .dy-phone-small, .dy-posts p, .dy-posts time, .dy-planks label, .dy-phone-tabs button, .dy-coming em, .dy-facts-list small, .dy-facts-list i) {
+  .dy :is(.dy-choice span, .dy-choice > p, .dy-legend dd, .dy-credits p, .dy-folds button, .dy-map-floats b, .dy-cue-when, .dy-chain b, .dy-facts, .dy-round, .dy-again, .dy-pocket, .dy-phone-small, .dy-posts p, .dy-posts time, .dy-planks label, .dy-phone-tabs button, .dy-coming em, .dy-facts-list small, .dy-facts-list i) {
     opacity: 1;
   }
   .dy .dy-now,
@@ -4209,7 +4612,8 @@ html.game-open:has(.dy) body {
   .dy-dots {
     forced-color-adjust: none;
   }
-  .dy-round {
+  .dy-round,
+  .dy-again {
     border: 1px solid ButtonText;
     opacity: 1;
   }
@@ -4236,7 +4640,8 @@ html.game-open:has(.dy) body {
     forced-color-adjust: auto;
     border: 1px solid CanvasText;
   }
-  .dy-map .dy-side {
+  .dy .dy-map .dy-side,
+  .dy .dy-map .dy-side::after {
     background: Canvas;
   }
   /* Paper and metal are what they are; a glass is a plate with an edge. */
@@ -4261,7 +4666,7 @@ html.game-open:has(.dy) body {
   .dy-errand i::before {
     background: CanvasText;
   }
-  .dy-phone,
+  .dy .dy-map .dy-phone,
   .dy-phone-lying,
   .dy-phone-row {
     border: 1px solid CanvasText;

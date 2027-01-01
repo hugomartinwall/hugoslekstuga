@@ -80,6 +80,9 @@ function drawn(spray: Spray): Drawn[] {
   const a = raw(spray);
   return Array.from({ length: geometryOf(spray).instanceCount }, (_, i) => ({ x: a[i * FLOATS], y: a[i * FLOATS + 1], z: a[i * FLOATS + 2], size: a[i * FLOATS + 3], alpha: a[i * FLOATS + 8], picture: Math.floor(a[i * FLOATS + 11]), off: a[i * FLOATS + 12] }));
 }
+/** White water, by its pictures: a lump of it, as it lies on the front of a broken wave, and a plume, as it is thrown up. */
+const isLump = (s: Drawn): boolean => s.picture < 3;
+const isPlume = (s: Drawn): boolean => s.picture > 19;
 /** The number that this share of them stays below. */
 const top = (all: number[], share: number): number => all.sort((p, q) => p - q)[Math.floor(all.length * share)];
 
@@ -165,6 +168,56 @@ describe("over time", () => {
       });
       expect(bad, id).toBe(0);
     }
+  });
+
+  it("gets over a frame that is not one: what it carries on from each to the next is a number again", () => {
+    const spray = createSpray(sea, "high");
+    const { uHim, uLie } = ((spray.group.children[0] as THREE.Mesh).material as THREE.ShaderMaterial).uniforms;
+    const f = carving();
+    run(spray, f, 1, 60, () => glide(f, 1 / 60));
+    const [x, , z] = f.camera.pos;
+    f.camera.pos = [NaN, NaN, NaN];
+    f.rider.pose.rail = f.rider.pose.turn = NaN;
+    run(spray, f, 1 / 60, 60);
+    f.camera.pos = [x, 4, z];
+    f.rider.pose.rail = f.rider.pose.turn = 0;
+    // What was in the air then has come down by now.
+    run(spray, f, 4, 60, () => glide(f, 1 / 60));
+    expect(uHim.value.w).toBeGreaterThan(0.9);
+    expect(uLie.value.length()).toBeCloseTo(1, 3);
+    expect(geometryOf(spray).instanceCount).toBeGreaterThan(200);
+    expect(raw(spray).subarray(0, geometryOf(spray).instanceCount * FLOATS).every(Number.isFinite)).toBe(true);
+  });
+
+  it("a long picture shows the same side for as long as it lives: one that turned over in the air would flicker", () => {
+    const spray = createSpray(sea, "high");
+    const f = frameAt(CALM);
+    run(spray, f, 0.5, 60);
+    spray.burst("splash", [CALM[0], 0.4, CALM[2] - 9], 1, [0, -4, -9]);
+    // So many of each picture show the one side, and so many the other. None is born after the first moment, so there are never more.
+    const count = (): Map<string, number> => {
+      const a = raw(spray);
+      const of = new Map<string, number>();
+      for (let o = 0; o < geometryOf(spray).instanceCount * FLOATS; o += FLOATS) {
+        if (Math.hypot(a[o + 4], a[o + 6]) === 0) continue;
+        const who = `${Math.floor(a[o + 11])} ${Math.sign(a[o + 7])}`;
+        of.set(who, (of.get(who) ?? 0) + 1);
+      }
+      return of;
+    };
+    run(spray, f, 1 / 60, 60);
+    let before = count();
+    const share = (side: number): number => [...before].reduce((sum, [who, n]) => sum + (who.endsWith(` ${side}`) ? n : 0), 0) / spray.count;
+    expect(spray.count).toBeGreaterThan(100);
+    expect(share(1)).toBeGreaterThan(0.3);
+    expect(share(-1)).toBeGreaterThan(0.3);
+    let turned = 0;
+    run(spray, f, 1.5, 60, () => {
+      const now = count();
+      for (const [who, n] of now) if (n > (before.get(who) ?? 0)) turned++;
+      before = now;
+    });
+    expect(turned).toBe(0);
   });
 
   it("a break throws as much on a slow screen as on a fast one", () => {
@@ -261,33 +314,39 @@ describe("where it comes from", () => {
     run(spray, at("mormor"), TWO_WAVES, 15, () => expect(spray.count).toBe(0));
   });
 
-  it("is as big as the wave: Mormor throws its lumps as high as a house, Plask no higher than a man", () => {
-    /** How high the lumps of white water go (the first three pictures; the highest in a hundred), and how high anything goes (the highest in a thousand). */
-    const tops = (id: BreakId): { lump: number; any: number } => {
+  it("is as big as the wave: Mormor throws white water as high as a house, Plask no higher than a man; and high up it is torn, for a lump there is a ball of wool", () => {
+    /** How high white water goes (the highest in a hundred), how high anything goes (the highest in a thousand), and how much of the highest tenth of the white is lumps. */
+    const tops = (id: BreakId): { white: number; any: number; balls: number } => {
       const spray = createSpray(sea, "medium");
       const { x, z } = breakById(id);
+      const white: number[] = [];
       const lumps: number[] = [];
       const all: number[] = [];
       run(spray, at(id), TWO_WAVES, 15, () => {
         for (const s of drawn(spray)) {
           if (s.alpha < 0.2 || Math.hypot(s.x - x, s.z - z) > 160) continue;
-          if (s.picture < 3) lumps.push(s.y);
+          if (isLump(s)) lumps.push(s.y);
+          if (isLump(s) || isPlume(s)) white.push(s.y);
           all.push(s.y);
         }
       });
-      return { lump: top(lumps, 0.99), any: top(all, 0.999) };
+      const high = top(white, 0.9);
+      return { white: top(white, 0.99), any: top(all, 0.999), balls: lumps.filter((y) => y > high).length / (white.length * 0.1) };
     };
     const mormor = tops("mormor");
     const strupen = tops("strupen");
     const plask = tops("plask");
-    expect(mormor.lump).toBeGreaterThan(7);
+    expect(mormor.white).toBeGreaterThan(7);
     // Higher than the wave itself, which stands thirteen metres.
     expect(mormor.any).toBeGreaterThan(15);
-    expect(strupen.lump).toBeGreaterThan(2);
-    expect(strupen.lump).toBeLessThan(mormor.lump * 0.6);
-    expect(plask.lump).toBeGreaterThan(0.8);
-    expect(plask.lump).toBeLessThan(2.2);
+    expect(strupen.white).toBeGreaterThan(2);
+    expect(strupen.white).toBeLessThan(mormor.white * 0.6);
+    expect(plask.white).toBeGreaterThan(0.8);
+    expect(plask.white).toBeLessThan(2.2);
     expect(plask.any).toBeLessThan(mormor.any * 0.4);
+    // Plask throws nothing: what it has lies on its crest.
+    expect(mormor.balls).toBeLessThan(0.3);
+    expect(strupen.balls).toBeLessThan(0.3);
   });
 });
 
@@ -310,7 +369,7 @@ describe("from land", () => {
         const near = sea.state(s.x, s.z, f.time, water);
         const { H } = sea.state(s.x - near.nx * near.s, s.z - near.nz * near.s, f.time, water);
         if (H < 1) continue;
-        if (s.picture < 3) lumps.push(s.size / H);
+        if (isLump(s) || isPlume(s)) lumps.push(s.size / H);
         else if (s.picture < 6 || (s.picture > 12 && s.picture < 16)) {
           mist.push(s.size / H);
           tops.push((s.y + 0.6 * s.size) / H);
@@ -354,30 +413,33 @@ describe("where it meets the water", () => {
 });
 
 describe("the light on it", () => {
+  type Lit = { x: number; y: number; z: number; t: number; sun: number; wave: number };
   /** The spray of a big wave with the sun behind it, or before it: how much sun each piece has, and through how much wave the light comes, m. */
-  const lit = (behind: boolean): { sun: number; wave: number }[] => {
+  const lit = (behind: boolean): Lit[] => {
     const f = at("mormor");
     const { nx, nz } = sea.state(f.camera.pos[0], f.camera.pos[2], f.time, water);
     const side = behind ? -1 : 1;
     const kept = air.uSunDir.value.clone();
     air.uSunDir.value.set(nx * side, 0.45, nz * side).normalize();
     const spray = createSpray(sea, "high");
-    const all: { sun: number; wave: number }[] = [];
+    const all: Lit[] = [];
     run(spray, f, 13, 30, (i) => {
       if (i % 15 !== 0) return;
       const a = raw(spray);
       for (let q = 0; q < geometryOf(spray).instanceCount; q++) {
         const both = a[q * FLOATS + 10];
         const quarters = Math.floor(both / 2);
-        all.push({ sun: both - 2 * quarters, wave: quarters / 4 });
+        const [x, y, z] = a.subarray(q * FLOATS);
+        all.push({ x, y, z, t: f.time, sun: both - 2 * quarters, wave: quarters / 4 });
       }
     });
     air.uSunDir.value.copy(kept);
     spray.dispose();
     return all;
   };
+  const mean = (all: Lit[]): number => all.reduce((sum, s) => sum + s.sun, 0) / all.length;
 
-  it("in the shade of a wave the light comes to it through the water, as it does to the foam there; in the sun it does not", () => {
+  it("in the shade of a wave the light comes to it through the water, as it does to the foam there, and then not over it as well", () => {
     const shade = lit(true);
     for (const { sun, wave } of shade) {
       expect(sun).toBeGreaterThanOrEqual(0);
@@ -387,12 +449,25 @@ describe("the light on it", () => {
     }
     const through = shade.filter((s) => s.wave < 12);
     expect(through.length).toBeGreaterThan(300);
-    // Where it comes through the water it does not come over it as well.
-    const mean = (all: { sun: number }[]): number => all.reduce((sum, s) => sum + s.sun, 0) / all.length;
+    expect(mean(through)).toBeLessThan(0.8 * mean(lit(false)));
+    // Each has its own light, also after it has taken the place of one that is gone: none is green in full daylight.
+    expect(shade.filter((s) => s.wave < 6).length).toBeGreaterThan(100);
+    expect(shade.filter((s) => s.wave < 6 && s.sun > 0.85).length).toBe(0);
+  });
+
+  it("under a lip it is in a cave, wherever the sun stands: less of the sun, and green; and nowhere else before a sunny wave", () => {
     const sunny = lit(false);
-    expect(mean(through)).toBeLessThan(0.8 * mean(sunny));
-    expect(sunny.length).toBeGreaterThan(1000);
-    expect(sunny.filter((s) => s.wave < 99).length).toBe(0);
+    const outside = sunny.filter((s) => s.wave === 99);
+    const under = sunny.filter((s) => s.wave < 40);
+    expect(outside.length).toBeGreaterThan(1000);
+    expect(under.length).toBeGreaterThan(1000);
+    expect(mean(under)).toBeLessThan(0.7 * mean(outside));
+    // The light follows a piece with a little delay: some have just left.
+    const astray = under.filter(({ x, y, z, t }) => {
+      const w = sea.at(x, z, t, water);
+      return w.K < 0.01 || w.B < 0.3 || w.B > 3 || w.s < -0.15 * w.H || y > 0.85 * w.H;
+    });
+    expect(astray.length).toBeLessThan(0.03 * under.length);
   });
 });
 
@@ -571,6 +646,18 @@ describe("under water", () => {
     expect(spray.count).toBeLessThanOrEqual(SPRAY_BUDGET.high);
   });
 
+  it("it grows from him outwards: the first clouds of it are with him, and none hangs far off by itself", () => {
+    const far = (since: number): number => {
+      const spray = createSpray(sea, "high");
+      const f = drowning(1, 0.5);
+      f.rider.pose.modeTime = since;
+      run(spray, f, 0.1, 60);
+      return sunk(spray, f).far;
+    };
+    expect(far(0)).toBeLessThan(2);
+    expect(far(2)).toBeGreaterThan(2.3);
+  });
+
   it("where a wave is hollow it is the thickest, and no lump is without its haze: alone it would be a ball of wool with an edge", () => {
     const spray = createSpray(sea, "high");
     const f = drowning(1, 1);
@@ -579,7 +666,7 @@ describe("under water", () => {
     run(spray, f, 1, 60, () => {
       for (const s of drawn(spray)) {
         if (s.off < 500 || s.picture > 5) continue;
-        if (s.picture < 3) lumps++;
+        if (isLump(s)) lumps++;
         else haze++;
       }
     });
@@ -837,7 +924,7 @@ describe("what it is drawn with", () => {
   });
 
   it("every picture has something in it and a clear rim, so none bleeds into the next", () => {
-    const [w, h, cell] = [640, 512, 128];
+    const [w, h, cell] = [640, 640, 128];
     const sheet = drawAtlas();
     expect(sheet).toHaveLength(w * h * 4);
     for (let row = 0; row < h / cell; row++)
@@ -853,6 +940,37 @@ describe("what it is drawn with", () => {
       }
   });
 
+  it("only that part of a picture is drawn that has water in it, and no drop of it is left out", () => {
+    const spray = createSpray(sea, "low");
+    const { uniforms } = (spray.group.children[0] as THREE.Mesh).material as THREE.ShaderMaterial;
+    const edge = (uniforms.uEdge.value as THREE.DataTexture).image;
+    const levels = edge.width / 2;
+    const [w, cell] = [640, 128];
+    const sheet = drawAtlas();
+    // To the right, up, left, down; and between them.
+    const ways = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [-1, -1], [1, -1]].map(([x, y]) => [x / Math.hypot(x, y), y / Math.hypot(x, y)]);
+    let kept = 0;
+    let most = -Infinity;
+    for (let q = 0; q < edge.height; q++)
+      for (let level = 0; level < levels; level++) {
+        const reach = ways.map((_, k) => ((edge.data as Uint8Array)[(q * levels + level) * 8 + k] / 255) * 3 - 1.5);
+        let inside = 0;
+        for (let j = 0; j < cell; j++)
+          for (let k = 0; k < cell; k++) {
+            const [x, y] = [((k + 0.5) / cell) * 2 - 1, ((j + 0.5) / cell) * 2 - 1];
+            const over = Math.max(...ways.map(([a, b], i) => a * x + b * y - reach[i]));
+            if (over <= 0) inside++;
+            const strong = sheet[((Math.floor(q / 5) * cell + j) * w + (q % 5) * cell + k) * 4 + 3] / 255;
+            // All of it, and of what is between two texels as well.
+            if (strong > 0 && strong >= 0.7 * (level / levels) ** 2) most = Math.max(most, over + 1 / cell);
+          }
+        if (level === 1) kept += inside / (cell * cell) / edge.height;
+      }
+    expect(most).toBeLessThan(0);
+    expect(kept).toBeLessThan(0.7);
+    spray.dispose();
+  });
+
   it("gives everything back", () => {
     const spray = createSpray(sea, "low");
     const mesh = spray.group.children[0] as THREE.Mesh;
@@ -861,8 +979,9 @@ describe("what it is drawn with", () => {
     mesh.geometry.addEventListener("dispose", () => gone.push("geometry"));
     material.addEventListener("dispose", () => gone.push("material"));
     (material.uniforms.uAtlas.value as THREE.Texture).addEventListener("dispose", () => gone.push("atlas"));
+    (material.uniforms.uEdge.value as THREE.Texture).addEventListener("dispose", () => gone.push("edge"));
     spray.dispose();
-    expect(gone.sort()).toEqual(["atlas", "geometry", "material"]);
+    expect(gone.sort()).toEqual(["atlas", "edge", "geometry", "material"]);
     expect(spray.group.children).toHaveLength(0);
     expect(spray.count).toBe(0);
   });

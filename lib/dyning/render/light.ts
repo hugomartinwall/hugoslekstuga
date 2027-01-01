@@ -54,6 +54,8 @@ export const air = {
  * GLSL every material may use, once per shader. Declares the uniforms above.
  *   vec3 dySky(vec3 dir, float rough)   linear radiance of the sky that way (no sun disc), rough 0..1:
  *                                       0 a mirror, 1 what a matt white surface facing that way gathers
+ *   vec3 dyDome(vec3 n)                 the same for a matt surface by the plain sum that three's own lamp makes (stage.ts):
+ *                                       so much from above, so much from below
  *   vec3 dyAir(vec3 col, vec3 world)    what is left of a colour after the air between it and the camera;
  *                                       far off, a cloud's shadow may lie on it too
  */
@@ -90,6 +92,7 @@ vec3 dySky(vec3 d, float rough) {
   float down = clamp(-d.y * 3.0, 0.0, 1.0);
   return mix(mix(sky, sky * vec3(0.10, 0.16, 0.18) + uDeep * 0.6, down * (2.0 - down)), soft, all);
 }
+vec3 dyDome(vec3 n) { return mix(uBounce, uSkyUp, n.y * 0.5 + 0.5); }
 
 vec3 dyAir(vec3 col, vec3 world) {
   vec3 v = world - uCam;

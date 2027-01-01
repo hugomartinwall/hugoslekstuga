@@ -272,7 +272,8 @@ export function createPocket(home: HTMLElement, hooks: PocketHooks): Pocket {
 
       // ---------- the line ----------
       if (now) {
-        age += dt;
+        // It has stepped back for something that is read first (room.ts): nobody has read it yet.
+        if (line.dataset.back === undefined) age += dt;
         // Somebody is waiting: it has been read by then.
         if (age > (queue.length ? Math.min(now.stay, STAY.brief + (now.kind === "stoke" ? 1.8 : 0.5)) : now.stay)) {
           now = null;

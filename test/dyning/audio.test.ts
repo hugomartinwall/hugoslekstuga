@@ -1713,6 +1713,8 @@ const EVERY_LUCK: LifeEvent[] = [
   { k: "board", did: "put" },
   { k: "board", did: "pick" },
   { k: "board", did: "whistle" },
+  { k: "board", did: "come", pos: [40, 3, -56] },
+  { k: "board", did: "here", pos: [37, 3, -62] },
   { k: "board", did: "on" },
   { k: "board", did: "off" },
   { k: "coin", pos: [38, 4, -60], worth: 1, run: 1 },
@@ -1732,7 +1734,10 @@ const EVERY_LUCK: LifeEvent[] = [
 /** These make no sound of their own, and that is as it should be. */
 const SILENT: LifeEvent[] = [
   { k: "mode", mode: "foot" },
+  // Over the water he has heard it come, by its motor.
   { k: "board", did: "come" },
+  // Once more: the clock says so itself when it starts.
+  { k: "route", id: "taken", did: "again", seconds: 9, medal: null, best: false, gate: 3 },
   { k: "say", who: "", text: "Ring gärna. Klockan gillar det.", seconds: 3 },
   { k: "party", on: false },
 ];
@@ -1798,6 +1803,28 @@ describe("ashore", () => {
       audio.update(walk({ time: now(), events: [e] }));
       expect(c.sources.length, JSON.stringify(e)).toBe(before);
     }
+    expect(wrong).toEqual([]);
+  });
+
+  it("a board that has come over land is heard where it stands: on its side of him, and softer the further off it is", async () => {
+    const { c, audio, wrong, now } = await ashore();
+    // He stands at [38, 3, -60] and the picture looks north.
+    const put = (pos: V3): { pan: number; vol: number } => {
+      c.pass(6);
+      const before = c.sources.length;
+      audio.update(walk({ time: now(), events: [{ k: "board", did: "come", pos }] }));
+      const made = c.sources.slice(before).filter((s) => s.kind === "bufferSource");
+      expect(made.length).toBeGreaterThan(0);
+      const through: FakeNode[] = [...made[0].to].filter((n): n is FakeNode => n instanceof FakeNode);
+      for (const n of through) if (n.kind !== "panner") through.push(...[...n.to].filter((m): m is FakeNode => m instanceof FakeNode && !through.includes(m)));
+      const pan = through.find((n) => n.kind === "panner") as (FakeNode & { pan: FakeParam }) | undefined;
+      const gain = through.find((n) => n.kind === "gain") as FakeNode & { gain: FakeParam };
+      return { pan: pan?.pan.value ?? 0, vol: gain.gain.value };
+    };
+    const [west, east, far] = [put([30, 3, -60]), put([46, 3, -60]), put([98, 3, -60])];
+    expect(west.pan).toBeLessThan(-0.3);
+    expect(east.pan).toBeGreaterThan(0.3);
+    expect(far.vol).toBeLessThan(east.vol / 4);
     expect(wrong).toEqual([]);
   });
 

@@ -20,20 +20,25 @@ import { FLOW, FLOW_WORD, MEDAL_WORD, ROUTE, TAG, clockText, kronor, promptWords
 import { CAST } from "../content/feed";
 import { medalsOf } from "../content/routes";
 import { itemById } from "../content/wardrobe";
-import { keyFor } from "../input/marks";
+import { keyFor, mark } from "../input/marks";
 import type { Land, Route } from "../land/format";
 import type { Frame, HudState, Life, Medal, Move, RideEvent, V3, Ware } from "../types";
 import { COIN, spell } from "./glyphs";
 import { medal } from "./medal";
 import type { Eye } from "./place";
+import { foot, tie, type Rect, type Room } from "./room";
 
 export type AfootHooks = {
   calm(): boolean;
   hands(): HintHands;
+  /** What is free on the page, and where. */
+  room(): Pick<Room, "free" | "along" | "rings">;
   /** What stands on the thumb's own key, or nothing. */
   act(words: string | null): void;
+  /** The thumbs' key for a route once more was pressed. */
+  again(): void;
   /** For somebody who hears the screen. */
-  tell(words: string): void;
+  tell(words: string, first?: boolean): void;
 };
 
 export type Afoot = {
@@ -41,10 +46,15 @@ export type Afoot = {
   know(life: Life): void;
   happen(e: RideEvent, f: Frame, eye: Eye): void;
   frame(s: HudState, f: Frame, eye: Eye, busy: boolean, at: V3 | null): void;
+  /** Somebody speaks. */
+  readonly talks: boolean;
   /** Something in the middle low: no lesson there now. */
   readonly asks: boolean;
   /** The post of a route has the lower left. */
   readonly post: boolean;
+  /** Where the tag hangs and where a line stands, as long as they go with something in the world. */
+  readonly tag: Rect | null;
+  readonly line: Rect | null;
   /** The route he is near or on, by its id: for the card at the bell. */
   route(id: string): Route | null;
   destroy(): void;
@@ -70,6 +80,7 @@ const MEDALS: readonly Medal[] = ["gold", "silver", "bronze"];
 
 const PAGE = `
 <div class="dy-run" aria-hidden="true"><b></b><p><span class="dy-run-gate"></span><span class="dy-run-coins">${COIN}<i></i></span></p></div>
+<button type="button" class="dy-again">${mark("again")}</button>
 <div class="dy-gate" aria-hidden="true"><i></i><svg viewBox="0 0 24 24"><path d="M8 4.500 16.500 12 8 19.500"/></svg><span></span></div>
 <ol class="dy-flow" aria-hidden="true"><li></li><li></li><li></li><li class="dy-flow-count"></li></ol>
 <div class="dy-post" aria-hidden="true"></div>
@@ -93,6 +104,7 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
   const gateWord = get(".dy-run-gate");
   const coinBox = get(".dy-run-coins");
   const coinWord = get(".dy-run-coins i");
+  const again = get<HTMLButtonElement>(".dy-again");
   const gate = get(".dy-gate");
   const ring = get(".dy-gate > i");
   const arrow = get<SVGSVGElement>(".dy-gate > svg");
@@ -124,6 +136,8 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
   let asking = false;
   /** It is on the thumb's key, and nothing else speaks of it. */
   let quiet = false;
+  /** It was something that he does for somebody, and not talk. */
+  let deed = false;
 
   function prompt(s: HudState, day: number, dt: number): void {
     const p = s.prompt;
@@ -133,7 +147,9 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
       missing = 0;
       const hush = !!p.quiet;
       if (words.line !== asked || hands !== askedHands || hush !== quiet) {
-        const first = !asking || quiet || hands !== askedHands;
+        // Where he could only talk he can now give something back, say: whoever does not see the key hears of that as well.
+        const news = !asking || quiet || hands !== askedHands || (p.key === "do" && !deed);
+        deed = p.key === "do";
         quiet = hush;
         asked = words.line;
         askedHands = hands;
@@ -142,7 +158,7 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
           ask.innerHTML = `<span>${spell(`${keyFor("act", hands)} ${words.line}`, hands === "pad")}</span>`;
           // What a sign says is read where its key stands, and the key steps back for as long (dyning.css).
           ask.toggleAttribute("data-read", p.key === "read");
-          if (first) hooks.tell(`${hands === "keys" ? "E" : hands === "pad" ? "X" : "The key"}: ${words.line}.`);
+          if (news) hooks.tell(`${hands === "keys" ? "E" : hands === "pad" ? "X" : "The key"}: ${words.line}.`);
         }
         hooks.act(words.short);
       }
@@ -166,6 +182,9 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
   let tx = 0;
   let ty = 0;
   let tagOn = false;
+  /** Where it hangs, or is on its way to. */
+  const hung: Rect = { x: 0, y: 0, w: 0, h: 0 };
+  let hangs = false;
 
   function tagHtml(w: Ware, money: number): { html: string; spoken: string } {
     const short = Math.max(0, w.price - money);
@@ -221,6 +240,7 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
       }
     }
     if (w) tagged = key;
+    hangs = false;
     if (!w) {
       if (tagOn) light(tag, false);
       string.toggleAttribute("data-on", false);
@@ -243,15 +263,18 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
     const at: V3 = [tagAt[0], tagAt[1] + (w.kind === "board" ? Math.min(1.5, boardOf(w.id).size.long * 0.66) : low ? 1.35 : 0.05), tagAt[2]];
     const p = eye.see(at);
     const half = (eye.px * (w.kind === "board" ? 0.3 : 0.24)) / Math.max(0.6, p.far);
-    const gap = 40;
-    const fits = (side: number): boolean => (side > 0 ? p.x + half + gap + tagW < eye.w - 24 : p.x - half - gap - tagW > 24);
-    if (!tagOn) tagSide = fits(1) ? 1 : -1;
-    else if (!fits(tagSide) && fits(-tagSide)) tagSide = -tagSide;
-    const wantX = Math.max(20, Math.min(eye.w - tagW - 20, tagSide > 0 ? p.x + half + gap : p.x - half - gap - tagW));
-    const wantY = Math.max(24, Math.min(eye.h - tagH - 96, p.y - tagH * 0.32));
-    const k = tagOn ? 1 - Math.exp(-13 * dt) : 1;
-    tx += (wantX - tx) * k;
-    ty += (wantY - ty) * k;
+    // It ends over the line of the key; and where people speak at the foot of the page, over that.
+    const under = hooks.hands() === "touch" ? 96 : foot(eye.w, eye.h);
+    hung.y = Math.max(24, Math.min(eye.h - tagH - under, p.y - tagH * 0.32));
+    const { from, to } = hooks.room().free(hung.y, tagH);
+    ({ x: hung.x, side: tagSide } = tie(p.x, half, tagW, from, to, tagOn ? tagSide : 0));
+    hung.w = tagW;
+    hung.h = tagH;
+    hangs = true;
+    // It swings there, and where nobody sees it (room.ts) it is there at once.
+    const k = tagOn && tag.dataset.back === undefined ? 1 - Math.exp(-13 * dt) : 1;
+    tx += (hung.x - tx) * k;
+    ty += (hung.y - ty) * k;
     put(tag, tx, ty);
     tag.dataset.side = tagSide > 0 ? "right" : "left";
     // The string: from the hole in the tag to the thing, and it hangs.
@@ -349,14 +372,33 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
       ring.style.width = ring.style.height = `${size.toFixed(1)}px`;
       gate.style.opacity = "";
       gateFar.style.transform = `translate(-50%, ${(size / 2 + 6).toFixed(1)}px)`;
+      // It has to be round that gate, whatever is written there.
+      gate.toggleAttribute("data-over", hooks.room().rings(at.x, at.y, size / 2));
     } else {
       const e = eye.rim(at, box);
-      put(gate, e.x, e.y);
+      const { x, y } = hooks.room().along(e.x, e.y, eye.h - box.bottom);
+      put(gate, x, y);
       arrow.style.transform = `rotate(${((e.turn * 180) / Math.PI).toFixed(1)}deg)`;
       gateFar.style.transform = "translate(-50%, 22px)";
     }
     const m = far < 12 ? "" : `${Math.round(far / 5) * 5} m`;
     if (m !== farWas) gateFar.textContent = farWas = m;
+  }
+
+  // ---------------------------------------------------------------- once more
+  let againWas = "";
+  // While the other thumb is on its stick a phone sends no click: so the finger that comes down is the press. The click
+  // that may follow it finds nothing left to do.
+  const touched = (e: PointerEvent): void => {
+    if (e.pointerType !== "mouse") hooks.again();
+  };
+  const pressed = (): void => hooks.again();
+  again.addEventListener("pointerdown", touched);
+  again.addEventListener("click", pressed);
+  /** There for as long as it would do something. Only thumbs have it on the glass (dyning.css): the others have a key for it. */
+  function once(s: HudState): void {
+    if (s.again !== null && s.again !== againWas) again.setAttribute("aria-label", ROUTE.againKey((againWas = s.again)));
+    light(again, s.again !== null);
   }
 
   // ---------------------------------------------------------------- one move into the next
@@ -415,6 +457,8 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
   let lx = 0;
   let ly = 0;
   let lineSet = false;
+  /** Where it stands over somebody's head, or is on its way to. */
+  const over: Rect = { x: 0, y: 0, w: 0, h: 0 };
   /** The one he turned to a moment ago: what is said next is said by them. */
   let turned: { p: V3; what: string } | null = null;
 
@@ -436,7 +480,7 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
     lit.set(line, false);
     delete line.dataset.at;
     void line.offsetWidth;
-    hooks.tell(e.who ? `${e.who}: ${e.text}` : e.text);
+    hooks.tell(e.who ? `${e.who}: ${e.text}` : e.text, true);
   }
   function talking(f: Frame, eye: Eye, dt: number): void {
     if (lineFor > 0) lineFor -= dt;
@@ -446,11 +490,15 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
       const seen = at.ahead && at.far < NEAR.voice && at.x > 30 && at.x < eye.w - 30 && at.y > 40 && at.y < eye.h * 0.8 && eye.w >= NARROW;
       line.toggleAttribute("data-there", seen);
       if (seen) {
-        const x = Math.max(16, Math.min(eye.w - lineW - 16, at.x - lineW / 2));
-        const y = Math.max(16, at.y - lineH);
+        over.y = Math.max(16, at.y - lineH);
+        // Beside his money and a clock that runs, and not across them, whoever it is that stands behind those.
+        const { from, to } = hooks.room().free(over.y, lineH);
+        over.x = Math.max(from, Math.min(to - lineW, at.x - lineW / 2));
+        over.w = lineW;
+        over.h = lineH;
         const k = lineSet ? 1 - Math.exp(-14 * dt) : 1;
-        lx += (x - lx) * k;
-        ly += (y - ly) * k;
+        lx += (over.x - lx) * k;
+        ly += (over.y - ly) * k;
         lineSet = true;
         put(line, lx, ly);
       } else {
@@ -491,9 +539,13 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
       ware(s, f, eye, dt, at);
       posts(s, f, busy);
       running(s, f, eye);
+      once(s);
       flows(s, f, dt);
       talking(f, eye, dt);
       holder.toggleAttribute("data-line", lineFor > 0);
+    },
+    get talks() {
+      return lineFor > 0;
     },
     get asks() {
       return asking && !quiet && hooks.hands() !== "touch";
@@ -501,9 +553,17 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
     get post() {
       return beside !== null;
     },
+    get tag() {
+      return hangs ? hung : null;
+    },
+    get line() {
+      return lineSet ? over : null;
+    },
     route: byId,
     destroy() {
       hooks.act(null);
+      again.removeEventListener("pointerdown", touched);
+      again.removeEventListener("click", pressed);
       holder.remove();
     },
   };

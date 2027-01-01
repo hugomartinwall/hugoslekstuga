@@ -9,7 +9,7 @@
 import type { HandsKind } from "./controls";
 
 /** Everything there is a key for on foot. At sea see copy.ts, LEGEND. */
-export type DeedName = "walk" | "run" | "jump" | "down" | "act" | "board" | "look" | "back" | "map" | "pause" | "sound";
+export type DeedName = "walk" | "run" | "jump" | "down" | "act" | "board" | "look" | "back" | "again" | "map" | "pause" | "sound";
 
 /**
  * The names of the keys, as they stand on them. For a keyboard and a pad
@@ -19,9 +19,9 @@ export type DeedName = "walk" | "run" | "jump" | "down" | "act" | "board" | "loo
  * well, but nobody should be taught to hold Ctrl beside W.
  */
 export const KEY_NAMES: Readonly<Record<HandsKind, Readonly<Partial<Record<DeedName, readonly string[]>>>>> = {
-  keys: { walk: ["W", "A", "S", "D"], run: ["Shift"], jump: ["Space"], down: ["C"], act: ["E"], board: ["B"], look: ["mouse"], back: ["R"], map: ["M"], pause: ["Esc"], sound: ["N"] },
-  touch: { walk: ["walk"], run: ["run"], jump: ["jump"], down: ["duck"], act: ["act"], board: ["board"], look: ["look"] },
-  pad: { walk: ["stick"], run: ["RB"], jump: ["A"], down: ["B"], act: ["X"], board: ["Y"], look: ["rstick"], map: ["View"], pause: ["Menu"] },
+  keys: { walk: ["W", "A", "S", "D"], run: ["Shift"], jump: ["Space"], down: ["C"], act: ["E"], board: ["B"], look: ["mouse"], back: ["R"], again: ["R"], map: ["M"], pause: ["Esc"], sound: ["N"] },
+  touch: { walk: ["walk"], run: ["run"], jump: ["jump"], down: ["duck"], act: ["act"], board: ["board"], look: ["look"], again: ["again"] },
+  pad: { walk: ["stick"], run: ["RB"], jump: ["A"], down: ["B"], act: ["X"], board: ["Y"], look: ["rstick"], again: ["R3"], map: ["View"], pause: ["Menu"] },
 };
 
 /** The first key for it, with the brackets that copy.ts writes it in: `Hold ${key("run", "keys")} to run`. */
@@ -43,6 +43,8 @@ const DRAWN: Readonly<Record<string, string>> = {
   run: `<path d="M23.9 20.6A10.5 10.5 0 1 1 23.9 11.4" transform="rotate(-90 16 16)" opacity=".55"/><circle cx="16" cy="6.8" r="4.6" fill="currentColor" stroke="none"/><path d="M16 21.5v-5M13.6 18.6l2.4-2.4 2.4 2.4"/>`,
   /** A thumb that goes across, and the view with it. */
   look: `<circle cx="16" cy="19.5" r="4.8" fill="currentColor" stroke="none"/><path d="M4.6 12.4C11.2 5.4 20.8 5.4 27.4 12.4M4.2 7.2l.4 5.2 5.2-.4M27.8 7.2l-.4 5.2-5.2-.4"/>`,
+  /** All the way round, back to the flag. */
+  again: `<path d="M7.5 11.6a10.5 10.5 0 1 1 0 8.8"/><path d="M5.9 6.3 7.5 11.6 12.6 9.4"/><path d="M14.4 21.4V10.8"/><path d="M14.4 10.8 21.2 13.4 14.4 16z" fill="currentColor" stroke-width="1.2"/>`,
   mouse: `<rect x="9" y="4.5" width="14" height="23" rx="7"/><path d="M16 9.5v4.2"/><path d="M5.4 13 2.8 16l2.6 3M26.6 13l2.6 3-2.6 3" opacity=".7"/>`,
 };
 /** On the thumb's own key "down" is what it is called; in a hint that word is an arrow key. */

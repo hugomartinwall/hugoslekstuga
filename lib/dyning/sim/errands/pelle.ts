@@ -159,12 +159,15 @@ export function createPelle(w: Needs): Pelle {
     there = null;
     owes = null;
   }
-  const said = (text: string, r: Run, yours: number): string =>
-    text
-      .replace("{n}", String(Math.max(1, Math.round(Math.abs(yours - r.total)))))
+  const said = (text: string, r: Run, yours: number): string => {
+    const n = Math.round(Math.abs(yours - r.total));
+    return text
+      .replace("{n} seconds", n > 1 ? `${n} seconds` : "a second")
+      .replace("{n}", String(n))
       .replace("{route}", r.lap.name)
       .replace("{his}", r.total.toFixed(1))
       .replace("{yours}", yours.toFixed(1));
+  };
 
   /** The race is over. `yours`: his time, or null when he never came. */
   function settle(r: Run, yours: number | null): void {
@@ -247,6 +250,13 @@ export function createPelle(w: Needs): Pelle {
         else if (run && !run.over && run.lap.id === e.id) {
           if (e.did === "end") settle(run, e.seconds);
           else if (e.did === "lost") settle(run, null);
+          else if (e.did === "again") {
+            // Then he begins again as well: it was dark for a moment, and nobody has lost.
+            stands = run.lap;
+            yaw = stands.yaw;
+            called = true;
+            run = there = null;
+          }
         }
       }
       if (run) {

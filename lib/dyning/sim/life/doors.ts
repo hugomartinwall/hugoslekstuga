@@ -3,10 +3,12 @@
  * shack, and before the door of the board shop. Nobody has written down
  * where that door is, so it is looked for: from among the boards out, every
  * way there is, to where there is sky over him. The widest opening is the
- * front of the shop.
+ * front of the shop. And where he is put down to run a route once more.
  */
-import type { Spot } from "../../land/format";
+import { LEGS } from "../../content/legs";
+import type { Route, Spot } from "../../land/format";
 import type { V3 } from "../../types";
+import { createNear, makeUnder } from "../walk/near";
 import { makeTouch, type Solid } from "./contract";
 
 export type Stand = { p: V3; yaw: number };
@@ -22,6 +24,20 @@ const DOOR = {
   out: 2.6,
   /** Room round him, m. */
   body: 0.32,
+} as const;
+const POST = {
+  /** So far behind its post he is set down to run a route again, m: room to get going in, and the flag still in the picture. On wheels less will do. */
+  back: 3,
+  wheels: 2.2,
+  /** Looked for in steps of this, m, none of them higher than that, and on nothing steeper, rise over run. */
+  step: 0.2,
+  high: 0.3,
+  steep: 0.75,
+  /** Off the straight line, radians. A metre more room is worth so much of that. */
+  turns: [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.2, -1.2, 1.5, -1.5],
+  room: 0.45,
+  /** He looks at a place so far on from the post, m. */
+  on: 1.2,
 } as const;
 const UP: V3 = [0, 1, 0];
 
@@ -145,4 +161,32 @@ export function yardOf(solid: Solid, racks: readonly Spot[], bed: Spot | null): 
     }
   }
   return null;
+}
+
+/** To run a route once more: some steps behind its post, the way it goes before him. On a roof or a ledge with less room, nearer. */
+export function postOf(solid: Solid, r: Route): Stand {
+  const near = createNear(solid);
+  const on = makeUnder();
+  const [x, y, z, yaw] = r.start;
+  const back = r.wheels ? POST.wheels : POST.back;
+  const round = back + 1;
+  near.look(x - round, y - 2.5, z - round, x + round, y + 4, z + round);
+  let best: V3 = [x, y, z];
+  let least = Infinity;
+  for (const turn of POST.turns) {
+    const s = Math.sin(yaw + turn);
+    const c = Math.cos(yaw + turn);
+    let h = y;
+    // Backwards from the post, as far as he could walk there: that is the way he will come.
+    for (let d = POST.step; d < back + 0.01; d += POST.step) {
+      if (!near.under(x - s * d, h, z - c * d, 0.1, POST.high, POST.high, on) || on.steep > POST.steep || !near.fits(x - s * d, on.h, z - c * d, LEGS.tall)) break;
+      h = on.h;
+      const cost = Math.abs(turn) + (back - d) * POST.room;
+      if (cost >= least - 1e-6) continue;
+      least = cost;
+      best = [x - s * d, h, z - c * d];
+    }
+    if (least < 0.01) break;
+  }
+  return { p: best, yaw: Math.atan2(x + Math.sin(yaw) * POST.on - best[0], z + Math.cos(yaw) * POST.on - best[2]) };
 }

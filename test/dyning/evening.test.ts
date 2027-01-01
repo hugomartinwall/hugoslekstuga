@@ -13,6 +13,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
+import { CAP, CARRIES, CAT, DENNIS, NOON } from "@/lib/dyning/content/errands";
 import { SOLIDS } from "@/lib/dyning/content/places";
 import { unpackLand, type Land } from "@/lib/dyning/land/format";
 import { createSolid, groundFabric, type Solid } from "@/lib/dyning/land/solid";
@@ -21,6 +22,7 @@ import { createStore, type StorageLike } from "@/lib/dyning/save";
 import { unpackWorld } from "@/lib/dyning/sea/field";
 import { createSea, type Sea } from "@/lib/dyning/sea/sea";
 import { createErrands, type Errands } from "@/lib/dyning/sim/errands";
+import { newBook, writeBook } from "@/lib/dyning/sim/errands/book";
 import { createGameState, type GameState } from "@/lib/dyning/sim/game-state";
 import { createMopeds, type Mopeds } from "@/lib/dyning/sim/moped/yard";
 import { createPeople } from "@/lib/dyning/sim/people";
@@ -77,7 +79,7 @@ function table(w: Isle, disk: StorageLike | null) {
   people.most = 40;
   let mopeds: Mopeds | null = null;
   let errands: Errands | null = null;
-  // As game.ts puts them together: whoever is out walking goes round a moped he has left, and who races him is not at his place.
+  // As game.ts puts them together: whoever is out walking goes round a moped he has left, who races him is not at his place, and who waits for him is.
   state.invite((ways) => {
     mopeds = createMopeds(ways);
     people.round = mopeds.all;
@@ -86,6 +88,7 @@ function table(w: Isle, disk: StorageLike | null) {
   state.invite((ways) => {
     errands = createErrands({ ...ways, somebody: (s) => state.somebody(s), mouth: people.where, him: () => state.rider.p, seen: () => state.eyes(state.rider.p), book: { read: store.readErrands, write: store.writeErrands } });
     people.elsewhere = errands.elsewhere;
+    people.awaited = errands.awaited;
     return errands;
   });
   state.land(w.solid);
@@ -235,6 +238,80 @@ describe.skipIf(!existsSync(LAND))("an evening with somebody who does everything
     const { money, earned, boards, owns, done } = createStore(disk).readLife();
     const { life } = g.state;
     expect({ money, earned, boards, owns, done }).toEqual({ money: life.money, earned: life.earned, boards: life.boards, owns: life.owns, done: life.done });
+  });
+
+  it("whoever has given him something takes it back, and the key says so before it does: with everything else about them that one can press", () => {
+    for (const x of [...CARRIES, CAP, CAT, DENNIS, NOON]) {
+      const disk = new Disk();
+      createStore(disk).writeErrands(writeBook({ ...newBook(), day: 3, times: { twins: 3 }, last: { twins: 1 } }));
+      const g = table(w, disk);
+      const s = w.land.spots.find((q) => q.id === x.from)!;
+      const wait = (seconds: number, foot: Steps = HANDS()): void => {
+        for (let t = 0; t < seconds; t += 1 / 30) expect(g.frame(REST, foot, s.yaw + Math.PI, 1 / 30)).toBeNull();
+      };
+      const press = (): void => {
+        wait(1 / 30, { ...HANDS(), act: true });
+        wait(0.5);
+      };
+      const key = (): ReturnType<GameState["hud"]>["prompt"] => g.state.hud().prompt;
+      g.state.goTo("home");
+      wait(2);
+      // A quarter past ten: all of them are up, and Anders asks.
+      g.day = 0.427;
+      g.state.put([s.p[0] + Math.sin(s.yaw) * 1.5, s.p[1] + 0.05, s.p[2] + Math.cos(s.yaw) * 1.5], s.yaw + Math.PI);
+      wait(2);
+      expect(key(), x.id).toEqual({ key: "talk", name: x.voice });
+      press();
+      wait(12);
+      // He has it, and she says where, and says it again when he asks.
+      expect(g.errands.line, x.id).not.toBeNull();
+      expect(key(), x.id).toEqual({ key: "talk", name: x.voice });
+      press();
+      expect(key(), x.id).toEqual({ key: "talk", name: x.voice });
+      wait(8);
+      expect(key(), x.id).toEqual({ key: "do", name: x.no.key });
+      const { money } = g.state.life;
+      press();
+      wait(1);
+      expect(g.errands.line, x.id).toBeNull();
+      expect(g.state.life.money, x.id).toBe(money);
+      expect(key(), x.id).toEqual({ key: "talk", name: x.voice });
+      press();
+      expect(g.errands.line, x.id).toBeNull();
+    }
+  });
+
+  it("whoever has something for him has the first word at their counter; then what lies on it is there as well, until he comes again", () => {
+    const g = table(w, new Disk());
+    const lies = w.land.spots.find((s) => s.note === "glasogon_sport")!;
+    const wait = (seconds: number): void => {
+      for (let t = 0; t < seconds; t += 1 / 60) expect(g.frame(REST, HANDS(), 0, 1 / 60)).toBeNull();
+    };
+    const offered = (): string | null => {
+      const { prompt, ware } = g.state.hud();
+      return ware?.id ?? prompt?.name ?? null;
+    };
+    const stand = (away: number): void => g.state.put([lies.p[0] + away, lies.p[1] + 0.05, lies.p[2] + 1.1 + away], Math.PI);
+    g.state.goTo("shop");
+    wait(2);
+    for (let i = 0; i < 2; i++) {
+      stand(0);
+      wait(1.5);
+      expect(offered()).toBe("Barbro");
+      wait(4);
+      expect(offered()).toBe(lies.note);
+      stand(4);
+      wait(1);
+    }
+    // And when he has heard her, and has something from her, nothing is in the way of anything.
+    stand(0);
+    wait(1);
+    g.frame(REST, { ...HANDS(), act: true }, 0, 1 / 60);
+    wait(8);
+    expect(g.errands.line).not.toBeNull();
+    stand(0);
+    wait(1);
+    expect(offered()).toBe(lies.note);
   });
 
   it("the map takes him there, whatever he was in the middle of", () => {

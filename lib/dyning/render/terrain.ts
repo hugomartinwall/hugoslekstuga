@@ -21,12 +21,13 @@
 import * as THREE from "three";
 import { GRADING, ROAD, TOWN } from "../content/grading";
 import type { Land } from "../land/format";
-import { SURFACES } from "../land/mesh";
+import { LAMP_MOST, SURFACES } from "../land/mesh";
 import { atOnce, dice, fbm, noise, ramp, type Work } from "../land/noise";
 import { grade } from "../land/grading";
 import { surveyWork, type Survey } from "../land/survey";
 import type { World } from "../sea/field";
 import type { Light, QualityTier } from "../types";
+import { LAMPLIGHT, LAMPLIGHT_GLSL, LAMPS_GLSL, LAMPS_ON, NEAREST } from "./lamps";
 import { dress } from "./light";
 import { handOver } from "./pictures";
 import { SEABED_GLSL, SEABED_UNIFORMS, seabedWork } from "./seabed";
@@ -883,8 +884,9 @@ const VERTEX_HEAD = /* glsl */ `
 attribute vec4 aNode;
 uniform vec3 uEye; uniform vec2 uForest; uniform float uQuads;
 uniform sampler2D uZone; uniform highp sampler2DArray uRock; uniform sampler2D uWays; uniform sampler2D uBedTile; uniform vec2 uSurfOn;
-varying vec3 vP;
+varying vec3 vP; varying vec3 vLamplight;
 ${LAND_GLSL}
+${LAMPLIGHT_GLSL}
 `;
 
 const VERTEX_BODY = /* glsl */ `
@@ -904,11 +906,12 @@ const VERTEX_BODY = /* glsl */ `
   float dents = uSurfOn.x * (1.0 - smoothstep(12.0, 34.0, distance(uEye, transformed)));
   if (dents > 0.0) transformed.y += clamp((textureLod(uBedTile, at * 0.21, 0.0).b - 0.5) * 0.06, -0.012, 0.012) * dents * clamp(1.0 - 1.6 * textureLod(uWays, at / uLandSize + 0.5, 0.0).b, 0.0, 1.0);
   vP = transformed;
+  vLamplight = dyLamplight(at, aNode.z / uQuads);
   transformed.y -= position.y * aNode.z * 0.09;
 `;
 
 const FRAGMENT_HEAD = /* glsl */ `
-varying vec3 vP;
+varying vec3 vP; varying vec3 vLamplight;
 uniform vec3 uEye; uniform vec2 uForest; uniform float uSwash;
 uniform sampler2D uGround; uniform sampler2D uZone; uniform float uLandSize;
 ${WAYS_GLSL}
@@ -1108,6 +1111,8 @@ const FRAGMENT_LIGHT = /* glsl */ `
   #if NUM_DIR_LIGHTS > 0
   reflectedLight.indirectDiffuse += diffuseColor.rgb * directionalLights[0].color * RECIPROCAL_PI * dyThroughLeaves(under_) * (0.35 + 0.65 * dyShade(P.xz)) * (1.0 - 0.62 * corner);
   #endif
+  // After dark the lamps that stand on it. By their light one sees what colour it has, which one does not by the moon's.
+  if (uLampsOn > 0.0) reflectedLight.indirectDiffuse += col * vLamplight * vLamplight * (${LAMP_MOST.toFixed(1)} * uLampsOn * (1.0 - 0.30 * corner) * dyLampRelief(P, flatN, N));
   vec3 toEye = (uEye - P) / max(away, 1e-3);
   #if NUM_DIR_LIGHTS > 0
   if (leaf > 0.0) {
@@ -1396,6 +1401,9 @@ export function* terrainWork(world: World, quality: QualityTier): Work<Terrain> 
     uLand: { value: land },
     uLandN: { value: survey.n },
     ...ZONE,
+    ...NEAREST,
+    ...LAMPS_ON,
+    ...LAMPLIGHT,
     uSwash: { value: 0 },
   };
 
@@ -1407,7 +1415,7 @@ export function* terrainWork(world: World, quality: QualityTier): Work<Terrain> 
       .replace("#include <common>", `#include <common>\n${VERTEX_HEAD}`)
       .replace("#include <begin_vertex>", `vec3 transformed;\n{${VERTEX_BODY}}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\n${FRAGMENT_HEAD}`)
+      .replace("#include <common>", `#include <common>\n${FRAGMENT_HEAD}${LAMPS_GLSL}`)
       .replace("#include <map_fragment>", FRAGMENT_BODY)
       .replace("#include <normal_fragment_begin>", "vec3 normal = normalize((viewMatrix * vec4(N, 0.0)).xyz);\nvec3 nonPerturbedNormal = normal;")
       // His shadow comes out of shade.ts with the others. Three's own small map would be the seventeenth picture.

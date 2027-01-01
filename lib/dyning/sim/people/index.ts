@@ -103,11 +103,15 @@ export type People = {
   most: number;
   /** Names of those who are somewhere else just now (Pelle, when he races): their places stay empty. */
   elsewhere: ReadonlySet<string>;
+  /** The spot where somebody waits for what he is bringing (the last one, if there are more): he is there, whatever the hour, and no others come for it. */
+  awaited: ReadonlySet<string>;
   /** Long things that somebody left standing about (a moped): whoever is out walking goes round them. One that runs is his, and they make way for him anyway. */
   round: readonly Left[];
   step(dt: number, now: Now): void;
   at(spotId: string): boolean;
   near(p: V3): number;
+  /** One of them is there, with all of him or only his toes: nothing else may turn up in that place. */
+  stands(q: V3): boolean;
   /** Where that one's mouth is; "" is he who was last spoken to. */
   where(who: string): V3 | null;
   /** How many are up at this hour, on the whole island. */
@@ -240,6 +244,9 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
   let hello = 0;
   let now: Now | null = null;
   let elsewhere: ReadonlySet<string> = new Set();
+  let awaited: ReadonlySet<string> = new Set();
+  /** The number of that place, or -1. */
+  let waits = -1;
   let round: readonly Left[] = [];
 
   const w0 = makeWater();
@@ -281,6 +288,7 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
     }
     const q = places[i];
     if (q.known && !q.ok) return false;
+    if (i === waits) return true;
     if (q.party) return party;
     if (q.who) return !elsewhere.has(q.who) && share(q.way.hours, day) > 0.5;
     if (party && q.way.busy === null && /^(dans-|elden)/.test(q.id)) return true;
@@ -369,8 +377,11 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
     // At the party all of them are there, and some twice, in other clothes.
     const near = q?.party || (now.party && q !== null && /^(elden|dans-)/.test(q.id)) ? 3.2 : PEOPLE.apart;
     let l = q ? q.look : -1;
-    if (l < 0) l = choose(q ? q.way.looks : STROLL.looks, n, slot, v0[0], v0[2], taken[i], near);
-    else if (!fits(l, v0[0], v0[2], null, PEOPLE.apart)) {
+    if (l < 0) {
+      l = choose(q ? q.way.looks : STROLL.looks, n, slot, v0[0], v0[2], taken[i], near);
+      // All who bathe are here already: then it is somebody else who has been asked to wait.
+      if (l < 0 && i === waits) l = choose(STROLL.looks, n, slot, v0[0], v0[2], taken[i], near);
+    } else if (!fits(l, v0[0], v0[2], null, PEOPLE.apart)) {
       // His place, his face: whoever looks like him goes, if nobody sees it.
       for (const b of active) if (b.look === l && Math.hypot(b.p[0] - v0[0], b.p[2] - v0[2]) < PEOPLE.apart && (first || !seen(b.p[0], b.p[1], b.p[2]))) return leave(b, 20), false;
       return false;
@@ -988,10 +999,13 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
   }
 
   function hear(n: Now): void {
+    /** He has spoken to somebody just now. Only then are words with no name to them somebody's: else it is a note, or what he makes of it himself. */
+    let asked = false;
     for (const e of n.events) {
       switch (e.k) {
         case "use": {
-          if (e.what !== "talk") break;
+          asked = e.what === "talk";
+          if (!asked) break;
           const i = answers.get(e.id);
           const b = i === undefined ? null : here[i];
           last = b;
@@ -1007,7 +1021,7 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
         case "say": {
           let b: Body | null = null;
           if (e.who) for (const o of active) if (o.who === e.who && (!b || o === last)) b = o;
-          b ??= e.who ? null : last;
+          b ??= e.who || !asked ? null : last;
           if (!b) break;
           b.speech = clamp(e.seconds, 0.6, 12);
           b.facing = b.speech + 2.4;
@@ -1019,7 +1033,7 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
         case "route": {
           const i = lanes.ids.indexOf(e.id);
           if (e.did === "start") running = i;
-          else if (e.did === "end" || e.did === "lost") running = -1;
+          else if (e.did === "end" || e.did === "lost" || e.did === "again") running = -1;
           if (e.did === "start") witness(n.man, 16, false, STARTS, 0.25, 2.5);
           else if (e.did === "end" && e.medal) witness(n.man, PEOPLE.sees.land, false, e.medal === "gold" ? GOLD : NICE, e.medal === "gold" ? 0.95 : e.medal === "silver" ? 0.6 : 0.35, 4);
           else if (e.did === "lost") witness(n.man, 14, false, OUCH, 0.25, 1.5);
@@ -1081,6 +1095,8 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
     quick = Math.hypot(vx, vz);
     hear(n);
 
+    waits = -1;
+    for (const id of awaited) waits = answers.get(id) ?? -1;
     const wide = n.mode === "surf" ? 1.9 : 1;
     const reach = (most < 30 ? 76 : PEOPLE.reach) * wide;
     for (let i = active.length - 1; i >= 0; i--) {
@@ -1092,11 +1108,12 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
         b.ask = 0.35 + 0.3 * roll(b.n, 61);
         b.seen = seen(b.p[0], b.p[1], b.p[2]);
         const wake = b.soul >= souls ? false : up(b.soul, n.day, n.party);
-        if (jump && far > reach) {
+        const mine = b.soul === waits ? reach * PEOPLE.waits : reach;
+        if (jump && far > mine) {
           leave(b, 0);
           continue;
         }
-        if (far > reach + 8 || (!wake && (!b.seen || far > PEOPLE.hidden))) {
+        if (far > mine + 8 || (!wake && (!b.seen || far > PEOPLE.hidden))) {
           leave(b, 3);
           continue;
         }
@@ -1152,10 +1169,10 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
         if (here[i]) continue;
         stand(i, n.time, v0);
         const d = Math.hypot(v0[0] - eye[0], v0[1] - eye[1], v0[2] - eye[2]);
-        if (d >= reach || !up(i, n.day, n.party)) continue;
-        // Those with a name before all others; those who walk, or everybody would sit; and who is behind the camera last.
+        if (d >= (i === waits ? reach * PEOPLE.waits : reach) || !up(i, n.day, n.party)) continue;
+        // Whoever waits for him first; those with a name before all others; those who walk, or everybody would sit; and who is behind the camera last.
         const behind = (v0[0] - eye[0]) * look[0] + (v0[2] - eye[2]) * look[2] < -3;
-        near.push({ i, d: d * (i >= places.length ? 0.6 : places[i].look >= 0 ? 0.4 : 1) * (behind ? 1.4 : 1) });
+        near.push({ i, d: i === waits ? 0 : d * (i >= places.length ? 0.6 : places[i].look >= 0 ? 0.4 : 1) * (behind ? 1.4 : 1) });
       }
       near.sort((a, b) => a.d - b.d);
       for (const { i } of near) if (active.length < most) come(i, n);
@@ -1171,7 +1188,7 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
       const y = v0[1];
       const z = v0[2];
       const d = Math.hypot(x - eye[0], y - eye[1], z - eye[2]);
-      if (d > reach || !up(i, n.day, n.party)) continue;
+      if (d > (i === waits ? reach * PEOPLE.waits : reach) || !up(i, n.day, n.party)) continue;
       if (d < PEOPLE.hidden) {
         asked++;
         if (seen(x, y, z)) {
@@ -1181,11 +1198,11 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
         }
       }
       if (active.length >= most) {
-        // Somebody nobody looks at makes room, if he is further away than this one, or behind him.
+        // Somebody nobody looks at makes room, if he is further away than this one, or behind him; for one who waits for him anybody does.
         let worst: Body | null = null;
-        let w = d * (i >= places.length ? 0.8 : places[i].look >= 0 ? 0.6 : 1) + 9;
+        let w = i === waits ? 0 : d * (i >= places.length ? 0.8 : places[i].look >= 0 ? 0.6 : 1) + 9;
         for (const b of active) {
-          if (b.seen || b.who || b.speech > 0 || b.facing > 0) continue;
+          if (b.seen || b.who || b.soul === waits || b.speech > 0 || b.facing > 0) continue;
           const behind = (b.p[0] - eye[0]) * look[0] + (b.p[2] - eye[2]) * look[2] < 0;
           const s = b.far * (behind ? 1.7 : 1);
           if (s > w) {
@@ -1293,6 +1310,12 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
     set elsewhere(v) {
       elsewhere = v;
     },
+    get awaited() {
+      return awaited;
+    },
+    set awaited(v) {
+      awaited = v;
+    },
     get round() {
       return round;
     },
@@ -1326,6 +1349,14 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
         if (d < far && Math.abs(v0[1] - p[1]) < (wet ? 30 : 14) && up(i, now.day, now.party)) n++;
       }
       return n;
+    },
+    stands(q) {
+      for (const b of active) {
+        const up = q[1] - b.p[1] + (b.does === "sit" ? b.seat : 0);
+        // Whoever lies there is as long as he is tall, and the toes of one who sits are half a metre before him.
+        if (up > -0.6 && up < 2 && Math.hypot(q[0] - b.p[0], q[2] - b.p[2]) < (b.does === "lie" ? 1.6 : 1.1)) return true;
+      }
+      return false;
     },
     where(who) {
       let b: Body | null = who ? null : last;

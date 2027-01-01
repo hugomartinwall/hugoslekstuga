@@ -15,6 +15,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { BOARDS } from "./content/boards";
 import { unpackLand, type Land } from "./land/format";
+import { unpackLamplight, type Lamplight } from "./land/lamplight";
 import { CELL, unpackMesh, type Decoder, type MeshFile } from "./land/mesh";
 import { decode, patient, picturesOf, unpack } from "./render/pictures";
 import { unpackWorld, type World } from "./sea/field";
@@ -40,6 +41,8 @@ export type Assets = {
 
 const boardFile = (id: BoardId): string => `/dyning/board-${id}.v1.glb`;
 const cutFile = (small: boolean): string => `/dyning/cut-${small ? 1024 : 2048}.v1.avif`;
+/** The same picture for a browser that does not know that kind (Safari before the autumn of 2022). Only those ask for it. */
+const CUT_PLAIN = "/dyning/cut-1024.v1.webp";
 
 /** Where each lies, and about how heavy it is: what the loading picture is measured against. */
 const FILES = {
@@ -189,9 +192,10 @@ export async function loadAssets(board: BoardId, onProgress: (k: number) => void
     model("creatures"),
     bytes("land").then((b) => unpackLand(b)),
     bytes("far").then((b) => unpackMesh(b, decoder, undefined, frame)),
-    // An old browser cannot read it, and is let in all the same.
+    // Whoever can read neither of the two is let in all the same.
     bytes("cut")
       .then((b) => decode(new Blob([b], { type: "image/avif" })))
+      .catch(async () => decode(new Blob([await fetchBytes(CUT_PLAIN, () => {}, signal)], { type: "image/webp" })))
       .catch(() => null),
   ]);
   return { world, man, board: { id: board, gltf }, moves, flora, places, creatures, land, far, cut };
@@ -199,6 +203,8 @@ export async function loadAssets(board: BoardId, onProgress: (k: number) => void
 
 /** Where the second load goes, piece by piece. The pictures in a model are still packed (render/pictures.ts), and it waits for whoever needs a moment. */
 export type Rest = {
+  /** Where the light of the lamps falls on the sand and the turf. Small, and who comes in the evening sees at once that it is not there. */
+  lamplight(map: Lamplight): void;
   /** The loose things: barrels, chairs, lamps. */
   things(file: MeshFile): void;
   /** One district as it is close up. */
@@ -271,6 +277,7 @@ export async function loadRest({ at, his, away, reach, small = false, surfaces }
     return true;
   };
 
+  await bring("/dyning/lamplight.v1.bin", (b) => unpackLamplight(b), (map) => rest.lamplight(map));
   await mesh("/dyning/props.v1.bin", (f) => rest.things(f));
   // The street he stands in, and then what its walls are made of: they have the right colour without.
   await next(Infinity);

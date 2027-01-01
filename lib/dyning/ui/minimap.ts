@@ -111,6 +111,16 @@ export function onRim(d: Dish, r: number, x: number, y: number): [number, number
   return [ux * t, uy * t + d.mid];
 }
 
+/**
+ * His board when it lies at his heels: under his own mark nobody would see it, and that is where it is when he has whistled.
+ * So it is drawn at the end of that mark, the way it lies. Only the one he stands on is where he is.
+ */
+export function atHeels(d: Dish, x: number, y: number): [number, number] {
+  const least = d.size < 130 ? 13 : 17;
+  const len = Math.hypot(x, y - d.mid);
+  return len < 0.01 || len >= least ? [x, y] : [(x / len) * least, ((y - d.mid) / len) * least + d.mid];
+}
+
 const LOOK = `#version 300 es
 precision highp float;precision highp int;precision highp sampler2D;
 uniform sampler2D uGround,uSoft,uT,uH,uB,uF;
@@ -298,6 +308,12 @@ function createDish(canvas: HTMLCanvasElement, world: World): Drawn | null {
     },
   };
 }
+
+/**
+ * Is the way to it in the ring from however far off? Flags and bells are for those who are near; the way home, to the shop
+ * and to the board one may want from anywhere. Seen from the sea home and the shop are one town, and home stands for it.
+ */
+export const fromAfar = (kind: MarkKind, foot: boolean): boolean => kind === "home" || kind === "board" || (kind === "shop" && foot);
 
 const TAU = Math.PI * 2;
 const FOAM = "#fff8ec";
@@ -536,10 +552,9 @@ export function createMiniMap(button: HTMLElement, calm: () => boolean): MiniMap
     for (const m of loose) {
       let q = at(m.x, m.z);
       const here = inside(q, 5);
-      // Flags and bells are for those who are near; the way home, to the shop and to the board one may want from anywhere.
-      if (!here && (m.kind === "flag" || m.kind === "bell")) continue;
-      if (!here && !foot && m.kind !== "board") continue;
+      if (!here && !fromAfar(m.kind, foot)) continue;
       if (!here) q = onRim(d, d.map - 5, q[0], q[1]);
+      if (m.kind === "board") q = atHeels(d, q[0], q[1]);
       g.save();
       g.translate(q[0], q[1]);
       SHAPE[m.kind](g, small ? 0.78 : 0.98);

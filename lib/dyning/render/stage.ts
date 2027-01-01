@@ -24,6 +24,7 @@ import { createGhost } from "./ghost";
 import { createGlass } from "./glass";
 import { buildIsland, type Island } from "./island";
 import { createLand, type LandView } from "./land";
+import { lampSet, setLamplight, underLamps } from "./lamps";
 import { air, dress, setHour, settled } from "./light";
 import { createMopedsView, type MopedsSeen, type MopedsView } from "./moped";
 import { createNear, ringOf, type Near } from "./near";
@@ -40,6 +41,7 @@ import { createSurfer } from "./surfer";
 import { cutPicture, unpackSurfaces } from "./surfaces";
 import { LAND, STONE, ZONE } from "./terrain";
 import { createTokens, type CoinSeen } from "./tokens";
+import { createWares, type Wares } from "./wares";
 import { createWater } from "./water";
 
 /** How far the board itself goes over on its rail, radians. */
@@ -164,6 +166,10 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
   let quality = o.quality;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, powerPreference: "high-performance" });
   done.push(() => renderer.forceContextLoss(), () => renderer.dispose());
+  // Three counts what a program reads against what one half of it may read, sixteen pictures on most cards. The ground reads
+  // sixteen below and one above (the light of the lamps): that is allowed and is drawn, and three would complain in every frame.
+  const gl = renderer.getContext();
+  renderer.capabilities.maxTextures = Math.max(renderer.capabilities.maxTextures, gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS) as number);
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.info.autoReset = false;
   // Three asks the card about every program it uses for the first time, four questions each, and waits for the answers in
@@ -208,9 +214,12 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
   scene.add(land.group);
   await breath();
 
-  /** The game's air on everything stock, and the shadows of the houses. Once each: a board's are dressed when it is made. */
+  /**
+   * The game's air on everything stock, the lamps nearest to him, and the shadows of the houses. Once each: a board's are
+   * dressed when it is made. `lamps` false: it knows better which lamps it hangs under.
+   */
   const worn = new Set<THREE.Material>();
-  const attire = (root: THREE.Object3D): void =>
+  const attire = (root: THREE.Object3D, lamps = true): void =>
     root.traverse((m) => {
       const mesh = m as THREE.Mesh;
       if (!mesh.isMesh) return;
@@ -218,7 +227,10 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
       for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
         if (worn.has(mat) || (mat as THREE.RawShaderMaterial).isRawShaderMaterial) continue;
         worn.add(mat);
-        if (!mat.userData.dressed) dress(mat);
+        if (!mat.userData.dressed) {
+          dress(mat);
+          if (lamps) underLamps(mat);
+        }
         receives(mat);
       }
     });
@@ -289,19 +301,24 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
   done.push(tokens.dispose);
   scene.add(tokens.group);
 
-  // The boards in the shop lean where the shop's builder has said, and his own stand at home.
+  // The boards in the shop lean where the shop's builder has said, and his own stand at home: each under the lamps of its place,
+  // which he sees from the square and from the beach before he stands under them himself.
   const shop = new THREE.Group();
   shop.name = "the shop's boards";
+  const inShop = lampSet();
+  const atHome = lampSet();
   const mid = new THREE.Vector3();
   for (const spot of ashore.spots) {
     if (spot.k !== "board" || !spot.note) continue;
-    const b = boards.make(spot.note as BoardId);
+    const b = boards.make(spot.note as BoardId, { lamps: inShop });
     standBoard(b, spot.p, spot.yaw);
     shop.add(b);
     mid.x += spot.p[0];
     mid.z += spot.p[2];
   }
   if (shop.children.length > 0) mid.divideScalar(shop.children.length);
+  const lightShop = (): void => land.lampsNear([mid.x, (ashore.spots.find((s) => s.k === "board")?.p[1] ?? 0) + 1.4, mid.z], inShop);
+  lightShop();
   attire(shop);
   scene.add(shop);
   const home = new THREE.Group();
@@ -337,6 +354,8 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
   let wears: Look | null = null;
   let rides: BoardId | null = null;
   const lamp: V3 = [0, 0, 0];
+  /** Where he is in the picture. */
+  const him = new THREE.Vector3();
   const lit: V3 = [0, 0, 0];
 
   /** The tail cuts a groove, and a rail that is held down hard leaves white behind it. */
@@ -425,6 +444,8 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
   /** Who one of them is drawn from: the boy who runs the routes beside him. */
   let islanders: Parameters<typeof createErrandsView>[2] = null;
   let driven: MopedsView | null = null;
+  /** And what else the shop sells: that is his own wardrobe, once more. */
+  let wares: Wares | null = null;
   let guests: Guests = { errands: null, mopeds: null };
   let racked: Things["racked"] | null = null;
   /** Boards that have come home, or been taken out. */
@@ -432,8 +453,9 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
     if (!things || things.racked === racked) return;
     racked = things.racked;
     home.clear();
+    if (racked.length > 0) land.lampsNear([racked[0].p[0], racked[0].p[1] + 1.4, racked[0].p[2]], atHome);
     for (const { id, p, yaw } of racked) {
-      const b = boards.make(id);
+      const b = boards.make(id, { lamps: atHome });
       standBoard(b, p, yaw);
       home.add(b);
     }
@@ -486,7 +508,7 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
       live(frame);
       if (folk) {
         folk.calm = calm();
-        folk.update(frame.dt, people, camera, lit);
+        folk.update(frame.dt, people, camera);
       }
       if (wanted) {
         wanted.calm = calm();
@@ -501,17 +523,18 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
       key.target.position.set(at[0], at[1] + 0.8, at[2]);
       key.color.setRGB(light.key[0], light.key[1], light.key[2]);
       key.intensity = Math.PI;
-      // After dark the lamps he walks under light him as well: from all sides, softly, as they do the walls.
-      lamp[0] = at[0];
-      lamp[1] = at[1] + 1.4;
-      lamp[2] = at[2];
-      land.lampAt(lamp, lit);
-      dome.color.setRGB(light.sky[0] + lit[0] * 0.7, light.sky[1] + lit[1] * 0.7, light.sky[2] + lit[2] * 0.7);
-      dome.groundColor.setRGB(light.bounce[0] + lit[0] * 0.5, light.bounce[1] + lit[1] * 0.5, light.bounce[2] + lit[2] * 0.5);
+      // The sky and the ground, and nothing of the lamps: it falls on everything in the picture, and those light what is near them (lamps.ts).
+      dome.color.setRGB(light.sky[0], light.sky[1], light.sky[2]);
+      dome.groundColor.setRGB(light.bounce[0], light.bounce[1], light.bounce[2]);
       dome.intensity = Math.PI;
 
       sky.update(light, frame.time, camera);
       land.update(c.pos, light, frame.dt);
+      lamp[0] = at[0];
+      lamp[1] = at[1] + 1.4;
+      lamp[2] = at[2];
+      land.lampsNear(lamp);
+      land.lampAt(lamp, lit);
       island.update(camera, light, frame.time, frame.dt, land.stats.triangles);
       near?.update(camera, frame.mode === "foot" ? frame.man.pos : null, frame.dt);
       if (things) tokens.coins(things.coins, things.coinsTurn);
@@ -520,11 +543,13 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
       prints.update(c.pos);
       rack();
       shop.visible = Math.hypot(mid.x - c.pos[0], mid.z - c.pos[2]) < 160;
+      wares?.update(c.pos, lit);
       surfer.group.visible = (shot.fade ?? 0) < 0.5;
       shade.update(light, at);
       if (glass && floatAt) glass.update(c.pos, light, frame.time, pixels, (i, out) => floatAt(i, frame.time, out), found ?? none);
       water.update(renderer, frame, shot.eye, frame.dt > 0 ? track(frame) : []);
 
+      him.set(at[0], at[1] + 0.9, at[2]).project(camera);
       post.render(scene, camera, {
         exposure: light.exposure,
         under: c.under,
@@ -534,6 +559,7 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
         flash: shot.flash,
         time: frame.time,
         reducedMotion: calm(),
+        him: him.z < 1 ? [him.x * 0.5 + 0.5, him.y * 0.5 + 0.5] : null,
         still: shot.still,
       });
     },
@@ -569,6 +595,10 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
     settle(solid) {
       surfer.setGround(solid);
       ghost.setGround(solid);
+      // From now on a wall keeps the light of a lamp off whoever is behind it.
+      land.lampsBehind(solid);
+      lightShop();
+      racked = null;
       // The trees that were there before the houses, and then the ones that are left when somebody has cleared the ground.
       solid.trunks(island.plants.trunks);
       island.plants.setLand(ashore, () => {
@@ -579,6 +609,10 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
       island.ground.setLand(ashore);
     },
     rest: {
+      lamplight(map) {
+        done.push(setLamplight(map));
+        land.lampsLet(map.out);
+      },
       things: (file) => land.things(file),
       district: (name, file) => land.near(name, file),
       async surfaces(file) {
@@ -589,6 +623,14 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
       },
       async wear(gltf) {
         const fine = quality !== "low" && !small;
+        // The shop first: his wardrobe takes the file apart.
+        wares = createWares(gltf.scene, ashore.spots, fine, async (group) => {
+          attire(group, false);
+          if (!(await rehearse([group]))) return;
+          shade.cast(group);
+          scene.add(group);
+        }, land.lampAt);
+        done.push(wares.dispose);
         await unpack(picturesFor(fine ? [...partsOf(wears), "skin_fine"] : partsOf(wears), gltf.scene));
         if (over) return;
         surfer.more(gltf, fine);
@@ -694,7 +736,7 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
       water.wake.clear(renderer);
       land.cut();
     },
-    ready: land.ready,
+    ready: (at) => land.ready(at) && (wares?.ready(at) ?? true),
     async warm(first) {
       stand(first);
       const deep = shade.prepare(scene);

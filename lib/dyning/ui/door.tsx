@@ -29,6 +29,18 @@ const GOING_CALM = 260;
 const PATIENCE = 20000;
 /** Whoever has already said which way waits only for the water to get there. */
 const KNOCKED = 700;
+/** How often it is looked whether he still stands there, ms. It has been longer than `AWAY`: the page was out of sight, or the lid was shut. */
+const LOOKS = 250;
+const AWAY = 3000;
+
+/** Somebody at the door: when he last showed that he is there, and when it was last looked after him. */
+export type Caller = { stirred: number; looked: number };
+/** How long he has stood there and done nothing, ms. To be asked every so often while he can see it; whoever comes back has only just come. */
+export function stands(who: Caller, now: number): number {
+  if (now - who.looked > AWAY) who.stirred = now;
+  who.looked = now;
+  return now - who.stirred;
+}
 
 /** Nothing to listen to: it is true from the moment this page runs, and it is not in what the server sends. */
 const never = (): (() => void) => () => {};
@@ -57,8 +69,7 @@ export function Door({ state, loaded, why, calm, onOpen, onAshore, onGone }: Doo
   const [drawn, setDrawn] = useState(false);
   /** Which way he has asked for. Until it is all there he may still think again. */
   const [wish, setWish] = useState<Way | null>(null);
-  /** When somebody last showed that he is there. */
-  const stirred = useRef(0);
+  const caller = useRef<Caller>({ stirred: 0, looked: 0 });
   const failed = state === "failed";
   const awake = useSyncExternalStore(never, () => true, () => false);
 
@@ -102,7 +113,7 @@ export function Door({ state, loaded, why, calm, onOpen, onAshore, onGone }: Doo
     if (ready) enter(way);
   };
   const stand = (way: Way): void => {
-    stirred.current = performance.now();
+    caller.current.stirred = performance.now();
     host.current?.querySelector<HTMLElement>(`[data-way="${way}"]`)?.focus();
   };
   const press = (): void => {
@@ -112,15 +123,19 @@ export function Door({ state, loaded, why, calm, onOpen, onAshore, onGone }: Doo
   const heard = useEffectEvent(press);
   const turned = useEffectEvent(stand);
   const patience = useEffectEvent((since: number): void => {
-    if (document.hidden) return;
+    if (document.hidden) {
+      caller.current.looked = 0;
+      return;
+    }
     const now = performance.now();
-    if (wish ? now - since >= KNOCKED : now - Math.max(since, stirred.current) >= PATIENCE) enter(wish ?? "sea");
+    const still = stands(caller.current, now);
+    if (wish ? now - since >= KNOCKED : still >= PATIENCE) enter(wish ?? "sea");
   });
   useEffect(() => {
     if (failed || leaving) return;
     const key = (e: KeyboardEvent): void => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || isTextEntry(e.target)) return;
-      if (e.key === "Tab") stirred.current = performance.now();
+      if (e.key === "Tab") caller.current.stirred = performance.now();
       if (NOT_ANY.has(e.key) || /^F\d+$/.test(e.key)) return;
       const across = ACROSS[e.key];
       // On one of the two it presses that one, all by itself.
@@ -139,13 +154,13 @@ export function Door({ state, loaded, why, calm, onOpen, onAshore, onGone }: Doo
   useEffect(() => {
     if (!ready) return;
     const since = performance.now();
-    const wait = window.setInterval(() => patience(since), 250);
+    const wait = window.setInterval(() => patience(since), LOOKS);
     return () => window.clearInterval(wait);
   }, [ready]);
 
   const step = state === "walking" ? SWEEPING : LOADING[Math.min(LOADING.length - 1, Math.floor(loaded * LOADING.length))];
   return (
-    <div ref={host} className="dy-door" data-state={state} onClick={failed ? undefined : () => ask(wish ?? "sea")} onPointerMove={() => void (stirred.current = performance.now())}>
+    <div ref={host} className="dy-door" data-state={state} onClick={failed ? undefined : () => ask(wish ?? "sea")} onPointerMove={() => void (caller.current.stirred = performance.now())}>
       <h1 ref={title} className="dy-door-title" data-drawn={drawn || undefined}>
         {failed ? (
           FAILED.title

@@ -73,6 +73,9 @@ LAYERS = {
     "floor": (2.0, "wood", "varnished floor boards, honey, along v"),
 }
 LAYER = {k: i for i, k in enumerate(LAYERS)}
+# Lighter than its picture, which no tint can make it: 128 on top of the surface's number, and the page takes it this many times as light (DRESSED in lib/dyning/land/mesh.ts).
+LIGHTER = {"hewn": ("rock", 2.15)}   # dressed stone: a tint of #b8ab98 comes out as the old grey of a bridge
+LAYER.update({k: 128 + LAYER[of] for k, (of, _) in LIGHTER.items()})
 FABRICS = ["stone", "wood", "metal", "sand", "earth", "cloth", "leaf", "tile", "plaster", "glass"]
 SMOOTH, HOLDS, BOUNCE, THROUGH = 16, 32, 64, 128  # added to a face's fabric: see land/format.ts
 MATS = ["land", "cut", "glass"]  # plain surfaces; cut out of the leaf-and-sign picture (uv into it, see CUT); panes
@@ -280,7 +283,6 @@ class District:
         self.hard = []      # (points, triangles, fabric number)
         self.props = []     # (name, place, yaw, scale, tint)
         self.lines = []; self.routes = []; self.spots = []; self.walks = []; self.lamps = []; self.names = []
-        self.power = []
         self.only = None    # set by props.py: this file holds loose things by name, not a place
         self.inward = 0.0   # how far in from its corners a face looks for the light, metres: see _look_from
         self.glare = 0.0   # the most the lamps may do to anything (8 is what the file holds), 0 as it comes: see _tame
@@ -289,7 +291,7 @@ class District:
     def add(self, what, layer, tint=None, *, along=None, uv="box", solid=False, fabric=None, hold=0, small=None, gloss=0.0, glow=0.0, sway=None, both=False, longest=1.6, mat="land", cast=True, group=0):
         """
         what:   a Geo, a Piece, a list of them, or a bpy object.
-        layer:  a name from LAYERS.
+        layer:  a name from LAYERS, or from LIGHTER.
         tint:   '#c9a562' or linear rgb; without it the colours the Geo already has.
         along:  which way the surface's grain runs (boards, straw, water off a roof), in the world.
         uv:     "box": laid on from the side it faces most. "own": the Geo's uv, in metres (for `cut`: a place in the picture, 0..1).
@@ -312,7 +314,7 @@ class District:
                 continue
             p, t = g.p, g.t; e = np.ptp(p, axis=0); lay = LAYER[layer]
             if solid:
-                self.solid(g, fabric or LAYERS[layer][1], hold, solid)
+                self.solid(g, fabric or LAYERS[LIGHTER.get(layer, (layer,))[0]][1], hold, solid)
             c = g.c if tint is None else np.broadcast_to(colour(tint), (len(p), 3))
             w = np.zeros(len(p)) if sway is None else np.broadcast_to(np.asarray(sway, float), (len(p),))
             if isinstance(uv, str) and uv == "own":
@@ -391,8 +393,8 @@ class District:
         self.walks.append([r3(q) for q in points]); return self
 
     def lamp(self, at, col="#ffae5a", size=0.35, power=1.0):
-        """Comes on at dusk. power 1 lights a doorway, 3 a small square."""
-        self.lamps.append({"p": r3(at), "colour": [round(float(v), 4) for v in colour(col)], "size": size}); self.power.append(power); return self
+        """Comes on at dusk. power 1 lights a doorway, 3 a small square. The page lights him and the sand by it: lib/dyning/render/lamps.ts has the same law as `lit`."""
+        self.lamps.append({"p": r3(at), "colour": [round(float(v), 4) for v in colour(col)], "size": size, "power": power}); return self
 
     def named(self, id, name, x, z, r, line):
         self.names.append(dict(id=id, name=name, x=x, z=z, r=r, line=line)); return self
@@ -427,8 +429,8 @@ class District:
     def lit(self, p, n, scene, wrap=0.0):
         """What the lamps send straight at each point."""
         out = np.zeros((len(p), 3))
-        for L, w in zip(self.lamps, self.power):
-            q = np.asarray(L["p"]); c = np.asarray(L["colour"]) * w * 7.0; v = q - p; far2 = (v * v).sum(1); reach = 6.5 + 6.0 * math.sqrt(w)
+        for L in self.lamps:
+            w = L["power"]; q = np.asarray(L["p"]); c = np.asarray(L["colour"]) * w * 7.0; v = q - p; far2 = (v * v).sum(1); reach = 6.5 + 6.0 * math.sqrt(w)
             i = np.nonzero(far2 < reach * reach)[0]
             if not len(i):
                 continue

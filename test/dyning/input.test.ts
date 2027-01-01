@@ -9,7 +9,7 @@ import { KEY_NAMES, isMark, keyFor, mark } from "../../lib/dyning/input/marks";
 import { unpackWorld } from "../../lib/dyning/sea/field";
 import { planChart, shapeOf, type Box } from "../../lib/dyning/ui/chart-plan";
 import { legend, spell } from "../../lib/dyning/ui/glyphs";
-import type { Controls, Mode, Steps } from "../../lib/dyning/types";
+import type { Controls, Mode, RideResult, Steps } from "../../lib/dyning/types";
 
 /**
  * The hands of Dyning: what a key, a thumb and a stick become, and who is
@@ -1066,6 +1066,35 @@ describe("a gamepad, on foot", () => {
     h.detach();
   });
 
+  it("asks for once more with the right stick pressed in, once for a press, and not by a thumb that looks round and leans on it", async () => {
+    const h = await hands();
+    pads = [pad([0, -1, 0, 0])];
+    foot(h);
+    pads = [pad([0, -1, 0, 0], { 11: 1 })];
+    expect(foot(h)).toEqual({ ...noSteps(), y: 1 });
+    foot(h);
+    expect(asked).toEqual(["back"]);
+    // Pushed over to look behind him, and in as well: that happens to everybody who is in a hurry.
+    pads = [pad([0, -1, 0.95, 0])];
+    foot(h);
+    pads = [pad([0, -1, 0.95, 0], { 11: 1 })];
+    foot(h);
+    pads = [pad([0, -1, 0, 0], { 11: 1 })];
+    foot(h);
+    expect(asked).toEqual(["back"]);
+    // At sea it is nothing: Y is the way back there. And what was pressed there is not pressed here.
+    pads = [pad([0, 0, 0, 0])];
+    mode = "surf";
+    foot(h);
+    pads = [pad([0, 0, 0, 0], { 11: 1 })];
+    foot(h);
+    mode = "foot";
+    foot(h);
+    foot(h);
+    expect(asked).toEqual(["back"]);
+    h.detach();
+  });
+
   it("runs from a press on the stick until he stops, and forgets what was held at sea", async () => {
     const h = await hands();
     pads = [pad([0, -1, 0, 0])];
@@ -1116,7 +1145,7 @@ describe("the names of the keys", () => {
         if (hands === "touch") for (const n of names) expect(isMark(n), n).toBe(true);
       }
     }
-    for (const k of ["jump", "down", "act", "board", "walk", "run", "look", "mouse"]) expect(mark(k)).toMatch(/^<svg class="dy-tap-mark"[^>]*>.*(path|rect|circle).*<\/svg>$/);
+    for (const k of ["jump", "down", "act", "board", "again", "walk", "run", "look", "mouse"]) expect(mark(k)).toMatch(/^<svg class="dy-tap-mark"[^>]*>.*(path|rect|circle).*<\/svg>$/);
     expect(keyFor("down", "keys")).toBe("[C]");
     expect(keyFor("jump", "touch")).toBe("[jump]");
     // Nobody is taught to hold Ctrl beside W.
@@ -1136,7 +1165,7 @@ function words(): [string, string][] {
   walk({ ...copy }, "copy");
   const ride = (score: number, more = {}) => ({ break: null, score, seconds: 21, height: 4.2, topSpeed: 14, barrel: 0, metres: 200, tricks: [], made: true, best: [], ...more });
   for (const s of [0.4, 2.5, 4.5, 6.5, 8.5, 9.8]) {
-    for (const more of [{}, { made: false }, { barrel: 3.4 }, { made: false, height: 9 }, { seconds: 30 }]) out.push(["ride", copy.rideLine(ride(s, more))], ["ride", copy.rideSpoken(ride(s, more), copy.bestWord(["score"]))]);
+    for (const more of [{}, { made: false, cut: { from: s + 1.13, by: "fell" as const } }, { barrel: 3.4, cut: { from: s + 1.13, by: "left" as const } }, { made: false, height: 9, cut: { from: s + 1.13, by: "shut" as const } }, { seconds: 30 }]) out.push(["ride", copy.rideLine(ride(s, more))], ["ride", copy.rideSpoken(ride(s, more), copy.bestWord(["score"]))]);
   }
   for (let d = 0; d < 1; d += 0.02) out.push(["hour", copy.hourWord(d)]);
   out.push(["chart", copy.chartLabel("Plask", true, 1.2, 3, 24, ["Byn", "Fyren"])]);
@@ -1169,6 +1198,53 @@ describe("the words", () => {
     for (const { rows } of Object.values(copy.LEGEND)) for (const r of rows) for (const k of r.keys) expect(legend(k), k).toMatch(/^<(kbd|svg)/);
   });
 
+  it("say why a ride came to less than what stood in the corner, to whoever reads it and to whoever hears it", () => {
+    const ride = { break: null, score: 4.04, seconds: 25, height: 6.6, topSpeed: 12, barrel: 0, metres: 200, tricks: [], made: false, best: [] };
+    const plain = copy.rideLine(ride);
+    const said = new Set<string>();
+    for (const by of ["fell", "shut", "left"] as const) {
+      const line = copy.rideLine({ ...ride, cut: { from: 8.19, by } });
+      expect(line).toMatch(/^8\.19, until [^.]+\. /);
+      expect(line.endsWith(` ${plain}`)).toBe(true);
+      // Beside a photograph there is room for so much in two lines.
+      expect(line.length).toBeLessThan(70);
+      expect(copy.rideSpoken({ ...ride, cut: { from: 8.19, by } }, null).endsWith(line)).toBe(true);
+      said.add(line);
+    }
+    expect(said.size).toBe(3);
+    // Old ones know nothing of it.
+    expect(plain).not.toMatch(/\d/);
+    // Whoever left while he was in there has not come out at the other end.
+    const tube = { ...ride, made: true, barrel: 3.6 };
+    expect(copy.rideLine(tube)).toMatch(/out the other/);
+    expect(copy.rideLine({ ...tube, cut: { from: 8.19, by: "left" } })).not.toMatch(/out the other/);
+  });
+
+  it("say to every pair of hands how one gets off a moped again: where it is taught, and in the list for whoever looks it up", () => {
+    for (const hands of ["keys", "touch", "pad"] as const) {
+      const [key] = KEY_NAMES[hands].act!;
+      expect(copy.HINTS.moped[hands], hands).toMatch(new RegExp(`\\[${key}\\] gets off`));
+      expect(copy.LEGEND[hands].rows.filter((r) => r.keys.length === 1 && r.keys[0] === key).map((r) => r.does), hands).toContain("On a moped: get off");
+    }
+  });
+
+  it("name the key for once more wherever a clock has stopped, to every pair of hands, and the lists say what it does where", () => {
+    const does = (hands: copy.HintHands, on: string, key: string): string[] => copy.LEGEND[hands].rows.filter((r) => r.on === on && r.keys.join() === key).map((r) => r.does);
+    for (const hands of ["keys", "touch", "pad"] as const) {
+      const [key] = KEY_NAMES[hands].again!;
+      expect(copy.ROUTE.again[hands], hands).toBe(`[${key}] once more`);
+      expect(does(hands, "land", key).join(), hands).toMatch(/^A route once more/);
+      // For somebody who hears it: no drawing, and the same two words.
+      expect(copy.ROUTE.againSpoken[hands], hands).toMatch(/^Once more: [^[]+\.$/);
+    }
+    // It is one key with two uses, and neither list tells of the other's.
+    expect(does("keys", "sea", "R")).toEqual(["Back to the line-up"]);
+    expect(does("keys", "both", "R")).toEqual([]);
+    expect(does("pad", "sea", "Y")).toEqual(["Back to the line-up"]);
+    for (const [hands, key] of [["keys", "R"], ["pad", "R3"]] as const) expect(does(hands, "land", key)[0], hands).toMatch(/Swimming: the line-up$/);
+    expect(copy.ROOT_LABEL).toMatch(/On the board:[^.]*R takes you back to the line-up\..*you walk:[^.]*R for a route once more\./);
+  });
+
   it("cannot be made into something else on the way to the page", () => {
     expect(spell("a <b> & [Space]")).toMatch(/^a &lt;b&gt; &amp; <kbd/);
   });
@@ -1183,8 +1259,12 @@ describe("the words", () => {
   });
 
   it("count one second as one", () => {
-    const facts = copy.rideFacts({ break: null, score: 5, seconds: 1.2, height: 3, topSpeed: 10, barrel: 0, metres: 9, tricks: [{ name: "snap", count: 2 }], made: true, best: [] });
+    const short: RideResult = { break: null, score: 5, seconds: 1.2, height: 3, topSpeed: 10, barrel: 0, metres: 9, tricks: [{ name: "snap", count: 2 }], made: true, best: [] };
+    const facts = copy.rideFacts(short);
     expect(facts[0]).toEqual({ figure: "1", of: "second" });
+    // And so does whoever hears the card and does not see it.
+    expect(copy.rideSpoken(short, null)).toMatch(/^5\.00 out of ten\. 1 second, on a wave of 3\.0 metres\./);
+    expect(copy.rideSpoken({ ...short, seconds: 1.6 }, null)).toContain(" 2 seconds, on");
     expect(facts.at(-1)).toEqual({ figure: "Snap", of: "× 2" });
     expect(copy.hourText(0.999999)).toBe("00:00");
     expect(copy.compass(-0.1)).toBe("north");

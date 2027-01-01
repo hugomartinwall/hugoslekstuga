@@ -77,6 +77,8 @@ export type Rider = {
   /** White water under the board, 0..1. */
   foam: number;
   aground: number;
+  /** He has come down on the beach and not on the water: from there he does not ride on. */
+  ashore: boolean;
   /** Time spent leaving the water: the surface lets go for real only after a moment. */
   loose: number;
   /** The lip has been on his back and he is still up, s: so long yet what roars round him is white water and no tube. */
@@ -89,7 +91,7 @@ export function makeRider(board: BoardId = "gamla"): Rider {
     board, under: board, feel: boardOf(board).feel,
     mode: "ride", modeTime: 0, a: 0, b: 0, p: [0, 0, 0], v: [0, 0, 0], f: [0, 0, -1], n: [0, 1, 0], speed: 0,
     rail: 0, turn: 0, weight: 0, crouch: 0, load: 0, pop: 0, jet: 0, balance: 1, barrel: 0, barrelTime: 0, roof: 99, wall: 0,
-    onFace: 0, shock: 0, spray: 0, spraySide: 1, spin: 0, grab: 0, line: 1, carried: 0, foam: 0, aground: 0, loose: 0, doused: 0, fallSize: 0,
+    onFace: 0, shock: 0, spray: 0, spraySide: 1, spin: 0, grab: 0, line: 1, carried: 0, foam: 0, aground: 0, ashore: false, loose: 0, doused: 0, fallSize: 0,
   };
 }
 
@@ -179,6 +181,7 @@ function rideStep(r: Rider, c: Controls, sea: Sea, t: number, dt: number, events
   const g = groundAt(sea, r.a, r.b, t, g0);
   const w = g.w;
   layFlat(r.f, g.n);
+  r.ashore = false;
 
   // Speed over the water. What is across the surface belongs to the surface.
   u[0] = r.v[0] - g.vel[0];
@@ -451,6 +454,32 @@ function rideStep(r: Rider, c: Controls, sea: Sea, t: number, dt: number, events
   }
 }
 
+/** Out of the air on to dry sand. It takes most of what speed he had, and both of them stay on top of it. */
+function onSand(r: Rider, sea: Sea, sand: number, events: RideEvent[]): void {
+  const e = 0.5;
+  const [x, , z] = r.p;
+  const flat = Math.hypot(r.v[0], r.v[2]);
+  const into = -r.v[1];
+  const along = flat > 1.5 ? Math.abs(r.v[0] * r.f[0] + r.v[2] * r.f[2]) / flat : 1;
+  const keeps = Math.min(TUNE.sandKeeps, TUNE.sandMost / Math.max(0.1, flat));
+  if (r.modeTime > 0.25) events.push({ k: "land", clean: smooth01(0.1, 0.8, along), airtime: r.modeTime });
+  events.push({ k: "touch-down", on: "sand", hard: into, rolled: false });
+  r.p[1] = sand;
+  r.v = [r.v[0] * keeps, 0, r.v[2] * keeps];
+  r.speed = flat * keeps;
+  r.n = norm([(sea.depth(x + e, z) - sea.depth(x - e, z)) / (2 * e), 1, (sea.depth(x, z + e) - sea.depth(x, z - e)) / (2 * e)]);
+  layFlat(r.f, r.n);
+  r.mode = "ride";
+  r.modeTime = 0;
+  r.loose = 0;
+  r.shock = Math.min(4, into * 0.35);
+  r.crouch = Math.max(r.crouch, Math.min(1, into * 0.1));
+  r.grab = 0;
+  r.jet = 0;
+  r.aground = 1;
+  r.ashore = true;
+}
+
 function airStep(r: Rider, c: Controls, sea: Sea, t: number, dt: number, events: RideEvent[]): void {
   r.v[1] -= TUNE.airGravity * dt;
   for (let i = 0; i < 3; i++) r.p[i] += r.v[i] * dt;
@@ -492,6 +521,12 @@ function airStep(r: Rider, c: Controls, sea: Sea, t: number, dt: number, events:
   }
   r.a = r.p[0];
   r.b = r.p[2];
+  // Up on the beach the sea goes on under the sand, and that is nowhere to come down.
+  const sand = -sea.depth(r.p[0], r.p[2]);
+  if (r.p[1] < sand && (hit ?? sheets[0]).y < sand) {
+    onSand(r, sea, sand, events);
+    return;
+  }
   if (!hit && r.p[1] < sheets[0].y) {
     // Metres under the only water there is: he flew into the wall from inside the tube, and it has him. It does not put him on its roof.
     if (sheets[0].y - was > 1.4) {
@@ -554,7 +589,8 @@ function fallStep(r: Rider, sea: Sea, t: number, dt: number): void {
   const deep = Math.max(0.3, sea.depth(r.a, r.b));
   const k = Math.min(1, r.modeTime / fallLength(r));
   const under = Math.min(deep * 0.7, 0.9 + r.fallSize * 0.22) * Math.sin(Math.PI * Math.min(1, k * 1.02)) ** 0.6;
-  const want: V3 = [g.p[0], g.p[1] - under, g.p[2]];
+  // Under water, and never under the sand.
+  const want: V3 = [g.p[0], Math.max(g.p[1] - under, TUNE.fallLies - sea.depth(r.a, r.b)), g.p[2]];
   for (let i = 0; i < 3; i++) {
     const was = r.p[i];
     r.p[i] = ease(r.p[i], want[i], 5, dt);

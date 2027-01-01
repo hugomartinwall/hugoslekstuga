@@ -27,7 +27,8 @@
  */
 import * as THREE from "three";
 import type { Lamp } from "../land/format";
-import { CARD, CELL, LAMP_MOST, SURFACES, UV_STEP, ownOfPut, type Cards, type Look, type MeshCell, type MeshFile, type MeshPart, type Put, type When } from "../land/mesh";
+import { CARD, CELL, DRESSED, LAMP_MOST, SURFACES, UV_STEP, ownOfPut, type Cards, type Look, type MeshCell, type MeshFile, type MeshPart, type Put, type When } from "../land/mesh";
+import type { Solid } from "../land/solid";
 import type { Light, QualityTier, V3 } from "../types";
 import { AIR_GLSL, air } from "./light";
 import { handOver } from "./pictures";
@@ -35,6 +36,7 @@ import { WIND } from "./planting";
 import { SEABED_UNIFORMS, ramp } from "./seabed";
 import { SHADOW, SHADOW_GLSL, castOf } from "./shade";
 import { MEAN, RELIEF_GLSL, type Surfaces } from "./surfaces";
+import { LAMPS_ON, lampLight, type LampLight, type LampSet } from "./lamps";
 import { SHADE, SHADE_GLSL } from "./terrain";
 
 export type LandView = {
@@ -45,7 +47,7 @@ export type LandView = {
   things(file: MeshFile): void;
   /** Until they are there everything has the mean colour of its surface. */
   setSurfaces(s: Surfaces | null): void;
-  /** The lamps that get a glow round them. */
+  /** The lamps: each gets a glow round it. */
   setLamps(lamps: readonly Lamp[]): void;
   /** Once a frame, before the picture is drawn. `eye`: where it is seen from. */
   update(eye: V3, light: Light, dt: number): void;
@@ -53,8 +55,13 @@ export type LandView = {
   cut(): void;
   /** Everything within some thirty or forty metres of `at` is laid out as it is from close by. As long as it is not, laying out goes faster and nothing fades: ask while nobody can see. */
   ready(at: V3): boolean;
-  /** What the lamps give a white thing at p just now, linear: for those who walk about in their light. */
+  /** What the lamps give a white thing at p just now, from all sides, linear: for those who walk about in their light (lamps.ts). */
   lampAt(p: V3, out: V3): V3;
+  /** Puts the lamps nearest to p into a set: NEAREST, that of everything which moves, or one that stays where it is. */
+  lampsNear(p: V3, set?: LampSet): void;
+  /** What stands between them and him, and how much of its light each lets out of its house (lamps.ts). */
+  lampsBehind(solid: Pick<Solid, "ray">): void;
+  lampsLet(out: readonly number[]): void;
   setQuality(q: QualityTier): void;
   /** What the last picture was made of, and how much is waiting to be laid out. */
   readonly stats: { triangles: number; calls: number; loose: number; waiting: number };
@@ -140,6 +147,7 @@ void main() {
     P.y += w * 0.045 * sin(uTime * 4.1 + ph * 1.3 + P.x * 2.0) * (0.4 + gust);
   }
   int what = int(layer.x * 255.0 + 0.5);
+  if (what >= ${DRESSED.mark}) { what -= ${DRESSED.mark}; paint.rgb *= ${DRESSED.light.toFixed(2)}; }
 #ifdef CUT
   vSt = vec2(uv.x, (uv.y + uTall - 1.0) / uTall);
 #elif defined(FAR)
@@ -1023,7 +1031,7 @@ export function createLand(files: { far: MeshFile; lamps?: readonly Lamp[]; cut?
   }
 
   // ---------------------------------------------------------------- the glow round the lamps
-  let lamps: readonly Lamp[] = [];
+  let lamps: LampLight = lampLight([]);
   const glowMat = new THREE.RawShaderMaterial({
     glslVersion: THREE.GLSL3,
     vertexShader: GLOW_VERT,
@@ -1038,7 +1046,7 @@ export function createLand(files: { far: MeshFile; lamps?: readonly Lamp[]; cut?
   });
   let glow: THREE.Mesh<THREE.InstancedBufferGeometry> | null = null;
   function setLamps(l: readonly Lamp[]): void {
-    lamps = l;
+    lamps = lampLight(l);
     if (glow) {
       group.remove(glow);
       glow.geometry.dispose();
@@ -1127,7 +1135,7 @@ export function createLand(files: { far: MeshFile; lamps?: readonly Lamp[]; cut?
       eye.set(at[0], at[1], at[2]);
       shared.uEye.value.copy(eye);
       shared.uDay.value = light.day;
-      shared.uLamps.value = ramp(0.12, -0.03, light.sunDir[1]);
+      shared.uLamps.value = LAMPS_ON.uLampsOn.value = ramp(0.12, -0.03, light.sunDir[1]);
       shared.uSwash.value = 0.13 * (0.5 + 0.5 * Math.sin(air.uTime.value * 0.5));
       if (shared.uColour.value && shared.uHave.value < 1) {
         fade = Math.min(1, fade + dt * 1.6);
@@ -1153,17 +1161,14 @@ export function createLand(files: { far: MeshFile; lamps?: readonly Lamp[]; cut?
       hurry = false;
     },
     lampAt(p, out) {
-      out[0] = out[1] = out[2] = 0;
       const on = shared.uLamps.value;
-      if (on <= 0) return out;
-      for (const l of lamps) {
-        const d2 = (l.p[0] - p[0]) ** 2 + (l.p[1] - p[1]) ** 2 + (l.p[2] - p[2]) ** 2;
-        if (d2 > 144) continue;
-        const k = (on * (1 - d2 / 144) ** 2 * 0.9) / (0.35 + d2 * 0.55);
-        for (let i = 0; i < 3; i++) out[i] += l.colour[i] * k;
-      }
+      if (on > 0) lamps.at(p, out);
+      for (let i = 0; i < 3; i++) out[i] = on > 0 ? out[i] * on : 0;
       return out;
     },
+    lampsNear: (p, set) => lamps.near(p, set),
+    lampsBehind: (solid) => lamps.behind(solid),
+    lampsLet: (out) => lamps.lets(out),
     setQuality(q) {
       tier = TIERS[q];
       shared.uFine.value = q === "low" ? 0 : 1;

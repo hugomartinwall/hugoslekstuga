@@ -15,7 +15,7 @@ def _material(name, kit, folder, both=False):
     tint = nt.nodes.new("ShaderNodeVertexColor"); tint.layer_name = "tint"
     f = folder and os.path.join(folder, f"{name}.jpg")
     if f and os.path.exists(f):
-        uv = nt.nodes.new("ShaderNodeUVMap"); uv.uv_map = "metres"; tall = im.image.size[1] / max(1, im.image.size[0]); put = nt.nodes.new("ShaderNodeMapping"); put.inputs["Location"].default_value[1] = (tall - 1) / tall; put.inputs["Scale"].default_value[1] = 1 / tall; nt.links.new(uv.outputs[0], put.inputs[0]); mp = nt.nodes.new("ShaderNodeMapping"); s = 1 / kit.LAYERS[name][0]; mp.inputs["Scale"].default_value = (s, s, 1)
+        uv = nt.nodes.new("ShaderNodeUVMap"); uv.uv_map = "metres"; mp = nt.nodes.new("ShaderNodeMapping"); s = 1 / kit.LAYERS[name][0]; mp.inputs["Scale"].default_value = (s, s, 1)
         im = nt.nodes.new("ShaderNodeTexImage"); im.image = bpy.data.images.load(f, check_existing=True)
         mul = nt.nodes.new("ShaderNodeMix"); mul.data_type = "RGBA"; mul.blend_type = "MULTIPLY"; mul.inputs["Factor"].default_value = 1
         nt.links.new(uv.outputs[0], mp.inputs[0]); nt.links.new(mp.outputs[0], im.inputs[0])
@@ -41,12 +41,12 @@ def look(d, eye, at, path, size, samples, fov, sun, night, land, folder):
     sc = bpy.context.scene; g = d.gather()
     me = bpy.data.meshes.new("look"); me.from_pydata(g["p"].tolist(), [], g["t"].tolist())
     uv = me.uv_layers.new(name="metres"); corners = g["t"].ravel(); uv.data.foreach_set("uv", g["uv"][corners].ravel())
-    ca = me.color_attributes.new("tint", "FLOAT_COLOR", "POINT"); ca.data.foreach_set("color", np.concatenate([g["c"], np.ones((len(g["c"]), 1))], 1).ravel())
+    ca = me.color_attributes.new("tint", "FLOAT_COLOR", "POINT"); light = np.array([next((by for k, (_, by) in kit.LIGHTER.items() if kit.LAYER[k] == q["layer"]), 1.0) for q in d.parts])[g["of"]][:, None]; ca.data.foreach_set("color", np.concatenate([g["c"] * light, np.ones((len(g["c"]), 1))], 1).ravel())
     names = list(kit.LAYERS); used = sorted({(q["layer"], q["mat"], q["glow"] > 0) for q in d.parts}); slot = {}
     for u in used:
-        m = _material(names[u[0]], kit, folder)
+        m = _material(names[u[0] % 128], kit, folder)
         if u[1] == 1 and folder and os.path.exists(os.path.join(folder, "cut.png")):   # out of the cut-out picture: its uv is a place in it
-            nt = m.node_tree; b = nt.nodes["Principled BSDF"]; nt.nodes.clear(); b = nt.nodes.new("ShaderNodeBsdfPrincipled"); o = nt.nodes.new("ShaderNodeOutputMaterial"); im = nt.nodes.new("ShaderNodeTexImage"); im.image = bpy.data.images.load(os.path.join(folder, "cut.png"), check_existing=True); uv = nt.nodes.new("ShaderNodeUVMap"); uv.uv_map = "metres"
+            nt = m.node_tree; b = nt.nodes["Principled BSDF"]; nt.nodes.clear(); b = nt.nodes.new("ShaderNodeBsdfPrincipled"); o = nt.nodes.new("ShaderNodeOutputMaterial"); im = nt.nodes.new("ShaderNodeTexImage"); im.image = bpy.data.images.load(os.path.join(folder, "cut.png"), check_existing=True); uv = nt.nodes.new("ShaderNodeUVMap"); uv.uv_map = "metres"; tall = im.image.size[1] / max(1, im.image.size[0]); put = nt.nodes.new("ShaderNodeMapping"); put.inputs["Location"].default_value[1] = (tall - 1) / tall; put.inputs["Scale"].default_value[1] = 1 / tall; nt.links.new(uv.outputs[0], put.inputs[0])
             t = nt.nodes.new("ShaderNodeVertexColor"); t.layer_name = "tint"; mul = nt.nodes.new("ShaderNodeMix"); mul.data_type = "RGBA"; mul.blend_type = "MULTIPLY"; mul.inputs["Factor"].default_value = 1; hard = nt.nodes.new("ShaderNodeMath"); hard.operation = "GREATER_THAN"; hard.inputs[1].default_value = 0.5
             for x, y in ((put.outputs[0], im.inputs[0]), (im.outputs[0], mul.inputs["A"]), (t.outputs[0], mul.inputs["B"]), (mul.outputs["Result"], b.inputs["Base Color"]), (im.outputs[1], hard.inputs[0]), (hard.outputs[0], b.inputs["Alpha"]), (b.outputs[0], o.inputs[0])):
                 nt.links.new(x, y)
@@ -66,8 +66,8 @@ def look(d, eye, at, path, size, samples, fov, sun, night, land, folder):
         m.node_tree.links.new(vc.outputs[0], m.node_tree.nodes["Principled BSDF"].inputs["Base Color"]); m.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.95; lm.materials.append(m); lm.polygons.foreach_set("use_smooth", np.ones(len(T), bool)); lo_ = bpy.data.objects.new("look_land", lm); sc.collection.objects.link(lo_)
         sea = bpy.data.meshes.new("look_sea"); s = 3000.0; sea.from_pydata([(-s, 0, -s), (-s, 0, s), (s, 0, s), (s, 0, -s)], [], [(0, 1, 2, 3)]); w = bpy.data.materials.new("look_sea"); w.use_nodes = True; wb = w.node_tree.nodes["Principled BSDF"]; wb.inputs["Base Color"].default_value = (0.01, 0.12, 0.15, 1); wb.inputs["Roughness"].default_value = 0.12; sea.materials.append(w); so = bpy.data.objects.new("look_sea", sea); sc.collection.objects.link(so)
     if night:
-        for L, p in zip(d.lamps, d.power):
-            q = bpy.data.lights.new("look_lamp", "POINT"); q.energy = 90 * p; q.color = [v ** 0.8 for v in L["colour"]]; q.shadow_soft_size = 0.12; o = bpy.data.objects.new("look_lamp", q); o.location = L["p"]; sc.collection.objects.link(o)
+        for L in d.lamps:
+            q = bpy.data.lights.new("look_lamp", "POINT"); q.energy = 90 * L["power"]; q.color = [v ** 0.8 for v in L["colour"]]; q.shadow_soft_size = 0.12; o = bpy.data.objects.new("look_lamp", q); o.location = L["p"]; sc.collection.objects.link(o)
     world = bpy.data.worlds.get("look") or bpy.data.worlds.new("look"); sc.world = world; world.use_nodes = True; bg = world.node_tree.nodes["Background"]; bg.inputs[0].default_value = (0.012, 0.02, 0.05, 1) if night else (0.42, 0.62, 0.95, 1); bg.inputs[1].default_value = 1.0
     v = Vector(sun).normalized(); s = bpy.data.lights.new("look_sun", "SUN"); s.energy = 0.05 if night else 4.2; s.color = (1.0, 0.86, 0.66); s.angle = 0.01; so = bpy.data.objects.new("look_sun", s); so.rotation_euler = v.to_track_quat("Z", "Y").to_euler(); sc.collection.objects.link(so)
     cam = bpy.data.cameras.new("look_cam"); cam.angle = math.radians(fov); cam.clip_end = 4000; cam.clip_start = 0.05; co = bpy.data.objects.new("look_cam", cam); sc.collection.objects.link(co); e, a = Vector(eye), Vector(at); z = (e - a).normalized(); x = Vector((0, 1, 0)).cross(z).normalized(); y = z.cross(x); M = Matrix((x, y, z)).transposed().to_4x4(); M.translation = e; co.matrix_world = M; sc.camera = co

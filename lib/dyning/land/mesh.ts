@@ -39,6 +39,12 @@ export const SURFACES = [
   ["floor", 2],
 ] as const;
 
+/**
+ * Dressed stone is the island's rock, cut: the same picture, and as light as a mason leaves it. A tint can only make a
+ * surface darker, so what is lighter than its picture has this much on top of its surface's number, and is then `light` times as light.
+ */
+export const DRESSED = { mark: 128, light: 2.15 } as const;
+
 /** How wide a cell is, m. */
 export const CELL = 32;
 /** A step of the place on the surface, m. */
@@ -69,7 +75,7 @@ export type MeshPart = {
   uv: Int16Array;
   /** Four a corner: the roots of the tint, and how much sky it sees. */
   tint: Uint8Array;
-  /** Four a corner: which surface, how wet or varnished, 1 if light comes through it, how far the wind takes it. */
+  /** Four a corner: which surface (see DRESSED), how wet or varnished, 1 if light comes through it, how far the wind takes it. */
   layer: Uint8Array;
   /** Four a corner: the roots of what the lamps give it after dark (see LAMP_MOST), and how much it glows by itself. */
   lamp: Uint8Array;

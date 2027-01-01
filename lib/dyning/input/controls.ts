@@ -28,7 +28,7 @@ export type HandsKind = "keys" | "touch" | "pad";
 export type ControlsHooks = {
   onPause(): void;
   onMap(): void;
-  /** Back out to the line-up. */
+  /** Back out to the line-up, or on land to the flag of the route he is on. */
   onBack(): void;
   onMute(): void;
   playing(): boolean;

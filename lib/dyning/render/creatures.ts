@@ -25,6 +25,7 @@
 import * as THREE from "three";
 import type { Cue } from "../audio/cues";
 import type { Frame, QualityTier } from "../types";
+import { underLamps } from "./lamps";
 import { air, AIR_GLSL, dress } from "./light";
 import { dice, noise } from "./seabed";
 import { WIND } from "./spray";
@@ -440,7 +441,7 @@ function skinOf(name: Name, look: Look): THREE.MeshStandardMaterial {
   };
   // The hook reads the same for all of them: without a name of its own each would get the first one's program.
   m.customProgramCacheKey = () => `dyning-${name}`;
-  return dress(m);
+  return underLamps(dress(m));
 }
 
 /** How things are laid over the sea: already multiplied, and in with the solid things, so that renderOrder alone says when. */

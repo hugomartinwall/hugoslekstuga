@@ -219,12 +219,14 @@ export type WalkEvent =
 /** What came of it. */
 export type LifeEvent =
   | { k: "mode"; mode: Mode }
-  | { k: "board"; did: "put" | "pick" | "whistle" | "come" | "on" | "off" }
+  /** "come": he has whistled, and there it is; over land with the place it turned up at. "here": it was near him already, and only says where. */
+  | { k: "board"; did: "put" | "pick" | "whistle" | "come" | "here" | "on" | "off"; pos?: V3 }
   | { k: "coin"; pos: V3; worth: number; run: number }
   | { k: "money"; sum: number; for: string; have: number }
   /** How much the island is talking about him, 0..5. */
   | { k: "stoke"; level: number; up: boolean }
-  | { k: "route"; id: string; did: "start" | "gate" | "end" | "lost"; seconds: number; medal: Medal | null; best: boolean; gate: number }
+  /** "again": he stands at its flag once more, and what was on is over without a word about it. */
+  | { k: "route"; id: string; did: "start" | "gate" | "end" | "lost" | "again"; seconds: number; medal: Medal | null; best: boolean; gate: number }
   | { k: "bought"; what: string; price: number }
   | { k: "wore"; what: string }
   | { k: "say"; who: string; text: string; seconds: number }
@@ -294,6 +296,8 @@ export type RideResult = {
   tricks: { name: TrickName; count: number }[];
   /** Kicked out, or went down. */
   made: boolean;
+  /** What stood in the corner at its last moment, when it came to less than that, and what took the rest: he fell, the wave shut on him in the tube, or he left it from in there. */
+  cut?: { from: number; by: "fell" | "shut" | "left" };
   /** Which records it broke. */
   best: ("score" | "height" | "speed" | "barrel" | "metres")[];
 };
@@ -421,6 +425,8 @@ export type DyningHandle = {
   openMap(): void;
   /** Carry him to a break's line-up, or to one of two places on land: before his own shack ("home"), before the door of the board shop ("shop"). With none: back to the water nearest by. */
   goTo(id: BreakId | "home" | "shop" | null): void;
+  /** What the key for "back" does where he is: on a route, or just after one, he is at its flag again (`HudState.again`); on the water and in it, at the line-up; on dry feet nothing. */
+  back(): void;
   /** Before anybody has come in: let the visit begin there and not on the water. Done when he stands there and his street is up; `resume` then. */
   begin(id: "home"): Promise<void>;
   setMuted(on: boolean): void;
@@ -455,7 +461,14 @@ export type DyningHandle = {
 export type TouchPad = { steer: number; lean: number; crouch: boolean; active: boolean };
 
 /** Something in the shop that he stands before. */
-export type Ware = { kind: "board"; id: BoardId; price: number; owned: boolean; using: boolean; can: boolean } | { kind: "wear"; id: string; price: number; owned: boolean; using: boolean; can: boolean };
+export type Ware = ({ kind: "board"; id: BoardId } | { kind: "wear"; id: string }) & {
+  price: number;
+  owned: boolean;
+  using: boolean;
+  can: boolean;
+  /** Nobody is there to be asked about it: what she would say stands on a note. */
+  note?: boolean;
+};
 
 /** What the live words on the screen need, once a frame. */
 export type HudState = {
@@ -465,6 +478,8 @@ export type HudState = {
   speed: number;
   /** Something to teach, once: a key of copy.ts HINTS, or null. */
   hint: string | null;
+  /** It says where one could go and not how a thing is done: that can be read beside the result of a ride. */
+  invite?: boolean;
   /** The next good wave: seconds until it reaches the rider, and its height; null when none is near. */
   incoming: { seconds: number; height: number } | null;
   floats: { found: number; total: number };
@@ -482,10 +497,20 @@ export type HudState = {
   errand?: { line: string; more: string; at: V3 | null; dye: string; hurry: number | null; who: string; told: string } | null;
   /** The route he is on. */
   route: { id: string; name: string; seconds: number; gate: number; gates: number; coins: number; of: number; next: V3 | null } | null;
+  /** What the route is called that one key gives him once more, from its flag: the one he is on, or has just been on. */
+  again: string | null;
   /** Moves that flowed into each other, now. */
   flow: number;
   /** Where the board is when it is not with him, for the small map. */
   board: { x: number; z: number } | null;
   /** 0..1 fades the picture to dark (going under, being carried). */
   veil: number;
+};
+
+/** What there was to read on the last picture. The page tells the rules: nothing is over before somebody could have read it. */
+export type Page = {
+  /** The hint they have up stands there. It does not while a card, a prompt, a post or the clock in a barrel is in its place. */
+  hint: boolean;
+  /** Where the name of a place is written nothing stands, and nothing waits to. */
+  name: boolean;
 };

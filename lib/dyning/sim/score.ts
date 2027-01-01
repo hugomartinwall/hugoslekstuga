@@ -39,6 +39,8 @@ export const JUDGE = {
   fell: 0.7,
   /** This much of the time in a tube nobody came out of counts. */
   shut: 0.55,
+  /** Less than this taken off the figure he has just seen, and nobody has to be told why. */
+  missed: 0.05,
 
   /** What standing on a full-size wave is worth, however long, and how soon most of it is had, s. After that it is up to him. */
   ride: 1.1,
@@ -244,7 +246,8 @@ export function createScorer(): Scorer {
     events.push({ k: "wave-on", break: where, height: w.H });
   }
 
-  function finish(made: boolean, events: RideEvent[]): void {
+  /** `left`: he is carried away from it, on his feet. */
+  function finish(made: boolean, events: RideEvent[], left = false): void {
     const q = ride;
     ride = null;
     forget();
@@ -253,11 +256,13 @@ export function createScorer(): Scorer {
     let done = 0;
     for (const n of q.counts.values()) done += n;
     if (q.seconds < JUDGE.least && done === 0) return;
-    if (!made) q.inside *= JUDGE.shut;
-    const score = scoreOf(credit(q)) * (made ? 1 : JUDGE.fell);
+    const was = Math.round(scoreOf(credit(q)) * 100) / 100;
+    // Whoever is taken out of a tube has not come out of it.
+    if (!made || left) q.inside *= JUDGE.shut;
+    const score = Math.round(scoreOf(credit(q)) * (made ? 1 : JUDGE.fell) * 100) / 100;
     const result: RideResult = {
       break: q.break,
-      score: Math.round(score * 100) / 100,
+      score,
       seconds: q.seconds,
       height: q.height,
       topSpeed: q.topSpeed,
@@ -267,6 +272,7 @@ export function createScorer(): Scorer {
       made,
       best: [],
     };
+    if (was - score > JUDGE.missed) result.cut = { from: was, by: left ? "left" : q.insideFor > 0 ? "shut" : "fell" };
     events.push({ k: "ride-over", ride: result });
   }
 
@@ -532,9 +538,7 @@ export function createScorer(): Scorer {
       return idle;
     },
     stop(events) {
-      // Whoever is taken out of a tube has not come out of it.
-      if (ride) ride.inside *= JUDGE.shut;
-      if (ride) finish(true, events);
+      if (ride) finish(true, events, true);
       forget();
     },
   };

@@ -654,6 +654,23 @@ describe("off the board and on it", () => {
     const hips = s.body.skeleton.bones.find((b) => b.name === "hips")?.getWorldPosition(new THREE.Vector3());
     expect(hips?.distanceTo(new THREE.Vector3(300, 20.93, -100))).toBeLessThan(0.2);
   });
+
+  it("stands on his board from the first moment when he is taken from land to a wave", () => {
+    const s = whole();
+    const m = stands();
+    for (let i = 0; i < 30; i++) {
+      goes(m, 4, 0, 1 / 60);
+      s.update(1 / 60, frame({ mode: "foot", man: m, time: i / 60 }));
+    }
+    const hips = s.body.skeleton.bones.find((b) => b.name === "hips");
+    const at = new THREE.Vector3();
+    for (let i = 0; i < 60; i++) {
+      s.update(1 / 60, frame({ mode: "surf", at: [300, 2, -100], time: 1 + i / 60 }));
+      s.group.updateMatrixWorld(true);
+      // It is dark for a moment on such a journey, and light again long before he had come all that way.
+      expect(hips?.getWorldPosition(at).distanceTo(new THREE.Vector3(300, 2.75, -100)), `frame ${i}`).toBeLessThan(0.5);
+    }
+  });
 });
 
 describe("a number that is none", () => {

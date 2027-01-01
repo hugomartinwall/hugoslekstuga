@@ -24,6 +24,7 @@ import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { BOARDS, boardOf } from "../content/boards";
 import type { BoardId, Frame, V3 } from "../types";
+import { NEAREST, underLamps, type LampSet } from "./lamps";
 import { AIR_GLSL, air, dress } from "./light";
 
 /**
@@ -38,6 +39,8 @@ export type MakeBoard = {
   near?: boolean;
   /** Where it changes, m. */
   at?: number;
+  /** The lamps it stands under, for one that stays in its place: he may be far away and look at it. Else those nearest to him. */
+  lamps?: LampSet;
 };
 
 /** What a file has in it, as the loader hands it over. */
@@ -136,7 +139,8 @@ const LIT = /* glsl */ `
     above = mix(1.0, mix(0.62, 1.0, past), uLand * (1.0 - uNight));
     back = uLand * uSun * (max(uSunDir.y, 0.0) * 0.80 + 0.09) * vec3(0.360, 0.290, 0.200) * (0.62 - 0.38 * n.y) * (0.25 + 0.75 * above);
   }
-  reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, material.diffuseColor * dySky(n, 1.0), 0.6) * above + material.diffuseColor * back;
+  // What the lamps give is in that sum as well, and none of it is taken away.
+  reflectedLight.indirectDiffuse = (reflectedLight.indirectDiffuse + 0.6 * material.diffuseColor * (dySky(n, 1.0) - dyDome(n))) * above + material.diffuseColor * back;
   reflectedLight.indirectSpecular += dySky(reflect(-v, n), 0.10 + 0.5 * (1.0 - gloss)) * film * (0.35 + 0.65 * gloss) * air_;
   if (metalnessFactor > 0.01) {
     // Gold in blue light looks like brass in a cellar. It is allowed to remember the sun.
@@ -169,7 +173,7 @@ const LIT = /* glsl */ `
 /** Where that lamp hangs, seen from the board: over the deck, beyond the nose. */
 const LAMP = "vec4(0.0, 0.62, 1.12, 1.0)";
 
-function varnish(name: string, map: THREE.Texture, touch: THREE.Texture, wet: THREE.IUniform<number>, land: THREE.IUniform<number>, show: number): THREE.MeshStandardMaterial {
+function varnish(name: string, map: THREE.Texture, touch: THREE.Texture, wet: THREE.IUniform<number>, land: THREE.IUniform<number>, show: number, lamps: LampSet): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ map, roughnessMap: touch, metalnessMap: touch, bumpMap: touch, bumpScale: 0.0024, roughness: 1, metalness: 1 });
   m.name = name;
   m.onBeforeCompile = (s) => {
@@ -184,7 +188,7 @@ function varnish(name: string, map: THREE.Texture, touch: THREE.Texture, wet: TH
       .replace("#include <lights_fragment_end>", LIT);
   };
   m.customProgramCacheKey = () => "dyning-boards";
-  dress(m);
+  underLamps(dress(m), lamps);
   m.userData.dressed = true;
   return m;
 }
@@ -302,12 +306,12 @@ export function createBoards(first: { id: BoardId; gltf: Model } | Model): Board
     shapes: readonly [THREE.BufferGeometry, THREE.BufferGeometry] | null;
     map: THREE.Texture;
     touch: THREE.Texture;
-    skin: Partial<Record<Wetness, THREE.MeshStandardMaterial>>;
+    skin: { how: Wetness; lamps: LampSet; m: THREE.MeshStandardMaterial }[];
     field: Field | null;
     /** Those that have been made and are still empty. */
     waits: { mesh: THREE.Mesh; far: 0 | 1 }[];
   };
-  const all = new Map<BoardId, One>(BOARDS.map(({ id }) => [id, { shapes: null, map: grey, touch: smooth, skin: {}, field: null, waits: [] }]));
+  const all = new Map<BoardId, One>(BOARDS.map(({ id }) => [id, { shapes: null, map: grey, touch: smooth, skin: [], field: null, waits: [] }]));
 
   function add(id: BoardId, gltf: Model): void {
     const one = all.get(id);
@@ -323,7 +327,7 @@ export function createBoards(first: { id: BoardId; gltf: Model } | Model): Board
     one.shapes = [near.geometry, far.geometry];
     one.field = null;
     was.dispose();
-    for (const m of Object.values(one.skin)) {
+    for (const { m } of one.skin) {
       m.map = one.map;
       m.roughnessMap = m.metalnessMap = m.bumpMap = one.touch;
     }
@@ -333,7 +337,13 @@ export function createBoards(first: { id: BoardId; gltf: Model } | Model): Board
   if ("scene" in first) for (const { id } of BOARDS) add(id, first);
   else add(first.id, first.gltf);
 
-  const skin = (one: One, id: BoardId, wet: Wetness): THREE.MeshStandardMaterial => (one.skin[wet] ??= varnish(`board ${id} ${wet}`, one.map, one.touch, wetness[wet], ashore, id === "guldfisken" && wet === "dry" ? 1.7 : 0));
+  const skin = (one: One, id: BoardId, how: Wetness, lamps: LampSet): THREE.MeshStandardMaterial => {
+    const had = one.skin.find((s) => s.how === how && s.lamps === lamps);
+    if (had) return had.m;
+    const m = varnish(`board ${id} ${how}`, one.map, one.touch, wetness[how], ashore, id === "guldfisken" && how === "dry" ? 1.7 : 0, lamps);
+    one.skin.push({ how, lamps, m });
+    return m;
+  };
   const field = (id: BoardId): Field => {
     const one = all.get(id)!;
     return (one.field ??= one.shapes ? measure(one.shapes[0]) : roughly(id));
@@ -344,7 +354,7 @@ export function createBoards(first: { id: BoardId; gltf: Model } | Model): Board
     has: (id) => all.get(id)!.shapes !== null,
     make(id, how = {}) {
       const one = all.get(id)!;
-      const m = skin(one, id, how.wet ?? "dry");
+      const m = skin(one, id, how.wet ?? "dry", how.lamps ?? NEAREST);
       const mesh = (far: 0 | 1): THREE.Mesh => {
         const o = new THREE.Mesh(one.shapes?.[far] ?? nothing, m);
         if (!one.shapes) one.waits.push({ mesh: o, far });
@@ -371,7 +381,7 @@ export function createBoards(first: { id: BoardId; gltf: Model } | Model): Board
     },
     dispose() {
       for (const one of all.values()) {
-        for (const m of Object.values(one.skin)) m.dispose();
+        for (const { m } of one.skin) m.dispose();
         for (const g of one.shapes ?? []) g.dispose();
         one.map.dispose();
         one.touch.dispose();
