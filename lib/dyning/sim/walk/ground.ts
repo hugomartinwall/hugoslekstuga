@@ -117,10 +117,11 @@ function settle(b: Body, at: number, down: number, rate: number, ox: number, oz:
     return false;
   }
   // On into where there is no room for him, not even on his knees: he does not go. Out of it he may. What he could step
-  // on is no ceiling: else he would never get down from a box again that he sits on under an awning.
+  // on is no ceiling: else he would never get down from a box again that he sits on under an awning. Rolling or sliding, he cannot step.
   if (b.under.h > at + 0.06 || b.tall < 1.4) {
-    const room = near.roof(p[0], b.under.h, p[2], 0.24, 1.2, LEGS.step + 0.04);
-    if (room < LEGS.crouched - 0.02 && room < near.roof(ox, at, oz, 0.24, 1.2, LEGS.step + 0.04) - 1e-4 && near.under(ox, at, oz, BODY.foot, 0.06, down, next)) {
+    const low = b.move === "ground" ? LEGS.step + 0.04 : 0.3;
+    const room = near.roof(p[0], b.under.h, p[2], 0.24, 1.2, low);
+    if (room < LEGS.crouched - 0.02 && room < near.roof(ox, at, oz, 0.24, 1.2, low) - 1e-4 && near.under(ox, at, oz, BODY.foot, 0.06, down, next)) {
       p[0] = ox;
       p[2] = oz;
       v[0] = v[2] = 0;
