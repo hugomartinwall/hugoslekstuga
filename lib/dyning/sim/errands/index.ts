@@ -491,9 +491,10 @@ export function createErrands(w: ErrandWorld): Errands {
 
   const hour = (): number => (((w.day() % 1) + 1) % 1);
   function asks(): string | null {
+    // Who has been asked is told where until it is over: the page that is loaded again opens at half past eight.
+    if (book.noon) return NOON.where;
     const d = hour();
     if (d < NOON.asks || d > NOON.last || book.last.noon === book.day || !spots.has(NOON.bell) || !lets("noon")) return null;
-    if (book.noon) return NOON.where;
     book.noon = true;
     const seat = spots.get(NOON.from) ?? spots.get(NOON.seat) ?? null;
     const text = NOON.ask[again("noon")];

@@ -588,6 +588,25 @@ describe("no, after all", () => {
     expect(key(v, "prata-barbro")).not.toBeNull();
   });
 
+  it("about the bell at any hour of that morning: at half past eight, when the page has been loaded again, and when he has just stopped asking", () => {
+    for (const day of [0.36, NOON.last + 0.006]) {
+      const v = visit({ isle: tower, local: known(3, { noon: true }), day });
+      v.wait(1);
+      expect(v.errands.line?.line, `${day}`).toBe(NOON.line);
+      expect(v.talk("torn-prat"), `${day}`).toBe(NOON.where);
+      v.wait(8);
+      expect(key(v, "torn-prat"), `${day}`).toEqual({ key: "do", name: NOON.no.key });
+      v.wait(1);
+      press(v, "torn-prat");
+      v.wait(0.5);
+      expect(v.said().at(-1), `${day}`).toBe(NOON.no.said);
+      expect(v.errands.line, `${day}`).toBeNull();
+      // He does not ask before his time, and not after it either.
+      v.wait(ERRANDS.later * 0.5, [], true);
+      expect(v.talk("torn-prat"), `${day}`).toBeNull();
+    }
+  });
+
   it("whoever is told where it goes before they have got to it hears it once", () => {
     const v = visit();
     v.talk("prata-barbro");
