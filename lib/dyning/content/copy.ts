@@ -246,12 +246,23 @@ const BEST: readonly (readonly [RideResult["best"][number], string])[] = [
   ["speed", "Fastest yet"],
   ["metres", "Longest ride yet"],
 ];
-export const bestWord = (best: RideResult["best"]): string | null => BEST.find(([k]) => best.includes(k))?.[1] ?? null;
+const named = (best: RideResult["best"]): (typeof BEST)[number] | undefined => BEST.find(([k]) => best.includes(k));
+export const bestWord = (best: RideResult["best"]): string | null => named(best)?.[1] ?? null;
 
 /** Out of ten, two decimals, the way a judge writes it. */
 export const scoreText = (score: number): string => score.toFixed(2);
 export const metresText = (m: number): string => (m >= 9.95 ? String(Math.round(m)) : m.toFixed(1));
 export const kmh = (metresPerSecond: number): string => String(Math.round(metresPerSecond * 3.6));
+/** A shorter look into the tube than this, s, is not spoken of. */
+const GLIMPSE = 0.6;
+/** What the card of a ride makes of each thing that can be a record, 0 where it does not speak of it. Nothing is called a record that does not read better here (save.ts). */
+export const ON_CARD: Readonly<Record<RideResult["best"][number], (v: number) => number>> = {
+  score: (v) => Number(scoreText(v)),
+  height: (v) => Number(metresText(v)),
+  speed: (v) => Number(kmh(v)),
+  barrel: (v) => (v < GLIMPSE ? 0 : Number(v.toFixed(1))),
+  metres: (v) => Number(metresText(v)),
+};
 
 /** How good each of them looks from the beach, for which ones the card names. */
 const SHOWY: readonly TrickName[] = ["air 540", "air 360", "deep barrel", "air 180", "air", "snap", "cutback", "floater", "drop", "top turn", "bottom turn", "barrel"];
@@ -264,7 +275,9 @@ export function rideFacts(r: RideResult): { figure: string; of: string }[] {
     { figure: metresText(r.height), of: "metre wave" },
     { figure: kmh(r.topSpeed), of: "km/h" },
   ];
-  if (r.barrel >= 0.6) out.push({ figure: r.barrel.toFixed(1), of: "seconds inside" });
+  // How far it took him stands there only when that is the record: no other figure says it.
+  if (named(r.best)?.[0] === "metres") out.splice(1, 0, { figure: metresText(r.metres), of: "metres" });
+  if (r.barrel >= GLIMPSE) out.push({ figure: r.barrel.toFixed(1), of: "seconds inside" });
   const best = SHOWY.map((name) => r.tricks.find((t) => t.name === name)).filter((t) => t !== undefined && t.name !== "barrel");
   for (const t of best.slice(0, 2)) if (t) out.push({ figure: TRICK_WORD[t.name], of: t.count > 1 ? `× ${t.count}` : "" });
   return out;
@@ -273,8 +286,11 @@ export function rideFacts(r: RideResult): { figure: string; of: string }[] {
 /** The same for somebody who hears it: once, in one sentence or two. */
 export function rideSpoken(r: RideResult, best: string | null): string {
   const seconds = Math.round(r.seconds);
-  const inside = r.barrel >= 0.6 ? `, ${r.barrel.toFixed(1)} of them inside` : "";
-  return `${scoreText(r.score)} out of ten. ${seconds} ${seconds === 1 ? "second" : "seconds"}${inside}, on a wave of ${metresText(r.height)} metres.${best ? ` ${best}.` : ""} ${rideLine(r)}`;
+  const inside = r.barrel >= GLIMPSE ? `, ${r.barrel.toFixed(1)} of them inside` : "";
+  // The record, and its figure where he has not just heard it.
+  const which = named(r.best)?.[0];
+  const figure = which === "speed" ? `, ${kmh(r.topSpeed)} kilometres an hour` : which === "metres" ? `, ${metresText(r.metres)} metres` : "";
+  return `${scoreText(r.score)} out of ten. ${seconds} ${seconds === 1 ? "second" : "seconds"}${inside}, on a wave of ${metresText(r.height)} metres.${best ? ` ${best}${figure}.` : ""} ${rideLine(r)}`;
 }
 
 /** Why it came to less than what had stood in the corner a moment before. */

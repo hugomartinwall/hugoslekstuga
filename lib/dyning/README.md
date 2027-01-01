@@ -436,10 +436,11 @@ he is told how he gets back out instead.
 
 **A record is one that can be read.** What is kept is finer than what the card of a ride
 and the clock of a route show, and "new best" under the same figure as last time is not
-believed. So a best is one when the figure that is shown is better (`READ` in `save.ts`,
-`clocked` in `content/routes.ts`, where the medals count by the same tenth); what is better
-by less than that is kept without a word. Whoever shows a figure finer or coarser changes
-it there as well.
+believed. So a best is one when the figure that is shown is better (`ON_CARD` in
+`content/copy.ts`, `clocked` in `content/routes.ts`, where the medals count by the same
+tenth); what is better by less than that is kept without a word. Whoever shows a figure
+finer or coarser changes it there as well. And the record that a card names has its figure
+on that card: how many metres a ride was stands there only when it was the longest.
 
 **Where he is, is the smallest circle he stands in that has a name**, whether he knows it
 or not, and a larger one when he walks out into it: never one after the other on one
