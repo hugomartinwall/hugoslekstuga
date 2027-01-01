@@ -349,7 +349,7 @@ export function promptWords(p: NonNullable<HudState["prompt"]>, ware: Ware | nul
   switch (p.key) {
     case "buy":
       // Whoever has not saved up for it is told how far he is from it. That is an answer, and not a purchase.
-      if (ware && !ware.can) return { line: `Ask about ${p.name}`, short: "Ask" };
+      if (ware && !ware.can) return ware.note ? { line: `Read about ${p.name}`, short: "Read the note" } : { line: `Ask about ${p.name}`, short: "Ask" };
       return { line: ware ? `Buy ${p.name}, ${kronor(ware.price)} kr` : `Buy ${p.name}`, short: `Buy ${p.name}` };
     case "ride":
       return same(`Take ${p.name}`);

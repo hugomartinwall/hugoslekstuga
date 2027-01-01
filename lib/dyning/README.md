@@ -375,7 +375,8 @@ none, and she is on the roof of the day.
 **What is on a note nobody says.** A line without a name, with a `use` of the kind
 "sign" before it, is read: no mouth moves, and no voice is heard. At night the shop is
 open and Barbro is not there: then `counter` in `sim/life/island.ts` takes its words
-from `AWAY` (`content/feed.ts`) and not from her.
+from `AWAY` (`content/feed.ts`) and not from her, and the key says so (`note` of the
+`Ware`): one reads about a board one cannot pay for yet, and asks nobody.
 
 **A prompt hides a hint** (`ui/hud.ts`). Whatever is offered where somebody is
 set down hides the first thing he ought to be told, so the photo spots keep

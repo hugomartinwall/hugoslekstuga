@@ -553,6 +553,9 @@ describe("what the key does", () => {
       const dear = copy.promptWords({ key: "buy", name: "Sillen" }, wareOf({ kind, can: false }));
       expect(dear).toEqual({ line: "Ask about Sillen", short: "Ask" });
       expect(copy.promptWords({ key: "buy", name: "Sillen" }, wareOf({ kind })).line).toMatch(/^Buy Sillen/);
+      // At night she is not there to be asked: what she would say stands on a note.
+      expect(copy.promptWords({ key: "buy", name: "Sillen" }, wareOf({ kind, can: false, note: true }))).toEqual({ line: "Read about Sillen", short: "Read the note" });
+      expect(copy.promptWords({ key: "buy", name: "Sillen" }, wareOf({ kind, note: true })).line).toMatch(/^Buy Sillen/);
     }
   });
 

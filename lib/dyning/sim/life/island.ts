@@ -296,10 +296,10 @@ export function createIsland(w: IslandWorld): Island {
     if (s.k === "board") {
       const id = s.note as BoardId;
       const { price } = boardOf(id);
-      return { kind: "board", id, price, owned: purse.hasBoard(id), using: life.board === id, can: life.money >= price };
+      return { kind: "board", id, price, owned: purse.hasBoard(id), using: life.board === id, can: life.money >= price, note: !keeps() };
     }
     const g = garmentOf(s.note ?? "");
-    return g ? { kind: "wear", id: g.id, price: g.price, owned: purse.has(g), using: life.wears[g.part] === g.id, can: life.money >= g.price } : null;
+    return g ? { kind: "wear", id: g.id, price: g.price, owned: purse.has(g), using: life.wears[g.part] === g.id, can: life.money >= g.price, note: !keeps() } : null;
   }
 
   // ---------------------------------------------------------------- what can be used

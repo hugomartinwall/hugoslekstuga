@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { BOARDS, boardOf } from "../../lib/dyning/content/boards";
 import { breakAt } from "../../lib/dyning/content/breaks";
-import { clockText } from "../../lib/dyning/content/copy";
+import { clockText, promptWords } from "../../lib/dyning/content/copy";
 import { AWAY, CAST, CHATS, CUES, KNOCKS, LINES, personOf, SHORT, SOLD, SOLD_LAST, topicOf, TOPICS, type Cue, type Facts } from "../../lib/dyning/content/feed";
 import { FLOATS } from "../../lib/dyning/content/floats";
 import { NAMED } from "../../lib/dyning/content/people";
@@ -268,7 +268,7 @@ describe("a whole little life", () => {
     g.walk(18, -54.9, 0.3);
     g.wait(0.5);
     expect(s.hud().prompt).toEqual({ key: "buy", name: boardOf("bordet").name });
-    expect(s.hud().ware).toEqual({ kind: "board", id: "bordet", price, owned: false, using: false, can: true });
+    expect(s.hud().ware).toEqual({ kind: "board", id: "bordet", price, owned: false, using: false, can: true, note: false });
     expect(s.promptAt).toEqual([18, FLOOR, -56]);
     g.press("act", 1.6);
     expect(g.all("bought")).toEqual([{ k: "bought", what: "bordet", price }]);
@@ -1358,6 +1358,9 @@ describe("in the shop", () => {
           g.wait(0.4);
           const by = price - g.s.life.money;
           expect(by > 0).toBe(money < price);
+          // The key says which of the two it will be: to be asked, or to be read.
+          const { prompt, ware } = g.s.hud();
+          expect(promptWords(prompt!, ware, g.s.day).short).toBe(by <= 0 ? `Buy ${name}` : up ? "Ask" : "Read the note");
           g.press("act", 1.6);
           const said = g.all("say").at(-1)!;
           expect(said.who).toBe(up ? "Barbro" : "");

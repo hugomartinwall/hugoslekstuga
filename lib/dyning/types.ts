@@ -461,7 +461,14 @@ export type DyningHandle = {
 export type TouchPad = { steer: number; lean: number; crouch: boolean; active: boolean };
 
 /** Something in the shop that he stands before. */
-export type Ware = { kind: "board"; id: BoardId; price: number; owned: boolean; using: boolean; can: boolean } | { kind: "wear"; id: string; price: number; owned: boolean; using: boolean; can: boolean };
+export type Ware = ({ kind: "board"; id: BoardId } | { kind: "wear"; id: string }) & {
+  price: number;
+  owned: boolean;
+  using: boolean;
+  can: boolean;
+  /** Nobody is there to be asked about it: what she would say stands on a note. */
+  note?: boolean;
+};
 
 /** What the live words on the screen need, once a frame. */
 export type HudState = {
