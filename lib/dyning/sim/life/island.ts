@@ -10,11 +10,11 @@ import { CHATS, HOME_AT, KEEPER, KNOCKS, personOf, SHORT, SOLD, SOLD_LAST, topic
 import { NAMED } from "../../content/people";
 import { garmentOf, kr, needed, PAY, routePay, STOKE } from "../../content/shop";
 import { PLACES } from "../../content/places";
-import type { Spot } from "../../land/format";
+import type { Route, Spot } from "../../land/format";
 import type { BoardId, HudState, Look, Medal, RideEvent, V3, Ware } from "../../types";
 import type { Roam } from "../roam";
 import { createCoins, type Coins } from "./coins";
-import type { Solid } from "./contract";
+import { makeTouch, type Solid } from "./contract";
 import { createHere, type Offer, type PromptKey } from "./here";
 import type { Purse } from "./purse";
 import { createRuns, type GhostBook, type Runs } from "./runs";
@@ -26,6 +26,11 @@ export const ISLAND = {
   /** A ware: so near, m, and no further off his nose than this, radians. */
   wareReach: 1.3,
   wareWide: Math.PI / 3,
+  /** And with no wall between: seen from over his feet, m, to so far before it, m. What it hangs on is no wall. */
+  wareEyes: 1.5,
+  wareBefore: 0.4,
+  /** What he has just paid for, or just given back, the key leaves alone for so long, s: two presses in a hurry are one. */
+  rests: 1,
   /** Racks this near his hammock are his own, m. */
   yard: 16,
   /** He sleeps until this hour: the evening when he lies down by day, the morning when he does not. */
@@ -89,6 +94,8 @@ export type Island = {
   after(from: number, dt: number, out: RideEvent[]): void;
   /** He is on the water, or was carried away. */
   gone(out: RideEvent[]): void;
+  /** He stands at the flag of this route again, to run it once more. */
+  back(r: Route, out: RideEvent[]): void;
   /** He has been set down here, out of the dark: out of his own door, or by the map. What it is called he is told in a moment (`then`, s), whether he has been here or not. */
   arrived(p: V3, then: number): void;
   /** That moment is not over: it is the first thing he is told here. */
@@ -169,6 +176,8 @@ export function createIsland(w: IslandWorld): Island {
   let sinceFlow = 99;
   let greet = 0;
   let nights = 0;
+  /** What the key leaves alone, and until when (`clock`). */
+  const rests = { what: "", until: 0 };
   /** Where he was set down, until he has gone a few steps from it. */
   let step0: V3 | null = null;
   const inside = new Set<string>();
@@ -179,25 +188,38 @@ export function createIsland(w: IslandWorld): Island {
 
   // ---------------------------------------------------------------- his boards at home
 
+  /** Which of them stands in which rack. */
+  const stands: (BoardId | null)[] = home.map(() => null);
+
   function fill(): void {
     const mine = purse.life.boards.filter((id) => id !== roam.plank.id);
-    racked = [];
-    mine.forEach((id, i) => {
-      const s = home[i];
-      if (s) racked.push({ id, p: [s.p[0], s.p[1], s.p[2]], yaw: s.yaw });
+    stands.forEach((id, i) => {
+      if (id && !mine.includes(id)) stands[i] = null;
     });
+    // One that comes home takes the first place there is: where the one he has taken instead stood. The others stay where they are.
+    for (const id of mine) {
+      const i = stands.includes(id) ? -1 : stands.indexOf(null);
+      if (i >= 0) stands[i] = id;
+    }
+    racked = stands.flatMap((id, i) => (id ? [{ id, p: [...home[i].p], yaw: home[i].yaw }] : []));
     // A board that is sent for turns up where nothing else stands.
-    const free = home[mine.length];
+    const free = home[stands.indexOf(null)];
     roam.racks = free ? [...others, free] : others;
   }
 
   /** Another one of his, in his arm from now on. */
   function take(id: BoardId): void {
+    const { plank } = roam;
+    const old = plank.id;
+    // It has been whistled home and stands in a rack there already: that is its place.
+    const at = plank.at === "rack" ? home.findIndex((s) => Math.hypot(s.p[0] - plank.p[0], s.p[2] - plank.p[2]) < 0.3) : -1;
+    if (at >= 0) stands[at] ??= old;
     purse.change({ board: id });
     roam.take(id);
     w.board(id);
     tell.push({ k: "board", did: "pick" });
     fill();
+    rest(old);
   }
 
   // ---------------------------------------------------------------- the shop
@@ -237,6 +259,12 @@ export function createIsland(w: IslandWorld): Island {
     );
   }
 
+  const rest = (what: string): void => {
+    rests.what = what;
+    rests.until = clock + ISLAND.rests;
+  };
+  const resting = (what: string | undefined): boolean => what === rests.what && clock < rests.until;
+
   function wear(id: string): void {
     const g = garmentOf(id);
     if (!g) return;
@@ -244,6 +272,7 @@ export function createIsland(w: IslandWorld): Island {
       if (!purse.spend(g.price)) return short(g.price - purse.life.money);
       purse.change({ owns: [...purse.life.owns, id] });
       purse.wear(g.part, id);
+      rest(id);
       tell.push({ k: "bought", what: id, price: g.price }, { k: "wore", what: id });
       roam.gesture("pay", 0.9);
       purse.stir(STOKE.bought * 0.4, w.seen(), tell);
@@ -334,9 +363,30 @@ export function createIsland(w: IslandWorld): Island {
     const it = wareOf(s);
     if (!it) return null;
     if (!it.owned) return "buy";
+    if (resting(it.id)) return null;
     if (it.kind === "board") return it.using ? null : "ride";
     return it.using && needed(garmentOf(it.id)!.part) ? null : "wear";
   }
+
+  const wall = makeTouch();
+  const eyes: V3 = [0, 0, 0];
+  const way: V3 = [0, 0, 0];
+  /** Whoever stands here has a wall between him and that ware: he is not in the shop, he is behind it. */
+  function walled(x: number, y: number, z: number, s: Spot): boolean {
+    const dx = s.p[0] + Math.sin(s.yaw) * ISLAND.wareBefore - x;
+    const dz = s.p[2] + Math.cos(s.yaw) * ISLAND.wareBefore - z;
+    const far = Math.hypot(dx, dz);
+    // From further off he is asked nothing anyway.
+    if (far < 0.05 || far > ISLAND.wareReach + 1) return false;
+    eyes[0] = x;
+    eyes[1] = y + ISLAND.wareEyes;
+    eyes[2] = z;
+    way[0] = dx / far;
+    way[2] = dz / far;
+    return solid.ray(eyes, way, far, wall);
+  }
+  /** What is behind something even for him who stands right before it is in a glass case of its own, and that is no wall. */
+  const cased = new Set(used.filter((s) => (s.k === "board" || s.k === "wear") && walled(s.p[0] + Math.sin(s.yaw) * ISLAND.wareReach, s.p[1], s.p[2] + Math.cos(s.yaw) * ISLAND.wareReach, s)));
 
   const list: Offer[] = [];
   function offers(): readonly Offer[] {
@@ -349,12 +399,13 @@ export function createIsland(w: IslandWorld): Island {
       // His own doorstep is a view as well, but the first thing he is told there is how one walks: a prompt would stand in its place.
       if (step0 && s.k === "photo") continue;
       if ((s.k === "talk" || s.k === "sell") && !w.somebody(s.id)) continue;
+      if ((s.k === "board" || s.k === "wear") && !cased.has(s) && walled(p[0], p[1], p[2], s)) continue;
       const how = USED[s.k]!;
       list.push({ id: s.id, key: keyOf(s), name: nameOf(s), at: s.p, reach: how.reach, wide: how.wide, spot: s, use: () => use(s) });
     }
     for (const r of racked) {
       if (Math.abs(r.p[0] - p[0]) > ISLAND.round || Math.abs(r.p[2] - p[2]) > ISLAND.round) continue;
-      list.push({ id: `rack:${r.id}`, key: "ride", name: boardOf(r.id).name, at: r.p, reach: 1.4, wide: 1.1, use: () => roam.gesture("pick", 0.45, 0.2, () => take(r.id)) });
+      list.push({ id: `rack:${r.id}`, key: resting(r.id) ? null : "ride", name: boardOf(r.id).name, at: r.p, reach: 1.4, wide: 1.1, use: () => roam.gesture("pick", 0.45, 0.2, () => take(r.id)) });
     }
     if (plank.at !== "arm" && roam.near) {
       const wet = roam.move === "swim" || roam.move === "under" || (plank.at === "water" && plank.p[1] - p[1] > 0.6);
@@ -385,6 +436,13 @@ export function createIsland(w: IslandWorld): Island {
   function morning(): void {
     nights++;
     coins.morning(nights);
+  }
+  /** What he stood before is somewhere else now. */
+  function leaves(): void {
+    here.clear();
+    ware = null;
+    flow = 0;
+    read();
   }
 
   fill();
@@ -432,6 +490,7 @@ export function createIsland(w: IslandWorld): Island {
         look = 0;
         read();
       }
+      if (act && resting(here.now?.spot?.note)) return true;
       if (!act || !here.now?.key || roam.busy) return false;
       const paid = here.now.key === "buy";
       here.now.use();
@@ -537,10 +596,11 @@ export function createIsland(w: IslandWorld): Island {
     gone(out) {
       arrives = false;
       runs.stop(out);
-      here.clear();
-      ware = null;
-      flow = 0;
-      read();
+      leaves();
+    },
+    back(r, out) {
+      runs.back(r, roam.p, out);
+      leaves();
     },
     changed() {
       fill();

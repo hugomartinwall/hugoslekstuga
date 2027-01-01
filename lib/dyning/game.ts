@@ -225,6 +225,8 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
     // Nobody is spoken to before one can see him.
     state.eyes = (p) => (s.peopled ? people.near(p) : 0);
     state.somebody = (spot) => s.peopled && people.at(spot);
+    // Nor does his board turn up in somebody's feet.
+    state.invite(() => ({ step() {}, stands: (q) => s.peopled && people.stands(q) }));
     audio.people({ eyes: state.eyes, where: people.where });
     const folk = { day: OPENS_AT, time: 0, mode: state.mode, man: [0, 0, 0] as V3, speed: 0, yaw: 0, camera: { p: [0, 0, 0] as V3, dir: [0, 0, 1] as V3 }, events: [] as readonly RideEvent[], stoke: 0, party: false };
     /** They live their lives whether he looks or not: told where he is and where his camera is, after both have moved. */
@@ -269,6 +271,8 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
 
     // ---------------------------------------------------------------- one frame
     const rig = createRig();
+    // What turns up for him does so outside the picture, and only the camera knows what is in it.
+    state.camera = { p: rig.pos, dir: rig.forward };
     let day = OPENS_AT;
     let last = 0;
     let raf = 0;
@@ -469,7 +473,7 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
     const hands = createControls(root, {
       onPause: () => handle.pause(),
       onMap: () => handle.openMap(),
-      onBack: () => handle.goTo(null),
+      onBack: () => handle.back(),
       onMute: () => handle.setMuted(!view.muted),
       playing: () => view.phase === "play",
       mode: () => state.mode,
@@ -604,6 +608,10 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
         to("play");
         audio.play({ k: "press" });
         entered = true;
+      },
+      back() {
+        // Only while it is played: from the pause and the map one goes somewhere by its name.
+        if (view.phase === "play" && state.back()) audio.play({ k: "press" });
       },
       async begin(id) {
         // It is morning when somebody walks out of his own door. What happens to him there waits until this one has opened.

@@ -48,6 +48,8 @@ export type Pad = {
 
 /** A stick that was held over when he changed lives counts again once it has been this near its middle. */
 const BACK = 0.35;
+/** The right stick is pressed in with this much of it, at the most, to the side: a thumb in a hurry leans on it while it looks round, and does not mean it. */
+const MEANT = 0.5;
 
 export function createPad(hooks: PadHooks): Pad {
   const state = noHands();
@@ -129,8 +131,8 @@ export function createPad(hooks: PadHooks): Pad {
       if (surf.steer || surf.lean || surf.crouch || foot.x || foot.y || foot.lookX || foot.lookY || foot.jump || foot.down || foot.act || foot.board) hooks.onUse();
       if (fresh(BUTTON.MENU)) hooks.onPause();
       else if (fresh(BUTTON.VIEW)) hooks.onMap();
-      // Up on dry land this one is the board's.
-      else if (mode === "surf" && fresh(BUTTON.Y) && !spent.includes(BUTTON.Y)) hooks.onBack();
+      // Up on dry land this one is the board's, and the stick that looks is pressed in instead.
+      else if (mode === "surf" ? fresh(BUTTON.Y) && !spent.includes(BUTTON.Y) : fresh(BUTTON.R3) && !spent.includes(BUTTON.R3) && Math.hypot(p.axes[2] ?? 0, p.axes[3] ?? 0) < MEANT) hooks.onBack();
     },
     rest,
   };

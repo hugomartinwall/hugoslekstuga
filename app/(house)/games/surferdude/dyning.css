@@ -1126,10 +1126,10 @@ html.game-open:has(.dy) body {
 }
 
 /* What is drawn among the words has the same edge as they have. */
-.dy-hint :is(.dy-key, .dy-thumb) {
+:is(.dy-hint, .dy-once) :is(.dy-key, .dy-thumb) {
   filter: drop-shadow(0 0 1.5px rgb(3 34 54 / 0.8)) drop-shadow(0 0 4px rgb(3 34 54 / 0.4));
 }
-.dy-hint .dy-key {
+:is(.dy-hint, .dy-once) .dy-key {
   background: rgb(3 34 54 / 0.34);
   text-shadow: none;
 }
@@ -1894,6 +1894,73 @@ html.game-open:has(.dy) body {
 .dy-run[data-at="out"] {
   visibility: visible;
   animation: dy-sink 0.3s ease-in both;
+}
+
+/* Once more: a key for thumbs, who have no R. It has the corner, where no thumb is while he runs, for as long as it would do something;
+   the clock stands beside it, and when the clock has gone, what is written up there makes room for it. */
+.dy-again {
+  position: absolute;
+  top: calc(var(--dy-top) - 5px);
+  left: calc(var(--dy-left) - 2px);
+  display: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgb(3 34 50 / 0.4);
+  box-shadow:
+    inset 0 0 0 1.6px rgb(255 248 236 / 0.74),
+    0 0 20px 3px rgb(3 34 50 / 0.3);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: auto;
+  transform: scale(0.8);
+  transition:
+    transform 0.32s var(--dy-spring),
+    background-color 0.16s ease,
+    opacity 0.16s ease,
+    visibility 0s 0.2s;
+}
+[data-hands="touch"] .dy-again {
+  display: grid;
+}
+[data-hands="touch"] .dy-again[data-at="in"] {
+  opacity: 0.94;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+[data-hands="touch"] .dy-again[data-at="in"]:active {
+  opacity: 1;
+  background: rgb(150 176 178 / 0.62);
+  transform: scale(0.92);
+  transition-duration: 0.08s;
+}
+.dy .dy-again:focus-visible {
+  border-radius: 50%;
+}
+[data-hands="touch"] .dy-run {
+  left: calc(var(--dy-left) + 60px);
+}
+[data-hands="touch"] .dy-hud[data-mode="foot"]:has(.dy-again[data-at="in"]):not(:has(.dy-run[data-at="in"])) :is(.dy-low:not([data-kind="result"]), .dy-post) {
+  left: calc(var(--dy-left) + 60px);
+}
+@media (max-aspect-ratio: 1/1) {
+  [data-hands="touch"] .dy-hud[data-mode="foot"]:has(.dy-again[data-at="in"]):not(:has(.dy-run[data-at="in"])) :is(.dy-low:not([data-kind="result"]), .dy-post) {
+    top: calc(var(--dy-top) + 56px);
+    left: var(--dy-left);
+  }
+}
+/* He walks left of the middle: the lines under the medal end before him all the same. */
+@media (min-aspect-ratio: 1/1) {
+  [data-hands="touch"] .dy-hud[data-mode="foot"]:has(.dy-again[data-at="in"]):not(:has(.dy-run[data-at="in"])) .dy-low:not([data-kind="result"]) > :is(.dy-name-line, .dy-result-line, .dy-facts) {
+    max-width: calc(43vw - var(--dy-left) - 60px);
+    text-wrap: balance;
+  }
+}
+/* He is on his board again, and there the same key is the way back to the line-up. */
+.dy-hud:not([data-mode="foot"]) .dy-once {
+  display: none;
 }
 
 /* The next gate: a ring round where it is, and on the edge of the picture when it is not in it. */
@@ -4155,7 +4222,7 @@ html.game-open:has(.dy) body {
 .dy[data-calm] .dy-map[data-leaving] {
   animation: dy-hide var(--dy-go) ease both;
 }
-.dy[data-calm] :is(.dy-mini, .dy-mini-grip) {
+.dy[data-calm] :is(.dy-mini, .dy-mini-grip, .dy-again) {
   transition: none;
   transform: none;
 }
@@ -4228,7 +4295,7 @@ html.game-open:has(.dy) body {
 }
 /* Nothing said quietly. */
 @media (prefers-contrast: more) {
-  .dy :is(.dy-choice span, .dy-choice > p, .dy-legend dd, .dy-credits p, .dy-folds button, .dy-map-floats b, .dy-cue-when, .dy-chain b, .dy-facts, .dy-round, .dy-pocket, .dy-phone-small, .dy-posts p, .dy-posts time, .dy-planks label, .dy-phone-tabs button, .dy-coming em, .dy-facts-list small, .dy-facts-list i) {
+  .dy :is(.dy-choice span, .dy-choice > p, .dy-legend dd, .dy-credits p, .dy-folds button, .dy-map-floats b, .dy-cue-when, .dy-chain b, .dy-facts, .dy-round, .dy-again, .dy-pocket, .dy-phone-small, .dy-posts p, .dy-posts time, .dy-planks label, .dy-phone-tabs button, .dy-coming em, .dy-facts-list small, .dy-facts-list i) {
     opacity: 1;
   }
   .dy .dy-now,
@@ -4268,7 +4335,8 @@ html.game-open:has(.dy) body {
   .dy-dots {
     forced-color-adjust: none;
   }
-  .dy-round {
+  .dy-round,
+  .dy-again {
     border: 1px solid ButtonText;
     opacity: 1;
   }

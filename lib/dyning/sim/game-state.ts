@@ -23,7 +23,7 @@ import { FLOATS } from "../content/floats";
 import type { Solid as Round } from "../content/places";
 import { garmentOf, kr, needed, NEWS, PAY, RESTED, ridePay, STOKE } from "../content/shop";
 import { TUNE } from "../content/tune";
-import type { Spot } from "../land/format";
+import type { Route, Spot } from "../land/format";
 import type { Store } from "../save";
 import { makeWater, setSize, smooth01, type Sea } from "../sea/sea";
 import type { BoardId, BreakId, Controls, DyningSave, Frame, Hands, HudState, Life, Look, LooseBoard, Mode, Page, Post, RideEvent, RiderPose, RideResult, Steps, V3 } from "../types";
@@ -31,7 +31,7 @@ import { aboard } from "./afoot";
 import type { MakeWalker, Solid } from "./life/contract";
 import type { Offer } from "./life/here";
 import type { Coin } from "./life/coins";
-import { doorOf, yardOf, type Stand } from "./life/doors";
+import { doorOf, postOf, yardOf, type Stand } from "./life/doors";
 import { createGossip, type Forecast } from "./life/gossip";
 import { createIsland, homeRacks, type Island, type Racked } from "./life/island";
 import { createPurse, type Purse } from "./life/purse";
@@ -101,6 +101,10 @@ export type Guest = {
   talk?(spot: string, who: string): string | null;
   /** Every step, at sea as well, last of all: `out` is what has happened in it, to read and to add to. */
   step(dt: number, out: RideEvent[]): void;
+  /** He has been put back to the post of a route for wheels: whoever has carried him there carries him again, from here. */
+  again?(p: V3, yaw: number): void;
+  /** Something of its own stands here: a board that he whistles for does not turn up in it. */
+  stands?(q: V3): boolean;
 };
 /** What a guest may use. */
 export type Ways = {
@@ -189,6 +193,8 @@ export type GameState = {
   eyes: (p: V3) => number;
   /** Is somebody standing at this spot (its id), to be talked to? The game sets it, when there are people. Until then nobody is offered a talk with nobody. */
   somebody: (spot: string) => boolean;
+  /** Where the picture is taken from, and which way: what is not in it nobody sees come. The game sets it, when there is a picture. Until then it is taken from behind him. */
+  camera: { p: V3; dir: V3 } | null;
   /** Write down what has not been yet: when the page is hidden, left or closed. */
   keep(): void;
   /** Frame["rider"], for this moment between two steps. */
@@ -204,6 +210,8 @@ export type GameState = {
   begin(id: "home" | "shop"): void;
   /** What of it there was to read in the last picture. The page writes it. Null: nobody looks, and all of it counts as read. */
   page: Page | null;
+  /** One key, and what it means where he is: on a route, or just after one, its flag again (`hud().again` says so before); on the board and swimming, `goTo(null)`. On dry feet with nothing behind him, nothing, and false. */
+  back(): boolean;
   /** Stand him somewhere on land, on his feet, with the board where it is: for benches. Nothing before there is an island. */
   put(p: V3, yaw: number): void;
   /** Something the game can teach has been done outside the water (the map was opened, the view was turned). */
@@ -266,7 +274,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
   let home: BreakId = opts.at ?? STATE.opensAt;
 
   // Being carried: the dark comes, he is put down, it goes.
-  let carry: { time: number; search: Search; best: Start | null; done: boolean; /** Not to a wave: here. */ land: Stand | null; /** The wave he picked on the map. */ to: BreakId | null } | null = null;
+  let carry: { time: number; search: Search; best: Start | null; done: boolean; /** Not to a wave: here. */ land: Stand | null; /** To run this once more. */ again: Route | null; /** The wave he picked on the map. */ to: BreakId | null } | null = null;
   let veil = 0;
   let downAt: [number, number] = [0, 0];
   let stranded = 0;
@@ -295,7 +303,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
   /** Begin to carry him, to be put down `wait` seconds from now. The place is looked for on the way there. */
   function lift(to: BreakId | null, wait: number): void {
     const then = clock() + wait;
-    carry = { time: wait, best: null, done: false, search: to ? rules.seek(to, then) : rules.seekAfter(downAt[0], downAt[1], then, rider.f[0], rider.f[2]), land: null, to: null };
+    carry = { time: wait, best: null, done: false, search: to ? rules.seek(to, then) : rules.seekAfter(downAt[0], downAt[1], then, rider.f[0], rider.f[2]), land: null, again: null, to: null };
   }
 
   function putDown(s: Start, fresh: RideEvent[]): void {
@@ -617,7 +625,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
       if (carry.time <= 1e-9) {
         scorer.stop(fresh);
         if (r.mode === "fall") fresh.push({ k: "up" });
-        if (carry.land) setAshore(carry.land, fresh);
+        if (carry.land) setAshore(carry.land, carry.again, fresh);
         else putDown(carry.best ?? finish(carry.search), fresh);
         carry = null;
       }
@@ -632,6 +640,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
   let island: Island | null = null;
   let there: Solid | null = null;
   const guests: Guest[] = [];
+  roam.stands = (q) => guests.some((g) => g.stands?.(q) ?? false);
   const invited: ((ways: Ways) => Guest)[] = [];
   const offered: Offer[] = [];
   /** A hint the guest would like to give, and until when it is worth giving. */
@@ -693,12 +702,17 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     return true;
   }
 
-  /** Put down on land, out of the dark or behind a door: on his feet, with the board under his arm. `then`: how long until he sees where he is, s. */
-  function setAshore(to: Stand, fresh: RideEvent[], then: number = STATE.light): void {
+  /**
+   * Put down on land, out of the dark or behind a door: on his feet, with the board under his arm. To run a route once more it stays
+   * where it is, and he is not told again what the place is called. `then`: how long until he sees where he is, s.
+   */
+  function setAshore(to: Stand, again: Route | null, fresh: RideEvent[], then: number = STATE.light): void {
     roam.settle(fresh);
-    if (roam.mode === "foot") island?.gone(fresh);
-    roam.arrive(to.p, to.yaw, fresh);
-    island?.arrived(to.p, then);
+    if (roam.mode === "foot" && !again) island?.gone(fresh);
+    roam.arrive(to.p, to.yaw, fresh, again !== null);
+    if (again) island?.back(again, fresh);
+    else island?.arrived(to.p, then);
+    if (again?.wheels) for (const g of guests) g.again?.(to.p, to.yaw);
     keys.act = keys.board = true;
     exit = null;
     ahead = null;
@@ -944,6 +958,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
       kronor: life.money,
       landed: roam.landed,
       watched: seen() > 0,
+      shod: life.wears.feet !== null,
       has(what) {
         if (!there) return false;
         const [k, id] = what.split(":");
@@ -1061,7 +1076,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
   sea.state(rider.a, rider.b, start, w);
   listen(start);
 
-  return {
+  const state: GameState = {
     rider,
     rules,
     scorer,
@@ -1198,6 +1213,12 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     set somebody(f) {
       somebody = f;
     },
+    get camera() {
+      return roam.camera;
+    },
+    set camera(c) {
+      roam.camera = c;
+    },
     keep: () => purse.keep(true),
     look() {
       const k = between();
@@ -1244,6 +1265,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
           : roam.seated ? { key: "off", name: "seat", quiet: stood < STATE.seatTold } : (island?.prompt ?? null),
         ware: island?.ware ?? null,
         route: island?.runs.hud() ?? null,
+        again: roam.mode === "foot" && !carry ? (island?.runs.again?.name ?? null) : null,
         flow: roam.mode === "foot" ? (island?.flow ?? 0) : 0,
         board: roam.mode === "foot" && roam.plank.at !== "arm" && roam.plank.at !== "feet" ? { x: roam.plank.p[0], z: roam.plank.p[2] } : null,
         veil: Math.max(veil, roam.dark),
@@ -1269,13 +1291,27 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     },
     begin(id) {
       const to = doorTo(id);
-      if (to) setAshore(to, waits, STATE.opens);
+      if (to) setAshore(to, null, waits, STATE.opens);
     },
     get page() {
       return page;
     },
     set page(p) {
       page = p;
+    },
+    back() {
+      const r = roam.mode === "foot" ? island?.runs.again : null;
+      if (r && there) {
+        // Somebody who presses twice in a hurry does not wait twice.
+        if (carry?.again === r) return false;
+        lift(null, STATE.veilUp + STATE.veilDark);
+        carry!.land = postOf(there, r);
+        carry!.again = r;
+        return true;
+      }
+      if (roam.mode === "foot" && roam.move !== "swim" && roam.move !== "under") return false;
+      state.goTo(null);
+      return true;
     },
     put(p, yaw) {
       if (roam.landed) roam.stand(p, yaw);
@@ -1286,4 +1322,5 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
       if (there) welcome(make, there);
     },
   };
+  return state;
 }

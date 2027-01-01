@@ -300,6 +300,14 @@ changing the key too.
 **A route with `wheels` is for the moped only.** Robots, Pelle and whatever else
 goes over `land.routes` on foot leave it out.
 
+**Once more is one key, and `hud().again` is when it is there**: the name of the route he
+can have again, while he runs it, for twenty seconds after, and as long as he stands by its
+bell (`sim/life/runs.ts`). R, the right stick and the key on the glass all ask that and
+nothing else. With no name there R does nothing on dry feet, and is the way back to the
+line-up while he swims; on the board it is always that. What the run was worth has been paid
+at its bell. Whoever is in it with him begins again as well: Pelle by the event
+(`did: "again"`), a moped by `again` of a guest.
+
 **Who asks for something is offered under the island's own id for that spot**
 (`sim/life/here.ts`), only nearer: two offers with one id are one offer. While
 Pelle races, his place at the castle is empty (`errands.elsewhere`, handed to
@@ -335,9 +343,11 @@ most, or it would stand where the name ought to.
 often something pays runs
 `npx tsx scripts/dyning/economy.ts --land=public/dyning/land.v1.bin`. It should
 say: the first board after five to ten minutes for a beginner; the gold one after
-about an hour for somebody good, and an evening or two for everybody else; and
-whoever does nothing, or runs the shortest route again and again, earns a tenth
-to a fifth of what somebody able does.
+about an hour for somebody good, and an evening or two for everybody else;
+whoever does nothing earns a tenth of what somebody able does, and whoever wins
+gold on the shortest route again and again less than half of it. The coins of a
+route lie there however often it is run, for a krona each in the end: they are
+the way, and whoever practises has to see it.
 
 **His photographs hang on walls the town's script builds** (`content/prints.ts`);
 `life.test.ts` measures whether the wall is still there.
@@ -346,6 +356,15 @@ to a fifth of what somebody able does.
 his arm to the sand (`gap` and `askew` in `render/gait/carry.ts`). So whatever sets
 a board down does it within his arm, on his right if it can (`place` in
 `sim/life/board.ts`), or it flies out of his hand.
+
+**Nobody sees a board come that he has whistled for.** On land it is suddenly there, within
+ten metres (`sim/life/fetch.ts`), so it has to be outside the picture: `state.camera` is where
+that is taken from, and whoever takes it from somewhere else tells the rules. What stands
+about and is no part of the land says so itself (`stands` of a guest: the mopeds and the
+people do). In the water it is set afloat out of his sight, swims to him and keeps to his
+side, where his hand reaches it, until he has taken it or has gone; to him on a pier it
+comes beside that, where nothing but the sky is over the water (`bare` of a `Whistler`). A
+search is one look a step, for every look is a handful of rays.
 
 **A new move** is a clip in `moves.py` and a line in `render/gait/walk.ts`. Where the
 clip has his feet and hands is only a wish: the feet go to the ground, and the hands

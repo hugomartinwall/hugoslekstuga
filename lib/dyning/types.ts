@@ -219,12 +219,14 @@ export type WalkEvent =
 /** What came of it. */
 export type LifeEvent =
   | { k: "mode"; mode: Mode }
-  | { k: "board"; did: "put" | "pick" | "whistle" | "come" | "on" | "off" }
+  /** "come": he has whistled, and there it is; over land with the place it turned up at. "here": it was near him already, and only says where. */
+  | { k: "board"; did: "put" | "pick" | "whistle" | "come" | "here" | "on" | "off"; pos?: V3 }
   | { k: "coin"; pos: V3; worth: number; run: number }
   | { k: "money"; sum: number; for: string; have: number }
   /** How much the island is talking about him, 0..5. */
   | { k: "stoke"; level: number; up: boolean }
-  | { k: "route"; id: string; did: "start" | "gate" | "end" | "lost"; seconds: number; medal: Medal | null; best: boolean; gate: number }
+  /** "again": he stands at its flag once more, and what was on is over without a word about it. */
+  | { k: "route"; id: string; did: "start" | "gate" | "end" | "lost" | "again"; seconds: number; medal: Medal | null; best: boolean; gate: number }
   | { k: "bought"; what: string; price: number }
   | { k: "wore"; what: string }
   | { k: "say"; who: string; text: string; seconds: number }
@@ -423,6 +425,8 @@ export type DyningHandle = {
   openMap(): void;
   /** Carry him to a break's line-up, or to one of two places on land: before his own shack ("home"), before the door of the board shop ("shop"). With none: back to the water nearest by. */
   goTo(id: BreakId | "home" | "shop" | null): void;
+  /** What the key for "back" does where he is: on a route, or just after one, he is at its flag again (`HudState.again`); on the water and in it, at the line-up; on dry feet nothing. */
+  back(): void;
   /** Before anybody has come in: let the visit begin there and not on the water. Done when he stands there and his street is up; `resume` then. */
   begin(id: "home"): Promise<void>;
   setMuted(on: boolean): void;
@@ -486,6 +490,8 @@ export type HudState = {
   errand?: { line: string; more: string; at: V3 | null; dye: string; hurry: number | null; who: string; told: string } | null;
   /** The route he is on. */
   route: { id: string; name: string; seconds: number; gate: number; gates: number; coins: number; of: number; next: V3 | null } | null;
+  /** What the route is called that one key gives him once more, from its flag: the one he is on, or has just been on. */
+  again: string | null;
   /** Moves that flowed into each other, now. */
   flow: number;
   /** Where the board is when it is not with him, for the small map. */

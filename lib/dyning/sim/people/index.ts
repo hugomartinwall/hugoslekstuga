@@ -108,6 +108,8 @@ export type People = {
   step(dt: number, now: Now): void;
   at(spotId: string): boolean;
   near(p: V3): number;
+  /** One of them is there, with all of him or only his toes: nothing else may turn up in that place. */
+  stands(q: V3): boolean;
   /** Where that one's mouth is; "" is he who was last spoken to. */
   where(who: string): V3 | null;
   /** How many are up at this hour, on the whole island. */
@@ -1019,7 +1021,7 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
         case "route": {
           const i = lanes.ids.indexOf(e.id);
           if (e.did === "start") running = i;
-          else if (e.did === "end" || e.did === "lost") running = -1;
+          else if (e.did === "end" || e.did === "lost" || e.did === "again") running = -1;
           if (e.did === "start") witness(n.man, 16, false, STARTS, 0.25, 2.5);
           else if (e.did === "end" && e.medal) witness(n.man, PEOPLE.sees.land, false, e.medal === "gold" ? GOLD : NICE, e.medal === "gold" ? 0.95 : e.medal === "silver" ? 0.6 : 0.35, 4);
           else if (e.did === "lost") witness(n.man, 14, false, OUCH, 0.25, 1.5);
@@ -1326,6 +1328,14 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
         if (d < far && Math.abs(v0[1] - p[1]) < (wet ? 30 : 14) && up(i, now.day, now.party)) n++;
       }
       return n;
+    },
+    stands(q) {
+      for (const b of active) {
+        const up = q[1] - b.p[1] + (b.does === "sit" ? b.seat : 0);
+        // Whoever lies there is as long as he is tall, and the toes of one who sits are half a metre before him.
+        if (up > -0.6 && up < 2 && Math.hypot(q[0] - b.p[0], q[2] - b.p[2]) < (b.does === "lie" ? 1.6 : 1.1)) return true;
+      }
+      return false;
     },
     where(who) {
       let b: Body | null = who ? null : last;

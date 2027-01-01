@@ -618,7 +618,7 @@ function atTheFlag(book = newBook()) {
   const wait = (seconds: number, events: readonly RideEvent[] = []): void => {
     for (let i = 0; i < Math.round(seconds * 60); i++) pelle.step(1 / 60, i === 0 ? events : []);
   };
-  const route = (did: "start" | "end" | "lost", seconds = 0, id = "trapporna"): RideEvent => ({ k: "route", id, did, seconds, medal: null, best: false, gate: 0 });
+  const route = (did: "start" | "end" | "lost" | "again", seconds = 0, id = "trapporna"): RideEvent => ({ k: "route", id, did, seconds, medal: null, best: false, gate: 0 });
   /** Start with him, and be at the bell after so long. */
   const race = (seconds: number | null, id = "trapporna"): void => {
     wait(0.1, [route("start", 0, id)]);
@@ -735,6 +735,28 @@ describe("Pelle at a flag", () => {
     x.wait(0.1, [x.route("start")]);
     x.wait(3, [x.route("lost")]);
     expect(x.book.pelle.trapporna.lost).toBe(1);
+  });
+
+  it("begins again with whoever begins again: he is at the flag once more, and nobody has lost", () => {
+    const v = atTheFlag();
+    v.him[0] = 27.6;
+    const his = FLAG.seconds * PELLE.slow[0];
+    v.wait(0.1, [v.route("start")]);
+    v.wait(his * 0.4);
+    expect(v.pelle.racer!.runs).toBe(true);
+    v.wait(0.1, [v.route("again")]);
+    expect(v.pelle.racer!.runs).toBe(false);
+    expect(Math.hypot(v.pelle.racer!.p[0] - 27.6, v.pelle.racer!.p[2] + 69)).toBeLessThan(1.3);
+    expect(v.book.pelle.trapporna).toBeUndefined();
+    v.wait(5);
+    v.race(his * 0.7);
+    expect(v.paid).toEqual([PELLE.pay]);
+    expect(v.book.pelle.trapporna).toEqual({ won: 1, lost: 0, day: 1 });
+    // One race a day: what he runs after that he runs alone.
+    v.wait(0.1, [v.route("again")]);
+    v.wait(0.1, [v.route("start")]);
+    v.wait(3, [v.route("lost")]);
+    expect(v.book.pelle.trapporna).toEqual({ won: 1, lost: 0, day: 1 });
   });
 
   it("goes home at night, and is one person: not at his castle while he is here", () => {

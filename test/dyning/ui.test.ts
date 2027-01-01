@@ -16,17 +16,18 @@ import { createRig } from "../../lib/dyning/render/camera";
 import { unpackWorld, type World } from "../../lib/dyning/sea/field";
 import { createSea, setSize } from "../../lib/dyning/sea/sea";
 import { makeWalkPose } from "../../lib/dyning/sim/afoot";
-import type { DyningView, Frame, V3, Ware } from "../../lib/dyning/types";
+import type { DyningView, Frame, HudState, Medal, V3, Ware } from "../../lib/dyning/types";
+import { createAfoot } from "../../lib/dyning/ui/afoot";
 import { AFTER, TRIES, keep } from "../../lib/dyning/ui/again";
 import { placeOf, planChart, shapeOf, toPage, type Box, type DoorSpot } from "../../lib/dyning/ui/chart-plan";
 import { Door, stands, type Caller } from "../../lib/dyning/ui/door";
 import { comingTo } from "../../lib/dyning/ui/forecast";
 import { boardDrawing, spell } from "../../lib/dyning/ui/glyphs";
-import { doorsOf, marksOf } from "../../lib/dyning/ui/hud";
+import { bellCard, doorsOf, lostCard, marksOf } from "../../lib/dyning/ui/hud";
 import { MINI, dishOf, fromAfar, lightAt, onRim, rangeAt, stepped, toGlass, turnTo } from "../../lib/dyning/ui/minimap";
 import { onward } from "../../lib/dyning/ui/pause";
 import { Phone, PhoneLying } from "../../lib/dyning/ui/phone";
-import { lens, toRim } from "../../lib/dyning/ui/place";
+import { lens, toRim, type Eye } from "../../lib/dyning/ui/place";
 import { SHEET, townSheets, type Sheet } from "../../lib/dyning/ui/town";
 
 /**
@@ -502,6 +503,115 @@ describe("figures", () => {
         quiet(copy.routeLine("Taken", m, first));
         quiet(copy.ROUTE.spoken("Taken", 48.23, m, !first));
       }
+  });
+});
+
+describe("a route once more, on the page", () => {
+  const route: Route = { id: "taken", name: "Taken", about: "Over the roofs.", grade: 4, start: [0, 0, 0, 0], gates: [[0, 0, 60, 2]], coins: [], line: [{ p: [0, 0, 0] }, { p: [0, 0, 60] }] };
+  const all = ["keys", "touch", "pad"] as const;
+
+  it("has its key on the card at the bell, whatever it was worth, and on the note when the clock has stopped", () => {
+    for (const hands of all) {
+      const key = spell(copy.ROUTE.again[hands], hands === "pad");
+      expect(key, hands).toMatch(/<(kbd|svg)[^]* once more$/);
+      const cards = [lostCard(hands)];
+      for (const medal of ["gold", "silver", "bronze", null] as readonly (Medal | null)[]) {
+        for (const first of [true, false]) cards.push(bellCard({ k: "route", id: "taken", did: "end", seconds: 48.23, medal, best: true, gate: 1 }, route, first, hands));
+      }
+      for (const c of cards) {
+        expect(c.html.split(key), hands).toHaveLength(2);
+        expect(c.spoken.endsWith(` ${copy.ROUTE.againSpoken[hands]}`), c.spoken).toBe(true);
+        quiet(c.spoken);
+      }
+      // Long enough to be read to the end, and the key is what stands there.
+      expect(lostCard(hands).stay).toBeGreaterThanOrEqual(4.5);
+      expect(lostCard(hands).html).toContain(copy.ROUTE.lost);
+    }
+    // The clock stops as well when he gets up on his board, and there the key is the way to the line-up.
+    expect(lostCard(null).html).toContain(copy.ROUTE.lost);
+    expect(lostCard(null).html).not.toContain("once more");
+    expect(lostCard(null).spoken).toBe(copy.ROUTE.lost);
+  });
+
+  /** As much of a page as the words on land ask for: every part of it is there as soon as somebody asks for it. */
+  class Part extends EventTarget {
+    dataset: Record<string, string> = {};
+    style: Record<string, string> = {};
+    className = "";
+    innerHTML = "";
+    textContent = "";
+    offsetWidth = 10;
+    offsetHeight = 10;
+    children: Part[] = [];
+    named = new Map<string, string>();
+    private readonly parts = new Map<string, Part>();
+    append(e: Part): void {
+      this.children.push(e);
+    }
+    querySelector(q: string): Part {
+      if (!this.parts.has(q)) {
+        const p = new Part();
+        if (q === ".dy-flow") for (let i = 0; i < 4; i++) p.append(new Part());
+        this.parts.set(q, p);
+      }
+      return this.parts.get(q)!;
+    }
+    querySelectorAll(): Part[] {
+      return [];
+    }
+    setAttribute(name: string, value: string): void {
+      this.named.set(name, value);
+    }
+    toggleAttribute(): void {}
+    remove(): void {}
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("has a key of its own on the glass for as long as it would do something, with the route's name on it", () => {
+    vi.stubGlobal("document", { createElement: () => new Part() });
+    const home = new Part();
+    let pressed = 0;
+    const afoot = createAfoot(home as unknown as HTMLElement, { calm: () => false, hands: () => "touch", act: () => {}, tell: () => {}, again: () => void pressed++ });
+    const eye = { w: 390, h: 844, px: 700, see: () => ({ x: 0, y: 0, far: 9, ahead: true, inside: true }), rim: () => ({ x: 0, y: 0, turn: 0 }) } as unknown as Eye;
+    const frame = { dt: 1 / 60, day: 0.5, events: [], man: { pos: [0, 0, 0], yaw: 0, pose: makeWalkPose() } } as unknown as Frame;
+    const show = (again: string | null): void => afoot.frame({ mode: "foot", prompt: null, ware: null, route: null, again, flow: 0, money: 0 } as unknown as HudState, frame, eye, false, null);
+    const page = home.children[0];
+    expect(page.innerHTML).toMatch(/<button type="button" class="dy-again"><svg/);
+    const key = page.querySelector(".dy-again");
+    show(null);
+    expect(key.dataset.at).toBeUndefined();
+    show("Taken");
+    expect(key.dataset.at).toBe("in");
+    expect(key.named.get("aria-label")).toBe(copy.ROUTE.againKey("Taken"));
+    quiet(copy.ROUTE.againKey("Taken"));
+    // While the other thumb is on its stick a phone sends no click: the finger that comes down is the press. A mouse, and whoever hears the page, sends one.
+    const send = (type: string, pointerType?: string): void => void key.dispatchEvent(Object.assign(new Event(type), { pointerType }));
+    send("pointerdown", "touch");
+    expect(pressed).toBe(1);
+    send("pointerdown", "mouse");
+    expect(pressed).toBe(1);
+    send("click");
+    expect(pressed).toBe(2);
+    show("Trapporna");
+    expect(key.named.get("aria-label")).toBe(copy.ROUTE.againKey("Trapporna"));
+    show(null);
+    expect(key.dataset.at).toBe("out");
+    // And when all of it is taken down, it listens to nobody any more.
+    afoot.destroy();
+    send("pointerdown", "touch");
+    send("click");
+    expect(pressed).toBe(2);
+  });
+
+  it("is large enough for a finger, and is not there for whoever has keys", () => {
+    const css = readFileSync(join(HERE, "app", "(house)", "games", "surferdude", "dyning.css"), "utf8");
+    const own = /\n\.dy-again \{([^}]*)\}/.exec(css)![1];
+    for (const side of ["width", "height"]) expect(Number(new RegExp(`\\b${side}: (\\d+)px`).exec(own)![1]), side).toBeGreaterThanOrEqual(44);
+    // Not only out of sight: out of the way of a finger, of the Tab key and of a screen reader.
+    expect(own).toMatch(/visibility: hidden/);
+    expect(own).toMatch(/display: none/);
+    const shown = [...css.matchAll(/\n([^\n{}]*\.dy-again[^\n{}]*) \{[^}]*display: (?!none)/g)].map((m) => m[1]);
+    expect(shown).toEqual(['[data-hands="touch"] .dy-again']);
   });
 });
 

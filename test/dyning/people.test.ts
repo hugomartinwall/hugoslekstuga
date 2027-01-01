@@ -364,6 +364,24 @@ describe("dyning: the people, on a square of boxes", () => {
     expect(many).toBeGreaterThan(1);
   });
 
+  it("says where one of them is, so that a board he has whistled for does not turn up in somebody's feet", () => {
+    const p = make();
+    for (let i = 0; i < 30; i++) p.step(1 / 30, still(0.5, [0, FLOOR + 1.7, -30]));
+    expect(new Set(p.list.map((b) => b.does)).size).toBeGreaterThan(1);
+    for (const b of p.list) {
+      const y = feet(b);
+      const at = (ahead: number, up = 0): V3 => [b.p[0] + Math.sin(b.yaw) * ahead, y + up, b.p[2] + Math.cos(b.yaw) * ahead];
+      const id = `${b.id} (${b.does})`;
+      // Where he stands, where his toes are when he sits, and along all of him when he lies; also for something that lies there or leans.
+      for (const q of [at(0), at(0, 0.1), at(0, 1), at(b.does === "sit" ? b.feet + 0.3 : 0.5)]) expect(p.stands(q), id).toBe(true);
+      // Not on the floor above him.
+      expect(p.stands(at(0, 3)), id).toBe(false);
+      // And no further round him than it takes.
+      const clear = (q: V3): boolean => p.list.every((o) => flat(o.p, q) > 2);
+      for (const q of [at(2.1), at(-2.1)]) if (clear(q)) expect(p.stands(q), id).toBe(false);
+    }
+  });
+
   it("at the party twenty dance round the fire", () => {
     const p = make();
     const eye: V3 = [-26, FLOOR + 1.8, 22];

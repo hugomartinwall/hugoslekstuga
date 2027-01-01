@@ -63,10 +63,11 @@ export function fill(text: string, f: Partial<Facts>): string | null {
   return whole ? out : null;
 }
 
-/** 48.2 s, 1 min 12 s */
+/** 48.2 s, 1 min 12 s: as the clock showed it, which leaves out the rest (clockText in content/copy.ts). */
 export function took(seconds: number): string {
-  if (seconds < 59.95) return `${seconds.toFixed(1)} s`;
-  const s = Math.round(seconds);
+  const t = Math.floor(seconds * 10 + 1e-6);
+  if (t < 600) return `${(t / 10).toFixed(1)} s`;
+  const s = Math.floor(t / 10);
   return `${Math.floor(s / 60)} min ${s % 60} s`;
 }
 
@@ -246,7 +247,7 @@ export function createGossip(base: () => Facts, forecast: () => Forecast | null,
           return plan([!g ? "board" : g.part === "hair" ? "haircut" : "clothes"], { id: e.what, price: kr(e.price), thing: g ? g.name : boardOf(e.what as BoardId).name }, true);
         }
         case "board":
-          if (e.did === "come") plan(["whistle"], {});
+          if (e.did === "come") plan(["whistle"], { swam: !e.pos });
           return;
         case "use":
           if (e.what === "bell") plan(["bell"], {});

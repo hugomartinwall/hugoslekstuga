@@ -247,6 +247,13 @@ export function createPelle(w: Needs): Pelle {
         else if (run && !run.over && run.lap.id === e.id) {
           if (e.did === "end") settle(run, e.seconds);
           else if (e.did === "lost") settle(run, null);
+          else if (e.did === "again") {
+            // Then he begins again as well: it was dark for a moment, and nobody has lost.
+            stands = run.lap;
+            yaw = stands.yaw;
+            called = true;
+            run = there = null;
+          }
         }
       }
       if (run) {
