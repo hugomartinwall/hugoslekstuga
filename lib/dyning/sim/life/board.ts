@@ -2,8 +2,9 @@
  * The board when he is not standing on it: under his arm, dug into the
  * sand, on its back on the stones, in a rack, or out on the water, where it
  * goes with the waves and, when nobody comes for it, slowly home to the
- * nearest beach. It has a motor, so it comes when he whistles. It cannot be
- * lost.
+ * nearest beach. It has a motor, so it comes when he whistles: over the
+ * water to whoever is in it, and on land it is beside him when he turns
+ * round (fetch.ts). It cannot be lost.
  *
  * Its place is always that of the model's own origin, under the middle of
  * it, with the nose along `f` and the deck facing `n`, whether it lies or
@@ -11,7 +12,6 @@
  */
 import { boardOf } from "../../content/boards";
 import { LEGS } from "../../content/legs";
-import type { Spot } from "../../land/format";
 import type { Sea } from "../../sea/sea";
 import type { BoardId, LooseBoard, RideEvent, V3 } from "../../types";
 import { groundAt, makeGround, norm, sheetsAt, type Sheet } from "../surface";
@@ -33,8 +33,25 @@ export const PLANK = {
   drift: 0.55,
   /** Put down in the water it waits so long before it goes home, s. */
   patience: 45,
-  /** He is further from any water than this: it is brought to a rack instead, m. */
+  /** This far inland water is looked for, m: where it is set afloat, and where he may have gone while it was coming. */
   inland: 60,
+  /** Over the water it comes to whoever is no further than this from where it floats, m: he stands on the wet sand then, or not much higher. Further up it is beside him instead. */
+  shore: 24,
+  /** Set afloat for him it is no further off than this, m, and already out there it is no further than that: otherwise it sets out on one of these rings round him, where he does not see it do so. Nobody waits a minute for it. */
+  out: 80,
+  far: 150,
+  rings: [45, 60, 30, 75, 20],
+  /** First he has whistled, s: it is put down after the last note, and heard. */
+  hears: 0.65,
+  /** On a rock at sea there is no place for it: then it comes swimming after so long, s. And so long it waits to be looked away from. */
+  swims: 1.8,
+  shy: 3,
+  /** It stands still on its way for so long, s: there is something in it. */
+  stuck: 2.5,
+  /** As near to him as this, m, and he could walk straight to it, it only answers: so long a hop, s, and so high, m. */
+  by: 10,
+  hop: 0.3,
+  high: 0.16,
 } as const;
 
 /** From the middle of a board to its tail, m. */
@@ -57,7 +74,7 @@ export type Plank = {
   readonly p: V3;
   readonly f: V3;
   readonly n: V3;
-  /** On its way to him. */
+  /** On its way to him, or looking for one. */
   readonly coming: boolean;
   /** Under his feet or his arm, or on something that carries him, at this place. */
   held(at: "feet" | "arm" | "rack", p: V3, f: V3, n: V3): void;
@@ -65,15 +82,26 @@ export type Plank = {
   float(x: number, z: number, t: number, yaw: number, speed: number): void;
   /** Put down on something: standing or lying as told. */
   set(how: { p: V3; f: V3; n: V3 }, at: "ground" | "rack"): void;
-  /** Looks for a way to put it down in front of him. Null when there is no place for it: he keeps it. */
-  place(solid: Solid, p: V3, yaw: number, t: number): { p: V3; f: V3; n: V3; sand: boolean } | null;
-  /** He whistled. What it will do about it. */
-  call(man: V3, racks: readonly Spot[]): "water" | "rack" | "here";
-  step(t: number, dt: number, man: V3, sees: (p: V3) => boolean, out: RideEvent[]): void;
+  /** Looks for a way to put it down in front of him: `y` is what it is put on. Null when there is no place for it: he keeps it. */
+  place(solid: Solid, p: V3, yaw: number, t: number): { p: V3; f: V3; n: V3; y: number; sand: boolean } | null;
+  /** He whistled. `near`: he could walk straight to it, and sees it. */
+  call(t: number, man: V3, him: Whistler, near: boolean): void;
+  /** `him` only matters when he has whistled. Null: just now he has other things to do. */
+  step(t: number, dt: number, man: V3, him: Whistler | null, out: RideEvent[]): void;
   /** Between the last two steps: 0..1. */
   look(k: number): LooseBoard;
   /** On the water: where that rests, and which way the nose looks. */
   rest(): { a: number; b: number; yaw: number };
+};
+
+/** What it knows of whoever whistles. */
+export type Whistler = {
+  /** In the water, over his knees at least. */
+  readonly wet: boolean;
+  /** Would he see it there? */
+  sees(q: V3): boolean;
+  /** One look for a place near him on land, so many seconds after the whistle. Null: not here, not yet. */
+  find(waited: number): { p: V3; f: V3; n: V3; at: "ground" | "rack" } | null;
 };
 
 const g = makeGround();
@@ -95,7 +123,11 @@ export function createPlank(sea: Sea, channels: Channels, id: BoardId): Plank {
   let alone = 0;
   let way: Way | null = null;
   let coming = false;
-  let come: { racks: readonly Spot[]; wait: number } | null = null;
+  /** He has whistled, and it has no way yet: so long ago, and so long until it looks at the water again, s. */
+  let come: { wait: number; next: number } | null = null;
+  /** So long it has stood still on its way, and so long until it has hopped, s. */
+  let still = 0;
+  let hops = 0;
 
   const hold = (): void => {
     for (let i = 0; i < 3; i++) {
@@ -153,24 +185,48 @@ export function createPlank(sea: Sea, channels: Channels, id: BoardId): Plank {
     return false;
   }
 
-  function toRack(man: V3, sees: (p: V3) => boolean, out: RideEvent[], any: boolean): boolean {
-    if (!come) return false;
-    let best: Spot | null = null;
-    let near = Infinity;
-    for (const s of come.racks) {
-      const d = Math.hypot(s.p[0] - man[0], s.p[2] - man[2]);
-      if (d < near && (any || d > 45 || !sees([s.p[0], s.p[1] + 1, s.p[2]]))) {
-        near = d;
-        best = s;
+  /** Set afloat where he does not see it: in the water nearest to it, or, when that is far from him or before his eyes, somewhere out there, as near to that side of him as can be. */
+  function launch(t: number, w: Way, man: V3, him: Whistler, any: boolean): boolean {
+    const d = { x: 0, z: 0 };
+    const from = (x: number, z: number): boolean => {
+      if (!channels.open(x, z) || (!any && him.sees([x, 0.5, z])) || !channels.next(w, x, z, d)) return false;
+      self.float(x, z, t, Math.atan2(d.x, d.z), 0);
+      return true;
+    };
+    const s = channels.nearest(p[0], p[2], PLANK.inland);
+    if (s && Math.hypot(s.x - man[0], s.z - man[2]) < PLANK.out && from(s.x, s.z)) return true;
+    const side = Math.atan2(p[0] - man[0], p[2] - man[2]);
+    for (const r of PLANK.rings) {
+      for (let i = 0; i < 16; i++) {
+        const an = side + ((i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI) / 8;
+        if (from(man[0] + Math.sin(an) * r, man[2] + Math.cos(an) * r)) return true;
       }
     }
-    if (!best) return false;
-    put(standing(self.id, best.p[0], best.p[1], best.p[2], best.yaw));
-    at = "rack";
+    return false;
+  }
+  /** Over the water, when he is in it or near its edge. */
+  function over(t: number, man: V3, him: Whistler, wait: number): boolean {
+    if (at !== "water" && !him.wet && wait < PLANK.swims) return false;
+    const here = channels.nearest(man[0], man[2], PLANK.shore);
+    if (!here) return false;
+    const w = channels.wayTo(here.x, here.z);
+    const far = Math.hypot(here.x - p[0], here.z - p[2]);
+    let goes = at === "water" && (far < 3 || channels.next(w, a, b, to));
+    if (!goes || (far > PLANK.far && !him.sees(p))) goes = launch(t, w, man, him, wait > PLANK.shy) || goes;
+    if (!goes) return false;
+    way = w;
+    coming = true;
     come = null;
-    coming = false;
-    out.push({ k: "board", did: "come" });
+    still = 0;
+    look = 0;
     return true;
+  }
+  /** As far as the water goes. Whoever has gone further up the beach meanwhile finds it beside him all the same. */
+  function there(gap: number, out: RideEvent[]): void {
+    coming = false;
+    alone = 0;
+    if (gap > PLANK.shore + 3) come = { wait: 0, next: 0 };
+    else out.push({ k: "board", did: "come" });
   }
 
   const self: Plank = {
@@ -185,12 +241,14 @@ export function createPlank(sea: Sea, channels: Channels, id: BoardId): Plank {
     f,
     n,
     get coming() {
-      return coming || come !== null;
+      return coming || come !== null || hops > 0;
     },
     held(where, q, nose, up) {
       at = where;
       coming = false;
       come = null;
+      // On something that carries it, it can answer all the same.
+      if (where !== "rack") hops = 0;
       hold();
       for (let i = 0; i < 3; i++) {
         p[i] = q[i];
@@ -248,7 +306,7 @@ export function createPlank(sea: Sea, channels: Channels, id: BoardId): Plank {
             // It stands, its deck to him.
             const tall: V3 = [x, y + 0.4, z];
             if (solid.ray(tall, [0, 1, 0], 1.8, wall)) continue;
-            return { ...standing(self.id, x, y, z, an + Math.PI, PLANK.dug), sand: true };
+            return { ...standing(self.id, x, y, z, an + Math.PI, PLANK.dug), y, sand: true };
           }
           // It lies, across his way and not along it, where both its ends have something under them.
           for (const lie of [-Math.PI / 2, 0, -Math.PI / 4]) {
@@ -274,40 +332,44 @@ export function createPlank(sea: Sea, channels: Channels, id: BoardId): Plank {
             const nose: V3 = norm([lx, rise, lz]);
             const d = nose[0] * up[0] + nose[1] * up[1] + nose[2] * up[2];
             const deck: V3 = norm([up[0] - nose[0] * d, up[1] - nose[1] * d, up[2] - nose[2] * d]);
-            return { p: [cx, (ends[0] + ends[1]) / 2 + PLANK.fins, cz], f: nose, n: deck, sand: false };
+            return { p: [cx, (ends[0] + ends[1]) / 2 + PLANK.fins, cz], f: nose, n: deck, y, sand: false };
           }
         }
       }
       void t;
       return null;
     },
-    call(man, racks) {
+    call(t, man, him, near) {
       alone = 0;
-      if (at === "water") {
-        const here = channels.nearest(man[0], man[2], PLANK.inland);
-        if (here) {
-          const w = channels.wayTo(here.x, here.z);
-          const d = { x: 0, z: 0 };
-          if (Math.hypot(here.x - p[0], here.z - p[2]) < 3 || channels.next(w, a, b, d)) {
-            way = w;
-            coming = true;
-            come = null;
-            return "water";
-          }
-        }
+      if (near && at !== "water") {
+        hops = PLANK.hears + PLANK.hop;
+        return;
       }
-      if (racks.length === 0) return "here";
-      come = { racks, wait: 0 };
-      return "rack";
+      if (!over(t, man, him, 0)) come = { wait: 0, next: 0.5 };
     },
-    step(t, dt, man, sees, out) {
-      if (come) {
-        // It is brought while nobody looks. If he stares at the rack, somebody walks up with it in the end.
-        come.wait += dt;
-        look -= dt;
-        if (look <= 0 || come.wait > 5) {
-          look = 0.3;
-          if (toRack(man, sees, out, come.wait > 5)) return;
+    step(t, dt, man, him, out) {
+      if (hops > 0) {
+        hops -= dt;
+        if (hops <= 0) out.push({ k: "board", did: "here", pos: [p[0], p[1], p[2]] });
+      }
+      if (come && him) {
+        const wait = (come.wait += dt);
+        if ((come.next -= dt) <= 0) {
+          come.next = 0.5;
+          if (over(t, man, him, wait)) return;
+        }
+        const how = wait > PLANK.hears && (!him.wet || wait > PLANK.shy * 2) ? him.find(wait) : null;
+        if (how) {
+          come = null;
+          // There is nothing but racks, and it is nearer to him than any of them: it stays, and says so.
+          if (how.at === "rack" && Math.hypot(how.p[0] - man[0], how.p[2] - man[2]) > Math.max(PLANK.by, Math.hypot(p[0] - man[0], p[2] - man[2]))) {
+            hops = PLANK.hop;
+            return;
+          }
+          put(how);
+          at = how.at;
+          out.push({ k: "board", did: "come", pos: [p[0], p[1], p[2]] });
+          return;
         }
       }
       if (at !== "water") {
@@ -336,11 +398,13 @@ export function createPlank(sea: Sea, channels: Channels, id: BoardId): Plank {
         }
         const left = Math.hypot(way.x - p[0], way.z - p[2]);
         want = Math.min(PLANK.motor, 0.6 + Math.min(gap - 0.8, left + 0.2) * 1.3);
+        still = Math.hypot(v.x, v.z) < 0.5 ? still + dt : 0;
         if (gap < PLANK.swimReach * 0.8 || left < 1.2) {
-          coming = false;
-          alone = 0;
           want = 0;
-          out.push({ k: "board", did: "come" });
+          there(gap, out);
+        } else if (still > PLANK.stuck) {
+          coming = false;
+          come = { wait: 0, next: 0 };
         }
         v.x += (to.x * want - v.x) * (1 - Math.exp(-2.6 * dt));
         v.z += (to.z * want - v.z) * (1 - Math.exp(-2.6 * dt));
@@ -372,11 +436,8 @@ export function createPlank(sea: Sea, channels: Channels, id: BoardId): Plank {
         // It has touched the bottom. Coming, it waits there for him; alone, the next waves lift it up the beach.
         v.x *= 0.5;
         v.z *= 0.5;
-        if (coming) {
-          coming = false;
-          alone = 0;
-          out.push({ k: "board", did: "come" });
-        } else if (alone > 3 && washUp()) return;
+        if (coming) there(Math.hypot(man[0] - p[0], man[2] - p[2]), out);
+        else if (alone > 3 && washUp()) return;
       }
       const speed = Math.hypot(v.x, v.z);
       if (speed > 0.4) {
@@ -388,7 +449,10 @@ export function createPlank(sea: Sea, channels: Channels, id: BoardId): Plank {
     rest: () => ({ a, b, yaw }),
     look(k) {
       const m = (x: V3, y: V3): V3 => [x[0] + (y[0] - x[0]) * k, x[1] + (y[1] - x[1]) * k, x[2] + (y[2] - x[2]) * k];
-      return { id: self.id, at, pos: m(was.p, p), forward: norm(m(was.f, f)), up: norm(m(was.n, n)) };
+      const pos = m(was.p, p);
+      const air = Math.min(1, hops / PLANK.hop);
+      if (air > 0) pos[1] += PLANK.high * 4 * air * (1 - air);
+      return { id: self.id, at, pos, forward: norm(m(was.f, f)), up: norm(m(was.n, n)) };
     },
   };
   return self;

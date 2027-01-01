@@ -269,6 +269,8 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
 
     // ---------------------------------------------------------------- one frame
     const rig = createRig();
+    // What turns up for him does so outside the picture, and only the camera knows what is in it.
+    state.camera = { p: rig.pos, dir: rig.forward };
     let day = OPENS_AT;
     let last = 0;
     let raf = 0;

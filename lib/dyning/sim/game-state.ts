@@ -95,6 +95,8 @@ export type Guest = {
   step(dt: number, out: RideEvent[]): void;
   /** He has been put back to the post of a route for wheels: whoever has carried him there carries him again, from here. */
   again?(p: V3, yaw: number): void;
+  /** Something of its own stands here: a board that he whistles for does not turn up in it. */
+  stands?(q: V3): boolean;
 };
 /** What a guest may use. */
 export type Ways = {
@@ -183,6 +185,8 @@ export type GameState = {
   eyes: (p: V3) => number;
   /** Is somebody standing at this spot (its id), to be talked to? The game sets it, when there are people. Until then nobody is offered a talk with nobody. */
   somebody: (spot: string) => boolean;
+  /** Where the picture is taken from, and which way: what is not in it nobody sees come. The game sets it, when there is a picture. Until then it is taken from behind him. */
+  camera: { p: V3; dir: V3 } | null;
   /** Write down what has not been yet: when the page is hidden, left or closed. */
   keep(): void;
   /** Frame["rider"], for this moment between two steps. */
@@ -594,6 +598,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
   let island: Island | null = null;
   let there: Solid | null = null;
   const guests: Guest[] = [];
+  roam.stands = (q) => guests.some((g) => g.stands?.(q) ?? false);
   const invited: ((ways: Ways) => Guest)[] = [];
   const offered: Offer[] = [];
   /** A hint the guest would like to give, and until when it is worth giving. */
@@ -1165,6 +1170,12 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     },
     set somebody(f) {
       somebody = f;
+    },
+    get camera() {
+      return roam.camera;
+    },
+    set camera(c) {
+      roam.camera = c;
     },
     keep: () => purse.keep(true),
     look() {

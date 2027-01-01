@@ -19,7 +19,7 @@ import { createStore, type StorageLike } from "../../lib/dyning/save";
 import { unpackWorld } from "../../lib/dyning/sea/field";
 import { createSea, type Sea } from "../../lib/dyning/sea/sea";
 import { createGameState, type Guest, type Ways } from "../../lib/dyning/sim/game-state";
-import { createPlank, PLANK } from "../../lib/dyning/sim/life/board";
+import { createPlank, PLANK, standing } from "../../lib/dyning/sim/life/board";
 import { createChannels } from "../../lib/dyning/sim/life/channels";
 import { createCoins, hidingPlaces } from "../../lib/dyning/sim/life/coins";
 import { createGossip, fill, took } from "../../lib/dyning/sim/life/gossip";
@@ -29,9 +29,9 @@ import { homeRacks, whose } from "../../lib/dyning/sim/life/island";
 import { createPurse } from "../../lib/dyning/sim/life/purse";
 import { sees } from "../../lib/dyning/sim/life/teach";
 import { createGhost, packTrack, unpackTrack, type Track } from "../../lib/dyning/sim/life/track";
-import { ROAM, type Seat } from "../../lib/dyning/sim/roam";
+import { ROAM, type Roam, type Seat } from "../../lib/dyning/sim/roam";
 import { createWalker, type Walker } from "../../lib/dyning/sim/walker";
-import type { BreakId, Controls, Life, RideEvent, RideResult, Steps, V3 } from "../../lib/dyning/types";
+import type { BreakId, Controls, Life, LooseBoard, RideEvent, RideResult, Steps, V3 } from "../../lib/dyning/types";
 
 /**
  * Life on land: a robot lives a whole little one on a small island of boxes
@@ -583,6 +583,47 @@ describe("until the land is there", () => {
 
 // ---------------------------------------------------------------- the board
 
+// ---------------------------------------------------------------- what comes of a whistle
+
+type Play = ReturnType<typeof play>;
+/** Whether any of the board is in the picture, if no house stands before it: as wide as on a computer, taken from behind him and a little down, or from where it is said to be. */
+function shows(g: Play, view: number, lens?: { p: V3; yaw: number } | null, houses?: Solid): boolean {
+  const b = g.s.board();
+  const [x, y, z] = g.pos();
+  const yaw = lens?.yaw ?? view;
+  const s = Math.sin(yaw);
+  const c = Math.cos(yaw);
+  const hit = makeTouch();
+  // With his back to a wall it is taken from before that.
+  const back = houses?.ray([x, y + 1.55, z], [-s, 0, -c], 3.3, hit, true) ? Math.max(0.2, hit.d - 0.2) : 3.3;
+  const eye: V3 = lens?.p ?? [x - s * back, y + 1.55, z - c * back];
+  return [-0.9, 0, 0.9].some((k) => {
+    const [dx, dy, dz] = [0, 1, 2].map((i) => b.pos[i] + b.forward[i] * k - eye[i]);
+    const along = dx * s + dz * c;
+    const down = (8 * Math.PI) / 180;
+    const deep = along * Math.cos(down) - dy * Math.sin(down);
+    const high = along * Math.sin(down) + dy * Math.cos(down);
+    const half = Math.tan(Math.PI / 6);
+    if (deep < 0.2 || Math.abs(high) > deep * half || Math.abs(dx * c - dz * s) > deep * half * (16 / 9)) return false;
+    const far = Math.hypot(dx, dy, dz);
+    return !houses?.ray(eye, [dx / far, dy / far, dz / far], far - 0.3, hit, true);
+  });
+}
+/** He whistles, looking along `view`, and goes on with what he does. What the board has said, after how long, and how far from him it is then. */
+function whistles(g: Play, view: number, foot: Partial<Steps> = {}, most = 12, houses?: Solid) {
+  const n = g.all("board").length;
+  for (let i = 0; i < 2; i++) g.step({}, { ...foot, board: true }, view);
+  expect(g.all("board")[n]?.did).toBe("whistle");
+  let took = 2 / 60;
+  while (g.all("board").length === n + 1 && took < most) {
+    g.step({}, foot, view);
+    took += 1 / 60;
+  }
+  const b = g.s.board();
+  const p = g.pos();
+  return { e: g.all("board")[n + 1], took, b, gap: Math.hypot(b.pos[0] - p[0], b.pos[2] - p[2]), seen: shows(g, view, null, houses) };
+}
+
 describe("his board when he is not on it", () => {
   it("he puts it in the sand, where it stands, and takes it up again", () => {
     const g = play();
@@ -699,18 +740,229 @@ describe("his board when he is not on it", () => {
     expect(sea.depth(was[0], was[2])).toBeGreaterThan(-0.4);
   });
 
-  it("on land it turns up in the nearest rack where he does not look", () => {
-    const g = play();
+  /** Ashore, and the board is left standing in the sand at (x, z). */
+  const leaves = (g: Play, x: number, z: number): void => {
     g.ashore();
-    g.walk(44, -44);
+    g.walk(x, z);
     g.press("board");
+    expect(g.s.board().at).toBe("ground");
+  };
+
+  it("on land it turns up near him, on his own last steps, and not before his eyes", () => {
+    const g = play();
+    leaves(g, 44, -44);
     g.walk(-14, -46);
-    g.press("board", 6);
+    const west = -Math.PI / 2;
+    const { e, took, b, gap, seen } = whistles(g, west);
+    expect(e).toMatchObject({ did: "come", pos: b.pos });
+    expect(b.at).toBe("ground");
+    expect(gap).toBeGreaterThan(2);
+    expect(gap).toBeLessThan(10);
+    expect(seen).toBe(false);
+    // The whistle first, and no long wait after it.
+    expect(took).toBeGreaterThan(0.25);
+    expect(took).toBeLessThan(1.6);
+    // Beside the way he came, dug in like one he has put down himself.
+    expect(b.pos[0]).toBeGreaterThan(-14);
+    expect(Math.abs(b.pos[2] + 46)).toBeLessThan(1.6);
+    const foot = b.pos[1] - -boardOf("gamla").size.tail * b.forward[1];
+    expect(Math.abs(foot - toy.ground(b.pos[0], b.pos[2]) + PLANK.dug)).toBeLessThan(0.25);
+    // And it is his: he walks up to it and takes it.
+    g.walk(b.pos[0], b.pos[2], 1.2);
+    g.press("board");
+    expect(g.s.board().at).toBe("arm");
+  });
+
+  it("turns up on the other side of him when he looks back the way he came", () => {
+    const g = play();
+    leaves(g, 44, -44);
+    g.walk(-14, -46);
+    const { b, gap, seen } = whistles(g, Math.PI / 2);
+    expect(seen).toBe(false);
+    expect(gap).toBeLessThan(10);
+    expect(b.pos[0]).toBeLessThan(-15);
+    expect(toy.ground(b.pos[0], b.pos[2])).toBeGreaterThan(0.5);
+  });
+
+  it("the picture knows better than he does what is seen: nothing turns up before it", () => {
+    const g = play();
+    leaves(g, 44, -44);
+    g.walk(-14, -46);
+    // Turned right round him: it looks him in the face, and at his own last steps behind him.
+    const [x, y, z] = g.pos();
+    g.s.camera = { p: [x - 3.4, y + 1.6, z], dir: [1, 0, 0] };
+    const { b, gap } = whistles(g, -Math.PI / 2);
+    expect(b.at).toBe("ground");
+    expect(gap).toBeLessThan(10);
+    expect(shows(g, 0, { p: [x - 3.4, y + 1.6, z], yaw: Math.PI / 2 })).toBe(false);
+  });
+
+  it("at home it stands in the rack when he turns round", () => {
+    const g = play();
+    leaves(g, -30, -42);
+    g.walk(-68.5, -42.5);
+    const { b, gap, seen } = whistles(g, 0);
+    expect(b.at).toBe("rack");
+    expect(gap).toBeLessThan(10);
+    expect(seen).toBe(false);
+  });
+
+  it("stays where it is when it is near him already, and says so", () => {
+    const g = play();
+    leaves(g, 20, -42);
+    g.walk(12.5, -42);
+    const at = [...g.s.board().pos];
+    const { e, b, took } = whistles(g, Math.PI / 2);
+    expect(e).toMatchObject({ did: "here", pos: b.pos });
+    expect(took).toBeLessThan(1.6);
+    g.wait(1);
+    expect(g.s.board().pos).toEqual(at);
+    // It does not count as one that has come.
+    expect(g.all("board").some((q) => q.did === "come")).toBe(false);
+  });
+
+  it("keeps that rack when he takes another of his boards, and does not move to the one that has just become free", () => {
+    const g = play({ life: { done: ["ashore"], boards: ["gamla", "bordet", "sillen"] } });
+    const { s } = g;
+    const places = (): Record<string, number> => Object.fromEntries(s.racked.map((r) => [r.id, r.p[0]]));
+    leaves(g, -30, -42);
+    g.walk(-68.5, -42.5);
+    const { bordet, sillen } = places();
+    const { b } = whistles(g, 0);
+    expect(b.at).toBe("rack");
+    const [x] = b.pos;
+    expect(x).toBeGreaterThan(sillen + 0.6);
+    g.walk(sillen, -45.4, 0.3);
+    for (let i = 0; i < 20; i++) g.step({}, { y: 0.05 }, Math.PI);
+    g.wait(0.3);
+    expect(s.hud().prompt).toEqual({ key: "ride", name: "Sillen" });
+    g.press("act", 1);
+    expect(s.board()).toMatchObject({ id: "sillen", at: "arm" });
+    expect(places()).toEqual({ bordet, gamla: expect.closeTo(x, 5) });
+  });
+
+  it("on a pier it lies on the boards of it, all of it", () => {
+    const g = play();
+    leaves(g, 44, -44);
+    g.lift([100, 1.35, -22]);
+    g.wait(0.3);
+    g.walk(100, -6);
+    const { b, gap, seen } = whistles(g, 0);
+    expect(b.at).toBe("ground");
+    expect(gap).toBeLessThan(10);
+    expect(seen).toBe(false);
+    for (const k of [-0.8, 0, 0.8]) {
+      expect(Math.abs(b.pos[0] + b.forward[0] * k - 100)).toBeLessThan(1.5);
+      expect(b.pos[1] + b.forward[1] * k).toBeCloseTo(1.3 + PLANK.fins, 1);
+    }
+  });
+
+  it("up where there is no room behind him it waits below, where he climbed up", () => {
+    const g = play();
+    leaves(g, 20, -42);
+    g.walk(46, -46);
+    // Up on the block with free hands.
+    for (let i = 0; i < 6 * 60 && !(g.pos()[1] > toy.ground(52, -46) + 1.9 && g.s.man().pose.move === "ground"); i++) g.step({}, { y: 1, jump: i % 50 < 14 }, Math.PI / 2);
+    const [, top] = g.pos();
+    expect(top).toBeGreaterThan(toy.ground(52, -46) + 1.9);
+    const { b, gap, took } = whistles(g, Math.PI / 2);
+    expect(b.at).toBe("ground");
+    expect(b.pos[1]).toBeLessThan(top);
+    expect(gap).toBeLessThan(10);
+    // First it was looked for up here.
+    expect(took).toBeGreaterThan(1);
+    expect(took).toBeLessThan(4);
+  });
+
+  it("looks for some seconds where there is no place at all, and is then in the nearest rack", () => {
+    const g = play();
+    leaves(g, 20, -42);
+    g.lift([-30, TOWER, -50]);
+    g.wait(0.5);
+    const lay = [...g.s.board().pos];
+    const n = g.all("board").length;
+    g.press("board", 4.5);
+    expect(g.s.board().pos).toEqual(lay);
+    g.wait(3);
+    expect(g.all("board").slice(n).map((e) => e.did)).toEqual(["whistle", "come"]);
     const b = g.s.board();
     expect(b.at).toBe("rack");
-    const near = toy.land.spots.filter((s) => s.k === "rack").map((s) => Math.hypot(s.p[0] - b.pos[0], s.p[2] - b.pos[2]));
-    expect(Math.min(...near)).toBeLessThan(0.6);
-    expect(Math.hypot(b.pos[0] - g.pos()[0], b.pos[2] - g.pos()[2])).toBeLessThan(65);
+    expect(Math.hypot(b.pos[0] + 10, b.pos[2] + 34)).toBeLessThan(0.6);
+  });
+
+  it("never goes further from him than it stands already: where there is no place, and every rack is further off, it stays and says where it is", () => {
+    const g = play();
+    leaves(g, -18, -42);
+    g.lift([-30, TOWER, -50]);
+    g.wait(0.5);
+    const lay = [...g.s.board().pos];
+    const n = g.all("board").length;
+    g.press("board", 8);
+    expect(g.all("board").slice(n).map((e) => e.did)).toEqual(["whistle", "here"]);
+    expect(g.s.board()).toMatchObject({ at: "ground", pos: lay });
+    expect(g.all("board").at(-1)!.pos).toEqual(lay);
+    // And he can whistle again.
+    g.press("board", 0.2);
+    expect(g.all("board").at(-1)!.did).toBe("whistle");
+  });
+
+  it("does not stand in what somebody else has put there", () => {
+    const g = play();
+    leaves(g, 44, -44);
+    g.walk(-14, -46);
+    // Something stands on his last steps, all of them.
+    g.s.invite(() => ({ step() {}, stands: (q) => q[0] > -14 && Math.abs(q[2] + 46) < 2.5 }));
+    const { b, gap } = whistles(g, -Math.PI / 2);
+    expect(gap).toBeLessThan(10);
+    for (const k of [-0.8, 0, 0.8]) expect(b.pos[0] + b.forward[0] * k > -14 && Math.abs(b.pos[2] + b.forward[2] * k + 46) < 2.5).toBe(false);
+  });
+
+  it("comes swimming to whoever is in the water, from where it stood ashore", () => {
+    const g = play();
+    leaves(g, 44, -44);
+    // Out without it, until he swims.
+    g.walk(56, 40, 1, {}, () => g.s.man().pose.move === "swim" && g.pos()[2] > 30);
+    expect(g.s.man().pose.move).toBe("swim");
+    const n = g.all("board").length;
+    g.press("board", 0);
+    let took = 0;
+    let out = NaN;
+    while (g.all("board").length === n + 1 && took < 30) {
+      const { at, pos } = g.s.board();
+      if (at === "water" && Number.isNaN(out)) {
+        // Set afloat where he does not see it, and no further off than it takes some seconds to swim.
+        out = Math.hypot(pos[0] - g.pos()[0], pos[2] - g.pos()[2]);
+        expect(shows(g, 0)).toBe(false);
+        expect(out).toBeLessThan(100);
+        expect(sea.depth(pos[0], pos[2])).toBeGreaterThan(0.4);
+      }
+      expect(at).not.toBe("rack");
+      g.step();
+      took += 1 / 60;
+    }
+    expect(out).toBeGreaterThan(8);
+    expect(g.all("board").slice(n).map((e) => e.did)).toEqual(["whistle", "come"]);
+    expect(took).toBeLessThan(20);
+    const b = g.s.board();
+    expect(b.at).toBe("water");
+    expect(Math.hypot(b.pos[0] - g.pos()[0], b.pos[2] - g.pos()[2])).toBeLessThan(PLANK.swimReach);
+    // Up on it, with the same key.
+    g.press("board", 1.3);
+    expect(g.s.mode).toBe("surf");
+  });
+
+  it("does not stay out on the water for somebody who is far up on land", () => {
+    const g = play();
+    g.sail(56, 60, 90);
+    for (let i = 0; i < 90; i++) g.step({ lean: -1 });
+    g.press("act", 0.9);
+    g.walk(50, -30);
+    g.walk(28, -46);
+    g.walk(5, -47);
+    const { b, gap, seen } = whistles(g, -Math.PI / 2, {}, 40);
+    expect(b.at).toBe("ground");
+    expect(gap).toBeLessThan(10);
+    expect(seen).toBe(false);
   });
 
   it("left alone on the water it goes home by itself, and ends up on a beach", () => {
@@ -721,7 +973,7 @@ describe("his board when he is not on it", () => {
     const man: V3 = [0, 40, -400];
     let steps = 0;
     while (plank.at === "water" && steps < 15 * 60 * 25) {
-      plank.step(t, dt, man, () => false, []);
+      plank.step(t, dt, man, null, []);
       t += dt;
       steps++;
       if (steps % 300 === 0) expect(Number.isFinite(plank.p[0] + plank.p[1] + plank.p[2])).toBe(true);
@@ -1872,6 +2124,27 @@ describe("what the island says", () => {
     expect(shod.match(/Visitor in the trees\..*/)![0]).not.toBe(bare.match(/Visitor in the trees\..*/)![0]);
   });
 
+  it("a board that swims to him is one thing to write about, and one that is suddenly there another", () => {
+    const written = (did: "come" | "here", pos?: V3): string => {
+      const all: string[] = [];
+      for (let seed = 1; seed <= 40; seed++) {
+        const g = createGossip(() => ({ ...FACTS, has: () => true }), () => null, seed);
+        const old = g.feed;
+        g.hear({ k: "board", did, pos });
+        for (let t = 0; t < 46; t += 0.25) g.step(0.25);
+        all.push(...g.feed.filter((q) => !old.includes(q)).map((q) => q.text));
+      }
+      return all.join("\n");
+    };
+    const [water, land, near] = [written("come"), written("come", [30, 2.8, -60]), written("here", [30, 2.8, -60])];
+    expect(water).toContain("a board came swimming");
+    expect(water).not.toContain("One whistle");
+    expect(land).toContain("One whistle");
+    expect(land).not.toContain("came swimming");
+    // It was there all the time: nobody writes about that.
+    expect(near).not.toMatch(/came swimming|One whistle/);
+  });
+
   it("says times the way one says them", () => {
     expect([took(48.23), took(60), took(72.4), took(180)]).toEqual(["48.2 s", "1 min 0 s", "1 min 12 s", "3 min 0 s"]);
     // And as he has read them on the clock himself: no tenth more, and no other minute.
@@ -1984,6 +2257,183 @@ describe.runIf(existsSync(LAND))("the real island", () => {
       for (let i = 0; i < 60 && g.all("route").at(-1)!.did === "again"; i++) g.step({}, { y: 1, run: true }, view);
       expect(g.all("route").at(-1), r.id).toMatchObject({ id: r.id, did: "start" });
     }
+  });
+
+  describe("a whistle", () => {
+    const hit = makeTouch();
+    const BEACH: V3 = [-20, 1.1, -42];
+    /** He is at a place, and his board stands or lies somewhere else. */
+    function somewhere(p: V3, yaw: number, left: V3): Play {
+      const g = play({ land: solid });
+      let roam: Roam | null = null;
+      g.s.invite((ways) => ((roam = ways.roam), { step() {} }));
+      g.s.goTo("home");
+      g.wait(2);
+      g.s.put(p, yaw);
+      roam!.plank.set(left === BEACH ? standing("gamla", ...left, 0, PLANK.dug) : { p: left, f: [0, 0, 1], n: [0, 1, 0] }, "ground");
+      g.wait(0.4);
+      return g;
+    }
+    /** Where it has turned up is a place for a board: it is dry, no wall goes through it, and all of it lies on something. `took`: the last places he is offered are no better than those he would take himself. */
+    function fits(b: LooseBoard, where: string, took = 0): void {
+      const [x, y, z] = b.pos;
+      expect(y, `${where}: dry`).toBeGreaterThan(0.35);
+      const stands = b.forward[1] > 0.5;
+      for (const k of stands ? [1] : [1, -1]) expect(solid.ray([x, y + (took > 3 ? 0.3 : 0.1), z], [b.forward[0] * k, b.forward[1] * k, b.forward[2] * k], 0.85, hit), `${where}: in something`).toBe(false);
+      if (took > 3) return;
+      for (const k of stands ? [0] : [-0.75, -0.35, 0, 0.35, 0.75]) {
+        const q = [0, 1, 2].map((i) => b.pos[i] + b.forward[i] * k);
+        const under = Math.max(solid.ground(q[0], q[2]), solid.floor(q[0], q[1] + 0.4, q[2], 1.6, hit) ? hit.p[1] : -99);
+        expect(q[1] - under, `${where}: something comes up through it`).toBeGreaterThan(0.02);
+        expect(q[1] - under, `${where}: it lies on nothing`).toBeLessThan(stands ? 1.1 : 0.35);
+      }
+    }
+
+    /** He could walk straight from one to the other: no step between them is higher than his knee. */
+    function joined(a: V3, b: V3): boolean {
+      const n = Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / 0.4);
+      let h = a[1];
+      for (let i = 1; i <= n; i++) {
+        if (!solid.floor(a[0] + ((b[0] - a[0]) * i) / n, h + 0.5, a[2] + ((b[2] - a[2]) * i) / n, 1, hit)) return false;
+        h = hit.p[1];
+      }
+      return true;
+    }
+
+    it("brings it to him in every street: near, outside the picture, and where there is room for it", () => {
+      const walks = (land.walks as readonly (readonly V3[])[]).filter((q) => q.length > 2);
+      let far = 0;
+      for (let i = 0; i < 14; i++) {
+        const q = walks[Math.floor((i * walks.length) / 14)];
+        const g = somewhere([q[0][0], q[0][1] + 0.1, q[0][2]], 0, BEACH);
+        // He has come a little way along it.
+        const off = (x: number, z: number): [number, number] => [x - g.pos()[0], z - g.pos()[2]];
+        for (const [x, , z] of q.slice(1)) {
+          for (let k = 0; k < 360 && Math.hypot(...off(x, z)) > 0.8 && Math.hypot(...off(q[0][0], q[0][2])) < 12; k++) g.step({}, { y: 1 }, Math.atan2(...off(x, z)));
+        }
+        // Now ahead, now to the side, now back where he came from.
+        const view = g.s.man().yaw + [0, Math.PI / 2, Math.PI, -Math.PI / 3][i % 4];
+        const where = `walk ${walks.indexOf(q)}, ${g.pos().map((v) => v.toFixed(1)).join(" ")}`;
+        const { e, b, gap, seen, took } = whistles(g, view, {}, 12, solid);
+        expect(e?.did, where).toBe("come");
+        expect(seen, where).toBe(false);
+        if (gap > 10.5) far++;
+        else fits(b, where, took);
+      }
+      // Where the ground is too steep to put anything down it is in the next rack.
+      expect(far).toBeLessThanOrEqual(1);
+    });
+
+    it("lies clear of what stands about in a street, also when that is low, whichever way he looks", () => {
+      const { line } = land.routes.find((r) => r.id === "trapporna")!;
+      for (const [i, { p: [x, y, z] }] of line.slice(1, 6).entries()) {
+        const yaw = Math.atan2(line[i + 2].p[0] - x, line[i + 2].p[2] - z);
+        for (const turn of [0, Math.PI / 2, Math.PI, -Math.PI / 3]) {
+          const { b, gap, took } = whistles(somewhere([x, y + 0.05, z], yaw, BEACH), yaw + turn, {}, 12, solid);
+          const where = `${x.toFixed(1)} ${z.toFixed(1)}, turned ${turn.toFixed(1)}`;
+          expect(gap, where).toBeLessThan(10);
+          if (b.at === "ground") fits(b, where, took);
+        }
+      }
+    });
+
+    it("does not leave it at the head of the stairs when he has come down some that are as steep as a ladder", () => {
+      // From one point of a way to the next: the steepest three there are.
+      const steep = (land.walks as readonly (readonly V3[])[])
+        .flatMap((q) => q.slice(1).map((b, i): [V3, V3] => (q[i][1] > b[1] ? [q[i], b] : [b, q[i]])))
+        .filter(([a, b]) => Math.hypot(a[0] - b[0], a[2] - b[2]) > 3)
+        .sort(([a, b], [c, d]) => (c[1] - d[1]) / Math.hypot(c[0] - d[0], c[2] - d[2]) - (a[1] - b[1]) / Math.hypot(a[0] - b[0], a[2] - b[2]))
+        .slice(0, 3);
+      for (const [top, foot] of steep) {
+        const g = somewhere([top[0], top[1] + 0.1, top[2]], Math.atan2(foot[0] - top[0], foot[2] - top[2]), BEACH);
+        g.walk(foot[0], foot[2], 0.8);
+        const where = `${top.map((v) => v.toFixed(1)).join(" ")} to ${g.pos().map((v) => v.toFixed(1)).join(" ")}`;
+        const { b, gap } = whistles(g, g.s.man().yaw, {}, 12, solid);
+        if (gap < 10.5) expect(Math.abs(b.pos[1] - g.pos()[1]), where).toBeLessThan(gap + 0.8);
+      }
+    });
+
+    it("brings it home to him from the beach, and down to him from a roof", () => {
+      // On his own terrace, and in the street beside the house on which it lies.
+      for (const [p, left] of [[[-62.8, 2.1, -44], BEACH], [[0, 4.7, -79], [0, 8.71, -85]]] as [V3, V3][]) {
+        for (const view of [0, Math.PI]) {
+          const where = `${p.join(" ")}, looking ${view ? "north" : "south"}`;
+          const { b, gap, seen } = whistles(somewhere(p, view, left), view, {}, 12, solid);
+          expect(gap, where).toBeLessThan(10);
+          expect(seen, where).toBe(false);
+          expect(Math.abs(b.pos[1] - p[1]), where).toBeLessThan(1.6);
+          if (b.at === "ground") fits(b, where);
+        }
+      }
+    });
+
+    it("on a roof it is on his own, or down beside the house, and never on another one", () => {
+      // Every so often along the ways over the roofs, wherever he can stand with something high under him.
+      const roofs: { at: V3; yaw: number }[] = [{ at: [0, 8.7, -85], yaw: 0 }, { at: [0, 8.7, -85], yaw: Math.PI }];
+      for (const { line, wheels } of land.routes) {
+        if (wheels) continue;
+        line.slice(0, -1).forEach(({ p: [x, y, z] }, i) => {
+          if (y < Math.max(0, solid.ground(x, z)) + 2.6 || !solid.floor(x, y + 0.4, z, 0.9, hit) || hit.n[1] < 0.8) return;
+          if (roofs.some(({ at }) => Math.hypot(at[0] - x, at[2] - z) < 24)) return;
+          roofs.push({ at: [x, hit.p[1] + 0.05, z], yaw: Math.atan2(line[i + 1].p[0] - x, line[i + 1].p[2] - z) });
+        });
+      }
+      expect(roofs.length).toBeGreaterThan(15);
+      let far = 0;
+      for (const { at, yaw } of roofs) {
+        const where = at.map((v) => v.toFixed(1)).join(" ");
+        const { e, b, gap, seen, took } = whistles(somewhere(at, yaw, BEACH), yaw, {}, 12, solid);
+        if (gap > 10) {
+          // No room up here and none down there: then it is in the nearest rack, or nearer to him than that already.
+          expect(e?.did === "here" || b.at === "rack", where).toBe(true);
+          far++;
+          continue;
+        }
+        expect(seen, where).toBe(false);
+        // Up on the wreck there is the sea all round him, and it lies there.
+        if (b.at === "water") continue;
+        fits(b, where, took);
+        // A pier is no roof, and is higher over the sea than a step is over the ground.
+        const ground = solid.ground(b.pos[0], b.pos[2]);
+        expect(joined(at, b.pos) || b.pos[1] < (ground < 0.2 ? 3.4 : ground + 2.7), `${where}: on another roof`).toBe(true);
+      }
+      expect(far).toBeLessThanOrEqual(2);
+    });
+
+    it("on the pier it lies on the pier", () => {
+      const g = somewhere([-92, 2.5, -14], 0, BEACH);
+      g.walk(-92, -4, 0.6);
+      const { b, gap } = whistles(g, 0, {}, 12, solid);
+      expect(gap).toBeLessThan(10);
+      expect(b.pos[1]).toBeGreaterThan(2.3);
+      fits(b, "the pier");
+    });
+
+    it("swims after him when he has gone into the sea without it, from the pier or from the beach, and he does not see where it sets out", () => {
+      for (const left of [[-92, 2.52, -14] as V3, BEACH]) {
+        const g = somewhere([-84, -0.6, 24], Math.PI / 2, left);
+        for (let i = 0; i < 90; i++) g.step({}, { y: 1 }, Math.PI / 2);
+        expect(g.s.man().pose.move).toBe("swim");
+        const n = g.all("board").length;
+        for (let i = 0; i < 2; i++) g.step({}, { board: true }, Math.PI / 2);
+        let afloat = false;
+        let took = 0;
+        for (; took < 25 && g.all("board").at(-1)!.did !== "come"; took += 1 / 60) {
+          if (!afloat && g.s.board().at === "water") {
+            afloat = true;
+            expect(shows(g, Math.PI / 2, null, solid)).toBe(false);
+          }
+          g.step({}, {}, Math.PI / 2);
+        }
+        expect(g.all("board").slice(n).map((e) => [e.did, e.pos])).toEqual([["whistle", undefined], ["come", undefined]]);
+        expect(took).toBeLessThan(16);
+        const b = g.s.board();
+        expect(b.at).toBe("water");
+        expect(Math.hypot(b.pos[0] - g.pos()[0], b.pos[2] - g.pos()[2])).toBeLessThan(2.4);
+        g.press("act", 1.6);
+        expect(g.s.mode).toBe("surf");
+      }
+    });
   });
 
   it("he comes out of his door, nobody asks him anything, and the first word is how one walks", () => {

@@ -247,7 +247,7 @@ export function createGossip(base: () => Facts, forecast: () => Forecast | null,
           return plan([!g ? "board" : g.part === "hair" ? "haircut" : "clothes"], { id: e.what, price: kr(e.price), thing: g ? g.name : boardOf(e.what as BoardId).name }, true);
         }
         case "board":
-          if (e.did === "come") plan(["whistle"], {});
+          if (e.did === "come") plan(["whistle"], { swam: !e.pos });
           return;
         case "use":
           if (e.what === "bell") plan(["bell"], {});

@@ -67,6 +67,9 @@ const YARD = {
   trip: 15,
   /** He does not walk through one: so far from its line, m, half so long; that much more where the rack is, less when it lies. And how fast he is eased out, m/s. */
   round: { r: 0.43, half: 0.66, rack: 0.17, flat: 0.12, out: 1.5 },
+  /** A board that he whistles for keeps so far away from one, and that is for those on the same floor, m. */
+  clear: 1.3,
+  floor: 1.8,
 } as const;
 
 /** With these his feet are on the ground. */
@@ -118,8 +121,6 @@ export function createMopeds(w: Ways, o: { drawn?: boolean } = {}): Mopeds {
   let his: One | null = null;
   /** The one he sat on last. */
   let had: One | null = null;
-  /** Which one the board hangs on. */
-  let holds: One | null = null;
   let driven = 0;
   let hour = w.day();
   let words = 0;
@@ -188,7 +189,7 @@ export function createMopeds(w: Ways, o: { drawn?: boolean } = {}): Mopeds {
         return moped.state === "ride";
       },
       get loaded() {
-        return holds === one && w.roam.plank.at === "rack";
+        return w.roam.hangs === seat && w.roam.plank.at === "rack";
       },
       from: [...at.p], fromYaw: at.yaw, away: 0, left: 0, news: "home", side: 1, wants: false, eased: false, turn: 0,
     };
@@ -222,9 +223,7 @@ export function createMopeds(w: Ways, o: { drawn?: boolean } = {}): Mopeds {
   function mount(one: One): void {
     const m = one.moped;
     const x = (w.roam.p[0] - m.p[0]) * Math.cos(m.yaw) - (w.roam.p[2] - m.p[2]) * Math.sin(m.yaw);
-    const carries = w.roam.plank.at === "arm";
     if (!w.roam.sit(one.seat)) return;
-    if (carries && w.roam.plank.at === "rack") holds = one;
     his = had = one;
     one.side = x > 0.12 ? -1 : 1;
     one.wants = false;
@@ -375,7 +374,7 @@ export function createMopeds(w: Ways, o: { drawn?: boolean } = {}): Mopeds {
   function morning(): void {
     for (const one of all) {
       // One that was driven into and lies at its own door is set up again as well.
-      if (one === his || holds === one || (one.moped.state !== "down" && flat(one.moped.p, one.at.p) < YARD.home)) continue;
+      if (one === his || one.loaded || (one.moped.state !== "down" && flat(one.moped.p, one.at.p) < YARD.home)) continue;
       if (flat(w.roam.p, one.moped.p) < YARD.unseen || flat(w.roam.p, one.at.p) < YARD.unseen) continue;
       one.moped.place(one.at.p, one.at.yaw);
       if (one.news === "missing") w.write(HOME.who, HOME.text);
@@ -415,7 +414,6 @@ export function createMopeds(w: Ways, o: { drawn?: boolean } = {}): Mopeds {
         out.push(...late);
         late = [];
       }
-      if (holds && w.roam.plank.at !== "rack") holds = null;
       for (const one of all) if (one !== his) alone(one, dt, out);
       round(dt);
       const day = w.day();
@@ -431,6 +429,7 @@ export function createMopeds(w: Ways, o: { drawn?: boolean } = {}): Mopeds {
       had.moped.place(p, yaw);
       mount(had);
     },
+    stands: (q) => drawn && stood.some((m) => flat(q, m.p) < YARD.clear && Math.abs(q[1] - m.p[1]) < YARD.floor),
     between: w.between,
     floor: (x, z, h) => (w.solid.floor(x, h, z, 6, touch) ? touch.p[1] : NaN),
     put(id, p, yaw) {

@@ -16,9 +16,10 @@ import type { Spot } from "../land/format";
 import { makeWater, smooth01, type Sea } from "../sea/sea";
 import type { BoardId, Frame, Gesture, LooseBoard, Mode, Move, RideEvent, Steps, V3, WalkPose } from "../types";
 import { makeWalkPose } from "./afoot";
-import { createPlank, PLANK, standing, type Plank } from "./life/board";
+import { createPlank, PLANK, standing, type Plank, type Whistler } from "./life/board";
 import { createChannels } from "./life/channels";
 import { makeTouch, type MakeWalker, type Solid, type WalkHands, type Walker } from "./life/contract";
+import { createFetch, type Fetch } from "./life/fetch";
 import type { Rider } from "./rider";
 
 export const ROAM = {
@@ -60,6 +61,15 @@ export const ROAM = {
   breath: 60,
   /** The world ends softly here for a swimmer as well, m from its middle. */
   edge: 1430,
+  /** The picture, when nobody has said where it is taken from: so far behind him and so high over his feet, m. */
+  lens: 3.4,
+  eye: 1.6,
+  /** And no more than this to either side of its middle is in it; nor, for a board, what is further off than that, m. What is as near to it as this is in its way. */
+  wide: Math.cos((57 * Math.PI) / 180),
+  sight: 110,
+  blocks: 1.4,
+  /** In water over his knees, m, he is in the water. */
+  wet: 0.35,
 } as const;
 
 /** Where he comes down when he gets off: up on something, on the bottom, or beside the board. */
@@ -130,12 +140,18 @@ export type Roam = {
   readonly busy: boolean;
   /** Something carries him. */
   readonly seated: boolean;
+  /** What his board hangs on: also when he has got off. */
+  readonly hangs: Seat | null;
   /** Seconds since he got on, or was put there. */
   readonly aboardFor: number;
   /** 0..1 */
   readonly dark: number;
-  /** Where a board that was whistled for turns up. Set by who knows which of them are free. */
+  /** Where a board that was whistled for turns up when there is no place near him. Set by who knows which of them are free. */
   racks: readonly Spot[];
+  /** Where the picture is taken from, and which way: what is not in it nobody sees come. Null: from behind him. */
+  camera: { p: V3; dir: V3 } | null;
+  /** Something stands there that is not part of the land. Set by who knows. */
+  stands: (q: V3) => boolean;
   land(solid: Solid): void;
   /** The height of the sea over a place, now. */
   level(x: number, z: number): number;
@@ -181,6 +197,8 @@ const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 /** Moves in which his feet are on something and his hands are his own. */
 const STANDS: ReadonlySet<Move> = new Set<Move>(["ground", "land", "balance", "rest"]);
 const SWIMS: ReadonlySet<Move> = new Set<Move>(["swim", "under"]);
+/** And those on the same ground in which they are not. In all the others he is off it. */
+const ROLLS: ReadonlySet<Move> = new Set<Move>(["roll", "slide", "tumble"]);
 
 export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make: MakeWalker, cut: () => void): Roam {
   const channels = createChannels(sea, rounds);
@@ -200,7 +218,6 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
   /** Where he stood when he got on, and where he will when he is off. */
   const beside = { p: [0, 0, 0] as V3, yaw: 0 };
   let leaves: { p: V3; yaw: number; time: number } | null = null;
-  /** What his board hangs on: also when he has got off. */
   let hangs: Seat | null = null;
   let pose: WalkPose = makeWalkPose();
   let doing: Doing | null = null;
@@ -216,6 +233,7 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
   const w = makeWater();
   const hit = makeTouch();
   const wall = makeTouch();
+  let fetch: Fetch | null = null;
 
   // ---------------------------------------------------------------- the sea, for somebody in it
 
@@ -265,6 +283,7 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
     if (!man) return;
     man.place([q[0], q[1], q[2]], facing, speed);
     man.carry = plank.at === "arm";
+    fetch?.clear();
     read();
     shown = raw(p[0], p[2]);
     off = 0;
@@ -470,7 +489,7 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
       const m = smooth01(0.05, 0.4, k);
       for (let i = 0; i < 3; i++) p[i] = mix(q.from[i], q.to[i], m);
       if (plank.at === "arm") underArm();
-      else plank.step(t, dt, p, () => false, out);
+      else plank.step(t, dt, p, null, out);
     } else if (q.k === "run-on") {
       if (k < 0.3) {
         p[0] += v[0] * dt;
@@ -482,13 +501,13 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
           q.from = [...p];
           plank.float(p[0] + Math.sin(q.turn) * 1.05, p[2] + Math.cos(q.turn) * 1.05, t, q.turn, q.speed);
           out.push({ k: "splash", size: Math.min(0.5, q.speed / 14) });
-        } else plank.step(t, dt, p, () => false, out);
+        } else plank.step(t, dt, p, null, out);
         const m = (k - 0.3) / 0.7;
         for (let i = 0; i < 3; i++) p[i] = mix(q.from[i], plank.p[i], m);
         p[1] += q.arc * 4 * m * (1 - m);
       }
     } else if (q.k === "climb-on") {
-      plank.step(t, dt, p, () => false, out);
+      plank.step(t, dt, p, null, out);
       const flat = smooth01(0.1, 0.75, k);
       const up = smooth01(0, 0.62, k);
       p[0] = mix(q.from[0], plank.p[0], flat);
@@ -505,7 +524,7 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
       if (q.k === "off-sand") {
         if (k >= 0.35) underArm();
         else plank.held("feet", plank.p, plank.f, plank.n);
-      } else plank.step(t, dt, p, () => false, out);
+      } else plank.step(t, dt, p, null, out);
     }
     for (let i = 0; i < 3; i++) v[i] = (p[i] - before[i]) / dt;
     pose.move = q.k === "nap" ? "rest" : q.k === "off-up" && q.to[1] - q.from[1] > 0.9 ? "mantle" : "mount";
@@ -662,23 +681,49 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
       return "pick";
     }
     if (plank.coming) return null;
-    hangs = null;
     gesture("whistle", 0.7);
     out.push({ k: "board", did: "whistle" });
-    plank.call(p, racks);
+    const { p: q } = plank;
+    // It stands on its tail, or lies: by his knees either way.
+    const by = Math.hypot(q[0] - p[0], q[2] - p[2]) < PLANK.by && Math.abs(q[1] - p[1] - 0.6) < 1.7 && !him.wet && (fetch?.clears(p, [q[0], p[1], q[2]]) ?? false);
+    // Near him already it hangs on where it hangs.
+    if (!by) hangs = null;
+    plank.call(t, p, him, by);
     return "whistle";
   }
 
   let racks: readonly Spot[] = [];
+  let camera: { p: V3; dir: V3 } | null = null;
+  let stands: (q: V3) => boolean = () => false;
+  const eye: V3 = [0, 0, 0];
+  const line: V3 = [0, 0, 0];
+  /** Is it in the picture? Nothing may appear there. */
   const sees = (q: V3): boolean => {
-    const dx = q[0] - p[0];
-    const dz = q[2] - p[2];
-    const d = Math.hypot(dx, dz);
-    // Round a corner the picture is turned a good deal further than the stick's "ahead".
-    if (d > 110 || (d > 6 && Math.abs(wrap(Math.atan2(dx, dz) - view)) > 1.15)) return false;
-    const e: V3 = [p[0], p[1] + 1.7, p[2]];
-    const far = Math.hypot(dx, q[1] - e[1], dz) || 1;
-    return !solid?.ray(e, [dx / far, (q[1] - e[1]) / far, dz / far], far - 0.6, wall, true);
+    let dir = camera?.dir;
+    if (camera) for (let i = 0; i < 3; i++) eye[i] = camera.p[i];
+    else {
+      dir = [Math.sin(view), 0, Math.cos(view)];
+      eye[0] = p[0];
+      eye[1] = p[1] + ROAM.eye;
+      eye[2] = p[2];
+      // With his back to a wall it is taken from before that.
+      const back = solid?.ray(eye, [-dir[0], 0, -dir[2]], ROAM.lens, wall, true) ? Math.max(0, wall.d - 0.2) : ROAM.lens;
+      eye[0] -= dir[0] * back;
+      eye[2] -= dir[2] * back;
+    }
+    for (let i = 0; i < 3; i++) line[i] = q[i] - eye[i];
+    const d = Math.hypot(line[0], line[1], line[2]);
+    if (d < ROAM.blocks) return true;
+    if (d > ROAM.sight || line[0] * dir![0] + line[1] * dir![1] + line[2] * dir![2] < ROAM.wide * d) return false;
+    for (let i = 0; i < 3; i++) line[i] /= d;
+    return !solid?.ray(eye, line, d - 0.35, wall, true);
+  };
+  const him: Whistler = {
+    get wet() {
+      return man !== null && (SWIMS.has(man.pose.move) || level(p[0], p[2]) - p[1] > ROAM.wet);
+    },
+    sees,
+    find: (waited) => fetch?.look(p, view, waited, racks) ?? null,
   };
 
   // ---------------------------------------------------------------- when it goes wrong
@@ -753,6 +798,9 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
     get seated() {
       return seat !== null;
     },
+    get hangs() {
+      return hangs;
+    },
     get aboardFor() {
       return aboardFor;
     },
@@ -765,8 +813,21 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
     set racks(list) {
       racks = list;
     },
+    get camera() {
+      return camera;
+    },
+    set camera(c) {
+      camera = c;
+    },
+    get stands() {
+      return stands;
+    },
+    set stands(f) {
+      stands = f;
+    },
     land(s) {
       solid = s;
+      fetch = createFetch({ solid: s, sees, stands: (q) => stands(q), place: (q, facing) => plank.place(s, q, facing, now), rack: (r) => racked(plank.id, r) });
       const had = man;
       man = make({ solid: s, water: level });
       if (had) man.place([...had.p], had.yaw, [...had.v]);
@@ -817,7 +878,7 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
       const can = !wasDark && !night;
       if (seat) {
         carried(seat, can ? hands : LAP, can && act, dt, out);
-        if (plank.at !== "arm" && !hangs) plank.step(t, dt, p, sees, out);
+        if (plank.at !== "arm" && !hangs) plank.step(t, dt, p, him, out);
         hang();
         lost(out);
         return null;
@@ -851,6 +912,7 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
         }
       }
       read();
+      fetch?.walked(p, yaw, STANDS.has(move), !STANDS.has(move) && !ROLLS.has(move));
 
       // ---------- the board ----------
       if (plank.at === "arm") {
@@ -867,7 +929,7 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
           }
         }
       } else {
-        plank.step(t, dt, p, sees, out);
+        plank.step(t, dt, p, him, out);
         hang();
       }
 

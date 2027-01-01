@@ -219,7 +219,8 @@ export type WalkEvent =
 /** What came of it. */
 export type LifeEvent =
   | { k: "mode"; mode: Mode }
-  | { k: "board"; did: "put" | "pick" | "whistle" | "come" | "on" | "off" }
+  /** "come": he has whistled, and there it is; over land with the place it turned up at. "here": it was near him already, and only says where. */
+  | { k: "board"; did: "put" | "pick" | "whistle" | "come" | "here" | "on" | "off"; pos?: V3 }
   | { k: "coin"; pos: V3; worth: number; run: number }
   | { k: "money"; sum: number; for: string; have: number }
   /** How much the island is talking about him, 0..5. */

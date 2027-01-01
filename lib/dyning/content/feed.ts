@@ -155,6 +155,8 @@ export type Facts = {
   watched: boolean;
   /** He has something on his feet. */
   shod: boolean;
+  /** The board he whistled for came over the water. */
+  swam?: boolean;
 };
 
 export type Line = {
@@ -338,7 +340,8 @@ export const LINES: readonly Line[] = [
   { on: "haircut", who: "maja", text: "New hair on the surfer. I would have used a bowl." },
   { on: "haircut", who: "pelle", text: "he has new HAIR. i did not know one could just do that" },
 
-  { on: "whistle", who: "blom", text: "Somebody whistled and a board came swimming. I have known dogs who did less." },
+  { on: "whistle", who: "blom", text: "Somebody whistled and a board came swimming. I have known dogs who did less.", if: (f) => f.swam === true },
+  { on: "whistle", who: "posten", text: "One whistle, and the board was there. The Post needs two days and an address.", if: (f) => f.swam === false },
   { on: "bell", who: "anders", text: "That was not the hour. But it was a nice ring." },
   { on: "bell", who: "sven", text: "Somebody rang.", then: ["siv", "It is not always for you, Sven."] },
   { on: "station", who: "radio", text: "Somebody changed the station. We are all the stations. Welcome back." },
