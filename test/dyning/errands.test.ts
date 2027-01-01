@@ -712,7 +712,7 @@ describe("no, after all", () => {
     /** As much of a page as the key asks for: every part of it is there as soon as somebody asks. */
     const part = (inside = 0): unknown => ({
       dataset: {}, style: {}, children: Array.from({ length: inside }, () => part()),
-      querySelector: () => part(4), append() {}, remove() {}, toggleAttribute() {}, setAttribute() {}, addEventListener() {},
+      querySelector: () => part(4), append() {}, remove() {}, toggleAttribute() {}, setAttribute() {}, addEventListener() {}, removeEventListener() {},
     });
     vi.stubGlobal("document", { createElement: () => part() });
     const told: string[] = [];
