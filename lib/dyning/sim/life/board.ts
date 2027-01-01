@@ -27,8 +27,9 @@ export const PLANK = {
   /** How near it he has to be to take it, m: by his feet, and in the water. */
   reach: 1.5,
   swimReach: 2,
-  /** Coming by itself, m/s. */
+  /** Coming by itself, m/s, and where it then comes to lie: so far to his side, m, its middle level with him. */
   motor: 7,
+  beside: 1.1,
   /** Left alone, m/s. */
   drift: 0.55,
   /** Put down in the water it waits so long before it goes home, s. */
@@ -119,6 +120,8 @@ export function createPlank(sea: Sea, channels: Channels, id: BoardId): Plank {
   const v = { x: 0, z: 0 };
   let yaw = 0;
   const to = { x: 0, z: 0 };
+  /** And which side of him it is going to, m from him. */
+  const by = { x: 0, z: 0 };
   let look = 0;
   let alone = 0;
   let way: Way | null = null;
@@ -219,7 +222,20 @@ export function createPlank(sea: Sea, channels: Channels, id: BoardId): Plank {
     come = null;
     still = 0;
     look = 0;
+    by.x = by.z = 0;
     return true;
+  }
+  /** Past his shoulder and not through him: on that side of him on which there is room for it. */
+  function side(man: V3): void {
+    const x = man[0] - p[0];
+    const z = man[2] - p[2];
+    const s = PLANK.beside / Math.max(0.01, Math.hypot(x, z));
+    for (const k of [s, -s]) {
+      by.x = z * k;
+      by.z = -x * k;
+      if (channels.open(man[0] + by.x, man[2] + by.z)) return;
+    }
+    by.x = by.z = 0;
   }
   /** As far as the water goes. Whoever has gone further up the beach meanwhile finds it beside him all the same. */
   function there(gap: number, out: RideEvent[]): void {
@@ -385,7 +401,9 @@ export function createPlank(sea: Sea, channels: Channels, id: BoardId): Plank {
         // He has moved on: a new way there.
         if (look <= 0) {
           look = 0.35;
-          const here = channels.nearest(man[0], man[2], PLANK.inland);
+          // Once it is near him the side stays.
+          if (gap > 4 || (by.x === 0 && by.z === 0)) side(man);
+          const here = channels.nearest(man[0] + by.x, man[2] + by.z, PLANK.inland);
           if (here && Math.hypot(here.x - way.x, here.z - way.z) > 8) way = channels.wayTo(here.x, here.z);
           if (here) {
             way.x = here.x;
@@ -397,9 +415,11 @@ export function createPlank(sea: Sea, channels: Channels, id: BoardId): Plank {
           }
         }
         const left = Math.hypot(way.x - p[0], way.z - p[2]);
-        want = Math.min(PLANK.motor, 0.6 + Math.min(gap - 0.8, left + 0.2) * 1.3);
-        still = Math.hypot(v.x, v.z) < 0.5 ? still + dt : 0;
-        if (gap < PLANK.swimReach * 0.8 || left < 1.2) {
+        // The motor is off in time: when it is there it lies still, and does not glide on out of his reach.
+        want = Math.min(PLANK.motor, left * 1.3);
+        const speed = Math.hypot(v.x, v.z);
+        still = speed < 0.5 ? still + dt : 0;
+        if (speed < 0.25 && (left < 0.6 || gap < PLANK.swimReach * 0.8)) {
           want = 0;
           there(gap, out);
         } else if (still > PLANK.stuck) {

@@ -2434,6 +2434,36 @@ describe.runIf(existsSync(LAND))("the real island", () => {
         expect(g.s.mode).toBe("surf");
       }
     });
+
+    it("stops beside whoever floats there, in the open and close by the pier, and stays within his reach", () => {
+      for (const [x, z] of [[0, 10], [-84, 24], [-90, 30]]) {
+        const g = somewhere([x, -0.6, z], 0, BEACH);
+        const gap = (): number => Math.hypot(g.s.board().pos[0] - g.pos()[0], g.s.board().pos[2] - g.pos()[2]);
+        g.wait(1);
+        // From the beach, and then from where he has swum a few strokes away from it, to this side and to that. (Between the piles he cannot.)
+        for (const away of x === -90 ? [null] : [null, 0, 1, -1]) {
+          const where = `${x} ${z}, ${away === null ? "from the beach" : `swum off, ${away}`}`;
+          const { pos } = g.s.board();
+          const yaw = Math.atan2(g.pos()[0] - pos[0], g.pos()[2] - pos[2]) + (away ?? 0);
+          for (let i = 0; i < 240 && gap() < 3; i++) g.step({}, { y: 1 }, yaw);
+          g.wait(0.5);
+          expect(g.s.man().pose.move, where).toBe("swim");
+          expect(whistles(g, 0, {}, 20, solid).e?.did, where).toBe("come");
+          // He does not swim a stroke. It does not go on through him, and no further off than he can take hold of it.
+          let least = Infinity;
+          let most = 0;
+          for (let i = 0; i < 6 * 60; i++) {
+            least = Math.min(least, gap());
+            most = Math.max(most, gap());
+            g.step();
+          }
+          expect(most, where).toBeLessThan(PLANK.swimReach);
+          expect(least, where).toBeGreaterThan(0.8);
+        }
+        g.press("act", 1.6);
+        expect(g.s.mode).toBe("surf");
+      }
+    });
   });
 
   it("he comes out of his door, nobody asks him anything, and the first word is how one walks", () => {
