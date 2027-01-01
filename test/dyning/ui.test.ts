@@ -19,7 +19,7 @@ import { makeWalkPose } from "../../lib/dyning/sim/afoot";
 import type { DyningView, Frame, V3, Ware } from "../../lib/dyning/types";
 import { AFTER, TRIES, keep } from "../../lib/dyning/ui/again";
 import { placeOf, planChart, shapeOf, toPage, type Box, type DoorSpot } from "../../lib/dyning/ui/chart-plan";
-import { Door } from "../../lib/dyning/ui/door";
+import { Door, stands, type Caller } from "../../lib/dyning/ui/door";
 import { comingTo } from "../../lib/dyning/ui/forecast";
 import { boardDrawing, spell } from "../../lib/dyning/ui/glyphs";
 import { doorsOf, marksOf } from "../../lib/dyning/ui/hud";
@@ -528,6 +528,33 @@ describe("what the page is made of", () => {
     expect(door("loading")).not.toContain("data-way");
     // And while he waits for his street it says so.
     expect(door("walking")).toContain(copy.SWEEPING);
+  });
+
+  it("opens the door by itself to whoever has stood before it for a while, and that is not who has just come back to the tab", () => {
+    const who: Caller = { stirred: 0, looked: 0 };
+    let now = 400_000;
+    /** It is looked after him for so many seconds: how long he has stood there then. */
+    const watch = (seconds: number): number => {
+      let still = 0;
+      for (let i = 0; i < seconds * 4; i++) still = stands(who, (now += 250));
+      return still / 1000;
+    };
+    // It begins when he can see it, however long the page has been there.
+    expect(watch(12)).toBeCloseTo(12, 0);
+    // In another tab, or with the lid shut: nobody looks, and he does not wait.
+    now += 60_000;
+    expect(watch(1)).toBeLessThan(1.1);
+    expect(watch(18)).toBeCloseTo(19, 0);
+    // A short look at another one counts as well: the page knows that it was hidden.
+    now += 1200;
+    who.looked = 0;
+    expect(watch(1)).toBeLessThan(1.1);
+    // He has moved the mouse.
+    who.stirred = now;
+    expect(watch(5)).toBeCloseTo(5, 0);
+    // A page that hangs for a moment has not been away.
+    now += 1500;
+    expect(watch(1)).toBeGreaterThan(7);
   });
 
   it("leads back to where he was, and that is not always the water", () => {
