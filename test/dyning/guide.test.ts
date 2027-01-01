@@ -174,6 +174,21 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
       expect(stood).toBeLessThan(9.3);
     });
 
+    it("stands still while it has stepped back for something else on a small page", () => {
+      const v = visit();
+      v.s.begin("home");
+      expect(v.play(12, () => v.hint() !== "")).toBe(true);
+      const hint = v.root.querySelector(".dy-hint")!;
+      const since = v.s.simTime;
+      v.play(2);
+      hint.dataset.back = "tag";
+      v.play(4);
+      delete hint.dataset.back;
+      v.play(14, () => v.hint() === "");
+      // Nine seconds to be read, and four in which nobody could.
+      expect(v.s.simTime - since).toBeCloseTo(13, 0);
+    });
+
     it("does not begin before it is there: one that something else has the place of is let go in the end, and comes when the place is free", () => {
       const v = visit();
       const map = (): Shown | undefined => v.read("hint").find((d) => says(d.words, ASHORE.map!.keys));

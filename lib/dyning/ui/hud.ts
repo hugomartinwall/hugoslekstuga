@@ -554,8 +554,9 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
       if (under !== underWas) shades.low.dataset.for = underWas = under;
       light(shades.low, (!!card?.html && leaving <= 0) || afoot.post);
       light(shades.hint, (key !== null && !beside) || covered || afoot.asks);
-      // On an upright page under two thumbs a lesson waits while somebody speaks: the style sheet hides it there.
-      const waits = afoot.talks && s.mode === "foot" && hands === "touch" && eye.h >= eye.w;
+      // On an upright page under two thumbs a lesson waits while somebody speaks: the style sheet hides it there. And whatever
+      // has stepped back for something that is read first (`data-back`) can not be read either.
+      const waits = (afoot.talks && s.mode === "foot" && hands === "touch" && eye.h >= eye.w) || hint.dataset.back !== undefined;
       return { hint: key !== null && !waits, name: !card && !next && !lesson && !afoot.post };
     },
     photo(of) {
