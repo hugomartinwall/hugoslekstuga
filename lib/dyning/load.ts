@@ -40,6 +40,8 @@ export type Assets = {
 
 const boardFile = (id: BoardId): string => `/dyning/board-${id}.v1.glb`;
 const cutFile = (small: boolean): string => `/dyning/cut-${small ? 1024 : 2048}.v1.avif`;
+/** The same picture for a browser that does not know that kind (Safari before the autumn of 2022). Only those ask for it. */
+const CUT_PLAIN = "/dyning/cut-1024.v1.webp";
 
 /** Where each lies, and about how heavy it is: what the loading picture is measured against. */
 const FILES = {
@@ -189,9 +191,10 @@ export async function loadAssets(board: BoardId, onProgress: (k: number) => void
     model("creatures"),
     bytes("land").then((b) => unpackLand(b)),
     bytes("far").then((b) => unpackMesh(b, decoder, undefined, frame)),
-    // An old browser cannot read it, and is let in all the same.
+    // Whoever can read neither of the two is let in all the same.
     bytes("cut")
       .then((b) => decode(new Blob([b], { type: "image/avif" })))
+      .catch(async () => decode(new Blob([await fetchBytes(CUT_PLAIN, () => {}, signal)], { type: "image/webp" })))
       .catch(() => null),
   ]);
   return { world, man, board: { id: board, gltf }, moves, flora, places, creatures, land, far, cut };

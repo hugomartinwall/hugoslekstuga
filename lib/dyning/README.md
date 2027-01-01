@@ -138,7 +138,7 @@ them:
 | `land.v1.bin` | what one stands on, holds, runs and reads: loaded at the door |
 | `land-far.v1.bin` | the whole island as it looks from out there: loaded at the door |
 | `land-<district>.v1.bin`, `props.v1.bin` | close up, in cells of 32 m, and the loose things: after play has begun, the nearest first |
-| `cut-{1024,2048}.v1.avif` | the picture that signs, leaves and nets are cut out of: loaded at the door, for without it a palm is nothing at all |
+| `cut-{1024,2048}.v1.avif` | the picture that signs, leaves and nets are cut out of: loaded at the door, for without it a palm is nothing at all. `cut-1024.v1.webp` is the same for a browser that cannot read AVIF, and only that one asks for it |
 | `surfaces-{512,1024}.v3.bin` | the twenty-five surfaces: after the street he stands in. Until they are there a wall has its mean colour (`MEAN` in `render/surfaces.ts`) |
 
 After that `PILES=1 … coast.py` prints `content/piles.ts` (what stands in

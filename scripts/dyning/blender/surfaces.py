@@ -3,7 +3,7 @@ Surferdude: what the island's buildings are made of, close up.
 
     python scripts/dyning/blender/surfaces.py layers [NAME ...]    the 25 surfaces of kit.LAYERS
     python scripts/dyning/blender/cutouts.py                       the picture everything cut out comes from
-    python scripts/dyning/blender/surfaces.py pack                 the game's files of both: public/dyning/surfaces-1024.v3.bin and -512, and cut-2048.v1.avif and -1024
+    python scripts/dyning/blender/surfaces.py pack                 the game's files of both: public/dyning/surfaces-1024.v3.bin and -512, and cut-2048.v1.avif and -1024 (and .webp)
 
 Each surface is a square that repeats without a seam: its colour as it is in
 flat light (no sun and no shadow in it), and its relief (which way it leans,
@@ -684,6 +684,8 @@ def pack():
         A, q = squeeze(im, most, subsampling="4:4:4"); j = json.dumps(head, separators=(",", ":")).encode(); path = os.path.join(out, f"surfaces-{n}.v3.bin"); alone = os.path.join(out, f"cut-{cut}.v1.avif")
         with open(alone + ".new", "wb") as f: f.write(A)
         os.replace(alone + ".new", alone)
+        # for browsers that do not know AVIF: one size is enough
+        if cut == 1024: im.save(alone[:-4] + "webp", "WEBP", quality=80, method=6, alpha_quality=90, exact=True)
         with open(path + ".new", "wb") as f: f.write(b"DYS1" + len(j).to_bytes(4, "little") + j + b"".join(blobs))
         os.replace(path + ".new", path); print(f"{os.path.basename(path)}: {(8 + len(j) + at) / 1e6:.2f} MB; colours at", " ".join(f"{k}:{c}/{r}" for k, _, _, _, _, c, r in got), "cut", q, len(A), flush=True)
 

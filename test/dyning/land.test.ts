@@ -345,6 +345,15 @@ describe("the surfaces are the same list everywhere", () => {
     });
   }
 
+  it("and once more for a browser that cannot read those, as wide and as high for its width", () => {
+    const file = readFileSync(join(root, "public", "dyning", "cut-1024.v1.webp"));
+    expect(file.length).toBeLessThan(360_000);
+    expect(file.toString("latin1", 8, 16)).toBe("WEBPVP8X");
+    // It has an alpha, or nothing would be cut out of anything.
+    expect(file[20] & 0x10).toBe(0x10);
+    expect([file.readUIntLE(24, 3) + 1, file.readUIntLE(27, 3) + 1]).toEqual([1024, 1280]);
+  });
+
   for (const [size, most] of [[1024, 7_000_000], [512, 2_300_000]] as const) {
     const path = join(root, "public", "dyning", `surfaces-${size}.v3.bin`);
     it.skipIf(!existsSync(path))(`and in the file for ${size}, which is small enough to send`, () => {
