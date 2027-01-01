@@ -9,7 +9,7 @@
 import * as THREE from "three";
 import type { Wall } from "../content/prints";
 import type { BreakId, Photos, V3 } from "../types";
-import { underLamps } from "./lamps";
+import { lampSet, underLamps, type LampSet } from "./lamps";
 import { dress } from "./light";
 import { receives } from "./shade";
 
@@ -34,6 +34,8 @@ export type Prints = {
   readonly group: THREE.Group;
   /** What there is to hang. Cheap when it is the same as before. */
   hang(photos: Photos): void;
+  /** Which lamps each of them hangs under. `near`: LandView.lampsNear. Once, when it is known where the walls are. */
+  light(near: (p: V3, set: LampSet) => void): void;
   update(eye: V3): void;
   dispose(): void;
 };
@@ -77,8 +79,10 @@ export function createPrints(walls: readonly Wall[]): Prints {
   const paper = new THREE.PlaneGeometry(PRINT.wide, PRINT.high).translate(0, 0, PRINT.sunk);
   const done: (() => void)[] = [() => wood.dispose(), () => paper.dispose()];
   const spots = walls.map(({ p, yaw, sky }) => {
-    const birch = receives(underLamps(dress(new THREE.MeshStandardMaterial({ color: new THREE.Color("#c49a62").multiplyScalar(sky), roughness: 0.55 }))));
-    const ink = receives(underLamps(dress(new THREE.MeshStandardMaterial({ color: new THREE.Color(sky, sky, sky), roughness: 0.42 }))));
+    // By night under the lamps of its own wall: one sees it through the door from the street.
+    const near = lampSet();
+    const birch = receives(underLamps(dress(new THREE.MeshStandardMaterial({ color: new THREE.Color("#c49a62").multiplyScalar(sky), roughness: 0.55 })), near));
+    const ink = receives(underLamps(dress(new THREE.MeshStandardMaterial({ color: new THREE.Color(sky, sky, sky), roughness: 0.42 })), near));
     const one = new THREE.Group();
     one.position.set(p[0], p[1], p[2]);
     one.rotation.y = yaw;
@@ -90,7 +94,7 @@ export function createPrints(walls: readonly Wall[]): Prints {
       ink.dispose();
       birch.dispose();
     });
-    return { one, ink, url: "", up: false };
+    return { one, ink, near, url: "", up: false };
   });
   let gone = false;
 
@@ -140,6 +144,10 @@ export function createPrints(walls: readonly Wall[]): Prints {
         if (url) void put(s, url);
         else s.up = false;
       });
+    },
+    light(near) {
+      // From half a step before it, at its own height.
+      for (const { one, near: its } of spots) near([one.position.x + Math.sin(one.rotation.y) * 0.5, one.position.y, one.position.z + Math.cos(one.rotation.y) * 0.5], its);
     },
     update(eye) {
       for (const { one, up } of spots) one.visible = up && one.position.distanceToSquared(EYE.set(eye[0], eye[1], eye[2])) < PRINT.far ** 2;

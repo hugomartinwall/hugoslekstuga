@@ -1,7 +1,8 @@
 /**
  * What is far from him by night: a guitar in somebody's hands, the cat on her
  * roof, what the captain left on board, oranges in a street, and Pelle at his
- * flag. The lamps nearest to him say nothing about any of them, and each of
+ * flag; his own board where he has put it down, and his photographs on their
+ * walls. The lamps nearest to him say nothing about any of them, and each of
  * them is seen from further off than that: so they have the light of the
  * place where they are, as those who live there have.
  *
@@ -14,12 +15,15 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CAP, CAT, ORANGES } from "../../lib/dyning/content/errands";
+import { WALLS } from "../../lib/dyning/content/prints";
 import { unpackLand } from "../../lib/dyning/land/format";
-import { createSolid, groundFabric, type Solid } from "../../lib/dyning/land/solid";
+import { createSolid, groundFabric, makeTouch, type Solid } from "../../lib/dyning/land/solid";
 import { surveyOf } from "../../lib/dyning/land/survey";
+import { createBoards, lampsOfHis } from "../../lib/dyning/render/boards";
 import { createErrandsView, type ErrandsSeen } from "../../lib/dyning/render/errands";
 import { LAMPS_ON, NEAREST, ROUND, lampLight, lampSet, type LampLight, type LampSet } from "../../lib/dyning/render/lamps";
 import { createPeopleView } from "../../lib/dyning/render/people";
+import { createPrints } from "../../lib/dyning/render/prints";
 import { unpackWorld } from "../../lib/dyning/sea/field";
 import { makeWalkPose } from "../../lib/dyning/sim/afoot";
 import { createOranges } from "../../lib/dyning/sim/errands/oranges";
@@ -366,5 +370,104 @@ describe("what lies or sits somewhere by itself", () => {
     v.update(1 / 60, { ...nothing, bag: { thing: "cat", left: 1 } }, frame, his);
     for (const name of ["sack", "cat_head", "cat_bag"]) expect(gets(shown(v, name)), name).toEqual(from(NEAREST, placeOf(shown(v, name)).toArray() as unknown as V3));
     v.dispose();
+  });
+});
+
+describe("what he has left behind him", () => {
+  /** Where he is, and where his board: in his arm, or wherever he has put it. */
+  const frame = (at: Frame["board"]["at"], pos: V3, man: V3, move: Frame["man"]["pose"]["move"] = "ground"): Frame =>
+    ({ mode: "foot", man: { pos: man, vel: [0, 0, 0], yaw: 0, pose: { ...makeWalkPose(), move } }, board: { id: "gamla", at, pos, forward: [0, 0, 1], up: [0, 1, 0] } }) as unknown as Frame;
+  let asked = 0;
+  const his = lampsOfHis((p, set) => (asked++, island.near(p, set)));
+  // The old board, a box of it.
+  const scene = new THREE.Group();
+  for (const k of [0, 1]) {
+    const o = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ map: new THREE.Texture(), roughnessMap: new THREE.Texture() }));
+    o.name = `gamla_lod${k}`;
+    scene.add(o);
+  }
+  const board = createBoards({ id: "gamla", gltf: { scene } }).make("gamla", { wet: "his", near: true, lamps: his.lamps }) as THREE.Mesh;
+  /** One picture: first the lamps nearest to him, as in stage.ts. What the board has of it all. */
+  const picture = (f: Frame): number => {
+    const { pos } = f.man;
+    island.near([pos[0], pos[1] + 1.4, pos[2]], NEAREST);
+    his.follow(f);
+    board.position.set(...f.board.pos);
+    return bright(gets(board));
+  };
+
+  it("has the light it had when he put it down: his board, from wherever he looks back at it", () => {
+    // Before the shop, on the pier, in Storgatan and by the bar: all of them lit.
+    for (const p of [[18, 4.65, -82], [-92, 2.4, -12], [139, 9.65, -123.8], [118, 2.75, -61.4]] as V3[]) {
+      const where = p.join(", ");
+      for (let i = 0; i < 60; i++) picture(frame("arm", [p[0], p[1] + 1, p[2]], p));
+      const lies: V3 = [p[0] + 0.5, p[1] + 0.12, p[2] + 0.5];
+      const was = picture(frame("arm", lies, p));
+      expect(was, where).toBeGreaterThan(0.2);
+      // In his arm it has the light he has, to the last digit.
+      expect(was, where).toBe(bright(from(NEAREST, lies)));
+      asked = 0;
+      const put = picture(frame("ground", lies, p));
+      expect(put / was, where).toBeGreaterThan(0.8);
+      expect(put / was, where).toBeLessThan(1.25);
+      // He goes: 20 m, 40 m, and out on the headland. And he comes back and takes it up again.
+      for (const [x, z] of [[14, 14], [-28, 28], [-500, 300]]) for (let i = 0; i < 20; i++) expect(picture(frame("ground", lies, [p[0] + x, p[1], p[2] + z])), `${where}, seen from ${x}, ${z}`).toBe(put);
+      expect(asked, where).toBe(1);
+      for (let i = 0; i < 60; i++) picture(frame("ground", lies, p));
+      expect(picture(frame("arm", lies, p)), where).toBe(bright(from(NEAREST, lies)));
+      expect(asked, where).toBe(1);
+    }
+  });
+
+  it("goes along with him on his moped, and has the light of the street when he has left it in the rack of one", () => {
+    // Tvätt-Maja's, where it stands (content/moped.ts).
+    const q: V3 = [140.9, 9.65, -125.4];
+    const rack = (x: number): V3 => [q[0] + x, q[1] + 0.57, q[2] - 0.5];
+    asked = 0;
+    for (let x = 20; x >= 0; x -= 0.25) {
+      const has = picture(frame("rack", rack(x), [q[0] + x, q[1], q[2]], "moped"));
+      expect(has).toBe(bright(from(NEAREST, rack(x))));
+    }
+    expect(asked).toBe(0);
+    const left = picture(frame("rack", rack(0), [q[0] - 0.7, q[1], q[2]]));
+    expect(left).toBeGreaterThan(0.15);
+    expect(picture(frame("rack", rack(0), [q[0] - 32, q[1], q[2]]))).toBe(left);
+    // And it stays so when he drives by on another one.
+    expect(picture(frame("rack", rack(0), [q[0] - 32, q[1], q[2]], "moped"))).toBe(left);
+    expect(asked).toBe(1);
+  });
+
+  it("has the light of its wall: each of his photographs, for whoever looks in from the street", () => {
+    const prints = createPrints(WALLS);
+    prints.light(island.near);
+    expect(prints.group.children.length).toBe(WALLS.length);
+    const hit = makeTouch();
+    WALLS.forEach(({ p, yaw }, i) => {
+      // What it has of the lamps nearest to him while he stands before it, here and there in the room.
+      const round: number[] = [];
+      for (const far of [1, 2, 3, 4, 5])
+        for (const aside of [-1.5, 0, 1.5]) {
+          const x = p[0] + Math.sin(yaw) * far + Math.cos(yaw) * aside;
+          const z = p[2] + Math.cos(yaw) * far - Math.sin(yaw) * aside;
+          if (!solid.floor(x, p[1] - 0.8, z, 4, hit)) continue;
+          for (let k = 0; k < 40; k++) island.near([x, hit.p[1] + 1.4, z], NEAREST);
+          round.push(bright(from(NEAREST, p)));
+        }
+      const [least, most] = [Math.min(...round), Math.max(...round)];
+      expect(least, p.join(", ")).toBeGreaterThan(0.05);
+      // And now he is out on the headland again.
+      lampLight([]).near([0, 0, 0], NEAREST);
+      for (const m of prints.group.children[i].children as THREE.Mesh[]) {
+        expect(bright(gets(m)), p.join(", ")).toBeGreaterThan(least);
+        expect(bright(gets(m)), p.join(", ")).toBeLessThan(most * 1.05);
+      }
+    });
+    prints.dispose();
+  });
+
+  it("is told of it by the stage", () => {
+    const stage = readFileSync("lib/dyning/render/stage.ts", "utf8");
+    expect(stage).toMatch(/land\.lampsNear\(lamp\);\s*overHis\.follow\(frame\);/);
+    expect(stage).toMatch(/land\.lampsBehind\(solid\);[^}]*prints\.light\(land\.lampsNear\);/);
   });
 });

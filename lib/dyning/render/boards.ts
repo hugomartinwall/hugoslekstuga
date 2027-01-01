@@ -24,7 +24,7 @@ import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { BOARDS, boardOf } from "../content/boards";
 import type { BoardId, Frame, V3 } from "../types";
-import { NEAREST, underLamps, type LampSet } from "./lamps";
+import { lampSet, NEAREST, underLamps, type LampSet } from "./lamps";
 import { AIR_GLSL, air, dress } from "./light";
 
 /**
@@ -388,6 +388,37 @@ export function createBoards(first: { id: BoardId; gltf: Model } | Model): Board
       }
       nothing.dispose();
       all.clear();
+    },
+  };
+}
+
+// ------------------------------------------------------------- his own by night --
+
+/**
+ * The lamps over his own board: those nearest to him, as long as he has it. Once he has put it down, or left it in the rack
+ * of a moped, they are those of that place, looked for once: he looks back at it from the other end of the street, and the
+ * ones nearest to him do not reach it from there. `lamps` is for `make`, `near` is LandView.lampsNear, and `follow` comes
+ * once a frame.
+ */
+export function lampsOfHis(near: (p: V3, set: LampSet) => void): { readonly lamps: LampSet; follow(f: Pick<Frame, "board" | "man">): void } {
+  const lamps = lampSet();
+  const there = lampSet();
+  const at: V3 = [NaN, NaN, NaN];
+  const apart = (a: Readonly<V3>, b: Readonly<V3>): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  return {
+    lamps,
+    follow({ board, man }) {
+      // In the rack of the moped he sits on it goes along with him.
+      const left = board.at === "ground" || (board.at === "rack" && !(man.pose.move === "moped" && apart(board.pos, man.pos) < 2));
+      if (left && !(apart(board.pos, at) < 0.5)) {
+        for (let i = 0; i < 3; i++) at[i] = board.pos[i];
+        // From a little over it, for it may lie.
+        near([at[0], at[1] + 1.1, at[2]], there);
+      }
+      const from = left ? there : NEAREST;
+      lamps.uLampAt.value = from.uLampAt.value;
+      lamps.uLampHue.value = from.uLampHue.value;
+      lamps.uLampOut.value = from.uLampOut.value;
     },
   };
 }
