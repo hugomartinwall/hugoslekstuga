@@ -7,15 +7,18 @@ import { STATIONS } from "../../lib/dyning/audio/tunes";
 import { BOARDS } from "../../lib/dyning/content/boards";
 import { BREAKS } from "../../lib/dyning/content/breaks";
 import * as copy from "../../lib/dyning/content/copy";
-import { HOME_AT } from "../../lib/dyning/content/feed";
+import { CAST, HOME_AT, LINES } from "../../lib/dyning/content/feed";
+import { FLOATS } from "../../lib/dyning/content/floats";
 import { PLACES } from "../../lib/dyning/content/places";
 import { WARDROBE } from "../../lib/dyning/content/wardrobe";
 import { FABRICS, FACE, noLand, type Land, type Route, type Spot } from "../../lib/dyning/land/format";
 import { atOnce } from "../../lib/dyning/land/noise";
 import { createRig } from "../../lib/dyning/render/camera";
+import { noSave } from "../../lib/dyning/save";
 import { unpackWorld, type World } from "../../lib/dyning/sea/field";
 import { createSea, setSize } from "../../lib/dyning/sea/sea";
-import { makeWalkPose } from "../../lib/dyning/sim/afoot";
+import { makeWalkPose, newLife } from "../../lib/dyning/sim/afoot";
+import { fill } from "../../lib/dyning/sim/life/gossip";
 import type { DyningView, Frame, HudState, Medal, V3, Ware } from "../../lib/dyning/types";
 import { createAfoot } from "../../lib/dyning/ui/afoot";
 import { AFTER, TRIES, keep } from "../../lib/dyning/ui/again";
@@ -565,7 +568,20 @@ describe("what the key does", () => {
     expect(copy.promptWords({ key: "sleep", name: "" }, null, 0.8).line).toBe("Sleep till morning");
     expect(copy.promptWords({ key: "sleep", name: "" }, null, 0.1).line).toBe("Sleep till morning");
     expect(copy.promptWords({ key: "wear", name: "Keps" }, wareOf({ kind: "wear", using: true }))).not.toEqual(copy.promptWords({ key: "wear", name: "Keps" }, wareOf({ kind: "wear" })));
-    expect(copy.promptWords({ key: "buy", name: "Sillen" }, wareOf({})).line).toBe("Buy Sillen, 1,900 kr");
+    expect(copy.promptWords({ key: "buy", name: "Sillen" }, wareOf({})).line).toBe("Buy Sillen, 1,900\u00a0kr");
+  });
+
+  it("never lets a sum end one line and its unit begin the next", () => {
+    const sums = [copy.MONEY.plus(1900), copy.promptWords({ key: "buy", name: "Sillen" }, wareOf({})).line, copy.TAG.missing(862), copy.PHONE.cost(70), copy.PHONE.earned(12_400)];
+    for (const { text } of LINES) {
+      const said = fill(text, { money: "1,900", price: "24,999" });
+      if (said && /\bkr\b/.test(said)) sums.push(said);
+    }
+    expect(sums.length).toBeGreaterThan(8);
+    for (const s of sums) {
+      expect(s).toMatch(/\d\u00a0kr\b/);
+      expect(s).not.toMatch(/\d kr\b/);
+    }
   });
 
   it("does not say buy to somebody who cannot pay for it: he can ask, and Barbro says what is missing", () => {

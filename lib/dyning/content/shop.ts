@@ -140,3 +140,5 @@ export function routePay(medal: Medal | null, had: Medal | null): { sum: number;
 
 /** 1,900: the way it is painted on a price tag. */
 export const kr = (n: number): string => `${Math.round(n)}`.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+/** In a sentence: a sum and its unit are never on two lines. */
+export const whole = (words: string): string => words.replace(/(\d) kr\b/g, "$1\u00a0kr");

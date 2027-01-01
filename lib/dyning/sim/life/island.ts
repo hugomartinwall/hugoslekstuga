@@ -8,7 +8,7 @@
 import { boardOf } from "../../content/boards";
 import { AWAY, CHATS, HOME_AT, KEEPER, KNOCKS, personOf, SHORT, SOLD, SOLD_LAST, topicOf, TOPICS } from "../../content/feed";
 import { NAMED } from "../../content/people";
-import { garmentOf, kr, needed, PAY, routePay, STOKE } from "../../content/shop";
+import { garmentOf, kr, needed, PAY, routePay, STOKE, whole } from "../../content/shop";
 import { PLACES } from "../../content/places";
 import type { Route, Spot } from "../../land/format";
 import type { BoardId, HudState, Look, Medal, RideEvent, V3, Ware } from "../../types";
@@ -245,8 +245,8 @@ export function createIsland(w: IslandWorld): Island {
 
   function short(by: number): void {
     roam.gesture("shake", 0.7);
-    if (keeps()) say(KEEPER, next("short", SHORT).replace("%", kr(by)));
-    else say("", next("short, a note", AWAY.short).replace("%", kr(by)));
+    if (keeps()) say(KEEPER, whole(next("short", SHORT).replace("%", kr(by))));
+    else say("", whole(next("short, a note", AWAY.short).replace("%", kr(by))));
   }
 
   function buyBoard(id: BoardId): void {

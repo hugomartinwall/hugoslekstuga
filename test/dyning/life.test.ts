@@ -10,7 +10,7 @@ import { NAMED } from "../../lib/dyning/content/people";
 import { SOLIDS } from "../../lib/dyning/content/places";
 import { WALLS } from "../../lib/dyning/content/prints";
 import { MEDALS, medalFor, medalsOf } from "../../lib/dyning/content/routes";
-import { AGAIN, garmentOf, kr, PAY, RESTED, ridePay, routePay, STOKE } from "../../lib/dyning/content/shop";
+import { AGAIN, garmentOf, kr, PAY, RESTED, ridePay, routePay, STOKE, whole } from "../../lib/dyning/content/shop";
 import { FIRST_LOOK } from "../../lib/dyning/content/wardrobe";
 import { FABRICS, joinLand, unpackLand, type DistrictFile, type Fabric, type Land, type Route, type Spot } from "../../lib/dyning/land/format";
 import { createSolid, groundFabric, makeTouch, type Solid } from "../../lib/dyning/land/solid";
@@ -1463,14 +1463,14 @@ describe("in the shop", () => {
     expect(g.all("bought")).toEqual([]);
     expect(g.s.life).toMatchObject({ money: had, boards: ["gamla"] });
     expect(had).toBeLessThan(price);
-    expect(g.all("say").at(-1)!.text).toContain(`${kr(price - had)} kr`);
+    expect(g.all("say").at(-1)!.text).toContain(`${kr(price - had)}\u00a0kr`);
     expect(g.s.board()).toMatchObject({ id: "gamla", at: "arm" });
   });
 
   it("at night she has gone home: a note on the counter says it and nobody does, and what is bought is bought", () => {
     for (const [x, id] of [[18, "bordet"], [16, "guldfisken"]] as const) {
       const { price, name } = boardOf(id);
-      const filled = (lines: readonly string[], what: string): string[] => lines.map((s) => s.replace("%", what));
+      const filled = (lines: readonly string[], what: string): string[] => lines.map((s) => whole(s.replace("%", what)));
       for (const up of [true, false]) {
         for (const money of [price - 400, price]) {
           const g = inside({ money, earned: money });

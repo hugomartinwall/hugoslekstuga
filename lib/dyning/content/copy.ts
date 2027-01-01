@@ -322,7 +322,7 @@ export const FLOATS = {
 export const kronor = (n: number): string => `${Math.round(n)}`.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 export const MONEY = {
   unit: "kr",
-  plus: (n: number): string => `+${kronor(n)} kr`,
+  plus: (n: number): string => `+${kronor(n)}\u00a0kr`,
   run: (n: number): string => `${n} in a row`,
   spoken: (n: number, what: string, have: number): string => `${kronor(n)} kronor. ${what}. You have ${kronor(have)}.`,
 } as const;
@@ -351,7 +351,7 @@ export function promptWords(p: NonNullable<HudState["prompt"]>, ware: Ware | nul
     case "buy":
       // Whoever has not saved up for it is told how far he is from it. That is an answer, and not a purchase.
       if (ware && !ware.can) return ware.note ? { line: `Read about ${p.name}`, short: "Read the note" } : { line: `Ask about ${p.name}`, short: "Ask" };
-      return { line: ware ? `Buy ${p.name}, ${kronor(ware.price)} kr` : `Buy ${p.name}`, short: `Buy ${p.name}` };
+      return { line: ware ? `Buy ${p.name}, ${kronor(ware.price)}\u00a0kr` : `Buy ${p.name}`, short: `Buy ${p.name}` };
     case "ride":
       return same(`Take ${p.name}`);
     case "wear":
@@ -393,7 +393,7 @@ export const TAG = {
   yours: "Yours",
   riding: "The one you have",
   wearing: "You have it on",
-  missing: (kr: number): string => `${kronor(kr)} kr to go`,
+  missing: (kr: number): string => `${kronor(kr)}\u00a0kr to go`,
   /** Beside the small mark on the bars. */
   now: (name: string): string => `${name}, now`,
   /** For somebody who hears it. */
@@ -483,12 +483,12 @@ export const PHONE = {
   bare: "Nothing",
   shopClothes: "The rest hangs at Brädgården, on hooks.",
   parts: { hair: "Hair", dye: "Colour", top: "Top", legs: "Legs", feet: "Feet", head: "Head", eyes: "Eyes" } satisfies Record<keyof Look, string>,
-  cost: (kr: number): string => `${kronor(kr)} kr`,
+  cost: (kr: number): string => `${kronor(kr)}\u00a0kr`,
   next: "The next big ones",
   size: (m: number): string => `${metresText(m)} m`,
   train: "Each line is a wave, the first of them the next one.",
   pocket: "In your pocket",
-  earned: (kr: number): string => `${kronor(kr)} kr, all told`,
+  earned: (kr: number): string => `${kronor(kr)}\u00a0kr, all told`,
   waves: "Waves",
   routes: "Routes",
   /** Before the first bell. */
