@@ -37,6 +37,8 @@ export type Stuck = {
   step(legs: Legs, h: WalkHands, dt: number): boolean;
   /** Where he last stood well, if that is not here: a place he came away from. */
   back(from: V3): V3 | null;
+  /** He has come from far away without walking: none of those places is one he came away from. */
+  forget(): void;
 };
 
 const far = (a: V3, b: V3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
@@ -110,6 +112,9 @@ export function createStuck(): Stuck {
     back(from) {
       for (let i = good.length - 1; i >= 0; i--) if (far(good[i], from) > STUCK.off) return [...good[i]];
       return null;
+    },
+    forget() {
+      good.length = 0;
     },
   };
 }

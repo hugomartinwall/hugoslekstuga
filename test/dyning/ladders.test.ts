@@ -146,6 +146,41 @@ describe("every ladder on the island", () => {
     expect(village.length).toBeGreaterThanOrEqual(12);
     for (const l of village) expect(feet(l).slice(0, 3).every((p) => climbs(l, p)), ends(l)[0].join(" ")).toBe(true);
   }, 60_000);
+  it("and takes two hands also of him who takes his board up at its foot and pushes on in the same moment: the board stays where it lies", () => {
+    const state = createGameState(sea, SOLIDS, createStore(null), solid, { time: 88, at: "plask" });
+    const step = (view: number, y: number, board = false): void => state.step({ surf: { steer: 0, lean: 0, crouch: false }, foot: { x: 0, y, lookX: 0, lookY: 0, run: false, jump: false, down: false, act: false, board } }, view, 1 / 60);
+    const t = makeTouch();
+    let up = 0;
+    const both: string[] = [];
+    for (const l of land.lines.filter((m) => m.k === "ladder" && ends(m)[0][1] > 0.3)) {
+      const [foot] = ends(l);
+      const yaw = l.yaw ?? 0;
+      const from = [0.9, 1.2, 0.7].map((d): V3 => [foot[0] - Math.sin(yaw) * d, foot[1] + 1.2, foot[2] - Math.cos(yaw) * d]).find((q) => solid.floor(...q, 2.4, t));
+      if (!from) continue;
+      from[1] = t.p[1];
+      // At home he has it under his arm. He puts it down there with his back to the ladder, turns round, takes it up again and goes.
+      if (state.board().at !== "arm") state.goTo("home");
+      for (let i = 0; i < 90; i++) step(0, 0);
+      expect(state.board().at).toBe("arm");
+      state.put(from, yaw + Math.PI);
+      for (let i = 0; i < 80; i++) step(yaw + Math.PI, 0, i > 20 && i < 23);
+      if (state.board().at !== "ground") continue;
+      state.put(from, yaw);
+      step(yaw, 0);
+      for (let i = 0; i < 90; i++) {
+        step(yaw, 1, i < 4);
+        if (state.man().pose.move !== "climb") continue;
+        if (state.board().at === "arm") {
+          both.push(`${foot.map((v) => v.toFixed(0))}`);
+          break;
+        }
+        if (i === 89) up++;
+      }
+    }
+    expect(both.join("; "), "he climbs with it under his arm").toBe("");
+    expect(up).toBeGreaterThan(15);
+  }, 60_000);
+
   it("and whoever lies on his board behind one of them and is told that he can climb up is up there then, and not on a rim of the wall that pushes him off it again", () => {
     const village = land.lines.filter((l) => l.k === "ladder" && ends(l)[0][1] < -0.5 && Math.hypot(l.a[0] - 475, l.a[2] + 75) < 48);
     const t = makeTouch();

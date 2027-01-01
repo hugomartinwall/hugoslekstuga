@@ -188,8 +188,11 @@ fall, and the second time within half a minute on the beach. Whoever leans on a
 wall, turns on the spot or plays with the stick is left alone. In the open, on
 land or in the water, quick keys do not get him going either, so a way that he
 pushes only for moments counts as shut only while something is at his sides
-(`rubs` in `sim/walker.ts`). It is a net and no more: a corner that somebody
-finds wants mending all the same.
+(`rubs` in `sim/walker.ts`). Whoever comes ashore begins anew (`forget`): where
+he walked before he went to sea may be half a mile away. It is a net and no
+more: a corner that somebody finds wants mending all the same. "Climb up" from
+the board is therefore only offered where all of him has room, by the same test
+the legs use (`fits` in `sim/walk/near.ts`), and not only the middle of him.
 
 **A board lies where he puts it** (`sim/life/setdown.ts`). He leans it on the
 wall before him, stands it in the sand, or lays it down on its fins and its

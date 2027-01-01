@@ -147,14 +147,25 @@ const STILL: Steps = { x: 0, y: 0, lookX: 0, lookY: 0, run: false, jump: false, 
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 type Told = { t: number; e: RideEvent };
-type Opening = { life?: Partial<Life>; local?: Memory; land?: Solid | null; at?: BreakId; time?: number; day?: number };
+/** `fast`: while it says so he is wedged in, and his legs take him nowhere. */
+type Opening = { life?: Partial<Life>; local?: Memory; land?: Solid | null; at?: BreakId; time?: number; day?: number; fast?: () => boolean };
 
 /** A game, and somebody to play it at sixty pictures a second. */
-function play({ life, local = new Memory(), land = toy, at = "plask", time = 88, day }: Opening = {}) {
+function play({ life, local = new Memory(), land = toy, at = "plask", time = 88, day, fast }: Opening = {}) {
   const store = createStore(local);
   if (life) store.keepLife({ ...store.readLife(), ...life });
   let legs: Walker | null = null;
-  const s = createGameState(sea, SOLIDS, store, land, { time, at, walker: (w) => (legs = createWalker(w)) });
+  const wedged = (real: Walker): Walker =>
+    new Proxy(real, {
+      get(on, key) {
+        if (fast?.() && key === "step") return () => void real.v.fill(0);
+        if (fast?.() && key === "rubs") return true;
+        const is = Reflect.get(on, key, on) as unknown;
+        return typeof is === "function" ? is.bind(on) : is;
+      },
+      set: (on, key, to) => Reflect.set(on, key, to, on),
+    });
+  const s = createGameState(sea, SOLIDS, store, land, { time, at, walker: (w) => wedged((legs = createWalker(w))) });
   if (day !== undefined) s.day = day;
   const told: Told[] = [];
   /** What the prompt said, and for how long. */
@@ -604,6 +615,19 @@ describe("a route once more", () => {
       adds(g, 0);
     });
 
+    it("and whoever presses it while he is still climbing on to the board he fell in with has it under his arm at the flag", () => {
+      const g = onTheWay();
+      const { s } = g;
+      g.lift([100, 1.3, 20]);
+      for (let i = 0; i < 6 * 60 && s.board().at === "arm"; i++) g.step({}, { y: 1, run: true });
+      g.step();
+      expect([s.mode, s.board().at, s.man().pose.move]).toEqual(["foot", "water", "mount"]);
+      expect(s.back("flag")).toBe(true);
+      g.wait(1);
+      expect([s.mode, s.board().at]).toEqual(["foot", "arm"]);
+      expect(Math.hypot(g.pos()[0] - 30, g.pos()[2] + 44)).toBeLessThan(4);
+    });
+
     it("for as long as it is the flag's nobody is told that it takes him to the waves, however many go by under him", () => {
       let told = 0;
       for (const time of [88, 90, 92, 94]) {
@@ -817,6 +841,30 @@ function whistles(g: Play, view: number, foot: Partial<Steps> = {}, most = 12, h
 }
 
 describe("his board when he is not on it", () => {
+  it("lies on a low landing beside which he swims: no key is offered that he has to stand for, and it comes when he whistles", () => {
+    const [x, z] = [80, 10];
+    const g = play({ land: createSolid(toyLand(survey.groundAt, [{ at: [x, -3, z], size: [4, 3.6, 4], fabric: "wood" }]), survey.groundAt, groundFabric(survey)) });
+    const { s } = g;
+    g.ashore();
+    g.lift([x + 0.6, 0.6, z], Math.PI / 2);
+    g.press("board");
+    expect(s.board().at).toBe("ground");
+    const [bx, , bz] = s.board().pos;
+    g.lift([x + 2.5, -1.2, bz]);
+    g.wait(0.5);
+    expect(s.man().pose.move).toBe("swim");
+    expect(Math.hypot(g.pos()[0] - bx, g.pos()[2] - bz)).toBeLessThan(1.5);
+    expect(s.hud().prompt?.key).not.toBe("mount");
+    expect(s.hud().prompt?.key).not.toBe("pick");
+    g.press("board");
+    expect(g.all("board").map((e) => e.did)).toContain("whistle");
+    for (let i = 0; i < 20 * 60 && s.hud().prompt?.key !== "mount"; i++) g.step();
+    expect([s.board().at, s.hud().prompt?.key]).toEqual(["water", "mount"]);
+    g.press("act");
+    g.wait(1);
+    expect(s.mode).toBe("surf");
+  });
+
   it("he puts it in the sand, where it stands, and takes it up again", () => {
     const g = play();
     g.ashore();
@@ -1335,6 +1383,30 @@ describe("when it goes wrong on land", () => {
     const at = over();
     expect(Math.abs(at[1] - toy.ground(at[0], at[2]))).toBeLessThan(0.3);
     expect(s.life.money).toBe(90 + g.all("money").reduce((n, e) => n + e.sum, 0) + g.all("coin").reduce((n, e) => n + e.worth, 0));
+  });
+
+  it("stuck where he has just come ashore: he stands on the beach there, and not where he walked before he went to sea", () => {
+    let fast = false;
+    const g = play({ fast: () => fast });
+    const { s } = g;
+    g.ashore();
+    g.walk(30, -44);
+    const walked = g.pos();
+    // Off the pier, out to sea, and ashore again further along.
+    g.lift([100, 1.3, 20]);
+    for (let i = 0; i < 6 * 60 && s.mode === "foot"; i++) g.step({}, { y: 1, run: true });
+    expect(s.mode).toBe("surf");
+    expect(g.sail(60, 30, 60)).toBe(true);
+    expect(g.sail(-10, -26, 120, () => s.mode === "foot", 0)).toBe(true);
+    g.wait(0.8);
+    const ashore = g.pos();
+    fast = true;
+    const cuts = s.cuts;
+    for (let i = 0; i < 20 * 60 && s.cuts === cuts; i++) g.step({}, { y: 1 }, Math.floor(i / 42) * (Math.PI / 2));
+    expect(s.cuts).toBe(cuts + 1);
+    const at = g.pos();
+    expect(Math.hypot(at[0] - walked[0], at[2] - walked[2]), `${walked}; ${ashore}; ${at}`).toBeGreaterThan(20);
+    expect(Math.hypot(at[0] - ashore[0], at[2] - ashore[2]), `${walked}; ${ashore}; ${at}`).toBeLessThan(20);
   });
 
   it("stuck where he cannot get out again: it is dark for a moment, and he stands where he last stood well, with what he had under his arm", () => {
