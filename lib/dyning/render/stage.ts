@@ -16,7 +16,7 @@ import { makeWater, type Sea } from "../sea/sea";
 import type { Ghost as Seen } from "../sim/life/track";
 import type { Person } from "../sim/people";
 import type { BoardId, Frame, Light, Look, Photos, QualityTier, V3 } from "../types";
-import { createBoards, createGoldTrail, standBoard } from "./boards";
+import { createBoards, createGoldTrail, lampsOfHis, standBoard, type MakeBoard } from "./boards";
 import { createCreatures, type CreatureCue } from "./creatures";
 import { createErrandsView, type ErrandsSeen, type ErrandsView } from "./errands";
 import type { Cut } from "./foam";
@@ -243,7 +243,10 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
   const ghost = createGhost(assets.man, moves);
   done.push(ghost.dispose);
   scene.add(ghost.group);
-  const surfer = createSurfer({ man: assets.man, boards, moves }, { reducedMotion: calm, bank: BANK });
+  // His own board is where he has left it, and lit by the lamps there.
+  const overHis = lampsOfHis(land.lampsNear);
+  const his = { ...boards, make: (id: BoardId, how?: MakeBoard) => boards.make(id, { ...how, lamps: overHis.lamps }) };
+  const surfer = createSurfer({ man: assets.man, boards: his, moves }, { reducedMotion: calm, bank: BANK });
   done.push(surfer.dispose);
   /** He is where he moves, not where he was modelled: he is never left out by the box he was modelled in. */
   const outfit = (): void => {
@@ -534,6 +537,7 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
       lamp[1] = at[1] + 1.4;
       lamp[2] = at[2];
       land.lampsNear(lamp);
+      overHis.follow(frame);
       land.lampAt(lamp, lit);
       island.update(camera, light, frame.time, frame.dt, land.stats.triangles);
       near?.update(camera, frame.mode === "foot" ? frame.man.pos : null, frame.dt);
