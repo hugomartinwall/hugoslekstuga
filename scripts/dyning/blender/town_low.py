@@ -32,6 +32,13 @@ class Town(District):
                 return self
         return super().add(what, layer, tint, longest=longest, **k)
 
+    stock = []   # what the game itself hangs up here: nobody sees it in this file, but it stands in the light's way
+
+    def shine(self, g, P, T, extra, rays):
+        for q in self.stock:
+            T = np.concatenate([T, np.asarray(q.t) + len(P)]); P = np.concatenate([P, q.p]); extra += len(q.p)
+        return super().shine(g, P, T, extra, rays)
+
 
 d = Town("town_low", 23); d.inward = 0.05; d.glare = 2.6
 H = Hand(2301)
@@ -1313,22 +1320,25 @@ def boathouse():
     for a in range(4):
         M = RY(a * math.pi / 2); q = lambda x_, y_, z_: tuple(np.array([gx, 0, gz]) + M @ np.array([x_, y_, z_])); d.add(Geo([q(-w, g0, w), q(w, g0, w), q(w, g1, w), q(-w, g1, w)], [(0, 1, 2), (0, 2, 3)], M @ np.array([0, 0, 1.0]), colour("#ffffff")), "metal", mat="glass", small=False); d.add(beam(q(w, g0, w), q(w, g1, w), 0.035, 0.035, colour("#c39a45"), ch=0.006, up=(0, 0, 1)), "metal", gloss=0.6, small=True); d.add([beam(q(-w, y_, w), q(w, y_, w), 0.035, 0.045, colour("#c39a45"), ch=0.006) for y_ in (g0 + 0.02, g1)], "metal", gloss=0.6, small=True)
     d.add(lathe([(0.80, 0), (0.80, 0.05), (0.25, 0.32), (0.0, 0.34)], 4, colour("#3b2a20"), crease=20).xf(RY(math.pi / 4), (gx, g1 + 0.02, gz)), "floor", gloss=0.5, small=False); d.block(gx - w, gx + w, g0, g1 + 0.1, gz - w, gz + w, "glass"); d.lamp((gx, g1 - 0.12, gz + 0.35), "#ffd884", 0.2, 1.1); d.add(rope([(gx, g1 + 0.3, gz), (gx, BR - 0.3, gz)], 0.012, colour("#2d2b2a"), 5), "metal", small=False); [letters(t, 0.078, (gx, BF + h, gz + 0.885), 0, "#d9b45a", "serif", 0.008) for t, h in (("NÄSTAN INTE", 0.245), ("TILL SALU", 0.135))]
-    # the clothes corner, along the east wall and by the big doors
-    X = BX1 - 0.32; rail((X - 0.05, BF + 1.78, -84.0), (X - 0.05, BF + 1.78, -78.7), 0.022, "#c39a45"); wear = ("tshirt", "skjorta", "troja", "vatdrakt", "shorts_korall", "shorts_rand", "linnebyxor", "jeans")
-    for i, id in enumerate(wear):
-        z = -79.05 - i * 0.62; garment(id, (X - 0.05, BF + 1.72, z), -math.pi / 2); d.spot(f"bradgarden-{id}", "wear", (X - 0.25, BF, z), -math.pi / 2, id)
+    # the clothes corner, along the east wall and by the big doors. What is for sale there is what he gets, so it is his own wardrobe that the
+    # game hangs up (lib/dyning/render/wares.ts: PLACES says how far from its spot each is, and how high). Here is what holds it up, and nothing on it
+    X = BX1 - 0.5; rail((X, BF + 1.78, -84.0), (X, BF + 1.78, -78.7), 0.022, "#c39a45"); d.add([pole((X, BF + 1.78, z), (BX1 - 0.2, BF + 1.78, z), 0.011, colour(IRON_), sides=5, segs=1) for z in (-78.74, -79.8, -82.525, -83.96)], "metal", small=True)
+    for i, id in enumerate(("tshirt", "skjorta", "troja", "vatdrakt", "shorts_korall", "shorts_rand", "linnebyxor", "jeans")):
+        z = -79.05 - i * 0.62; hanger((X, BF + 1.72, z), -math.pi / 2 - 0.2, i < 4, (0.72, 0.72, 0.72, 0.88, 0.53, 0.53, 0.93, 0.48)[i]); d.spot(f"bradgarden-{id}", "wear", (X - 0.07, BF, z), -math.pi / 2, id)
+    # He stops before what hangs there, as before a wall: nobody wants him in among it. Too smooth to hold on to and too steep to stand on; and cloth, which the camera looks through
+    solid_faces([(x_, y_, z_) for z_ in (-84.0, -78.62) for x_, y_ in ((X - 0.1, BF), (X - 0.1, BF + 1.1), (BX1 - 0.2, BF + 2.5), (BX1 - 0.2, BF))], [(0, 1, 2), (0, 2, 3), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7)], "cloth", SMOOTH)
     box(23.0, 25.1, BF + 0.62, BF + 0.68, -78.86, -78.42, "timber", RAFT, 0.012, along=(1, 0, 0)); box(23.0, 25.1, BF + 0.2, BF + 0.25, -78.86, -78.42, "timber", RAFT, 0.012, along=(1, 0, 0)); d.block(23.0, 25.1, BF, BF + 0.68, -78.86, -78.4, "wood")
     for i, id in enumerate(("halmhatt", "keps", "solhatt")):
-        x = 23.4 + 0.68 * i; hat(id, (x, BF + 0.68, -78.64), math.pi); d.spot(f"bradgarden-{id}", "wear", (x, BF, -78.75), math.pi, id)
+        x = 23.4 + 0.68 * i; head((x, BF + 0.68, -78.64)); d.spot(f"bradgarden-{id}", "wear", (x, BF, -78.75), math.pi, id)
     tx, tz = 22.35, -81.3; d.put("table_wood", (tx, BF, tz), math.pi / 2)
     for i, id in enumerate(("flipflops", "sneakers")):
-        shoes(id, (tx - 0.12, BF + 0.75, tz + 0.42 - 0.84 * i), -math.pi / 2); d.spot(f"bradgarden-{id}", "wear", (tx - 0.4, BF, tz + 0.42 - 0.84 * i), -math.pi / 2, id)
+        d.spot(f"bradgarden-{id}", "wear", (tx - 0.4, BF, tz + 0.42 - 0.84 * i), -math.pi / 2, id)
     d.put("mirror", (24.55, BF, -84.35), -2.0)
     # the counter, the till, three pairs of glasses on it; she stands behind
     d.put("counter_24", (16.55, BF, -88.35), 0.0, tint="#5fa79e"); d.put("till", (17.35, BF + 1.05, -88.4), math.pi); d.put("wax_display", (18.35, BF, -88.3), 0.2); d.put("shelf_goods_d", (15.6, BF, BZ0 + 0.25)); d.put("shelf_goods_b", (16.95, BF, BZ0 + 0.25)); d.put("fridge", (18.2, BF, BZ0 + 0.6), 0.0, tint="#e26c50")
     d.spot("bradgarden-kassan", "sell", (17.35, BF, -87.95), 0.0); d.spot("bradgarden-hon", "work", (16.9, BF, -89.35), 0.0, "bradgarden")
     for i, id in enumerate(("solglasogon", "runda", "glasogon_sport")):
-        x = 15.55 + 0.55 * i; specs(id, (x, BF + 1.05, -88.2), 0.0); d.spot(f"bradgarden-{id}", "wear", (x, BF, -87.95), 0.0, id)
+        x = 15.55 + 0.55 * i; nose((x, BF + 1.05, -88.2), (0.005, 0.0, 0.003)[i]); d.spot(f"bradgarden-{id}", "wear", (x, BF, -87.95), 0.0, id)
     # a sofa for those who only came to look, a radio, pictures
     d.put("sofa", (16.4, BF, -78.95), math.pi, tint="#c98a4e"); d.put("rug", (17.6, BF, -82.6), 0.05); d.put("rug_round", (22.9, BF, -88.6)); box(BX0 + 0.25, BX0 + 0.75, BF, BF + 0.75, -79.85, -79.05, "painted", "#d9a13b", 0.02, solid=True, along=(0, 1, 0)); d.put("radio", (BX0 + 0.5, BF + 0.75, -79.45), math.pi / 2); d.spot("bradgarden-radion", "radio", (BX0 + 0.85, BF, -79.45), math.pi / 2)
     d.spot("bradgarden-soffan", "sit", (16.0, BF + 0.42, -79.05), math.pi); d.spot("bradgarden-kund", "stand", (20.9, BF, -88.4), 2.6); d.spot("bradgarden-kund2", "stand", (18.3, BF, -84.0), -1.4)
@@ -1382,64 +1392,27 @@ def boathouse():
     d.add([lathe([(0.12, -0.05), (0.14, 0), (0.12, 0.05)], 10, colour(IRON_)).xf(RZ(math.pi / 2), (cx, yb - 0.44, -97.6)), rope([(cx, yb - 0.5, -97.6), (cx, yb - 1.7, -97.6)], 0.02, colour(IRON_), 5)], "metal", small=False); flags((cx - 0.3, yb - 0.1, -92.6), (cx - 0.3, yb - 0.1, -100.2), 0.5, cols=("#e26c50", WHITE_, TEAL_, MUSTARD))
 
 
-# ---- what hangs there. Flat shapes with some body, as cloth has it on a hanger
-def cloth_shape(outline, at, yaw, tint, puff=0.035, stripe=None, layer="cloth"):
-    from mathutils.geometry import tessellate_polygon
-    o = np.asarray(outline, float); n = len(o); c = o.mean(0); inner = c + (o - c) * 0.72; pts = np.concatenate([o, inner, [c]]); T = []
-    for i in range(n):
-        j = (i + 1) % n; T += [(i, j, n + j), (i, n + j, n + i), (n + i, n + j, 2 * n)]
-    z = np.concatenate([np.zeros(n), np.full(n, puff * 0.8), [puff]]); M = RY(yaw); col = np.broadcast_to(colour(tint), (len(pts), 3)).copy()
-    if stripe is not None:
-        col = np.where((np.floor((pts[:, 1] + 9) / 0.09) % 2 == 0)[:, None], colour(stripe), col)
-    for s in (1, -1):
-        P = np.concatenate([pts, z[:, None] * s], 1); g = Geo(P, T, np.concatenate([np.concatenate([(o - c), (inner - c) * 0.3, [[0, 0]]]), np.concatenate([np.full(n, 0.35), np.full(n, 1.0), [1.0]])[:, None] * s], 1), col); d.add(g.xf(M, at), layer, small=True)
-
-
-def hanger(at, yaw):
-    M = RY(yaw); q = lambda x, y: tuple(np.asarray(at, float) + M @ np.array([x, y, 0.0])); d.add(rope([q(-0.2, -0.10), q(0, 0.0), q(0.2, -0.10)], 0.009, colour("#c99b5e"), 5, cap=(True, True)), "timber", small=True); d.add(rope([q(0, 0), q(0, 0.045), q(0.02, 0.07), q(0.0, 0.085)], 0.004, colour(IRON_), 4), "metal", small=True)
-
-
-SHIRT = [(-0.08, 0.0), (-0.2, -0.05), (-0.38, -0.24), (-0.29, -0.33), (-0.22, -0.25), (-0.24, -0.72), (0.24, -0.72), (0.22, -0.25), (0.29, -0.33), (0.38, -0.24), (0.2, -0.05), (0.08, 0.0), (0.0, -0.05)]
-LONG = [(-0.08, 0.0), (-0.2, -0.05), (-0.34, -0.62), (-0.26, -0.65), (-0.21, -0.28), (-0.24, -0.74), (0.24, -0.74), (0.21, -0.28), (0.26, -0.65), (0.34, -0.62), (0.2, -0.05), (0.08, 0.0), (0.0, -0.05)]
-SHORTS = [(-0.2, 0.0), (0.2, 0.0), (0.27, -0.46), (0.04, -0.48), (0.0, -0.22), (-0.04, -0.48), (-0.27, -0.46)]
-TROUSERS = [(-0.2, 0.0), (0.2, 0.0), (0.22, -0.98), (0.05, -0.98), (0.0, -0.28), (-0.05, -0.98), (-0.22, -0.98)]
-
-
-def garment(id, at, yaw):
-    at = np.asarray(at, float); hanger(at, yaw); lo = at - [0, 0.03, 0]
-    if id == "vatdrakt":
-        d.put("wetsuit", tuple(at + [0, 0.05, 0]), yaw); return
-    shape, tint, stripe = {"tshirt": (SHIRT, "#f4efe2", None), "skjorta": (SHIRT, "#6fa8b8", "#f1e6c8"), "troja": (LONG, "#3e5a78", None), "shorts_korall": (SHORTS, "#e26c50", None), "shorts_rand": (SHORTS, "#f1e6cf", "#2f6f8a"), "linnebyxor": (TROUSERS, "#e3d5b8", None), "jeans": (TROUSERS, "#4a6480", None)}[id]; cloth_shape(shape, lo, yaw, tint, 0.04, stripe)
-    if id == "skjorta":
-        M = RY(yaw)
-        for i in range(5):
-            d.add(ball(0.009, colour(WHITE_), sides=5, rings=3, at=tuple(lo + M @ np.array([0, -0.12 - 0.12 * i, 0.045]))), "plaster", small=True)
-
-
-def hat(id, at, yaw):
-    x, y, z = at
-    if id == "keps":
-        d.add(lathe([(0.105, 0.0), (0.105, 0.05), (0.085, 0.10), (0.04, 0.13), (0, 0.135)], 12, colour("#2f6f8a")).at(x, y + 0.1, z), "cloth", small=True); M = RY(yaw); P = np.array([[M @ np.array([math.sin(a) * r, 0.105 - 0.02 * (r - 0.1) * 10, math.cos(a) * r * 1.0]) + [x, y, z] for r in (0.1, 0.2)] for a in np.linspace(-0.9, 0.9, 7)]); d.add(sheet(P, colour("#e9b44c")), "cloth", both=True, small=True)
+# ---- what the shop's things hang on and stand on. The things themselves come with the game: see the clothes corner
+def hanger(at, yaw, shirt, low):
+    """Its hook goes over the rail at `at` plus 6 cm. For a shirt a bow of wood that lies inside it, for what has a waist a bar with two clips. low: how far down the thing hangs, m."""
+    M = RY(yaw); q = lambda x, y, z=0.008: tuple(np.asarray(at, float) + M @ np.array([x, y, z]))
+    if shirt:
+        d.add(rope([q(-0.19, -0.107), q(-0.07, -0.086), q(0, -0.058), q(0.07, -0.086), q(0.19, -0.107)], 0.008, colour("#c99b5e"), 5, cap=(True, True)), "timber", small=True)
     else:
-        R, H_, c, b = (0.21, 0.13, "#e3c383", "#c4622f") if id == "halmhatt" else (0.27, 0.11, "#f0e2c4", "#2f8a84"); e = [(R, 0.02), (R * 0.75, 0.0), (0.12, 0.012), (0.115, H_ * 0.8), (0.08, H_), (0, H_ * 0.96)] if id == "halmhatt" else [(R, -0.03), (R * 0.8, 0.0), (0.12, 0.012), (0.115, H_ * 0.7), (0.085, H_), (0, H_ * 1.05)]; d.add(lathe(e, 16, colour(c), crease=60).at(x, y + 0.12, z), "rope", both=True, small=True); d.add(lathe([(0.121, 0.018), (0.119, 0.05)], 16, colour(b)).at(x, y + 0.12, z), "cloth", small=True)
-    d.add(lathe([(0.07, 0), (0.07, 0.015), (0.02, 0.03), (0.02, 0.13), (0.09, 0.14)], 9, colour(OAK)).at(x, y, z), "timber", small=True)
+        d.add(rope([q(-0.19, -0.012, 0), q(0.19, -0.012, 0)], 0.006, colour("#c99b5e"), 5, cap=(True, True)), "timber", small=True); d.add([slab(x - 0.012, x + 0.012, -0.06, -0.004, -0.037, 0.037, colour("#9aa0a2")).xf(M, at) for x in (-0.165, 0.165)], "metal", small=True)
+    d.add(rope([q(0, y, z) for y, z in ((-0.058 if shirt else -0.012, 0.008), (0.015, 0.008), (0.04, 0.024), (0.062, 0.027), (0.082, 0.015), (0.087, -0.003), (0.078, -0.02), (0.064, -0.026))], 0.003, colour(IRON_), 4), "metal", small=True)
+    d.stock.append(slab(-0.2, 0.2, -low, -0.08, -0.04, 0.04).xf(M, at))
 
 
-def shoes(id, at, yaw):
-    M = RY(yaw); at = np.asarray(at, float); c = {"flipflops": "#e26c50", "sneakers": "#f3ecdc"}[id]
-    for s in (-1, 1):
-        o = np.array([(0.045 * math.sin(t) * (1.15 if math.cos(t) > 0 else 0.85), 0.135 * math.cos(t)) for t in np.linspace(0, TAU, 13)[:-1]]) + [s * 0.07, 0]; g = prism(o, 0.0, 0.02 if id == "flipflops" else 0.035, colour(c if id == "flipflops" else "#e9e0cc")); d.add(g.xf(M, at), "cloth", small=True)
-        if id == "flipflops":
-            for e in (-1, 1):
-                d.add(rope([at + M @ np.array([s * 0.07, 0.02, 0.07]), at + M @ np.array([s * 0.07 + e * 0.02, 0.055, 0.02]), at + M @ np.array([s * 0.07 + e * 0.042, 0.02, -0.03])], 0.006, colour("#2f6f8a"), 4), "cloth", small=True)
-        else:
-            d.add(ball(1.0, colour("#4d86ad" if s else c), sides=10, rings=6).xf(np.diag([0.044, 0.05, 0.125]), (0, 0, 0)).at(s * 0.07, 0.04, 0.0).xf(M, at), "cloth", small=True)
+def head(at):
+    """A wooden one, for a hat: its top is 17.5 cm up."""
+    d.add(lathe([(0.07, 0), (0.07, 0.015), (0.02, 0.03), (0.02, 0.13), (0.065, 0.15), (0.07, 0.16), (0.045, 0.172), (0, 0.175)], 10, colour(OAK)).at(*at), "timber", small=True); d.stock.append(slab(-0.17, 0.17, 0.1, 0.13, -0.17, 0.17).at(*at))
 
 
-def specs(id, at, yaw):
-    x, y, z = at; d.add(lathe([(0.06, 0), (0.06, 0.012), (0.012, 0.02), (0.012, 0.14)], 9, colour(OAK)).at(x, y, z), "timber", small=True); c, r = {"solglasogon": ("#1d1c1b", 0.030), "runda": ("#b98a3a", 0.026), "glasogon_sport": ("#e26c50", 0.030)}[id]
-    for s in (-1, 1):
-        sq = (1.25, 0.85) if id != "runda" else (1, 1); g = lathe([(0, 0.004), (r, 0.003), (r * 1.15, 0), (r, -0.003)], 12, colour("#20211f" if id != "glasogon_sport" else "#3f7f86")).xf(np.diag([sq[0], 1, sq[1]])).xf(RX(math.pi / 2)).at(s * 0.036, 0.15, 0.05); d.add(g.at(x, y, z), "metal", gloss=0.9, small=True); d.add(rope([(x + s * 0.07, y + 0.155, z + 0.045), (x + s * 0.068, y + 0.155, z - 0.06)], 0.004, colour(c), 4), "metal", small=True)
+def nose(at, rest):
+    """For a pair of glasses: the bridge sits on the front end, 5 cm up, and the sides lie on a bar behind it. rest: how much higher that is, m."""
+    x, y, z = at; d.add(lathe([(0.045, 0), (0.045, 0.007), (0, 0.01)], 10, colour(OAK)).at(x, y, z - 0.045), "timber", small=True)
+    d.add([beam(a, b, 0.009, 0.009, colour(OAK), ch=0.0015, up=(0, 0, 1) if a[1] < b[1] else (0, 1, 0)) for a, b in (((x, y + 0.006, z - 0.045), (x, y + 0.042, z - 0.045)), ((x, y + 0.0455, z + 0.004), (x, y + 0.0455, z - 0.096)), ((x - 0.086, y + 0.0455 + rest, z - 0.09), (x + 0.086, y + 0.0455 + rest, z - 0.09)))], "timber", small=True)
 
 
 # ======================================================================
