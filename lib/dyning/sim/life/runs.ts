@@ -43,7 +43,7 @@ export type Runs = {
   coin(): void;
   /** He is somewhere else now: it is over. */
   stop(out: RideEvent[]): void;
-  /** He is on his board: fallen in with it in his arm, or off to the waves. The clock has stopped, and he can have that one once more from out there. Of what had its bell before that he has gone away. */
+  /** He is on his board: fallen in with it in his arm, or off to the waves. The clock has stopped, and he can have that one once more from out there. Of what had its bell before that he has gone away, and of a post he has only walked past, whose clock stopped on land, nobody has told him anything. */
   afloat(out: RideEvent[]): void;
   /** A step on the water. Once a wave has him he is at sea, and that key is the way back to the line-up. */
   sea(dt: number, rides: boolean): void;
@@ -229,9 +229,7 @@ export function createRuns(solid: Solid, book: GhostBook, lay: (route: string) =
     },
     afloat(out) {
       if (on) drop(out);
-      // What its bell has stopped was not stopped by the water. And whoever has only walked past a flag was on no route: nothing
-      // tells him that a clock has stopped.
-      if (rang || gate === 0) last = null;
+      else if (rang || gate === 0) last = null;
       at = waits = null;
     },
     sea(dt, rides) {
