@@ -461,7 +461,7 @@ void main() {
   vAt = p;
   // It turns over as it goes, and catches the sun once every turn.
   float turn = 0.5 + 0.5 * sin(aOwn.z * 6.2832 + age * (7.0 + 16.0 * aOwn.z));
-  vShine = k >= 0.0 && k < 1.0 ? (0.12 + 0.88 * pow(turn, 7.0)) * smoothstep(0.0, 0.06, k) * (1.0 - k) : 0.0;
+  vShine = k >= 0.0 && k < 1.0 ? (0.12 + 0.88 * pow(max(turn, 0.0), 7.0)) * smoothstep(0.0, 0.06, k) * (1.0 - k) : 0.0;
   vec4 e = viewMatrix * vec4(p, 1.0);
   gl_Position = vShine > 0.0 ? projectionMatrix * e : vec4(0.0, 0.0, 2.0, 1.0);
   gl_PointSize = clamp((0.018 + 0.026 * fract(aOwn.z * 9.7)) * uPx / max(-e.z, 0.1), 1.8, 16.0);

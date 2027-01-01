@@ -312,10 +312,10 @@ void main() {
   float shine = max(habit.w, gloss) * (1.0 - 0.55 * smoothstep(60.0, 220.0, away));
   if (shine > 0.05 && rough < 0.93) {
     vec3 H = normalize(toEye + uSunDir); float nh = max(dot(N, H), 0.0); float a = max(rough * rough, 0.02); float k = nh * nh * (a * a - 1.0) + 1.0;
-    float fres = 0.04 + 0.96 * pow(1.0 - max(dot(toEye, H), 0.0), 5.0);
+    float fres = 0.04 + 0.96 * pow(1.0 - clamp(dot(toEye, H), 0.0, 1.0), 5.0);
     sum += uSun * min(a * a / (k * k), 60.0) * 0.25 / max(nv + max(nl, 0.0), 0.12) * fres * max(nl, 0.0) * sun * shine;
     if (rough < 0.72) {
-      vec3 R = reflect(-toEye, N); float edge = pow(1.0 - nv, 5.0);
+      vec3 R = reflect(-toEye, N); float edge = pow(1.0 - min(nv, 1.0), 5.0);
       sum += dySky(R, rough) * (0.04 + max(0.0, 0.96 - rough) * edge) * shine * open * ao * smoothstep(0.72, 0.45, rough);
     }
   }
@@ -348,7 +348,7 @@ void main() {
   vec3 skin = dyMoon(col); vec3 through = mix(vec3(0.9), vec3(1.25, 1.1, 0.55), leaf);
   vec3 light = uSun * sun * (max(cosF, 0.0) + thin * through * max(-cosF, 0.0)) + (dySky(F, 1.0) * open + dyBack(F, open));
   vec3 sum = skin * light; float gloss = max(vOf.x, vWhat == 12 ? 0.35 : 0.0);
-  if (gloss > 0.02) { vec3 R = reflect(-toEye, F); sum += dySky(R, 0.4) * (0.03 + 0.5 * pow(1.0 - max(dot(F, toEye), 0.0), 5.0)) * gloss * open; }
+  if (gloss > 0.02) { vec3 R = reflect(-toEye, F); sum += dySky(R, 0.4) * (0.03 + 0.5 * pow(1.0 - clamp(dot(F, toEye), 0.0, 1.0), 5.0)) * gloss * open; }
   sum += col * vLamp.rgb * uLamps * dyFlame(vP) + col * vLamp.w * uLamps * 3.2;
   outColor = vec4(dyAir(sum, vP), a);
 }
@@ -368,7 +368,7 @@ void main() {
     // Old glass was blown and rolled: each pane mirrors a little askew.
     vec4 a = texture(uBedTile, (abs(F.x) > abs(F.z) ? vP.zy : vP.xy) * 0.34 + vOf.z * 7.0); N = normalize(F + (vec3(a.b, a.a, a.b) - 0.5) * 0.030 + (fract(vOf.z * vec3(17.1, 31.7, 47.3)) - 0.5) * 0.045);
   }
-  float nv = max(dot(N, toEye), 0.0); float fres = 0.045 + 0.955 * pow(1.0 - nv, 5.0); vec3 R = reflect(-toEye, N);
+  float nv = max(dot(N, toEye), 0.0); float fres = 0.045 + 0.955 * pow(1.0 - min(nv, 1.0), 5.0); vec3 R = reflect(-toEye, N);
   float cosF = max(dot(F, uSunDir), 0.0); float sun = cosF > 0.0 ? dyShade(vP.xz) * dyCast(vP, F) : 0.0;
   vec3 mirror = dySky(R, 0.04) * fres * mix(0.35, 1.0, open) + uSun * pow(max(dot(R, uSunDir), 0.0), 900.0) * 26.0 * fres * sun;
   // A window looks into a dark room. What is as good as white is the glass of a show case: one looks through that.

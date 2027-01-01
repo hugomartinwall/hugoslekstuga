@@ -107,7 +107,7 @@ float dyFine(float per) { return 1.0 - smoothstep(0.25, 0.8, per * length(fwidth
 const PAINT = /* glsl */ `
 #include <color_fragment>
 {
-  vec3 c = pow(vPaint.rgb, vec3(2.2));
+  vec3 c = pow(max(vPaint.rgb, 0.0), vec3(2.2));
   dyHair = 0.5;
   if (dyIs(0.2)) {
     // Canvas: two threads over and two under, paler where it is worn, darker where it has been wet.

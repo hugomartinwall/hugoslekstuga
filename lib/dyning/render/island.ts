@@ -403,7 +403,7 @@ const HOUSE_LIGHT = /* glsl */ `
   #endif
   if (gloss > 0.01) {
     float c = max(dot(N, toEye), 0.0); vec3 r = reflect(-toEye, N);
-    totalEmissiveRadiance += (dySky(r, what == 9 ? 0.05 : 0.45) * (0.02 + 0.5 * pow(1.0 - c, 5.0)) + uSun * pow(max(dot(r, uSunDir), 0.0), tight) * tight * 0.006 * sunHere) * gloss;
+    totalEmissiveRadiance += (dySky(r, what == 9 ? 0.05 : 0.45) * (0.02 + 0.5 * pow(1.0 - min(c, 1.0), 5.0)) + uSun * pow(max(dot(r, uSunDir), 0.0), tight) * tight * 0.006 * sunHere) * gloss;
   }
   // After dark: the lamps, and what they fall on.
   if (what == 8) totalEmissiveRadiance += vec3(1.0, 0.60, 0.25) * (0.10 + 5.0 * uLamps);

@@ -118,7 +118,7 @@ float dyRust;
 const PAINT = /* glsl */ `
 #include <color_fragment>
 {
-  vec3 c = pow(vPaint.rgb, vec3(2.2));
+  vec3 c = pow(max(vPaint.rgb, 0.0), vec3(2.2));
   if (vPaint.a > 0.9) c *= uTint;
   float worn = vLook.z;
   #ifdef MOPED_NEAR
@@ -454,7 +454,7 @@ export function createMopedLight(): MopedLight {
         float x = (vUv.x - 0.5) * 2.0;
         float y = vUv.y;
         // Brightest some metres ahead, soft on every side, with the ribs of the glass in it.
-        float along = smoothstep(0.0, 0.16, y) * pow(1.0 - y, 1.35);
+        float along = smoothstep(0.0, 0.16, y) * pow(1.0 - min(y, 1.0), 1.35);
         float across = exp(-x * x * 3.4) * (1.0 - smoothstep(0.82, 1.0, abs(x)));
         float ribs = 0.93 + 0.07 * cos(x * 46.0);
         float k = along * across * ribs * uLit * 0.62;

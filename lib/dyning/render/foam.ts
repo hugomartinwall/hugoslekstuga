@@ -126,8 +126,10 @@ void main() {
     float core = 1.0 - smoothstep(r * 0.55, r * 1.25, d);
     w.r = max(w.r, core * uHow[i].y);
     w.b = max(w.b, core);
-    // The hull presses a groove and pushes up a lip on each side of it.
-    float groove = -exp(-d * d / (r * r * 0.5)) + 0.85 * exp(-pow((d - r * 1.55) / (r * 0.6), 2.0));
+    // The hull presses a groove and pushes up a lip on each side of it. Squares are multiplied: what pow gives for less than nought is up
+    // to the card, and where it is no number the track would keep it and pass it on to its neighbours.
+    float lip = (d - r * 1.55) / (r * 0.6);
+    float groove = -exp(-d * d / (r * r * 0.5)) + 0.85 * exp(-lip * lip);
     w.g = mix(w.g, groove * uHow[i].z, (1.0 - smoothstep(r * 2.0, r * 2.9, d)) * uHow[i].w);
   }
   // A soft shore to the square, so that nothing is seen to end.
