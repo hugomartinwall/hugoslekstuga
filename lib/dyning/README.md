@@ -65,6 +65,7 @@ swell to a lip that lands to white water.
 | `lib/dyning/ui/`, `input/` | the front door, the words on the water, the small map in the corner (`minimap.ts`), the chart with the settings beside it; keys, thumbs, a gamepad |
 | `lib/dyning/game.ts` | the running game: `createDyning(root, canvas, opts)` gives a handle with `destroy()` |
 | `lib/dyning/load.ts` | what is fetched before one can play, and what comes after, the nearest first |
+| `lib/dyning/inflate.ts` | unpacks it: the browser's own way, and where a browser has none, the unpacker that comes with three, fetched only then |
 | `lib/dyning/pace.ts` | fewer pixels, then a plainer sea, when a machine drags |
 
 **There is a photographer in the channel** (`render/photo.ts`). Once a

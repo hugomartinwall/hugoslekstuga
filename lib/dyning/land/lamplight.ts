@@ -14,8 +14,9 @@
  * out all of it, one in a room next to nothing: a palm behind that wall does
  * not get it. Pure: no three, no DOM.
  */
+import { inflateHere } from "../inflate";
 import type { V3 } from "../types";
-import { inflateHere, type Lamp } from "./format";
+import type { Lamp } from "./format";
 import { LAMP_MOST } from "./mesh";
 import { makeTouch, type Solid } from "./solid";
 

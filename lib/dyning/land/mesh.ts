@@ -8,6 +8,7 @@
  * square roots, so what the graphics card is handed is what the file has.
  * No three here: render/land.ts makes geometry of it.
  */
+import { inflateHere } from "../inflate";
 import type { V3 } from "../types";
 
 /** The surfaces, in the order the files count them: scripts/dyning/blender/kit.py, LAYERS. Metres a repeat covers. */
@@ -123,11 +124,6 @@ export type Decoder = {
   decodeVertexBuffer(target: Uint8Array, count: number, size: number, source: Uint8Array): void;
   decodeIndexBuffer(target: Uint8Array, count: number, size: number, source: Uint8Array): void;
 };
-
-async function inflateHere(b: Uint8Array): Promise<Uint8Array> {
-  const stream = new Blob([b as BlobPart]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
 
 /** `breath`: something to wait for between two parts once 4 ms have gone by (the next frame), so that a game that is going on does not stumble. */
 export async function unpackMesh(file: ArrayBuffer, decoder: Decoder, inflate: (b: Uint8Array) => Promise<Uint8Array> = inflateHere, breath?: () => Promise<unknown>): Promise<MeshFile> {
