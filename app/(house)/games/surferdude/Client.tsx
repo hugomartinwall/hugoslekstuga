@@ -226,7 +226,12 @@ export default function Client() {
           onMotion={(m) => game.current?.setMotion(m)}
           onSound={(on) => game.current?.setMuted(!on)}
           onMusic={(on) => game.current?.setMusic(on)}
-          onDay={(d) => game.current?.setDay(d)}
+          onDay={(d) => {
+            game.current?.setDay(d);
+            // The sea stands still meanwhile and tells nobody what time it is: the phone that lies here has it from this.
+            seen.current.day = d;
+            setNow((n) => n && { ...n, day: d });
+          }}
           onPrefer={(h) => {
             setPrefs(h);
             game.current?.prefer(h);
