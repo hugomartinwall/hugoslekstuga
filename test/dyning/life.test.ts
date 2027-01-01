@@ -807,6 +807,22 @@ describe("his board when he is not on it", () => {
     expect(seen).toBe(false);
   });
 
+  it("looks in the same order each time he whistles: the second time it stands in the rack as well", () => {
+    const g = play();
+    leaves(g, -30, -42);
+    for (const time of ["first", "second"]) {
+      g.walk(-68.5, -42.5);
+      const { b } = whistles(g, 0);
+      expect(b.at, `the ${time} time`).toBe("rack");
+      g.walk(b.pos[0], -46.2, 0.4);
+      g.press("board", 1);
+      expect(g.s.board().at).toBe("arm");
+      g.walk(-30, -42);
+      g.press("board", 1);
+      expect(g.s.board().at).toBe("ground");
+    }
+  });
+
   it("stays where it is when it is near him already, and says so", () => {
     const g = play();
     leaves(g, 20, -42);
