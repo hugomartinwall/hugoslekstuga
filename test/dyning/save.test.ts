@@ -469,6 +469,25 @@ describe("a storage that says no", () => {
     expect(Object.keys(createStore(disk).readPhotos())).toEqual(["langdans"]);
   });
 
+  it("when it can be read and not written in any more, what he has paid stays paid", () => {
+    const disk = new Memory();
+    createStore(disk).keepLife(rich({ money: 9010, earned: 9010 }));
+    disk.setItem = () => {
+      throw new Error("QuotaExceededError");
+    };
+    const store = createStore(disk);
+    const buys = (life: Life, id: string, price: number): Life => store.keepLife({ ...life, money: life.money - price, boards: [...life.boards, id], board: id });
+    let life = buys(store.readLife(), "bordet", 900);
+    expect(life).toMatchObject({ money: 8110, earned: 9010 });
+    // The tab was away for a moment, and what stands on the device is still what he had before.
+    expect(store.readLife().money).toBe(8110);
+    life = buys(life, "sillen", 1900);
+    expect(life).toMatchObject({ money: 6210, earned: 9010 });
+    life = store.keepLife({ ...life, money: life.money + 1, earned: life.earned + 1 });
+    expect(life).toMatchObject({ money: 6211, earned: 9011, board: "sillen" });
+    expect(life.boards).toEqual(expect.arrayContaining(["bordet", "sillen"]));
+  });
+
   it.each([["blocked", new Blocked()], ["none at all", null]])("%s: the game plays from memory and says nothing", (_, local) => {
     const s = createStore(local);
     expect(s.readSave()).toEqual(noSave());

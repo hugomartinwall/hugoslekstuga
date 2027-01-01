@@ -293,9 +293,9 @@ const finer = (a: Medal | null, b: Medal | null): Medal | null => MEDALS[Math.ma
  * buy and sell at once end up with one honest sum.
  */
 export function meetLives(disk: Life, was: Life, now: Life): Life {
-  // Less than there was: it has been emptied meanwhile. What this tab knew still holds.
-  const kept = disk.earned < was.earned ? was : disk;
   const spent = (l: Life): number => l.earned - l.money;
+  // Less than there was: it has been emptied meanwhile, or it can no longer be written in. What this tab knew still holds.
+  const kept = disk.earned < was.earned || spent(disk) < spent(was) ? was : disk;
   const earned = kept.earned + Math.max(0, now.earned - was.earned);
   const gone = spent(kept) + Math.max(0, spent(now) - spent(was));
   const routes: Life["routes"] = {};
