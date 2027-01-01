@@ -337,6 +337,8 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
   let wears: Look | null = null;
   let rides: BoardId | null = null;
   const lamp: V3 = [0, 0, 0];
+  /** Where he is in the picture. */
+  const him = new THREE.Vector3();
   const lit: V3 = [0, 0, 0];
 
   /** The tail cuts a groove, and a rail that is held down hard leaves white behind it. */
@@ -525,6 +527,7 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
       if (glass && floatAt) glass.update(c.pos, light, frame.time, pixels, (i, out) => floatAt(i, frame.time, out), found ?? none);
       water.update(renderer, frame, shot.eye, frame.dt > 0 ? track(frame) : []);
 
+      him.set(at[0], at[1] + 0.9, at[2]).project(camera);
       post.render(scene, camera, {
         exposure: light.exposure,
         under: c.under,
@@ -534,6 +537,7 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
         flash: shot.flash,
         time: frame.time,
         reducedMotion: calm(),
+        him: him.z < 1 ? [him.x * 0.5 + 0.5, him.y * 0.5 + 0.5] : null,
         still: shot.still,
       });
     },

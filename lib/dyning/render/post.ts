@@ -33,6 +33,8 @@ export type PostOptions = {
   /** Seconds. Only differences matter. */
   time: number;
   reducedMotion: boolean;
+  /** Where he is in the picture, 0..1 from its lower left corner: no big drop lands on the glass before him. Null: he is not in it. */
+  him?: readonly [x: number, y: number] | null;
   /** A photograph, taken by somebody who stands beside: their lens is dry and wide open, and this one remembers nothing of it. */
   still?: boolean;
 };
@@ -301,6 +303,18 @@ const DROPS = 104;
 const FALL = 76;
 /** How long a wetting lasts, s. */
 const DRY = 5.5;
+/** A drop this big shows its own little picture, and whatever is behind it is gone. It lands this far from him, in heights of the picture. */
+const BIG = 0.01;
+const CLEAR = 0.2;
+
+/** Where a drop of this size lands: anywhere on the glass, and a little over it; but a big one not before him. */
+export function landing(size: number, him: readonly [x: number, y: number] | null, aspect: number, dice: () => number = Math.random): [x: number, y: number] {
+  for (let k = 0; ; k++) {
+    const x = dice();
+    const y = dice() * 1.1;
+    if (!him || size < BIG || k > 5 || Math.hypot((x - him[0]) * aspect, y - him[1]) > CLEAR) return [x, y];
+  }
+}
 
 export function createPost(renderer: THREE.WebGLRenderer, quality: QualityTier): Post {
   const tri = new THREE.BufferGeometry();
@@ -360,13 +374,14 @@ export function createPost(renderer: THREE.WebGLRenderer, quality: QualityTier):
     drop[i * 4 + 2] = hold;
     drop[i * 4 + 3] = dry;
   };
-  const wetten = (how: number): void => {
+  const wetten = (how: number, him: readonly [number, number] | null): void => {
     wet = Math.max(wet, how);
     for (let i = 0; i < DROPS; i++) {
       // A few big ones in a mist of small ones.
       const big = Math.random() ** 4;
       const size = i < FALL * how ? 0.004 + 0.034 * big : 0;
-      put(i, Math.random(), Math.random() * 1.1, size, 0.25 + 2.4 * Math.random() * (1.2 - big), DRY * (0.25 + 0.75 * Math.random()) * (0.5 + 0.5 * how), 1 + 0.3 * Math.random());
+      const [x, y] = landing(size, him, dropU.uAspect.value);
+      put(i, x, y, size, 0.25 + 2.4 * Math.random() * (1.2 - big), DRY * (0.25 + 0.75 * Math.random()) * (0.5 + 0.5 * how), 1 + 0.3 * Math.random());
     }
   };
   /** A running drop leaves a bead where it was, if there is one to spare. */
@@ -529,9 +544,9 @@ export function createPost(renderer: THREE.WebGLRenderer, quality: QualityTier):
         const dt = lastTime < 0 ? 0 : Math.min(0.1, Math.max(0, opts.time - lastTime));
         lastTime = opts.time;
         if (sunk && opts.under < 0.3) {
-          wetten(1);
+          wetten(1, opts.him ?? null);
           sheet = 1;
-        } else if (shut && opts.barrel < 0.35 && wet < 0.5) wetten(0.55);
+        } else if (shut && opts.barrel < 0.35 && wet < 0.5) wetten(0.55, opts.him ?? null);
         // Quite under before it counts, and quite out again: a lens that bobs in the line is not wetted at every lap.
         sunk = opts.under > 0.8 || (sunk && opts.under >= 0.3);
         shut = opts.barrel > 0.6 || (shut && opts.barrel >= 0.35);
