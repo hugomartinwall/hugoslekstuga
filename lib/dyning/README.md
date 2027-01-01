@@ -441,7 +441,8 @@ instead; what went by somewhere else does not count.
 
 **The seconds in a tube are counted once**, by the judge (`barrel` in `sim/score.ts`). The
 clock in there shows what he has (`ui/hud.ts`), rounded as on the card that says it again,
-and waits while the board is in the air in there. Only the points ask how deep it was.
+and waits while the board is in the air in there: a hop is not the end of a tube. Only
+the points ask how deep it was.
 
 **A record is one that can be read.** What is kept is finer than what the card of a ride
 and the clock of a route show, and "new best" under the same figure as last time is not

@@ -70,10 +70,13 @@ function film() {
       if (r.mode !== "fall") r.mode = "ride";
       airFor = 0;
     }
-    if (now.barrel > 0.35) barrelFor += DT;
-    else if (barrelFor > 0) {
-      fresh.push({ k: "barrel-out", seconds: barrelFor });
-      barrelFor = 0;
+    // A board that is in the air for a moment counts nothing, and has not come out either.
+    if (!now.air) {
+      if (now.barrel > 0.35) barrelFor += DT;
+      else if (barrelFor > 0) {
+        fresh.push({ k: "barrel-out", seconds: barrelFor });
+        barrelFor = 0;
+      }
     }
     r.barrelTime = barrelFor;
     judge.step(r, w, DT, "langdans", fresh);
@@ -432,6 +435,35 @@ describe("the judge: what is done on it", () => {
     expect(rideLine(left(3.5))).not.toMatch(/out the other/);
     // Out of this one he had come by then.
     expect(rideLine(left(3.5, 0.5))).toMatch(/out the other/);
+  });
+
+  it("a hop in there is not the end of it: what is said is said of the whole of it", () => {
+    const said = (ends: (f: ReturnType<typeof film>) => void): string => {
+      const f = film();
+      f.ride();
+      f.to({ B: 0.5, barrel: 0.5 }, DT);
+      f.to({}, 3.5);
+      f.to({ air: true }, 0.3);
+      f.to({ air: false }, 0.5);
+      ends(f);
+      expect(f.over()).toMatchObject({ made: true });
+      expect(f.over()!.barrel).toBeCloseTo(4, 1);
+      return rideLine(f.over()!);
+    };
+    const rideOut = (f: ReturnType<typeof film>): void => {
+      f.to({ B: 0, barrel: 0 }, DT);
+      f.to({}, 1);
+      f.to({ sigma: -1.2, onFace: 0 }, 0.1);
+      f.to({}, 0.6);
+    };
+    expect(said((f) => f.judge.stop(f.events))).not.toMatch(/out the other/);
+    expect(
+      said((f) => {
+        f.r.doused = 0.8;
+        rideOut(f);
+      }),
+    ).toMatch(/shut on you/);
+    expect(said(rideOut)).toMatch(/out the other/);
   });
 
   it("a tube he was in already when the ride began is counted from where the tube began", () => {
