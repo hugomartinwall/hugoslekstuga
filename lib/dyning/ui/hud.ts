@@ -240,7 +240,7 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
       if (words === null) delete root.dataset.act;
       else root.dataset.act = words;
     },
-    free: (y, h) => room.free(y, h),
+    room: () => room,
   });
   // Last, for it has to know all the others.
   const room = createRoom(root, home);

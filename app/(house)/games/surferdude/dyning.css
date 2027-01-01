@@ -2568,6 +2568,16 @@ html.game-open:has(.dy) body {
   opacity: 0;
   animation: none;
 }
+/* The ring of the next gate is where that is: what is written there is read through it. */
+.dy-gate > :is(i, span) {
+  transition: opacity 0.16s ease;
+}
+.dy-gate[data-over]:not([data-rim]) > i {
+  opacity: 0.34;
+}
+.dy-gate[data-over]:not([data-rim]) > span {
+  opacity: 0;
+}
 /* A word about a key that was pressed comes now or not at all: it has the place under the hands to itself. */
 .dy-hud:has(> .dy-said[data-at="in"]) > .dy-pocket > :is(.dy-errand, .dy-gain) {
   opacity: 0;

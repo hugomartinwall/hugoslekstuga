@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Frame, HudState } from "../../lib/dyning/types";
 import type { Eye } from "../../lib/dyning/ui/place";
 import { createPocket } from "../../lib/dyning/ui/pocket";
-import { READ, arrange, beside, foot, meets, sold, stretch, tie, tight, type Part, type Rect } from "../../lib/dyning/ui/room";
+import { READ, along, arrange, beside, foot, meets, rings, sold, stretch, tie, tight, type Part, type Rect } from "../../lib/dyning/ui/room";
 
 const box = (x0: number, y0: number, x1: number, y1: number): Rect => ({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
 const part = (name: string, up: boolean, ...boxes: Rect[]): Part => ({ name, up, boxes, by: null });
@@ -266,6 +266,77 @@ describe("a price tag beside its board", () => {
       // And the tallest tag there is still has its place over it.
       expect(h - foot(w, h) - 330).toBeGreaterThanOrEqual(20);
     }
+  });
+});
+
+describe("the mark of the next gate", () => {
+  // A phone held upright, a minute into a route: the clock, a name of two words under it, the small map, his money and the hands, and the thumb's keys.
+  const upright = [box(21, 14, 137, 79), box(21, 106, 262, 196), box(21, 206, 240, 226), box(284, 14, 376, 106), box(298, 114, 362, 132), box(284, 138, 376, 156), box(296, 700, 372, 776)];
+  // And lying down: the name stands beside the small map for somebody who has his stick on the right.
+  const lying = [box(46, 18, 162, 83), box(430, 26, 710, 66), box(432, 92, 708, 134), box(746, 12, 830, 96), box(765, 107, 812, 124), box(738, 128, 832, 146), box(18, 282, 104, 368)];
+  const of = (x: number, y: number): Rect => box(x - 20, y - 20, x + 20, y + 41);
+
+  // The same with a name, and with somebody who speaks beside that: three words in a row and not much between them.
+  const spoken = [...lying, box(46, 105, 331, 164), box(352, 92, 630, 155)].filter((s) => s.x !== 430 && s.x !== 432);
+  const pages = [[390, 844, upright], [844, 390, lying], [844, 390, spoken]] as const;
+  const edge = (w: number, h: number): { m: number; top: number; bottom: number } => ({ m: w < 720 ? 34 : 56, top: 30, bottom: h - (w < 720 ? 34 : 56) - 150 });
+
+  it("keeps off what is written when it goes along the edge of the picture, and goes no further for that than it has to", () => {
+    const on: string[] = [];
+    for (const [w, h, stands] of pages) {
+      const { m, top, bottom } = edge(w, h);
+      for (const x of [m, w * 0.25, w / 2, w * 0.75, w - m])
+        for (let y = m + 8; y <= bottom; y += 3) {
+          if (x !== m && x !== w - m && y !== m + 8) continue;
+          const at = along(x, y, top, bottom, w, stands);
+          if (stands.some((s) => meets(s, of(at.x, at.y)))) on.push(`${w} by ${h}: from ${x} ${y} to ${at.x} ${at.y}`);
+          if (at.y < top || at.y > bottom) on.push(`${w} by ${h}: out of the picture at ${at.y}`);
+          // Nothing nearer would have done.
+          const far = Math.hypot(at.x - x, at.y - y);
+          for (let a = 0; a < 6.28; a += 0.1) for (let r = 0; r < far - 1; r += 4) {
+            const [px, py] = [x + r * Math.cos(a), y + r * Math.sin(a)];
+            if (px < 24 || px > w - 24 || py < top || py > bottom) continue;
+            if (!stands.some((s) => meets(s, box(px - 24, py - 22, px + 24, py + 44)))) on.push(`${w} by ${h}: ${px.toFixed(0)} ${py.toFixed(0)} is nearer to ${x} ${y} than ${at.x} ${at.y}`);
+          }
+        }
+    }
+    expect([...new Set(on)]).toEqual([]);
+  });
+
+  it("does not go to and fro on the two sides of a word while his head goes up and down", () => {
+    const on: string[] = [];
+    for (const [w, h, stands] of pages) {
+      const { m, top, bottom } = edge(w, h);
+      for (const x of [m, w - m])
+        for (let y = m + 8; y <= bottom; y++) {
+          const at = { x: 0, y: 0 };
+          for (let n = 0; n < 40; n++) {
+            const was = { ...at };
+            along(x, Math.min(bottom, y + 5 * Math.sin(n)), top, bottom, w, stands, at);
+            const far = Math.hypot(at.x - was.x, at.y - was.y);
+            // The first is where it comes from.
+            if (n > 20 && far > 14) on.push(`${w} by ${h}, ${x} ${y}: ${far.toFixed(0)} px in a frame`);
+          }
+        }
+    }
+    expect(on.slice(0, 12)).toEqual([]);
+  });
+
+  it("is where the gate is when nothing is written there, and where it would be when there is no room at all", () => {
+    expect(along(56, 200, 64, 184 + 100, 844, lying)).toEqual({ x: 56, y: 200 });
+    expect(along(34, 200, 42, 660, 390, [box(0, 0, 390, 844)])).toEqual({ x: 34, y: 200 });
+    // Over the small map there is the phone's own clock, or the hole for its camera.
+    expect(along(195, 42, 83, 660, 390, [box(284, 61, 376, 153)])).toEqual({ x: 195, y: 83 });
+  });
+
+  it("is a ring where the gate can be seen, and knows when that or its metres are on a word", () => {
+    const word = [box(100, 100, 200, 120)];
+    // Inside of a large one there is nothing in the way of reading.
+    expect(rings(150, 110, 90, word)).toBe(false);
+    expect(rings(150, 110, 40, word)).toBe(true);
+    expect(rings(150, 60, 30, word)).toBe(true);
+    expect(rings(150, 60, 10, word)).toBe(false);
+    expect(rings(300, 110, 40, word)).toBe(false);
   });
 });
 
