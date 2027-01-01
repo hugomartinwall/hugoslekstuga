@@ -76,10 +76,23 @@ const pane = (t: Touch): boolean => t.fabric === "glass";
 /** So many places along it, each so far from its middle, and what is under it there: how high. */
 const line = { n: 0, mid: 0, s: new Float64Array(64), h: new Float64Array(64) };
 
-/** Where whoever stands at q and looks along `facing` can put it: null when there is no room for it, and he keeps it. */
-export function setdown(solid: Solid, id: BoardId, q: V3, facing: number): Down | null {
+/** Somebody is there. */
+type Taken = (q: V3) => boolean;
+const nobody: Taken = () => false;
+
+/** Where whoever stands at q and looks along `facing` can put it: null when there is no room for it, and he keeps it. Not in anybody, if it can be helped. */
+export function setdown(solid: Solid, id: BoardId, q: V3, facing: number, taken: Taken = nobody): Down | null {
+  let met = false;
+  const how = place(solid, id, q, facing, (at) => taken(at) && (met = true));
+  return how || !met ? how : place(solid, id, q, facing, nobody);
+}
+
+function place(solid: Solid, id: BoardId, q: V3, facing: number, taken: Taken): Down | null {
+  const { tail, nose } = boardOf(id).size;
+  /** Some of it is where somebody is: its middle, its nose or its tail. */
+  const meets = ({ p, f }: { p: V3; f: V3 }): boolean => [0, nose, tail].some((k) => taken([p[0] + f[0] * k, p[1] + f[1] * k, p[2] + f[2] * k]));
   const wall = against(solid, id, q, facing);
-  if (wall) return wall;
+  if (wall && !meets(wall)) return wall;
   for (const turn of DOWN.turns) {
     const an = facing + turn;
     const dir: V3 = [Math.sin(an), 0, Math.cos(an)];
@@ -97,12 +110,12 @@ export function setdown(solid: Solid, id: BoardId, q: V3, facing: number): Down 
         if (y < DOWN.dry) continue;
         // It stands, its deck to him.
         const how = standing(id, x, y, z, an + Math.PI, PLANK.dug);
-        if (free(solid, id, how, 0.6, 1, 0.03)) return { ...how, y, stands: true, even: true };
+        if (!meets(how) && free(solid, id, how, 0.6, 1, 0.03)) return { ...how, y, stands: true, even: true };
         continue;
       }
       for (const lie of DOWN.lies) {
         const how = flat(solid, id, x - dir[0] * DOWN.nearer, y, z - dir[2] * DOWN.nearer, an + lie, up);
-        if (how) return { ...how, y, stands: false };
+        if (how && !meets(how)) return { ...how, y, stands: false };
       }
     }
   }

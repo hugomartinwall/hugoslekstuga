@@ -33,8 +33,8 @@ function yard(boxes: readonly Box[], floor: Fabric = "stone", high: (x: number, 
   return createSolid({ ...noLand(), corners: Float32Array.from(c), fabric: Uint8Array.from(f) }, (x, z) => high(x, z) + UP, () => floor as never);
 }
 /** Where he puts it who stands there. */
-function put(solid: Solid, id: BoardId, [x, y, z]: V3, facing: number): Down | null {
-  const how = setdown(solid, id, [x, y + UP, z], facing);
+function put(solid: Solid, id: BoardId, [x, y, z]: V3, facing: number, taken?: (q: V3) => boolean): Down | null {
+  const how = setdown(solid, id, [x, y + UP, z], facing, taken);
   return how && { ...how, p: [how.p[0], how.p[1] - UP, how.p[2]], y: how.y - UP };
 }
 /** How high what stands there reaches, by the boxes themselves: the highest top at x, z. */
@@ -237,6 +237,21 @@ describe("where there is less room for it than one sees at once", () => {
     }
     expect(dry).toBeGreaterThan(60);
     for (const id of ALL) expect(put(yard(steps, "stone", () => sea - 2), id, [0, sea - 0.9, 0.2], 0), id).toBeNull();
+  });
+});
+
+describe("with somebody there", () => {
+  it("it is not in whoever he talks to, on stones, in the sand and before a wall; and where they stand all round he puts it down all the same", () => {
+    const wall: Box = { x: [-4, 4], y: [0, 3.5], z: [1.1, 2] };
+    for (const [what, solid] of [["stones", yard([])], ["sand", yard([], "sand")], ["wall", yard([wall])]] as const) for (const id of ALL) for (let k = 0; k < 12; k++) {
+      const look = what === "wall" ? (k - 6) / 9 : k / 2;
+      const far = 0.9 + (k % 3) * 0.3;
+      const [x, z] = what === "wall" ? [(k % 2 ? 0.5 : -0.5) * far, 0.6] : [Math.sin(look) * far, Math.cos(look) * far];
+      const how = put(solid, id, [0, 0, 0], look, (q) => Math.hypot(q[0] - x, q[2] - z) < 1.1)!;
+      const near = Math.min(...laid(id, how).map((p) => Math.hypot(p[0] - x, p[2] - z)));
+      expect(near, `${what} ${id} ${k}`).toBeGreaterThan(0.5);
+      expect(put(solid, id, [0, 0, 0], look, () => true), what).toEqual(put(solid, id, [0, 0, 0], look));
+    }
   });
 });
 
