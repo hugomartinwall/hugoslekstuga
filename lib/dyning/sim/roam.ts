@@ -70,6 +70,9 @@ export const ROAM = {
   blocks: 1.4,
   /** In water over his knees, m, he is in the water. */
   wet: 0.35,
+  /** Nothing over the water there, so far up and so far to each side, m: a gap between two decks is no place for a board. */
+  sky: 8,
+  clear: 1.5,
 } as const;
 
 /** Where he comes down when he gets off: up on something, on the bottom, or beside the board. */
@@ -199,6 +202,8 @@ const STANDS: ReadonlySet<Move> = new Set<Move>(["ground", "land", "balance", "r
 const SWIMS: ReadonlySet<Move> = new Set<Move>(["swim", "under"]);
 /** And those on the same ground in which they are not. In all the others he is off it. */
 const ROLLS: ReadonlySet<Move> = new Set<Move>(["roll", "slide", "tumble"]);
+/** Here, and a step to each side. */
+const ROUND: readonly (readonly [number, number])[] = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]];
 
 export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make: MakeWalker, cut: () => void): Roam {
   const channels = createChannels(sea, rounds);
@@ -723,6 +728,7 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
       return man !== null && (SWIMS.has(man.pose.move) || level(p[0], p[2]) - p[1] > ROAM.wet);
     },
     sees,
+    bare: (x, z) => !ROUND.some(([dx, dz]) => solid?.ray([x + dx * ROAM.clear, 0.3, z + dz * ROAM.clear], [0, 1, 0], ROAM.sky, wall)),
     find: (waited) => fetch?.look(p, view, waited, racks) ?? null,
   };
 

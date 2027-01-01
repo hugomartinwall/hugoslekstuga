@@ -2437,24 +2437,76 @@ describe.runIf(existsSync(LAND))("the real island", () => {
       }
     });
 
+    it("waits beside the pier he stands on, where he sees it, and not under his feet", () => {
+      for (const [x, y, z] of [[-97.4, 2.4, 7.6], [-92, 3.9, 13], [-92, 3.9, 34], [-86.7, 3.9, 45], [474, 2.5, -90]] as V3[]) {
+        const where = `${x} ${z}`;
+        const g = play({ land: solid });
+        let roam: Roam | null = null;
+        g.s.invite((ways) => ((roam = ways.roam), { step() {} }));
+        g.s.goTo("home");
+        g.wait(2);
+        g.s.put([x, y + 0.05, z], 0);
+        // He has got off it somewhere out there.
+        roam!.plank.float(x + (x < 0 ? 38 : 0), z + (x < 0 ? 0 : -40), 88, 0, 0);
+        g.wait(0.5);
+        expect(whistles(g, 0, {}, 25, solid).e?.did, where).toBe("come");
+        g.wait(2);
+        const { at, pos } = g.s.board();
+        expect(at, where).toBe("water");
+        expect(Math.hypot(pos[0] - g.pos()[0], pos[2] - g.pos()[2]), where).toBeLessThan(13);
+        expect(solid.ray([pos[0], pos[1] + 0.3, pos[2]], [0, 1, 0], 8, hit), `${where}: under the boards`).toBe(false);
+      }
+    });
+
+    it("finds its way between the piles of a pier, and is not suddenly somewhere else", () => {
+      for (const [x, y, z, side] of [[492.1, 2.1, -75.1, 0.3], [471.8, 2.5, -82.4, 5], [461.8, 2.1, -88.3, 5], [-92, 3.9, 34, 5]]) {
+        const where = `${x} ${z}, from ${side}`;
+        const g = play({ land: solid });
+        let roam: Roam | null = null;
+        g.s.invite((ways) => ((roam = ways.roam), { step() {} }));
+        g.s.goTo("home");
+        g.wait(2);
+        g.s.put([x, y + 0.05, z], 0);
+        // It floats out there, and he looks that way.
+        roam!.plank.float(x + Math.sin(side) * 40, z + Math.cos(side) * 40, 88, 0, 0);
+        g.wait(0.5);
+        g.step({}, { board: true }, side);
+        const was = [...g.s.board().pos];
+        let took = Infinity;
+        for (let i = 0; i < 20 * 60 && took === Infinity; i++) {
+          g.step({}, {}, side);
+          const { pos } = g.s.board();
+          expect(Math.hypot(pos[0] - was[0], pos[2] - was[2]), `${where}: gone, after ${(i / 60).toFixed(1)} s`).toBeLessThan(1);
+          for (let k = 0; k < 3; k++) was[k] = pos[k];
+          if (g.s.events.some((e) => e.k === "board" && e.did === "come")) took = i / 60;
+        }
+        expect(took, where).toBeLessThan(14);
+      }
+    });
+
     it("stops beside whoever floats there, in the open and close by the pier, and stays within his reach", () => {
       for (const [x, z] of [[0, 10], [-84, 24], [-90, 30]]) {
         const g = somewhere([x, -0.6, z], 0, BEACH);
         const gap = (): number => Math.hypot(g.s.board().pos[0] - g.pos()[0], g.s.board().pos[2] - g.pos()[2]);
         g.wait(1);
-        // From the beach, and then from where he has swum a few strokes away from it, to this side and to that. (Between the piles he cannot.)
-        for (const away of x === -90 ? [null] : [null, 0, 1, -1]) {
-          const where = `${x} ${z}, ${away === null ? "from the beach" : `swum off, ${away}`}`;
+        expect(whistles(g, 0, {}, 20, solid).e?.did, `${x} ${z}`).toBe("come");
+        // He lies there, and then he swims on: away from it, to this side and to that, and to where it is. (Between the piles he cannot.)
+        for (const away of x === -90 ? [null] : [null, 0, 1.5, -1.5, Math.PI]) {
+          const where = `${x} ${z}, ${away === null ? "where it came to" : `swims, ${away.toFixed(1)}`}`;
           const { pos } = g.s.board();
           const yaw = Math.atan2(g.pos()[0] - pos[0], g.pos()[2] - pos[2]) + (away ?? 0);
-          for (let i = 0; i < 240 && gap() < 3; i++) g.step({}, { y: 1 }, yaw);
-          g.wait(0.5);
+          const foot = { y: away === null ? 0 : 1 };
+          for (let i = 0; i < 90; i++) g.step({}, foot, yaw);
           expect(g.s.man().pose.move, where).toBe("swim");
-          expect(whistles(g, 0, {}, 20, solid).e?.did, where).toBe("come");
-          // He does not swim a stroke. It does not go on through him, and no further off than he can take hold of it.
+          // It is never in his way, and no further off than he can take hold of it, whether he swims or not.
           let least = Infinity;
           let most = 0;
-          for (let i = 0; i < 6 * 60; i++) {
+          for (let i = 0; i < 4 * 60; i++) {
+            least = Math.min(least, gap());
+            most = Math.max(most, gap());
+            g.step({}, foot, yaw);
+          }
+          for (let i = 0; i < 3 * 60; i++) {
             least = Math.min(least, gap());
             most = Math.max(most, gap());
             g.step();
@@ -2464,6 +2516,57 @@ describe.runIf(existsSync(LAND))("the real island", () => {
         }
         g.press("act", 1.6);
         expect(g.s.mode).toBe("surf");
+      }
+    });
+
+    it("keeps to his side when it has come, in white water too, and lets him go when he goes", () => {
+      for (const [x, z] of [[-140, 30], [-94, 24], [0, 300]]) {
+        const where = `${x} ${z}`;
+        const g = somewhere([x, -0.6, z], 0, BEACH);
+        g.wait(1);
+        expect(whistles(g, 0, {}, 25, solid).e?.did, where).toBe("come");
+        let within = 0;
+        for (let i = 0; i < 10 * 60; i++) {
+          g.step();
+          const b = g.s.board().pos;
+          if (Math.hypot(b[0] - g.pos()[0], b[2] - g.pos()[2]) < PLANK.swimReach) within++;
+        }
+        expect(within / 600, where).toBeGreaterThan(0.9);
+        // He is somewhere else all at once, and in the water there as well. Nobody has asked it to come after him.
+        const was = [...g.s.board().pos];
+        g.s.put([x, -0.6, z < 100 ? z + 60 : z - 60], 0);
+        g.wait(3);
+        const b = g.s.board().pos;
+        expect(Math.hypot(b[0] - g.pos()[0], b[2] - g.pos()[2]), where).toBeGreaterThan(30);
+        expect(Math.hypot(b[0] - was[0], b[2] - was[2]), where).toBeLessThan(25);
+      }
+    });
+
+    it("comes to meet him when he has whistled from the pier and jumps in, also on its other side", () => {
+      for (const [x, y, z, yaw, out] of [[322.5, 0.9, -706, Math.PI / 2, -40], [458, 2.1, -71.6, -Math.PI / 2, -40], [-97.4, 1.5, 27, Math.PI / 2, 40]]) {
+        const where = `${x} ${z}`;
+        const g = play({ land: solid });
+        let roam: Roam | null = null;
+        g.s.invite((ways) => ((roam = ways.roam), { step() {} }));
+        g.s.goTo("home");
+        g.wait(2);
+        g.s.put([x, y + 0.05, z], yaw);
+        roam!.plank.float(x + out, z, 88, 0, 0);
+        g.wait(0.5);
+        expect(whistles(g, yaw, {}, 25, solid).e?.did, where).toBe("come");
+        const gap = (): number => Math.hypot(g.s.board().pos[0] - g.pos()[0], g.s.board().pos[2] - g.pos()[2]);
+        expect(gap(), where).toBeGreaterThan(PLANK.swimReach);
+        // While he stands there it stays where it is.
+        const [bx, , bz] = g.s.board().pos;
+        g.wait(5);
+        expect(Math.hypot(g.s.board().pos[0] - bx, g.s.board().pos[2] - bz), where).toBeLessThan(1);
+        // In with a run.
+        for (let i = 0; i < 240 && g.s.man().pose.move !== "swim"; i++) g.step({}, { y: 1, run: true }, yaw);
+        expect(g.s.man().pose.move, where).toBe("swim");
+        g.wait(4);
+        expect(gap(), where).toBeLessThan(PLANK.swimReach);
+        g.press("act", 1.6);
+        expect(g.s.mode, where).toBe("surf");
       }
     });
   });

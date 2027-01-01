@@ -342,9 +342,10 @@ a board down does it within his arm, on his right if it can (`place` in
 ten metres (`sim/life/fetch.ts`), so it has to be outside the picture: `state.camera` is where
 that is taken from, and whoever takes it from somewhere else tells the rules. What stands
 about and is no part of the land says so itself (`stands` of a guest: the mopeds and the
-people do). In the water it is set afloat out of his sight, swims to him and lies still
-beside his shoulder, where his hand reaches it. A search is one look a step, for every look
-is a handful of rays.
+people do). In the water it is set afloat out of his sight, swims to him and keeps to his
+side, where his hand reaches it, until he has taken it or has gone; to him on a pier it
+comes beside that, where nothing but the sky is over the water (`bare` of a `Whistler`). A
+search is one look a step, for every look is a handful of rays.
 
 **A new move** is a clip in `moves.py` and a line in `render/gait/walk.ts`. Where the
 clip has his feet and hands is only a wish: the feet go to the ground, and the hands

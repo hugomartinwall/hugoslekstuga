@@ -11,6 +11,8 @@ import type { Sea } from "../../sea/sea";
 /** m */
 const CELL = 12;
 const FAR = 65535;
+/** Room enough for it between two piles, m: it goes there nose first. */
+const SLIM = 0.35;
 
 /** How far it is from everywhere, in cells, to where it is going. */
 export type Way = { far: Uint16Array; x: number; z: number };
@@ -18,8 +20,8 @@ export type Way = { far: Uint16Array; x: number; z: number };
 export type Channels = {
   /** Deep enough for a board and nothing in it. */
   open(x: number, z: number, room?: number): boolean;
-  /** The nearest open water to a point, no further off than `most`, m. */
-  nearest(x: number, z: number, most: number): { x: number; z: number } | null;
+  /** The nearest open water to a point, no further off than `most`, m; and `also` whatever else it has to be. */
+  nearest(x: number, z: number, most: number, also?: (x: number, z: number) => boolean): { x: number; z: number } | null;
   wayTo(x: number, z: number): Way;
   /** To the nearest beach one can walk up. */
   home(): Way;
@@ -129,8 +131,8 @@ export function createChannels(sea: Sea, rounds: readonly Round[]): Channels {
     return f.head >= f.tail;
   }
 
-  function nearest(x: number, z: number, most: number): { x: number; z: number } | null {
-    if (free(x, z, 0.6, rounds)) return { x, z };
+  function nearest(x: number, z: number, most: number, also: (x: number, z: number) => boolean = () => true): { x: number; z: number } | null {
+    if (free(x, z, 0.6, rounds) && also(x, z)) return { x, z };
     for (let r = 3; r <= most; r += r < 24 ? 3 : 6) {
       const k = Math.max(8, Math.round(r * 0.8));
       for (let i = 0; i < k; i++) {
@@ -138,7 +140,7 @@ export function createChannels(sea: Sea, rounds: readonly Round[]): Channels {
         const px = x + Math.sin(a) * r;
         const pz = z + Math.cos(a) * r;
         // Water that leads somewhere: a puddle behind a rock does not.
-        if (free(px, pz, 0.6, rounds) && net()[at(pz) * n + at(px)]) return { x: px, z: pz };
+        if (free(px, pz, 0.6, rounds) && net()[at(pz) * n + at(px)] && also(px, pz)) return { x: px, z: pz };
       }
     }
     return null;
@@ -163,18 +165,35 @@ export function createChannels(sea: Sea, rounds: readonly Round[]): Channels {
       for (const s of rounds) if (Math.abs(s.x - x) < s.r + 40 && Math.abs(s.z - z) < s.r + 40) near.push(s);
       let least = far[at(z) * n + at(x)];
       let found = false;
-      const line = (tx: number, tz: number): boolean => {
-        const d = Math.hypot(tx - x, tz - z);
-        for (let m = 2; m < d; m += 3) if (!free(x + ((tx - x) * m) / d, z + ((tz - z) * m) / d, 0.7, near)) return false;
+      const line = (tx: number, tz: number, sx = x, sz = z, each = 3, room = 0.7): boolean => {
+        const d = Math.hypot(tx - sx, tz - sz);
+        for (let m = Math.min(2, each); m < d; m += each) if (!free(sx + ((tx - sx) * m) / d, sz + ((tz - sz) * m) / d, room, near)) return false;
         return true;
       };
       // Straight there, when nothing is in between.
-      if (Number.isFinite(way.x) && Math.hypot(way.x - x, way.z - z) < 40 && line(way.x, way.z)) {
-        const d = Math.hypot(way.x - x, way.z - z);
-        if (d < 0.3) return false;
-        out.x = (way.x - x) / d;
-        out.z = (way.z - z) / d;
+      const left = Math.hypot(way.x - x, way.z - z);
+      if (left < 40 && line(way.x, way.z)) {
+        if (left < 0.3) return false;
+        out.x = (way.x - x) / left;
+        out.z = (way.z - z) / left;
         return true;
+      }
+      // Something is: round it, when one corner is enough for that. Among the piles of a pier the net is too coarse to know of any way.
+      if (left < 40) {
+        let best = Infinity;
+        for (const r of [4, 8]) {
+          for (let i = 0; i < 16; i++) {
+            const a = (i / 16) * Math.PI * 2;
+            const tx = x + Math.sin(a) * r;
+            const tz = z + Math.cos(a) * r;
+            const d = r + Math.hypot(way.x - tx, way.z - tz);
+            if (d >= best || !line(tx, tz, x, z, 1, SLIM) || !line(way.x, way.z, tx, tz, 1, SLIM)) continue;
+            best = d;
+            out.x = Math.sin(a);
+            out.z = Math.cos(a);
+          }
+        }
+        if (best < Infinity) return true;
       }
       if (least === 0) return false;
       for (let dj = -3; dj <= 3; dj++) {
