@@ -42,6 +42,7 @@ import { createMiniMap, type Mark } from "./minimap";
 import { createEye } from "./place";
 import { createPocket } from "./pocket";
 import { createRoom } from "./room";
+import { onTap } from "./tap";
 import type { Town } from "./town";
 
 export type HudHooks = {
@@ -227,8 +228,7 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
   const whose = (): HintHands => (root.dataset.hands as HintHands | undefined) ?? "keys";
   const map = get<HTMLButtonElement>(".dy-mini");
   const mini = createMiniMap(map, calm);
-  const press = (): void => hooks.onMap();
-  map.addEventListener("click", press);
+  const untap = onTap(map, () => hooks.onMap());
   // A mouse that is used wakes the corner; one that lies still goes to sleep with it.
   let sleep = 0;
   const wake = (e: PointerEvent): void => {
@@ -624,7 +624,7 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
       window.clearTimeout(sleep);
       window.clearTimeout(quiet);
       root.removeEventListener("pointermove", wake);
-      map.removeEventListener("click", press);
+      untap();
       mini.destroy();
       pocket.destroy();
       afoot.destroy();

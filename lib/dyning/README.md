@@ -456,6 +456,12 @@ other side of him then ("the other way round" in `dyning.css`). On the chart it 
 that makes way (`makeWay` in `ui/chart-plan.ts`), for him, for a door and for where somebody
 waits: a new mark goes in there too.
 
+**A thumb beside another thumb sends no click.** While one is on its stick a phone gives
+the other a `pointerdown` and a `pointerup`, and that is all. So a button on the glass has
+its press from `onTap` (`ui/tap.ts`), as the small map does, or from the first touch when
+it has to be quick, as the key for once more does (`ui/afoot.ts`). In a panel there is no
+stick, and a click is enough.
+
 **What is measured on the page is measured again when the page takes another shape**, not
 only when it takes another size: the chart lies in three ways (`data-shape`), and in the
 middle of a turn of the phone the words still lie where they lay before. It was a page
