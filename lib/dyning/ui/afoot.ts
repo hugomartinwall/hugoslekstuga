@@ -190,7 +190,7 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
     const short = Math.max(0, w.price - money);
     const state = w.using ? (w.kind === "board" ? TAG.riding : TAG.wearing) : w.owned ? TAG.yours : short > 0 ? TAG.missing(short) : "";
     const foot = state ? `<p class="dy-tag-state"${!w.owned && short > 0 ? " data-short" : ""}>${state}</p>` : "";
-    const price = w.owned ? "" : `<p class="dy-tag-price">${kronor(w.price)} <small>kr</small></p>`;
+    const price = w.owned ? "" : `<p class="dy-tag-price">${kronor(w.price)}\u00a0<small>kr</small></p>`;
     if (w.kind === "wear") {
       const it = itemById(w.id);
       const name = it?.name ?? "";

@@ -725,6 +725,22 @@ describe("a route once more, on the page", () => {
   }
   afterEach(() => vi.unstubAllGlobals());
 
+  it("hangs a tag on what is for sale, and its price is one piece", () => {
+    vi.stubGlobal("document", { createElement: () => new Part() });
+    const home = new Part();
+    const afoot = createAfoot(home as unknown as HTMLElement, { calm: () => true, hands: () => "touch", room: () => ({ free: () => ({ from: 20, to: 370 }), along: (x, y) => ({ x, y }), rings: () => false }), act: () => {}, tell: () => {}, again: () => {} });
+    const eye = { w: 390, h: 664, px: 700, see: () => ({ x: 0, y: 0, far: 9, ahead: true, inside: true }), rim: () => ({ x: 0, y: 0, turn: 0 }) } as unknown as Eye;
+    const frame = { dt: 1 / 60, day: 0.5, events: [], man: { pos: [0, 0, 0], yaw: 0, pose: makeWalkPose() } } as unknown as Frame;
+    for (const kind of ["board", "wear"] as const) {
+      const ware = wareOf(kind === "board" ? { can: false } : { kind, id: "halmhatt", price: 1240, can: false });
+      afoot.frame({ mode: "foot", prompt: null, ware, route: null, again: null, flow: 0, money: 50 } as unknown as HudState, frame, eye, false, null);
+      const read = home.children[0].querySelector(".dy-tag").innerHTML.replace(/<[^>]*>/g, "");
+      expect(read, kind).toContain(`${copy.kronor(ware.price)}\u00a0kr`);
+      expect(read, kind).not.toMatch(/\d kr\b/);
+    }
+    afoot.destroy();
+  });
+
   it("has a key of its own on the glass for as long as it would do something, with the route's name on it", () => {
     vi.stubGlobal("document", { createElement: () => new Part() });
     const home = new Part();
@@ -862,6 +878,20 @@ describe("what the page is made of", () => {
     // As it lies there, it is the first thing one sees of it as well.
     expect(renderToString(createElement(PhoneLying, { view, errand, day: 0.5, wide: true, onOpen: nothing }))).toContain("Buns to the treetops");
     expect(renderToString(createElement(PhoneLying, { view, errand: null, day: 0.5, wide: true, onOpen: nothing }))).toContain(copy.PHONE.quiet);
+  });
+
+  it("never parts a sum from its unit, wherever one stands on it", () => {
+    const nothing = (): void => {};
+    const view = { feed: [], music: false, life: { ...newLife(), money: 60_000, earned: 61_500 }, save: noSave() } as unknown as DyningView;
+    for (const drawn of [
+      createElement(PhoneLying, { view, errand: null, day: 0.5, wide: true, onOpen: nothing }),
+      createElement(Phone, { view, errand: null, radio: { on: null, tune: nothing, onAir: () => null }, day: 0.5, stoke: 2, coming: null, land: null, leaving: false, onClose: nothing, onBack: nothing, onWear: nothing, onRide: nothing }),
+      createElement(Me, { view, stoke: 0, land: null }),
+    ]) {
+      const read = renderToString(drawn as never).replace(/<[^>]*>/g, "");
+      expect(read).toContain("60,000\u00a0kr");
+      expect(read).not.toMatch(/\d kr\b/);
+    }
   });
 
   it("counts the glass floats under the name they have on the map", () => {

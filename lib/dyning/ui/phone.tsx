@@ -74,9 +74,7 @@ export function PhoneLying({ view, day, errand, wide, onOpen }: { view: DyningVi
       <span className="dy-sr">{PHONE.open}. </span>
       <span className="dy-phone-top">
         <span>{hourText(day)}</span>
-        <span>
-          {kronor(view.life.money)} {MONEY.unit}
-        </span>
+        <span>{PHONE.cost(view.life.money)}</span>
       </span>
       {errand ? (
         // What he was on his way to comes before what anybody says about it.
@@ -147,9 +145,7 @@ export function Phone(p: PhoneProps) {
       <div ref={panel} role="dialog" aria-modal="true" aria-label={PHONE.label} tabIndex={-1} className="dy-phone" data-leaving={leaving || undefined} inert={leaving}>
         <p className="dy-phone-top" aria-hidden="true">
           <span>{hourText(p.day)}</span>
-          <span>
-            {kronor(view.life.money)} {MONEY.unit}
-          </span>
+          <span>{PHONE.cost(view.life.money)}</span>
         </p>
         <h2>{PHONE.titles[tab]}</h2>
         <div ref={page} key={tab} role="tabpanel" id={`${id}page`} aria-labelledby={id + tab} className="dy-phone-page" data-of={tab} tabIndex={tab === "bag" ? -1 : 0}>
@@ -385,7 +381,9 @@ export function Me({ view, stoke, land }: { view: DyningView; stoke: number; lan
   return (
     <>
       <p className="dy-phone-sum">
-        {kronor(life.money)} <small>{MONEY.unit}</small>
+        {kronor(life.money)}
+        {"\u00a0"}
+        <small>{MONEY.unit}</small>
       </p>
       <p className="dy-phone-small">{PHONE.earned(life.earned)}</p>
       <p className="dy-stoke" data-of="phone" role="img" aria-label={STOKE_LABEL(level)}>
