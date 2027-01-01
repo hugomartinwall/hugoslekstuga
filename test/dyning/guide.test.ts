@@ -11,7 +11,8 @@ import { surveyOf } from "../../lib/dyning/land/survey";
 import { unpackWorld } from "../../lib/dyning/sea/field";
 import { createSea, makeWater, type Sea } from "../../lib/dyning/sea/sea";
 import { putRider } from "../../lib/dyning/sim/rider";
-import { sit, standIn, type Opening, type Shown, type Visit } from "./page";
+import type { Controls } from "../../lib/dyning/types";
+import { Memory, sit, standIn, type Opening, type Shown, type Visit } from "./page";
 
 /**
  * What somebody new is told, and when: the rules of the game with the words
@@ -245,6 +246,19 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
     /** Hands off, for three rides: that is what somebody does who watches. */
     let passive: Visit;
     let rides: { on: number; off: number }[];
+    /** Hands that turn him out to sea, and push. */
+    const seaward = ({ s }: Visit): Partial<Controls> => {
+      const { f } = s.rider;
+      return { steer: Math.abs(Math.atan2(f[0], f[2])) > 0.2 ? 0.6 * Math.sign(f[0]) : 0, lean: 0.6 };
+    };
+    /** And hands that do as they are told: he points the way the waves go, and pushes. */
+    const under = makeWater();
+    const shoreward = ({ s }: Visit): Partial<Controls> => {
+      const { f, a, b } = s.rider;
+      sea.state(a, b, s.simTime, under);
+      const off = f[0] * under.nz - f[2] * under.nx;
+      return { steer: Math.abs(off) < 0.2 && f[0] * under.nx + f[2] * under.nz > 0 ? 0 : Math.sign(off), lean: 1 };
+    };
     beforeAll(() => {
       standIn();
       passive = visit();
@@ -350,17 +364,13 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
 
     it("he is told of a wave that is coming only where it will lift him, in time to read it, and it does when he does as he is told, at once or three seconds later", () => {
       const coming = (v: Visit): boolean => says(v.hint(), HINTS.catch.keys);
-      const w = makeWater();
       let told = 0;
       for (const at of ["plask", "langdans", "strupen", "mormor"] as const) {
         for (const [time, out, lean] of [[88, 3, 0], [131, 4, -1], [214, 5, 0], [305, 3, -1], [412, 4, 0], [467, 5, -1]]) {
           const v = visit({ at, time });
           v.s.learn("steer");
           // He turns out to sea and pushes, lets the first one go by, and lies there. Or sits on the back of his board and holds his place.
-          for (let i = 0; i < 60 * out; i++) {
-            const { f } = v.s.rider;
-            v.step({ steer: Math.abs(Math.atan2(f[0], f[2])) > 0.2 ? 0.6 * Math.sign(f[0]) : 0, lean: 0.6 });
-          }
+          for (let i = 0; i < 60 * out; i++) v.step(seaward(v));
           if (!v.play(50, () => coming(v), { lean })) continue;
           const where = `${at}, ${time}: told at ${v.s.simTime.toFixed(1)}`;
           told++;
@@ -369,10 +379,7 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
           v.play([0, 1, 3][told % 3], undefined, { lean });
           let lifted = false;
           for (let i = 0; i < 60 * 15 && !lifted; i++) {
-            const { f, a, b } = v.s.rider;
-            sea.state(a, b, v.s.simTime, w);
-            const off = f[0] * w.nz - f[2] * w.nx;
-            v.step({ steer: Math.abs(off) < 0.2 && f[0] * w.nx + f[2] * w.nz > 0 ? 0 : Math.sign(off), lean: 1 });
+            v.step(shoreward(v));
             lifted = v.s.hud().ride !== null;
           }
           expect(lifted, where).toBe(true);
@@ -427,6 +434,46 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
         v.play(0.1);
         expect(v.s.save.taught, `${first}`).toContain("spring");
       }
+    });
+
+    describe("and of the crouch", () => {
+      const crouch = (v: Visit): boolean => v.hint().includes("let go to spring");
+      /** Somebody who has been about for a while, and has never held the key. */
+      const LONG = ["steer", "go", "map", "line", "carve", "ashore"];
+      const known = (taught: readonly string[], rides: number): Memory => {
+        const local = new Memory();
+        local.setItem("hugoslekstuga:dyning:save", JSON.stringify({ v: 1, breaks: {}, floats: [], places: [], rides, taught }));
+        return local;
+      };
+      /** He pushes out to sea for so long, and then he lies there. */
+      const lies = (v: Visit, out: number, most: number): boolean => {
+        for (let i = 0; i < 60 * most && !crouch(v); i++) v.step(i < 60 * out ? seaward(v) : {});
+        return crouch(v);
+      };
+
+      it("he is told where there is time to read it and to try it: not with a wave upon him, and when one has him it is gone", () => {
+        for (const time of [90, 91, 92, 93]) {
+          const v = visit({ at: "strupen", time, local: known(LONG, 3) });
+          // By the time he has been at full speed for a while the next one is there.
+          expect(lies(v, 99, 40), `${time}`).toBe(true);
+          expect(v.s.hud().incoming?.seconds ?? 99, `${time}`).toBeGreaterThan(3);
+        }
+        for (const time of [94, 96, 98]) {
+          const v = visit({ time, local: known([...LONG, "catch"], 3) });
+          expect(lies(v, 4, 20), `${time}`).toBe(true);
+          const from = v.s.simTime;
+          for (let i = 0; i < 60 * 12 && v.s.hud().ride === null; i++) v.step(shoreward(v));
+          expect(v.s.hud().ride, `${time}`).not.toBeNull();
+          v.play(Math.max(0, from + 2.5 - v.s.simTime) + 0.1);
+          expect(crouch(v), `${time}`).toBe(false);
+          expect(v.s.hud().ride, `${time}`).not.toBeNull();
+        }
+      });
+
+      it("he is told as well when no wave that he waited for has ever had him: who has been on five has found out how", () => {
+        expect(lies(visit({ time: 94, local: known(LONG, 4) }), 4, 20)).toBe(false);
+        expect(lies(visit({ time: 94, local: known(LONG, 5) }), 4, 20)).toBe(true);
+      });
     });
 
     it("nothing new is said to him in a tube: its clock has the place there, and it would be a blink", () => {

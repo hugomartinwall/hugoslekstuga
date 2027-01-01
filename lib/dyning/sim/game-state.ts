@@ -337,6 +337,8 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
   /** How long it has stood there to be read, and how long it has waited for its place, s. */
   let hintFor = 0;
   let hintWaits = 0;
+  /** Was it thought of on a wave? */
+  let hintRode = false;
   /** When there was last one to read. */
   let hintAt = -Infinity;
   const said = new Map<string, { at: number; times: number }>();
@@ -471,8 +473,9 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
       can("go", been.still > 4 && rider.onFace < 0.2) ??
       can("back", been.inside > 5 || been.passed > 1) ??
       invitation() ??
-      // The flat water between two waves is where one can try it. First things first: how one gets onto them.
-      can("spring", been.fast > 5 || (taught.has("catch") && been.still > 3 && !waveNear()))
+      // The flat water between two waves is where one can try it. First things first: how one gets onto them. Who has been on a
+      // few has found that out, whether he waited for them or was put down before them.
+      can("spring", !waveNear() && (been.fast > 5 || ((taught.has("catch") || save.rides > 4) && been.still > 3)))
     );
   }
 
@@ -507,7 +510,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     if (r.barrelTime > 1.2) learn("stall");
     // Where he could go is no matter for somebody who is on his way, on a wave or through the dark. What a key does is none for somebody under water.
     // And one that has waited for its place has to be as true by then, and as early, as when it was thought of.
-    const late = hint === "catch" && hintFor === 0 && !(willLift() && ahead!.seconds > STATE.liftTo);
+    const late = hintFor === 0 && (hint === "catch" ? !(willLift() && ahead!.seconds > STATE.liftTo) : hint === "spring" && !hintRode && (waveNear() || scorer.riding));
     const gone = hint !== null && INVITES.has(hint) ? scorer.riding || leaves() || (hintFor === 0 && waveNear()) : r.mode === "fall" || veil > 0.4 || late;
     show(dt, gone, lessonOver, lesson);
   }
@@ -531,6 +534,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     if (!key || clock() - hintAt < 1.6) return;
     hint = key;
     hintFor = hintWaits = 0;
+    hintRode = scorer.riding;
   }
 
   /** What a hint was about has passed: the wave went by, or the ride ended. */
@@ -540,6 +544,8 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     // The wave it was said of has him, or has gone by.
     if (k === "catch") return scorer.riding || ahead?.k !== lifts.k;
     if (k === "go" || k === "back") return scorer.riding;
+    // It was for the flat water.
+    if (k === "spring") return scorer.riding && !hintRode;
     return false;
   }
 

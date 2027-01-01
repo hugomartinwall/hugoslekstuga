@@ -424,6 +424,7 @@ and is the last line under the result of a ride: the card makes room for it (`li
 again: no hint in a tube or under a card that is leaving, and no old result in the last
 two seconds before a wave. And a thing is learned when he has done it, not when it has
 happened to him: a board that leaves the lip by itself has taught nobody to crouch and spring.
+That line is for the flat water, with no wave upon him, and goes when one has him.
 
 **A wave is promised only when it will lift him.** The figure in the corner speaks of any
 wave that stands up somewhere round him (`nextWave` in `sim/world.ts`). The line that says
