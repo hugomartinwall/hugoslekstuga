@@ -968,12 +968,13 @@ describe("Skorpan", () => {
     expect(v.errands.line?.line).toBe(CAT.line);
     fetched(v);
     v.wait(0.5, [{ k: "tumble", hard: 12 }]);
-    expect(v.errands.line).toMatchObject({ line: CAT.left, at: [40, 0, 10] });
+    // She is on no roof any more, so the phone does not say so either.
+    expect(v.errands.line).toMatchObject({ line: CAT.left, at: [40, 0, 10], told: CAT.waits });
     // Maja knows it, too, and so does the page that is loaded again.
     expect(v.talk("prata-tvatt")).toBe(CAT.waits);
     v.errands.keep();
     const w = visit({ local });
-    expect(w.errands.line).toMatchObject({ line: CAT.left, at: [40, 0, 10] });
+    expect(w.errands.line).toMatchObject({ line: CAT.left, at: [40, 0, 10], told: CAT.waits });
   });
 
   it("nobody fetched her: the next morning Maja writes about it, and somebody else may ask him for something", () => {

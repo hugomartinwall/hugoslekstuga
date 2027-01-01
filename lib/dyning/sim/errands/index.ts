@@ -839,7 +839,9 @@ export function createErrands(w: ErrandWorld): Errands {
       }
       if (now.id === "cap") return now.step === 0 ? make(CAP, CAP.line, "", finds[0]?.at ?? null, quoted(CAP, CAP.where)) : make(CAP, CAP.home, now.left > 1 ? `and ${now.left - 1} more` : "", at(CAP.from), quoted(CAP));
       if (now.id === "cat") {
-        return now.step === 0 ? make(CAT, book.cat ? CAT.left : CAT.line, "", whereCat()?.p ?? null, quoted(CAT, book.cat ? CAT.waits : seenAt())) : make(CAT, CAT.home, "", at(CAT.from), quoted(CAT));
+        // Where he has let her out she is on no roof any more, and nobody says that she is.
+        if (now.step === 0 && book.cat) return make(CAT, CAT.left, "", whereCat()?.p ?? null, now.found ? "" : CAT.waits);
+        return now.step === 0 ? make(CAT, CAT.line, "", whereCat()?.p ?? null, quoted(CAT, seenAt())) : make(CAT, CAT.home, "", at(CAT.from), quoted(CAT));
       }
     }
     if (book.noon && hour() >= DAWN && hour() < NOON.shut) {
