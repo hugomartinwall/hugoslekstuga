@@ -9,7 +9,7 @@ import { KEY_NAMES, isMark, keyFor, mark } from "../../lib/dyning/input/marks";
 import { unpackWorld } from "../../lib/dyning/sea/field";
 import { planChart, shapeOf, type Box } from "../../lib/dyning/ui/chart-plan";
 import { legend, spell } from "../../lib/dyning/ui/glyphs";
-import type { Controls, Mode, Steps } from "../../lib/dyning/types";
+import type { Controls, Mode, RideResult, Steps } from "../../lib/dyning/types";
 
 /**
  * The hands of Dyning: what a key, a thumb and a stick become, and who is
@@ -1183,8 +1183,12 @@ describe("the words", () => {
   });
 
   it("count one second as one", () => {
-    const facts = copy.rideFacts({ break: null, score: 5, seconds: 1.2, height: 3, topSpeed: 10, barrel: 0, metres: 9, tricks: [{ name: "snap", count: 2 }], made: true, best: [] });
+    const short: RideResult = { break: null, score: 5, seconds: 1.2, height: 3, topSpeed: 10, barrel: 0, metres: 9, tricks: [{ name: "snap", count: 2 }], made: true, best: [] };
+    const facts = copy.rideFacts(short);
     expect(facts[0]).toEqual({ figure: "1", of: "second" });
+    // And so does whoever hears the card and does not see it.
+    expect(copy.rideSpoken(short, null)).toMatch(/^5\.00 out of ten\. 1 second, on a wave of 3\.0 metres\./);
+    expect(copy.rideSpoken({ ...short, seconds: 1.6 }, null)).toContain(" 2 seconds, on");
     expect(facts.at(-1)).toEqual({ figure: "Snap", of: "× 2" });
     expect(copy.hourText(0.999999)).toBe("00:00");
     expect(copy.compass(-0.1)).toBe("north");

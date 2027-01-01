@@ -263,8 +263,9 @@ export function rideFacts(r: RideResult): { figure: string; of: string }[] {
 
 /** The same for somebody who hears it: once, in one sentence or two. */
 export function rideSpoken(r: RideResult, best: string | null): string {
+  const seconds = Math.round(r.seconds);
   const inside = r.barrel >= 0.6 ? `, ${r.barrel.toFixed(1)} of them inside` : "";
-  return `${scoreText(r.score)} out of ten. ${Math.round(r.seconds)} seconds${inside}, on a wave of ${metresText(r.height)} metres.${best ? ` ${best}.` : ""} ${rideLine(r)}`;
+  return `${scoreText(r.score)} out of ten. ${seconds} ${seconds === 1 ? "second" : "seconds"}${inside}, on a wave of ${metresText(r.height)} metres.${best ? ` ${best}.` : ""} ${rideLine(r)}`;
 }
 
 /** One dry line for the card. The judge is somewhere on the beach, and has seen worse. */
