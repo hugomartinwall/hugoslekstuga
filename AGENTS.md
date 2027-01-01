@@ -1261,7 +1261,7 @@ dev handle is `window.__knuff`, development only.
   `sessionStorage` `hugoslekstuga:knuff:run` (the night that was paused
   or left). All five are read and written through `lib/knuff/save.ts`
   and nowhere else.
-  Surferdude's keys: `hugoslekstuga:dyning:{save,life,errands,muted,music,motion,quality,hands}`,
+  Surferdude's keys: `hugoslekstuga:dyning:{save,life,errands,racks,muted,music,motion,quality,hands}`,
   and `hugoslekstuga:dyning:photo:<wave>` and `hugoslekstuga:dyning:ghost:<route>`. All
   are read and written through `lib/dyning/save.ts` and nowhere else.
 - The React 19 compiler memoises automatically — **drop manual `useCallback`
