@@ -56,6 +56,8 @@ export type IslandWorld = {
   greeted(id: string): boolean;
   /** Has he been here before? */
   known(id: string): boolean;
+  /** Is there room for the name of a place just now? `comes`: he has just come here, and then there is, if it is light and he stays. */
+  room(comes: boolean): boolean;
   /** Something a hint was about has been done. */
   learn(key: string): void;
   /** This is the board he rides from now on. */
@@ -87,8 +89,10 @@ export type Island = {
   after(from: number, dt: number, out: RideEvent[]): void;
   /** He is on the water, or was carried away. */
   gone(out: RideEvent[]): void;
-  /** He has been set down here, out of the dark: out of his own door, or by the map. */
-  arrived(p: V3): void;
+  /** He has been set down here, out of the dark: out of his own door, or by the map. What it is called he is told in a moment (`then`, s), whether he has been here or not. */
+  arrived(p: V3, then: number): void;
+  /** That moment is not over: it is the first thing he is told here. */
+  readonly arrives: boolean;
   /** What he owns or has on was changed from somewhere else. */
   changed(): void;
   /** What lies about is there again. */
@@ -168,6 +172,8 @@ export function createIsland(w: IslandWorld): Island {
   /** Where he was set down, until he has gone a few steps from it. */
   let step0: V3 | null = null;
   const inside = new Set<string>();
+  /** He has been set down here and not told yet where. */
+  let arrives = false;
   /** Whose turn it is to say what: nobody says the same thing twice in a row. */
   const turns = new Map<string, number>();
 
@@ -494,14 +500,21 @@ export function createIsland(w: IslandWorld): Island {
       greet -= dt;
       if (greet <= 0) {
         greet = 0.25;
-        // The town is round the square, and the square is round the fountain: he is told the smallest one he has come to.
+        // The town is round the square, and the square is round the fountain: it is the smallest one he stands in that
+        // he is told, and the one round it when he has walked out into that. Of two that are as large, the one whose middle is nearer.
         let least: Called | null = null;
+        let near = 0;
         for (const n of names) {
           const d = Math.hypot(p[0] - n.x, p[2] - n.z);
           if (d > n.r * 1.15 + 4) inside.delete(n.id);
-          else if (d < n.r && !inside.has(n.id) && (!least || n.r < least.r)) least = n;
+          else if (d < n.r && (!least || n.r < least.r || (n.r === least.r && d < near))) {
+            least = n;
+            near = d;
+          }
         }
-        if (least) {
+        if (!least) arrives = false;
+        else if (!inside.has(least.id) && w.room(arrives)) {
+          arrives = false;
           const first = w.greeted(least.id);
           for (const n of names) {
             // And the ones round it another time, if he has never been told; otherwise he knows.
@@ -512,10 +525,17 @@ export function createIsland(w: IslandWorld): Island {
         }
       }
     },
-    arrived(p) {
+    arrived(p, then) {
       step0 = [p[0], p[1], p[2]];
+      inside.clear();
+      arrives = true;
+      greet = then;
+    },
+    get arrives() {
+      return arrives;
     },
     gone(out) {
+      arrives = false;
       runs.stop(out);
       here.clear();
       ware = null;

@@ -102,8 +102,8 @@ export type WorldRules = {
   readonly found: Set<number>;
   /** Places that have been visited, breaks among them. */
   readonly seen: Set<string>;
-  /** After each step of the rider. `busy`: he is on a wave, so the names of places wait. */
-  step(r: Rider, t: number, dt: number, busy: boolean, events: RideEvent[]): void;
+  /** After each step of the rider. `busy`: he is on a wave, so the names of places wait. "ashore": he walks, and what a place is called is for the land to say. */
+  step(r: Rider, t: number, dt: number, busy: boolean | "ashore", events: RideEvent[]): void;
   /** Where float `i` is at time `t`. */
   floatAt(i: number, t: number, out: V3): V3;
   /** The next wave that stands up near the rider, or null when neither of the next two does. */
@@ -133,8 +133,8 @@ export type WorldRules = {
   placeAfter(x: number, z: number, t: number, fx?: number, fz?: number): Start;
   /** The lines of a break: the side it is named for, and the other. */
   lineOf(id: BreakId): { main: readonly LinePoint[]; other: readonly LinePoint[] };
-  /** He has been carried: what he was in and is out of now will be told again. Where he still is, he knows. */
-  moved(r: Rider): void;
+  /** He has been carried: what he was in and is out of now will be told again. Where he still is, he knows. What he picked on the map (`to`) is told at once, whatever he knows. */
+  moved(r: Rider, to?: BreakId | null, events?: RideEvent[]): void;
 };
 
 export function placeRider(r: Rider, sea: Sea, s: Start, t: number): void {
@@ -448,8 +448,8 @@ export function createWorldRules(sea: Sea, solids: readonly Solid[]): WorldRules
   const found = new Set<number>();
   const seen = new Set<string>();
   const spots = [
-    ...BREAKS.map((b) => ({ id: b.id as string, name: b.name, x: b.x, z: b.z, r: b.r })),
-    ...PLACES.map((p) => ({ id: p.id, name: p.name, x: p.x, z: p.z, r: p.r })),
+    ...BREAKS.map((b) => ({ id: b.id as string, name: b.name, x: b.x, z: b.z, r: b.r, wave: true })),
+    ...PLACES.map((p) => ({ id: p.id, name: p.name, x: p.x, z: p.z, r: p.r, wave: false })),
   ];
   /** Where he is, and whether it has been told. */
   const inside = new Map<string, boolean>();
@@ -558,7 +558,13 @@ export function createWorldRules(sea: Sea, solids: readonly Solid[]): WorldRules
     }
   }
 
-  function greet(r: Rider, dt: number, busy: boolean, events: RideEvent[]): void {
+  function name(s: (typeof spots)[number], events: RideEvent[]): void {
+    inside.set(s.id, true);
+    events.push({ k: "place", id: s.id, name: s.name, first: !seen.has(s.id) });
+    seen.add(s.id);
+  }
+
+  function greet(r: Rider, dt: number, busy: boolean | "ashore", events: RideEvent[]): void {
     look -= dt;
     if (look > 0) return;
     look = 0.25;
@@ -566,12 +572,11 @@ export function createWorldRules(sea: Sea, solids: readonly Solid[]): WorldRules
       const d = Math.hypot(r.p[0] - s.x, r.p[2] - s.z);
       if (d < s.r) {
         if (!inside.has(s.id)) inside.set(s.id, false);
+        // A wave reaches far in over the land. Its name is still news when he comes out to it.
+        if (busy === "ashore" && !s.wave) inside.set(s.id, true);
       } else if (d > s.r * 1.2 + 10) inside.delete(s.id);
       // A name waits until he has time for it, and where he is no longer by then he has not been.
-      if (busy || inside.get(s.id) !== false) continue;
-      inside.set(s.id, true);
-      events.push({ k: "place", id: s.id, name: s.name, first: !seen.has(s.id) });
-      seen.add(s.id);
+      if (!busy && inside.get(s.id) === false) name(s, events);
     }
   }
 
@@ -692,8 +697,12 @@ export function createWorldRules(sea: Sea, solids: readonly Solid[]): WorldRules
     seekAfter,
     placeAfter,
     lineOf: (id) => lines[id],
-    moved(r) {
-      for (const s of spots) if (Math.hypot(r.p[0] - s.x, r.p[2] - s.z) > s.r) inside.delete(s.id);
+    moved(r, to = null, events = []) {
+      for (const s of spots) {
+        // The next good one may stand up at the very edge of what is called so, or a few metres outside of it.
+        if (s.id === to) name(s, events);
+        else if (Math.hypot(r.p[0] - s.x, r.p[2] - s.z) > s.r) inside.delete(s.id);
+      }
       look = 0;
     },
   };

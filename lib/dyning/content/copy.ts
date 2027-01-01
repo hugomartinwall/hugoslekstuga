@@ -209,6 +209,15 @@ export const HINTS = {
 
 export type HintKey = keyof typeof HINTS;
 
+/** What is said in other words to somebody on land. It is one thing to learn, wherever he hears of it. */
+export const ASHORE: Partial<Record<HintKey, Hint>> = {
+  map: {
+    keys: "[M] is the map. Four waves, the shop and your bed are on it.",
+    touch: "Press the small map. Four waves, the shop and your bed are on it.",
+    pad: "[View] is the map. Four waves, the shop and your bed are on it.",
+  },
+};
+
 // ---------------------------------------------------------------- the ride
 
 export const TRICK_WORD: Readonly<Record<TrickName, string>> = {
@@ -267,15 +276,25 @@ export function rideSpoken(r: RideResult, best: string | null): string {
   return `${scoreText(r.score)} out of ten. ${Math.round(r.seconds)} seconds${inside}, on a wave of ${metresText(r.height)} metres.${best ? ` ${best}.` : ""} ${rideLine(r)}`;
 }
 
-/** One dry line for the card. The judge is somewhere on the beach, and has seen worse. */
-export function rideLine(r: RideResult): string {
+/** Why it came to less than what had stood in the corner a moment before. */
+const CUT: Readonly<Record<NonNullable<RideResult["cut"]>["by"], string>> = {
+  fell: "until you fell.",
+  shut: "until the wave shut on you.",
+  left: "until you left.",
+};
+
+/** One dry line for the card, and before it what became of the rest of the figure. */
+export const rideLine = (r: RideResult): string => `${r.cut ? `${scoreText(r.cut.from)}, ${CUT[r.cut.by]} ` : ""}${dryLine(r)}`;
+
+/** The judge is somewhere on the beach, and has seen worse. */
+function dryLine(r: RideResult): string {
   if (!r.made) {
     if (r.score >= 7) return "Worth the swim.";
     if (r.score >= 4) return "It was going so well.";
     return r.height >= 8 ? "She did warn you." : "The water is warm, at least.";
   }
   if (r.score >= 9.5) return "Nobody will believe you.";
-  if (r.barrel >= 3) return "In one end and out the other.";
+  if (r.barrel >= 3 && !r.cut) return "In one end and out the other.";
   if (r.score >= 8) return "The whole beach looked up.";
   if (r.score >= 6) return "Somebody on the beach looked up.";
   if (r.score >= 4) return "Tidy.";

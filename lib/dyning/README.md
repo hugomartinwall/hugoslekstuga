@@ -15,7 +15,9 @@ walks (the second half of this guide, "On land").
 
 **Two ways in.** The front door puts him on the water at Långdans in the
 late afternoon, or in town in the morning, before his own shack
-(`begin("home")` in `game.ts`).
+(`begin("home")` in `game.ts`). Until it has opened nothing happens: he is put there
+behind it (`state.begin`) and takes no step, so nothing is booked, paid or told where
+nobody sees it.
 
 **Its place on the site.** The page is `app/(house)/games/surferdude/`, in the
 house's half of the site, and it is not one of the old arcade games: no entry in `lib/tools.ts`, no icon, no cabinet, no drawn share
@@ -312,6 +314,23 @@ moment it is true (`sim/life/teach.ts` on land, `lesson()` in
 invitation, a thing he cannot do without, or one of those that help him along a
 route. All others are told three times in all his visits and never again.
 
+**What nobody could read has not been said.** The time of a hint runs only while it can
+be seen. `hud.frame` answers each picture with a `Page`: whether the hint was there to be
+read, and whether there is room for a name; the rules are given it as `state.page`.
+Behind a card, a prompt or the clock of a barrel a hint waits, and after twelve seconds
+in vain it goes and may come again later. So whatever new thing is laid over a hint has
+to be in that answer. An invitation also waits for a quiet moment, never on a wave or in
+the air (`invitation()` in `sim/game-state.ts`), and is the last line under the result of
+a ride: the card makes room for it (`lift` in `ui/hud.ts`). What is said in other words
+to somebody on land is in `ASHORE`, beside `HINTS`; it is one thing to learn.
+
+**Where he is, is the smallest circle he stands in that has a name**, whether he knows it
+or not, and a larger one when he walks out into it: never one after the other on one
+spot. What he picked on the map is always told, when the light is back, before anything
+else, and long enough to be read. What a first visit pays is paid with the name, so that
+he sees what it is for. On his feet he keeps the result of a ride for three seconds at the
+most, or it would stand where the name ought to.
+
 **Money is one table** (`content/shop.ts`). Whoever changes a price, a route or how
 often something pays runs
 `npx tsx scripts/dyning/economy.ts --land=public/dyning/land.v1.bin`. It should
@@ -348,7 +367,9 @@ middle of a turn of the phone the words still lie where they lay before. It was 
 without an island (`test/dyning/turned.test.ts`).
 
 **The door can be asked before the game is there** (`wish` in `ui/door.tsx`): nothing in
-it may take for granted that a press opens at once.
+it may take for granted that a press opens at once. It opens by itself after twenty
+seconds, and those are seconds in which somebody could see it (`stands`): a tab in the
+back or a shut lid begins them again.
 
 **A tree stands with its whole foot in the hill.** A new model with a trunk needs its
 row in `FEET` (`render/planting.ts`), or it stands on its toes on every slope. And
@@ -395,7 +416,9 @@ the town's script.
 **The suites.** `npx vitest run test/dyning` takes some minutes; `spray` and
 `rules` are the slow ones. The parts that need the packed island are skipped
 where `public/dyning/land.v1.bin` is missing: `evening` (a player who presses
-everything at once for an evening, at every rate a screen has), `life`,
-`people` and `errands`; all but `life` take another one with
-`DYNING_LAND=FILE`. Whoever changes hours in `content/people.ts` or the name
-of a spot sees in `errands` who is no longer where somebody looks for him.
+everything at once for an evening, at every rate a screen has), `life`, `guide`
+(somebody new through each of the two doors, and what the page says to him: `page.ts`
+is as much of a browser as its words need), `people` and `errands`; all but `life` and
+`guide` take another one with `DYNING_LAND=FILE`. Whoever changes hours in
+`content/people.ts` or the name of a spot sees in `errands` who is no longer where
+somebody looks for him.

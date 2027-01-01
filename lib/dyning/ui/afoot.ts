@@ -41,6 +41,8 @@ export type Afoot = {
   know(life: Life): void;
   happen(e: RideEvent, f: Frame, eye: Eye): void;
   frame(s: HudState, f: Frame, eye: Eye, busy: boolean, at: V3 | null): void;
+  /** Somebody speaks. */
+  readonly talks: boolean;
   /** Something in the middle low: no lesson there now. */
   readonly asks: boolean;
   /** The post of a route has the lower left. */
@@ -494,6 +496,9 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
       flows(s, f, dt);
       talking(f, eye, dt);
       holder.toggleAttribute("data-line", lineFor > 0);
+    },
+    get talks() {
+      return lineFor > 0;
     },
     get asks() {
       return asking && !quiet && hooks.hands() !== "touch";

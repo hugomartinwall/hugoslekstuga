@@ -28,13 +28,13 @@ import { createErrands, type Errands } from "./sim/errands";
 import { createMopeds, type Mopeds } from "./sim/moped/yard";
 import { createPeople } from "./sim/people";
 import { SOLIDS } from "./content/places";
-import type { BreakId, DyningHandle, DyningView, Frame, HudState, Look, RideEvent, RideResult, Steps, V3 } from "./types";
+import type { BreakId, DyningHandle, DyningView, Frame, HudState, Look, Page, RideEvent, RideResult, Steps, V3 } from "./types";
 
 export type DyningOptions = {
   onChange(view: DyningView): void;
   onExit(): void;
-  /** Once a drawn frame, for the words on the screen. */
-  onHud(state: HudState, frame: Frame): void;
+  /** Once a drawn frame, for the words on the screen: and what of them there was to read. */
+  onHud(state: HudState, frame: Frame): Page;
   /**
    * A ride is over and somebody took a picture of it: said right after the `onHud` that has its `ride-over`, in the
    * same frame. The canvas (three wide, two high) is not touched again.
@@ -423,7 +423,7 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
       shot.veil = Math.max(hud.veil, shut);
       shot.flash = flash;
       s.draw(frame, shot);
-      opts.onHud(hud, frame);
+      state.page = opts.onHud(hud, frame);
       if (!done) return;
       const { ride } = done;
       opts.onPhoto?.(done.print, ride);
@@ -596,6 +596,8 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
         audio.play({ k: "open" });
       },
       goTo(id: BreakId | "home" | "shop" | null) {
+        // Whoever picks a place has found the map, also when he came to it by the key for a pause.
+        if (id) state.learn("map");
         state.goTo(id);
         wanting = view.mending;
         if (wanting) return;
@@ -604,12 +606,10 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
         entered = true;
       },
       async begin(id) {
-        state.goTo(id);
-        // It is morning when somebody walks out of his own door. The dark he is carried through is over before this one opens.
+        // It is morning when somebody walks out of his own door. What happens to him there waits until this one has opened.
         day = WAKES_AT;
         state.day = day;
-        const was = state.cuts;
-        for (let i = 0; i < 80 && (state.cuts === was || state.hud().veil > 0); i++) state.step(hands.read(0), rig.yaw, 0.05);
+        state.begin(id);
         // On a slow line it opens before his street is up: then it stands a little way off, and comes.
         const until = performance.now() + 9000;
         do {
@@ -790,6 +790,8 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
       // `run` plays on without drawing, for a bench on a slow machine: n steps of 1/60 s with these hands, with or
       // without the photographer.
       const run = (c: { steer: number; lean: number; crouch: boolean }, n: number, photos = false, feet: Partial<Steps> = {}): void => {
+        // Nobody looks: what is said meanwhile counts as read.
+        state.page = null;
         const hold = { x: 0, y: 0, lookX: 0, lookY: 0, run: false, jump: false, down: false, act: false, board: false, ...feet };
         for (let i = 0; i < n; i++) {
           turned.x += hold.lookX;

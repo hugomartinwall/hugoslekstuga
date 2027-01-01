@@ -294,6 +294,8 @@ export type RideResult = {
   tricks: { name: TrickName; count: number }[];
   /** Kicked out, or went down. */
   made: boolean;
+  /** What stood in the corner at its last moment, when it came to less than that, and what took the rest: he fell, the wave shut on him in the tube, or he left it from in there. */
+  cut?: { from: number; by: "fell" | "shut" | "left" };
   /** Which records it broke. */
   best: ("score" | "height" | "speed" | "barrel" | "metres")[];
 };
@@ -465,6 +467,8 @@ export type HudState = {
   speed: number;
   /** Something to teach, once: a key of copy.ts HINTS, or null. */
   hint: string | null;
+  /** It says where one could go and not how a thing is done: that can be read beside the result of a ride. */
+  invite?: boolean;
   /** The next good wave: seconds until it reaches the rider, and its height; null when none is near. */
   incoming: { seconds: number; height: number } | null;
   floats: { found: number; total: number };
@@ -488,4 +492,12 @@ export type HudState = {
   board: { x: number; z: number } | null;
   /** 0..1 fades the picture to dark (going under, being carried). */
   veil: number;
+};
+
+/** What there was to read on the last picture. The page tells the rules: nothing is over before somebody could have read it. */
+export type Page = {
+  /** The hint they have up stands there. It does not while a card, a prompt, a post or the clock in a barrel is in its place. */
+  hint: boolean;
+  /** Where the name of a place is written nothing stands, and nothing waits to. */
+  name: boolean;
 };
