@@ -116,6 +116,47 @@ describe("who makes room for whom", () => {
     expect(who(all)).toEqual({});
   });
 
+  it("puts away for the thumb's own key what stands in its row: the figures under a score, the line over them as well, and the score last of all", () => {
+    // 390 by 844, he has waded ashore with his card still there, and here is somebody to talk to. "Somebody on the beach looked up." is as long as such a line gets.
+    const line = part("line", false, box(21, 300, 254, 366));
+    const key: Part = { ...part("act", true, box(268, 588, 372, 646)), stays: true };
+    const score = box(16, 506, 185, 584);
+    const said = box(21, 598, 180, 620);
+    const low: Part = { ...part("low", true, score, said, box(21, 632, 325, 656)), cores: [[score, said], [score]] };
+    const all = [line, key, low];
+    const now = (): string => (arrange(all), low.by?.name ?? `bare ${low.bare}`);
+    expect(now()).toBe("bare 1");
+    // He goes on, and they are back.
+    key.up = false;
+    expect(now()).toBe("bare 0");
+    // "Sleep till evening": that reaches the line.
+    key.up = true;
+    key.boxes = [box(182, 588, 372, 646)];
+    expect(now()).toBe("bare 2");
+    // With the keys on the other side it is up at the score, and then all of it is away. A shorter word, and the score is there again.
+    key.boxes = [box(18, 500, 241, 558)];
+    expect(now()).toBe("act");
+    key.boxes = [box(182, 588, 372, 646)];
+    expect(now()).toBe("bare 2");
+    // For somebody who speaks there all of it steps back, and its time stands still meanwhile (hud.ts).
+    line.up = true;
+    line.boxes = [box(21, 540, 254, 590)];
+    expect(now()).toBe("line");
+  });
+
+  it("does not take what has been put away for something that is there", () => {
+    const key: Part = { ...part("act", true, box(168, 588, 372, 646)), stays: true };
+    const score = box(16, 466, 185, 535);
+    const low: Part = { ...part("low", true, score, box(21, 587, 325, 608)), cores: [[score]] };
+    const post = part("post", true, box(21, 590, 130, 606));
+    const all = [part("line", false), key, low, post];
+    arrange(all);
+    expect(who(all)).toEqual({});
+    key.up = false;
+    arrange(all);
+    expect(who(all)).toEqual({ post: "low" });
+  });
+
   it("has a tag back as soon as it hangs clear of the thumb's key: that one does not go away while he stands there", () => {
     // A board far to the right at 1024 by 768, the tag comes up with the key that buys it, and the next moment it hangs on the other side.
     const key: Part = { ...part("act", true, box(770, 462, 990, 520)), stays: true };

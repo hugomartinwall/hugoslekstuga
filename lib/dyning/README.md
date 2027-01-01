@@ -512,7 +512,9 @@ its place in the stylesheet, and on a small page two of those can be the same on
 read in an order (`READ`), what somebody says before all the rest: what would lie on
 something that is read before it steps back (`data-back`) for as long as that stands, and
 its time stands still, for nobody has read it. Whatever else says with `data-at` that it is
-there never steps back, and a line goes round it. So does the mark of the next gate (`along`),
+there never steps back, and a line goes round it. The card at the lower left gives up only
+the rows the thumb's own key stands on, from below (`data-bare`), so that a score is the last
+to go. Round all of that goes the mark of the next gate as well (`along`),
 and where that is a ring round the gate itself the ring goes pale on a word. Look at a new one
 with left hands as well: on a phone that lies down their keys reach up to where the words are,
 and those stand on the other side of him then ("the other way round" in `dyning.css`). On the

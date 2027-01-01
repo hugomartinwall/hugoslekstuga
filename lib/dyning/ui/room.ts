@@ -33,6 +33,10 @@ export type Part = {
   /** It is there now, and these are its rows of words. */
   up: boolean;
   boxes: readonly Rect[];
+  /** What is left of it without its last rows: what a ride came to, without the figures, and then without the line over them as well. */
+  cores?: readonly (readonly Rect[])[];
+  /** Which of these it is now, for the thumb's key has the rest: 1, 2, or 0 when all of it stands there. */
+  bare?: number;
   /** For whom it has stepped back. */
   by: Part | null;
 };
@@ -61,8 +65,11 @@ const LEAD = 4;
 
 export const meets = (a: Rect, b: Rect): boolean => a.x < b.x + b.w + NEAR && b.x < a.x + a.w + NEAR && a.y < b.y + b.h && b.y < a.y + a.h;
 
+/** Its rows that stand there now. */
+const rows = (p: Part): readonly Rect[] => (p.bare ? p.cores![p.bare - 1] : p.boxes);
+
 function touch(p: Part, q: Part): boolean {
-  for (const a of p.boxes) for (const b of q.boxes) if (meets(a, b)) return true;
+  for (const a of rows(p)) for (const b of rows(q)) if (meets(a, b)) return true;
   return false;
 }
 
@@ -81,6 +88,9 @@ export function tight(r: Rect, over: number, under: number): Rect {
 export function arrange(parts: readonly Part[]): void {
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i];
+    // What stands under a score makes room for the thumb's key before the score does.
+    p.bare = 0;
+    if (p.up && p.cores) while (p.bare < p.cores.length && parts.some((q) => q.up && q.stays && touch(p, q))) p.bare++;
     // But the thumb's own key stands where it stands until he has gone: whoever hangs clear of that by now is back.
     if (p.up && p.by?.up && (!p.by.stays || touch(p, p.by))) continue;
     p.by = null;
@@ -291,8 +301,8 @@ export function createRoom(root: HTMLElement, home: HTMLElement): Room {
       let c = getComputedStyle(p);
       const { fontSize, fontWeight, fontFamily } = c;
       while (p !== el && c.display === "inline") c = getComputedStyle((p = p.parentElement!));
-      // The style sheet has put it away itself: the line under a name, while somebody speaks on a low page.
-      if (p !== el && c.opacity === "0" && c.animationName === "none") continue;
+      // The style sheet has put it away itself: the line under a name, while somebody speaks on a low page. What has gone for the thumb's key is asked for again.
+      if (p !== el && c.opacity === "0" && c.animationName === "none" && !el.dataset.bare) continue;
       const lift = placeOf(p).y - p.getBoundingClientRect().top;
       let [over, under] = [0, 0];
       if (pen && parseFloat(fontSize) > LARGE) {
@@ -321,6 +331,14 @@ export function createRoom(root: HTMLElement, home: HTMLElement): Room {
     const r = placeOf(el);
     return [{ x: r.x - 4, y: r.y - 5, w: r.w + 8, h: r.h + 10 }];
   }
+  /** What the card at the lower left has over one of its rows: all of it, if that row is not there, or the first. */
+  function over(what: string): Rect[] {
+    const row = low.el.querySelector<HTMLElement>(what);
+    if (!row?.offsetHeight) return low.boxes;
+    const { y } = placeOf(row);
+    const rest = low.boxes.filter((r) => r.y + r.h / 2 < y);
+    return rest.length > 0 ? rest : low.boxes;
+  }
   function measure(): void {
     w = home.clientWidth || 1;
     for (const p of parts) {
@@ -328,6 +346,7 @@ export function createRoom(root: HTMLElement, home: HTMLElement): Room {
       if (p.up) p.boxes = boxesOf(p);
     }
     his = low.up && low.el.querySelector("[data-his]") !== null;
+    low.cores = low.up ? [over(".dy-facts"), over(".dy-result-line, .dy-name-line")] : [];
     firm = [];
     act.up = false;
     for (const el of root.querySelectorAll<HTMLElement>(`${FIRM}, ${COMES}`)) {
@@ -406,7 +425,13 @@ export function createRoom(root: HTMLElement, home: HTMLElement): Room {
         if (now) p.el.dataset.back = now;
         else delete p.el.dataset.back;
       }
-      if (other) written = [...firm, ...parts.filter((p) => p.up && !p.by).flatMap((p) => p.boxes)];
+      const bare = low.bare ? String(low.bare) : undefined;
+      if (low.up && bare !== low.el.dataset.bare) {
+        other = true;
+        if (bare) low.el.dataset.bare = bare;
+        else delete low.el.dataset.bare;
+      }
+      if (other) written = [...firm, ...parts.filter((p) => p.up && !p.by).flatMap(rows)];
     },
     by: (what) => part(what).by?.name ?? null,
     destroy() {

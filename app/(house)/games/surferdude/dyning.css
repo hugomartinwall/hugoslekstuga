@@ -2718,6 +2718,13 @@ html.game-open:has(.dy) body {
 .dy-post {
   transition: opacity 0.24s ease;
 }
+/* The thumb's own key has the row of what stands under a score or a name, of the figures or of the line over them as well: that goes, and the rest of the card stays. */
+.dy-low[data-bare] > .dy-facts,
+.dy-low[data-bare="2"] > :is(.dy-result-line, .dy-name-line) {
+  opacity: 0;
+  animation: none;
+  transition: opacity 0.16s ease;
+}
 /* What belongs to it goes with it: the string of a tag, and the shade under a card. */
 .dy-afoot:has(> .dy-tag[data-back]) > .dy-string {
   opacity: 0;
