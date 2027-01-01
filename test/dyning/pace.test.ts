@@ -178,14 +178,20 @@ describe("the first guess", () => {
 });
 
 describe("how many pixels", () => {
-  it("is what the screen has, until that is more than anybody can fill", () => {
-    expect(pixelsFor("high", 1, 1280, 720, 2)).toBe(2);
+  it("is what the screen has, until that is more than anybody can see or a card should have to fill", () => {
     expect(pixelsFor("high", 1, 1280, 720, 1)).toBe(1);
-    for (const tier of ["high", "medium", "low"] as const) {
-      const d = pixelsFor(tier, 1, 2560, 1440, 2);
-      expect(2560 * 1440 * d * d).toBeLessThan(4.5e6);
-    }
-    expect(pixelsFor("medium", 1, 390, 844, 3)).toBeCloseTo(1.7);
+    // A MacBook has two to each of the page's. Nobody misses the last of them, and they are a fourth of the work and the heat.
+    for (const [w, h] of [[1280, 720], [1512, 830], [1512, 982]]) expect(pixelsFor("high", 1, w, h, 2), `${w}`).toBeGreaterThan(1.54);
+    for (const [w, h] of [[1280, 720], [1512, 830], [1512, 982], [1728, 970], [1728, 1117], [1920, 1080], [2560, 1440], [3840, 2160]])
+      for (const tier of ["high", "medium", "low"] as const)
+        for (const screen of [1, 2]) {
+          const d = pixelsFor(tier, 1, w, h, screen);
+          expect(d).toBeLessThanOrEqual(1.6);
+          expect(w * h * d * d, `${tier} ${w}`).toBeLessThan(3.7e6);
+        }
+    // Who gets a plainer sea because the card cannot keep up does not get more pixels with it.
+    for (const [w, h] of [[900, 600], [1280, 720], [2560, 1440]]) expect(pixelsFor("medium", 1, w, h, 2)).toBeLessThanOrEqual(pixelsFor("high", 1, w, h, 2));
+    expect(pixelsFor("medium", 1, 390, 844, 3)).toBeCloseTo(1.6);
     // An iPhone on its side, and the largest there is.
     for (const [w, h] of [[844, 390], [956, 440]]) expect(pixelsFor("low", 1, w, h, 3)).toBeCloseTo(1.5);
     expect(pixelsFor("low", 0.55, 3840, 2160, 1)).toBe(0.5);

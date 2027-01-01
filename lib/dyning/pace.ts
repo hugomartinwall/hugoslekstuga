@@ -201,11 +201,13 @@ export function guessTier(gpu: string, coarse: boolean, cores: number): QualityT
 /**
  * The most pixels worth asking for, and the most to each of the page's own. Every iPhone comes out as `low` (its browser says
  * four cores, whatever it has) and draws well for that: it gets half as many again to a side as the page has, or the small
- * things far away come and go. A phone that cannot do it says so in the first seconds, and gets fewer.
+ * things far away come and go. A phone that cannot do it says so in the first seconds, and gets fewer. A good computer never
+ * says so, it gets hot: so `high` stops where the eye does, a little short of the two a MacBook's screen has room for. Laid side by
+ * side, and twice as large as on the screen, the pictures could hardly be told apart.
  */
 const MOST: Record<QualityTier, { each: number; all: number }> = {
-  high: { each: 2, all: 4.4e6 },
-  medium: { each: 1.7, all: 2.4e6 },
+  high: { each: 1.6, all: 3.6e6 },
+  medium: { each: 1.6, all: 2.4e6 },
   low: { each: 1.5, all: 1.1e6 },
 };
 
