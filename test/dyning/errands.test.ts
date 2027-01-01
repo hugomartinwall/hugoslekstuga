@@ -455,6 +455,27 @@ describe("something for the bag", () => {
     expect(v.errands.book.day).toBe(day + 1);
     expect(v.errands.bag).toEqual({ thing: "wax", left: 1 });
     expect(v.wrote.map((w) => w.text)).not.toContain(carry("wax").forgot[1]);
+    // Nor has she when he lies down twice, until the evening and then until the morning. Or once, and the page is opened again after that: a new visit is a new day.
+    for (const reopened of [false, true]) {
+      const early = visit({ day: 0.05 });
+      early.wait(ERRANDS.rested, [], true);
+      early.talk("prata-barbro");
+      const { day: then } = early.errands.book;
+      early.nap(0.742);
+      early.errands.keep();
+      const late = reopened ? visit({ local: early.local, day: 0.742 }) : early;
+      if (!reopened) late.nap(1.268);
+      late.wait(ERRANDS.later + 5, [], true);
+      expect(late.errands.book.day, `${reopened}`).toBe(then + 1);
+      expect(late.errands.bag, `${reopened}`).toEqual({ thing: "wax", left: 1 });
+      expect(late.wrote.map((w) => w.text), `${reopened}`).not.toContain(carry("wax").forgot[1]);
+      // But whoever has walked about with it for a day has forgotten it, however much of that he has slept.
+      late.wait(ERRANDS.rested, [], true);
+      late.nap(1.268);
+      late.wait(ERRANDS.later + 5, [], true);
+      expect(late.errands.bag, `${reopened}`).toBeNull();
+      expect(late.wrote.map((w) => w.text), `${reopened}`).toContain(carry("wax").forgot[1]);
+    }
   });
 
   it("whoever has no name waits for it as long as he is on his way, and in the night for a while", () => {

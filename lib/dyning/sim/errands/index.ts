@@ -116,7 +116,7 @@ const HARD = {
   sees: 15,
   /** So long on the water, s, and he has gone out there with her: a visit begins there for a moment, also one that begins at his own door. */
   out: 5,
-  /** After so long, s, a thing that has not got there by the morning has been forgotten. */
+  /** After so long, s, a thing that has not got there by the morning has been forgotten. What he has slept of it is not held against him. */
   forgets: 240,
   /** When the sun goes so far in one step, of a day, he has slept in between. */
   sleeps: 0.001,
@@ -811,7 +811,7 @@ export function createErrands(w: ErrandWorld): Errands {
     wishIn = ERRANDS.wish * 0.5;
     const { now } = book;
     // What he has fetched is in his bag, and stays there.
-    if (now && now.secs > HARD.forgets && !((now.id === "cap" || now.id === "cat") && now.step === 1)) {
+    if (now && now.secs - (now.slept ?? 0) > HARD.forgets && !((now.id === "cap" || now.id === "cat") && now.step === 1)) {
       const e = CARRIES.find((c) => c.id === now.id);
       // Whoever came upon his mug without having been asked has promised him no cap. (She comes home by herself either way.)
       const words = e ? e.forgot : now.id === "cap" && !now.found ? CAP.forgot : now.id === "cat" ? CAT.forgot : null;
@@ -925,6 +925,7 @@ export function createErrands(w: ErrandWorld): Errands {
       else if (e.k === "say") quiet = Math.max(quiet, e.seconds);
     }
     const e = book.now ? CARRIES.find((c) => c.id === book.now!.id) : undefined;
+    if (book.now && slept > 0) book.now.slept = (book.now.slept ?? 0) + slept;
     if (e) carry(e, dt, slept, own);
     else if (book.now) book.now.secs += dt + slept;
     if (roofs.length > 0) mind(dt, own);
