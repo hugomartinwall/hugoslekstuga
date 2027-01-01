@@ -590,7 +590,11 @@ describe("a route once more, on the page", () => {
     expect(key.named.get("aria-label")).toBe(copy.ROUTE.againKey("Trapporna"));
     show(null);
     expect(key.dataset.at).toBe("out");
+    // And when all of it is taken down, it listens to nobody any more.
     afoot.destroy();
+    send("pointerdown", "touch");
+    send("click");
+    expect(pressed).toBe(2);
   });
 
   it("is large enough for a finger, and is not there for whoever has keys", () => {

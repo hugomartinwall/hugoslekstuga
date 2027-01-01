@@ -525,6 +525,8 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
     route: byId,
     destroy() {
       hooks.act(null);
+      again.removeEventListener("pointerdown", touched);
+      again.removeEventListener("click", pressed);
       holder.remove();
     },
   };
