@@ -2020,6 +2020,12 @@ html.game-open:has(.dy) body {
 .dy-hud:not([data-mode="foot"]) .dy-once {
   display: none;
 }
+/* On the lowest pages there is no line left for it under a medal, and the key itself is right above. */
+@media (max-height: 330px) and (min-aspect-ratio: 1/1) {
+  [data-hands="touch"] .dy-facts > .dy-once {
+    display: none;
+  }
+}
 
 /* The next gate: a ring round where it is, and on the edge of the picture when it is not in it. */
 .dy-gate {
