@@ -225,6 +225,8 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
     // Nobody is spoken to before one can see him.
     state.eyes = (p) => (s.peopled ? people.near(p) : 0);
     state.somebody = (spot) => s.peopled && people.at(spot);
+    // Nor does his board turn up in somebody's feet.
+    state.invite(() => ({ step() {}, stands: (q) => s.peopled && people.stands(q) }));
     audio.people({ eyes: state.eyes, where: people.where });
     const folk = { day: OPENS_AT, time: 0, mode: state.mode, man: [0, 0, 0] as V3, speed: 0, yaw: 0, camera: { p: [0, 0, 0] as V3, dir: [0, 0, 1] as V3 }, events: [] as readonly RideEvent[], stoke: 0, party: false };
     /** They live their lives whether he looks or not: told where he is and where his camera is, after both have moved. */
