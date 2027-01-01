@@ -412,6 +412,28 @@ describe("the judge: what is done on it", () => {
     expect(said(true, false)).toMatch(/shut on you/);
   });
 
+  it("nor has the one he was carried out of, by the map or back to the start, however little it took from him", () => {
+    const left = (...tubes: number[]): RideResult => {
+      const f = film();
+      f.ride();
+      for (const [i, seconds] of tubes.entries()) {
+        if (i > 0) f.to({ B: 0, barrel: 0 }, DT);
+        f.to({}, 1);
+        // Out by its mouth, where a second is worth next to nothing: the figure he leaves with is the one he had.
+        f.to({ B: 0.5, barrel: 0.5 }, DT);
+        f.to({}, seconds);
+      }
+      f.judge.stop(f.events);
+      expect(f.over()).toMatchObject({ made: true });
+      expect(f.over()!.cut).toBeUndefined();
+      expect(f.over()!.barrel).toBeGreaterThan(3);
+      return f.over()!;
+    };
+    expect(rideLine(left(3.5))).not.toMatch(/out the other/);
+    // Out of this one he had come by then.
+    expect(rideLine(left(3.5, 0.5))).toMatch(/out the other/);
+  });
+
   it("a tube he was in already when the ride began is counted from where the tube began", () => {
     const f = film();
     f.to({}, 0.2);

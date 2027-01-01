@@ -281,7 +281,8 @@ export function createScorer(): Scorer {
       made,
       best: [],
     };
-    if (q.washed) result.washed = true;
+    if (q.since > q.longest) result.inside = true;
+    else if (q.washed) result.washed = true;
     if (was - score > JUDGE.missed) result.cut = { from: was, by: left ? "left" : q.insideFor > 0 ? "shut" : "fell" };
     events.push({ k: "ride-over", ride: result });
   }
