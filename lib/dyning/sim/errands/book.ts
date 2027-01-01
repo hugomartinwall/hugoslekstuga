@@ -14,7 +14,7 @@ import type { V3 } from "../../types";
 /**
  * What he is on: how much of it is left, how long it has been going on, s, and how often he has fallen with it.
  * `step`: 0 on the way there, 1 when what was to be fetched is in the bag. `found`: by himself, before anybody had asked.
- * `slept`: so many of those seconds he has slept.
+ * `slept`: so much of `secs` he has lain in a hammock.
  */
 export type Now = { id: ErrandId; step: number; left: number; secs: number; hurt: number; found?: true; slept?: number };
 
@@ -136,5 +136,5 @@ export function meetBooks(disk: Book, mine: Book): Book {
 /** As it is written down: tenths of a second are enough. */
 export function writeBook(b: Book): string {
   const cut = (v: number): number => Math.round(v * 10) / 10;
-  return JSON.stringify({ v: 1, ...b, since: cut(b.since), now: b.now ? { ...b.now, secs: cut(b.now.secs) } : null, later: b.later.map((q) => ({ ...q, in: cut(q.in) })) });
+  return JSON.stringify({ v: 1, ...b, since: cut(b.since), now: b.now ? { ...b.now, secs: cut(b.now.secs), ...(b.now.slept ? { slept: cut(b.now.slept) } : {}) } : null, later: b.later.map((q) => ({ ...q, in: cut(q.in) })) });
 }

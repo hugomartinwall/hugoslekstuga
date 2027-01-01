@@ -372,6 +372,30 @@ describe("his life on land", () => {
     expect(life).toMatchObject({ money: 705, earned: 905, boards: ["gamla", "lagom"], done: ["ashore"] });
   });
 
+  it("a storage that can be read and takes nothing more gives him nothing back of what he has paid, however often he looks", () => {
+    const local = new Memory();
+    createStore(local).keepLife(rich({ money: 5000, earned: 5000 }));
+    const full: StorageLike = {
+      getItem: (key) => local.getItem(key),
+      setItem() {
+        throw new Error("QuotaExceededError");
+      },
+    };
+    const p = createPurse(createStore(full));
+    const left = [900, 1900, 600].map((price) => {
+      p.meet();
+      p.spend(price);
+      p.keep(true);
+      return p.life.money;
+    });
+    expect(left).toEqual([4100, 2200, 1600]);
+    p.meet();
+    expect(p.life).toMatchObject({ money: 1600, earned: 5000 });
+    // It was emptied, and somebody has begun again there and made more since: what has been paid here is still paid.
+    const was = rich({ money: 100, earned: 900, boards: ["gamla", "lagom"] });
+    expect(meetLives(rich({ money: 1000, earned: 1000 }), was, was)).toMatchObject({ money: 200, earned: 1000, boards: ["gamla", "lagom"] });
+  });
+
   it("anything that is not a life is none, and what can be read of a broken one is kept", () => {
     for (const raw of [null, "", "{", "null", "7", "[]", "{}", '{"v":2,"money":9}']) expect(parseLife(raw)).toEqual(newLife());
     const raw = JSON.stringify({
@@ -467,25 +491,6 @@ describe("a storage that says no", () => {
     // He sees both for as long as he plays, and one of them tomorrow.
     expect(Object.keys(store.readPhotos()).sort()).toEqual(["langdans", "plask"]);
     expect(Object.keys(createStore(disk).readPhotos())).toEqual(["langdans"]);
-  });
-
-  it("when it can be read and not written in any more, what he has paid stays paid", () => {
-    const disk = new Memory();
-    createStore(disk).keepLife(rich({ money: 9010, earned: 9010 }));
-    disk.setItem = () => {
-      throw new Error("QuotaExceededError");
-    };
-    const store = createStore(disk);
-    const buys = (life: Life, id: "bordet" | "sillen", price: number): Life => store.keepLife({ ...life, money: life.money - price, boards: [...life.boards, id], board: id });
-    let life = buys(store.readLife(), "bordet", 900);
-    expect(life).toMatchObject({ money: 8110, earned: 9010 });
-    // The tab was away for a moment, and what stands on the device is still what he had before.
-    expect(store.readLife().money).toBe(8110);
-    life = buys(life, "sillen", 1900);
-    expect(life).toMatchObject({ money: 6210, earned: 9010 });
-    life = store.keepLife({ ...life, money: life.money + 1, earned: life.earned + 1 });
-    expect(life).toMatchObject({ money: 6211, earned: 9011, board: "sillen" });
-    expect(life.boards).toEqual(expect.arrayContaining(["bordet", "sillen"]));
   });
 
   it.each([["blocked", new Blocked()], ["none at all", null]])("%s: the game plays from memory and says nothing", (_, local) => {

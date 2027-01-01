@@ -173,8 +173,6 @@ const known = (n: number, more: Record<string, unknown> = {}): Memory => {
 };
 const carry = (id: ErrandId): Carry => CARRIES.find((c) => c.id === id)!;
 const nearly = (sum: number): number => Math.round(sum / 5) * 5;
-/** So long with a thing, awake, and they have given up on him in the morning, s (sim/errands/index.ts). */
-const HARD_FORGETS = 240;
 
 // ---------------------------------------------------------------- the words
 
@@ -428,6 +426,13 @@ describe("something for the bag", () => {
     v.hour = 0.36;
     v.wait(1);
     expect(v.errands.bag!.left).toBe(4);
+    // Nor is it one when he has lain down and been carried home before it was dark, and moves the sun by hand when he is there.
+    v.wait(0.5, [{ k: "use", what: "hammock", id: "hemma-hangmatta", pos: [0, 0, 0], note: null }]);
+    v.wait(10);
+    v.hour = 0.74;
+    v.wait(1);
+    expect(v.errands.bag!.left).toBe(4);
+    expect(v.said()).not.toContain(c.lost!.slept);
   });
 
   it("whoever has slept on the way was not quick, and what he took before he went to bed he still has in the morning", () => {
@@ -450,25 +455,26 @@ describe("something for the bag", () => {
     expect(v.errands.book.day).toBe(day + 1);
     expect(v.errands.bag).toEqual({ thing: "wax", left: 1 });
     expect(v.wrote.map((w) => w.text)).not.toContain(carry("wax").forgot[1]);
-    // By day the hammock only goes to the evening: he lies down twice. Or once, and opens the page again.
-    for (const [how, secs] of [["twice", 20], ["once, and again tomorrow", 20], ["twice, after a long walk with it", HARD_FORGETS + 5]] as const) {
-      const w = visit({ day: 0.46 - ERRANDS.rested / DAY });
-      w.wait(ERRANDS.rested, [], true);
-      const { day: today } = w.errands.book;
-      w.talk("prata-barbro");
-      w.wait(secs, [], true);
-      w.nap(0.745);
-      let x = w;
-      if (how.startsWith("twice")) w.nap(1.268);
-      else {
-        w.errands.keep();
-        x = visit({ local: w.local, day: 0.27 });
-      }
-      expect(x.errands.book.day, how).toBe(today + 1);
-      x.wait(ERRANDS.later + 5, [], true);
-      const forgot = secs > HARD_FORGETS;
-      expect(x.errands.bag, how).toEqual(forgot ? null : { thing: "wax", left: 1 });
-      expect([...w.wrote, ...x.wrote].some((q) => q.text === carry("wax").forgot[1]), how).toBe(forgot);
+    // Nor has she when he lies down twice, until the evening and then until the morning. Or once, and the page is opened again after that: a new visit is a new day.
+    for (const reopened of [false, true]) {
+      const early = visit({ day: 0.05 });
+      early.wait(ERRANDS.rested, [], true);
+      early.talk("prata-barbro");
+      const { day: then } = early.errands.book;
+      early.nap(0.742);
+      early.errands.keep();
+      const late = reopened ? visit({ local: early.local, day: 0.742 }) : early;
+      if (!reopened) late.nap(1.268);
+      late.wait(ERRANDS.later + 5, [], true);
+      expect(late.errands.book.day, `${reopened}`).toBe(then + 1);
+      expect(late.errands.bag, `${reopened}`).toEqual({ thing: "wax", left: 1 });
+      expect(late.wrote.map((w) => w.text), `${reopened}`).not.toContain(carry("wax").forgot[1]);
+      // But whoever has walked about with it for a day has forgotten it, however much of that he has slept.
+      late.wait(ERRANDS.rested, [], true);
+      late.nap(1.268);
+      late.wait(ERRANDS.later + 5, [], true);
+      expect(late.errands.bag, `${reopened}`).toBeNull();
+      expect(late.wrote.map((w) => w.text), `${reopened}`).toContain(carry("wax").forgot[1]);
     }
   });
 
