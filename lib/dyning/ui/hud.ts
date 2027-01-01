@@ -40,6 +40,7 @@ import { medal } from "./medal";
 import { createMiniMap, type Mark } from "./minimap";
 import { createEye } from "./place";
 import { createPocket } from "./pocket";
+import { createRoom } from "./room";
 import type { Town } from "./town";
 
 export type HudHooks = {
@@ -161,7 +162,7 @@ function boughtCard(id: string): Low | null {
   if (b.id !== id) return null;
   return {
     kind: "name",
-    html: `<p class="dy-name"><span>${escape(b.name)}</span></p><i class="dy-hair"></i><p class="dy-name-line">${BOUGHT.board}</p>`,
+    html: `<p class="dy-name" data-his><span>${escape(b.name)}</span></p><i class="dy-hair"></i><p class="dy-name-line">${BOUGHT.board}</p>`,
     spoken: `${b.name}. ${BOUGHT.board}`,
     stay: STAY.first,
   };
@@ -239,7 +240,10 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
       if (words === null) delete root.dataset.act;
       else root.dataset.act = words;
     },
+    free: (y, h) => room.free(y, h),
   });
+  // Last, for it has to know all the others.
+  const room = createRoom(root, home);
   let land: Land | null = null;
   let life: Life | null = null;
   /** What had been rung before the last bell: whether it was the first time. */
@@ -276,7 +280,8 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
   };
   function lower(dt: number, riding: boolean, lesson: boolean): void {
     if (card) {
-      cardFor += dt;
+      // It has stepped back for somebody who speaks (room.ts): nobody has read it yet.
+      if (room.by("low") !== "line" && room.by("print") !== "line") cardFor += dt;
       if (leaving > 0) {
         leaving -= dt;
         if (leaving <= 0) {
@@ -499,6 +504,9 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
         hintWas = want;
       }
 
+      // ---------- all of them on one page ----------
+      room.frame(afoot.tag, afoot.line);
+
       // ---------- under water, and the shade under the words ----------
       // The picture itself goes dim as he goes under (render/post.ts). This is for the deep end: teal, where that one ends in black.
       const deep = Math.max(0, Math.min(1, (s.veil - 0.35) / 0.65));
@@ -550,6 +558,7 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
       mini.destroy();
       pocket.destroy();
       afoot.destroy();
+      room.destroy();
       eye.destroy();
       delete root.dataset.awake;
       home.remove();
