@@ -6,10 +6,10 @@
  * themselves, with the same pictures on them and in the same light, hung up
  * with nobody in them (hung.ts).
  *
- *   const wares = createWares(gltf.scene, spots, fine, show);   // before the wardrobe has the file: it cuts trousers down
- *                                                               // to what a shirt leaves of them
- *   wares.update(camera.pos);                                   // once a frame. They are hung up when somebody first comes
- *                                                               // near, and drawn while he is
+ *   const wares = createWares(gltf.scene, spots, fine, show, lamps);   // before the wardrobe has the file: it cuts trousers
+ *                                                                      // down to what a shirt leaves of them
+ *   wares.update(camera.pos, lit);                                     // once a frame. They are hung up when somebody first
+ *                                                                      // comes near, and drawn while he is
  *
  * Hooks and hangers, stands, shelf, table and counter are the builder's
  * (scripts/dyning/blender/town_low.py), and so are the places: a spot of the
@@ -64,8 +64,8 @@ const STAYS = 2;
 
 export type Wares = {
   readonly group: THREE.Group;
-  /** Once a frame: where one looks from. */
-  update(eye: V3): void;
+  /** Once a frame: where one looks from, and what of the lamps is in the scene's own light already. */
+  update(eye: V3, lit?: V3): void;
   /** Whether somebody who stands there finds them where they belong. */
   ready(at: V3): boolean;
   dispose(): void;
@@ -79,15 +79,42 @@ const frame = (): Promise<void> =>
   });
 
 /**
+ * After dark the scene's own light has the lamps in it that he stands under (stage.ts). When he was on the square before the
+ * shop, what hangs here was black, in a room full of light. So each thing is told what its own lamps give it beyond that, as an
+ * islander is (people/index.ts). Never less, though: he tries on what he stands before, and it is not darker than he is.
+ */
+function underLamps(m: THREE.MeshStandardMaterial): THREE.Vector3 {
+  const uLit = { value: new THREE.Vector3() };
+  const [before, key] = [m.onBeforeCompile, m.customProgramCacheKey];
+  m.onBeforeCompile = (s, r) => {
+    before.call(m, s, r);
+    s.uniforms.uLit = uLit;
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform vec3 uLit;").replace(
+      "#include <lights_fragment_maps>",
+      `#include <lights_fragment_maps>
+  irradiance += uLit * PI * mix(0.5, 0.7, normal.y * 0.5 + 0.5);`,
+    );
+  };
+  m.customProgramCacheKey = () => `${key.call(m)}|under-lamps`;
+  return uLit.value;
+}
+
+/**
  * `file`: wear.v1.glb, before anybody has taken anything out of it. `fine`: with the relief of the cloth, which is as much again
  * for the graphics card. `show`: makes the pictures and the programs ready, and puts them in the scene if there still is one.
+ * `lamps`: what those of the island give a white thing somewhere (LandView.lampAt).
  */
-export function createWares(file: THREE.Object3D, spots: readonly Spot[], fine: boolean, show: (group: THREE.Group) => Promise<void>): Wares {
+export function createWares(file: THREE.Object3D, spots: readonly Spot[], fine: boolean, show: (group: THREE.Group) => Promise<void>, lamps?: (p: V3, out: V3) => V3): Wares {
   const group = new THREE.Group();
   group.name = "the shop's clothes";
   group.visible = false;
   const middle = new THREE.Vector3();
   const packed: { piece: Piece; how: How; mesh: THREE.Mesh }[] = [];
+  /**
+   * Where each asks for its lamps, what they give there, and how much more that is than what he has. They hang in the middle of the
+   * room, and it at the wall: so it asks where somebody stands who has come to look at it, m before it and up.
+   */
+  const lights: { at: V3; has: V3; more: THREE.Vector3 }[] = [];
   for (const { k, note = "", p, yaw } of spots) {
     const how = k === "wear" ? HOW[note] : undefined;
     const worn = how && (file.getObjectByName(note) as THREE.SkinnedMesh | undefined);
@@ -100,6 +127,7 @@ export function createWares(file: THREE.Object3D, spots: readonly Spot[], fine: 
     const stuff = (worn.material as THREE.MeshStandardMaterial).clone();
     if (!fine) stuff.normalMap = null;
     livingMaterial(stuff, "cloth", (stuff.userData as { weave?: number[] }).weave).uLand.value = 1;
+    lights.push({ at: [p[0] + Math.sin(yaw) * 1.5, p[1] + 1.4, p[2] + Math.cos(yaw) * 1.5], has: [0, 0, 0], more: underLamps(stuff) });
     const mesh = new THREE.Mesh(undefined, stuff);
     mesh.name = `for sale: ${note}`;
     const { past, up, aside } = placeOf(how);
@@ -114,6 +142,17 @@ export function createWares(file: THREE.Object3D, spots: readonly Spot[], fine: 
   let up = packed.length === 0;
   let over = false;
   const far = (p: V3): number => Math.hypot(middle.x - p[0], middle.z - p[2]);
+  let turn = 0;
+  /** The lamps over a thing change with the hour only: one of them asks in each frame, and all when they come into the picture. */
+  function light(lit: V3 | undefined, all: boolean): void {
+    if (!lamps) return;
+    turn = (turn + 1) % lights.length;
+    for (let i = 0; i < lights.length; i++) {
+      const { at, has, more } = lights[i];
+      if (all || i === turn) lamps(at, has);
+      for (let c = 0; c < 3; c++) more.setComponent(c, Math.max(0, has[c] - (lit ? lit[c] : 0)));
+    }
+  }
   async function hangUp(): Promise<void> {
     begun = true;
     for (const { piece, how, mesh } of packed) {
@@ -128,10 +167,11 @@ export function createWares(file: THREE.Object3D, spots: readonly Spot[], fine: 
   }
   return {
     group,
-    update(eye) {
+    update(eye, lit) {
       const d = far(eye);
       if (!begun && !up && d < HANGS) void hangUp();
       const near = up && d < (fine ? DRAWN.fine : DRAWN.plain) + (group.visible ? STAYS : 0);
+      if (near) light(lit, !group.visible);
       if (near === group.visible) return;
       group.visible = near;
       // Their shadows are taken together with those of the houses: once more now (shade.ts).
