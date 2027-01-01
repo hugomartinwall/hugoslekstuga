@@ -77,24 +77,34 @@ function climbs(l: Line, from: V3, back = false): boolean {
 
 /**
  * Up it, and then out over its top with one key held, the real picture behind him, sixty of them a second: `key` says whether
- * it is pressed, by how long he has been on it. Until he is off it again or has been on it for so long, s.
+ * it is pressed, by how long he has been on it. Until he is off it again and it has been held for so long `after` that, or he
+ * has been on it for so long, s. `up`: how far up the same one that has taken him again, m.
  */
-function overTheTop(l: Line, key: (on: number) => number, most = 12): { on: number; move: string; y: number } {
+function overTheTop(l: Line, key: (on: number) => number, most = 12, after = 0): { on: number; move: string; y: number; up: number } {
   const state = createGameState(sea, SOLIDS, createStore(null), solid, { time: 88, at: "plask" });
   const { pos, pose } = state.man();
   const back = (l.yaw ?? 0) + Math.PI;
   const picture = createFollow();
   let on = 0;
-  if (!feet(l).some((p) => climbs(l, p))) return { on, move: pose.move, y: pos[1] };
+  let off = 0;
+  let low = -Infinity;
+  let up = 0;
+  if (!feet(l).some((p) => climbs(l, p))) return { on, move: pose.move, y: pos[1], up };
   state.put([...walker.p], back);
   picture.start({ yaw: back, pitch: -0.1 });
-  for (let t = 0; t < 3 + most && on < most; t += 1 / 60) {
+  for (let t = 0; t < 3 + most + after && on < most; t += 1 / 60) {
     state.step({ surf: { steer: 0, lean: 0, crouch: false }, foot: { x: 0, y: key(on), lookX: 0, lookY: 0, run: false, jump: false, down: false, act: false, board: false } }, picture.yaw, 1 / 60);
     picture.update({ man: state.man(), solid, look: { x: 0, y: 0 }, sea, time: state.time, dt: 1 / 60, aspect: 16 / 9, calm: false, rumble: 0 });
-    if (state.man().pose.move === "climb") on += 1 / 60;
-    else if (on > 0) break;
+    const [{ move }, [x, y, z]] = [state.man().pose, state.man().pos];
+    if (!off && move === "climb") on += 1 / 60;
+    else if (on > 0) {
+      if (!off) low = y;
+      // Or he has gone over some other edge since, and that is that.
+      if ((off += 1 / 60) > after || y < low - 1.5) break;
+      if (move === "climb" && Math.hypot(x - ends(l)[0][0], z - ends(l)[0][2]) < 0.8) up = Math.max(up, y - low);
+    }
   }
-  return { on, move: state.man().pose.move, y: state.man().pos[1] };
+  return { on, move: state.man().pose.move, y: state.man().pos[1], up };
 }
 
 describe("every ladder on the island", () => {
@@ -120,6 +130,9 @@ describe("every ladder on the island", () => {
     }
     expect(down).toBeGreaterThan(8);
     expect(held.join("; "), "half way down the key that took him there says something else").toBe("");
+    // At its foot he is off it, and the picture still looks at it: whoever has not let go by then goes away from it, and not up it again.
+    const again = long.map((l) => overTheTop(l, () => 1, 12, 4)).filter(({ up }) => up > 1).length;
+    expect(again, "so many of them have him going up and down for as long as he holds the key").toBe(0);
     // Let go and pressed anew it is the picture that says what it means: he looks at the ladder now, and into the picture is up.
     const longest = long.reduce((m, l) => (ends(l)[1][1] - ends(l)[0][1] > ends(m)[1][1] - ends(m)[0][1] ? l : m));
     const [before, after] = [3.7, 4.9].map((most) => overTheTop(longest, (on) => (on > 3.6 && on < 3.7 ? 0 : 1), most));

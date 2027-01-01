@@ -303,11 +303,14 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
   /**
    * The view his hand is read by: the picture's own. Only on his way down a ladder that comes round behind him, and the key
    * that took him over the edge would mean "along it" half way, and "up" a little further down. As long as his hand stays as
-   * it is, it goes on saying what it said.
+   * it is, it goes on saying what it said: also when he is off it at its foot, where the picture still looks at the ladder and
+   * the same key would take him up it again, until the picture has come round and says the same.
    */
   function readBy(hands: Steps): number {
-    if (!man || !solid || man.pose.move !== "climb" || man.line < 0 || solid.land.lines[man.line].k !== "ladder") said.down = false;
-    else if (!said.down || Math.hypot(hands.x - said.x, hands.y - said.y) > 0.3) {
+    const same = said.down && Math.hypot(hands.x - said.x, hands.y - said.y) < 0.3;
+    if (!man || !solid) said.down = false;
+    else if (man.pose.move !== "climb" || man.line < 0 || solid.land.lines[man.line].k !== "ladder") said.down = same && Math.cos(view - said.view) < 0.7;
+    else if (!same) {
       said.x = hands.x;
       said.y = hands.y;
       said.view = view;
