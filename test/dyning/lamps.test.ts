@@ -1,13 +1,17 @@
 import { readFileSync } from "node:fs";
-import { inflateRawSync } from "node:zlib";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { MeshoptDecoder } from "meshoptimizer/decoder";
 import * as THREE from "three";
 import { beforeAll, describe, expect, it } from "vitest";
 import { unpackLand, type Lamp, type Land } from "../../lib/dyning/land/format";
+import { LAW, groundLight, lamplightOf, letsOut, packLamplight, reachOf, unpackLamplight, type Lamplight } from "../../lib/dyning/land/lamplight";
 import { LAMP_MOST, unpackMesh, type MeshFile } from "../../lib/dyning/land/mesh";
-import { LAMPS_GLSL, LAW, lampLight, lampSet, underLamps, type LampSet } from "../../lib/dyning/render/lamps";
+import { createSolid, groundFabric, type Solid } from "../../lib/dyning/land/solid";
+import { surveyOf } from "../../lib/dyning/land/survey";
+import { LAMPLIGHT, LAMPS_GLSL, LAMPS_ON, NEAREST, ROUND, lampLight, lampSet, setLamplight, underLamps, type LampSet } from "../../lib/dyning/render/lamps";
 import { dress } from "../../lib/dyning/render/light";
 import { livingMaterial } from "../../lib/dyning/render/skin";
+import { unpackWorld } from "../../lib/dyning/sea/field";
 import type { V3 } from "../../lib/dyning/types";
 
 const open = (name: string): ArrayBuffer => {
@@ -25,7 +29,7 @@ function floor(set: LampSet, p: V3): number {
     const to = [l.x - p[0], l.y - p[1], l.z - p[2]];
     const d2 = Math.max(to[0] ** 2 + to[1] ** 2 + to[2] ** 2, 1e-4);
     const k = (Math.max(1 - d2 * d2 * l.w, 0) ** 2 * Math.max(to[1], 0)) / (Math.sqrt(d2) * Math.max(d2, LAW.near));
-    set.uLampHue.value[i].toArray().forEach((c, j) => (sum[j] += c * k));
+    set.uLampHue.value[i].toArray().slice(0, 3).forEach((c, j) => (sum[j] += c * k));
   });
   return bright(sum);
 }
@@ -33,8 +37,13 @@ function floor(set: LampSet, p: V3): number {
 describe("the island's lamps", () => {
   let land: Land;
   let town: MeshFile;
+  let solid: Solid;
+  let map: Lamplight;
   beforeAll(async () => {
     land = await unpackLand(open("land.v1.bin"), inflate);
+    const survey = surveyOf(await unpackWorld(open("world.v1.bin")));
+    solid = createSolid(land, survey.groundAt, groundFabric(survey));
+    map = await unpackLamplight(open("lamplight.v1.bin"), inflate);
     await MeshoptDecoder.ready;
     town = await unpackMesh(open("land-town_low.v1.bin"), MeshoptDecoder, inflate);
   });
@@ -100,12 +109,28 @@ describe("the island's lamps", () => {
       return all > 2 ? sum / all : 0;
     };
     const light = lampLight(land.lamps);
+    light.behind(solid);
+    const set = lampSet();
+    /** A white thing there, as the shader reckons it: those behind a wall give less. */
+    const his = (p: V3): number => {
+      light.near(p, set);
+      let sum = 0;
+      set.uLampAt.value.forEach((l, i) => {
+        const d2 = (l.x - p[0]) ** 2 + (l.y - p[1]) ** 2 + (l.z - p[2]) ** 2;
+        const h = set.uLampHue.value[i];
+        sum += (bright([h.x, h.y, h.z]) * h.w * Math.max(1 - d2 * d2 * l.w, 0) ** 2 * ROUND.share) / (d2 + ROUND.soft);
+      });
+      return sum;
+    };
     const much: number[] = [];
+    let wide = 0;
     const spots = [...land.spots.map((s) => s.p), ...land.walks.flat()];
     for (const p of spots) {
       if (p[0] < -60 || p[0] > 200 || p[2] < -115 || p[2] > -20) continue;
       const room = round([p[0], p[1] + 1.1, p[2]]);
-      if (room > 0.05) much.push(room / Math.max(1e-3, bright(light.at([p[0], p[1] + 1.4, p[2]], [0, 0, 0]))));
+      if (room > 0.05) much.push(room / Math.max(1e-3, his([p[0], p[1] + 1.4, p[2]])));
+      // And those who live here, who are lit through walls.
+      if (room > 0.05) wide += Math.log(room / Math.max(1e-3, bright(light.at([p[0], p[1] + 1.4, p[2]], [0, 0, 0]))));
     }
     much.sort((a, b) => a - b);
     expect(much.length).toBeGreaterThan(200);
@@ -113,8 +138,10 @@ describe("the island's lamps", () => {
     // With every lamp as strong as the next it was three times as bright round him as he was himself, and seven in the worst tenth.
     expect(mid).toBeGreaterThan(0.75);
     expect(mid).toBeLessThan(1.35);
-    expect(low).toBeGreaterThan(0.35);
-    expect(high).toBeLessThan(2.2);
+    expect(low).toBeGreaterThan(0.6);
+    expect(high).toBeLessThan(1.7);
+    expect(Math.exp(wide / much.length)).toBeGreaterThan(0.7);
+    expect(Math.exp(wide / much.length)).toBeLessThan(1.3);
   }, 60_000);
 
   it("are taken up and let go of without a jump on the ground", () => {
@@ -154,6 +181,92 @@ describe("the island's lamps", () => {
     expect(set.uLampHue.value.every((h) => h.x === 0)).toBe(true);
     expect(lampLight([]).at([0, 0, 0], [1, 1, 1])).toEqual([0, 0, 0]);
   });
+
+  it("throw the shadows of this island on the sand, and not those of an older one", () => {
+    // Fifty spots that have light and fifty that lie near a lamp and have none, reckoned again.
+    expect(map.out.length).toBe(land.lamps.length);
+    const at = (x: number, z: number): number => (Math.round((z - map.z) / map.step) * map.nx + Math.round((x - map.x) / map.step)) * 4;
+    const near = (x: number, z: number): Lamp[] => land.lamps.filter((l) => Math.hypot(l.p[0] - x, l.p[2] - z) < reachOf(l.power ?? 1) + 2);
+    let [lit, dark, shut] = [0, 0, 0];
+    for (let i = 0; i < 4000 && (lit < 50 || dark < 50); i++) {
+      const l = land.lamps[(i * 37) % land.lamps.length];
+      const [x, z] = [Math.round(l.p[0] + ((i * 7) % 17) - 8), Math.round(l.p[2] + ((i * 11) % 17) - 8)];
+      const has = [0, 1, 2].map((k) => (map.light[at(x, z) + k] / 255) ** 2 * LAMP_MOST);
+      if (bright(has) > 0.02 ? lit >= 50 : dark >= 50) continue;
+      const g = groundLight(near(x, z), solid, x, z, map.step);
+      if (g.bare === 0) {
+        shut++;
+        continue;
+      }
+      if (bright(has) > 0.02) lit++;
+      else dark++;
+      for (let k = 0; k < 3; k++) expect(Math.abs(Math.sqrt(has[k]) - Math.sqrt(Math.min(g.light[k], LAMP_MOST))), `${x}, ${z}`).toBeLessThan(0.012);
+    }
+    expect([lit, dark]).toEqual([50, 50]);
+    expect(shut).toBeGreaterThan(5);
+    // Below the quay and behind the houses it stays dark, where more came through the walls than a street has.
+    for (const [x, z] of [[-94, -18], [-90, -35], [149, -74]]) {
+      expect(bright(groundLight(near(x, z), { ground: solid.ground, ray: () => false }, x, z, 1).light), `${x}, ${z}`).toBeGreaterThan(0.5);
+      expect(Math.max(...map.light.subarray(at(x, z), at(x, z) + 3)), `${x}, ${z}`).toBeLessThan(6);
+    }
+  }, 30_000);
+
+  it("light what a wall leaves to them: the sand in front of it and not behind it, and him little by little", () => {
+    // A wall at x = 2, three metres high and endless; a lamp at two metres and a half, two metres before it.
+    const wall: Pick<Solid, "ray" | "ground"> = {
+      ground: () => 0,
+      ray(p, d, far, out) {
+        const t = (2 - p[0]) / (d[0] || 1e-9);
+        const y = p[1] + d[1] * t;
+        if (t < 0 || t > far || y < 0 || y > 3) return false;
+        out.d = t;
+        return true;
+      },
+    };
+    const one: Lamp = { p: [0, 2.5, 0], colour: [1, 0.5, 0.2], size: 0.3, power: 1 };
+    const made = lamplightOf([one], wall);
+    const on = (x: number, z: number): number => (made.light[(Math.round(z - made.z) * made.nx + Math.round(x - made.x)) * 4] / 255) ** 2 * LAMP_MOST;
+    expect(on(0, 0)).toBeCloseTo(LAW.gives / 2.5 ** 2, 1);
+    expect(on(-4, 0)).toBeGreaterThan(0.15);
+    for (const x of [3, 4, 5]) expect(on(x, 0)).toBe(0);
+    expect(made.out).toEqual([1]);
+    // One in a box lets out nothing.
+    expect(letsOut([0, 2.5, 0], { ray: (_p, _d, _far, out) => ((out.d = 1), true) })).toBe(0);
+
+    const light = lampLight([one]);
+    light.behind(wall);
+    const was = LAMPS_ON.uLampsOn.value;
+    LAMPS_ON.uLampsOn.value = 1;
+    try {
+      const has = (x: number): number => {
+        light.near([x, 1.4, 0], NEAREST);
+        return NEAREST.uLampHue.value[0].w;
+      };
+      // Put down there he has it at once.
+      expect(has(1)).toBe(1);
+      const way = Array.from({ length: 60 }, () => has(2.6));
+      for (let i = 1; i < way.length; i++) expect(Math.abs(way[i] - way[i - 1])).toBeLessThan(0.11);
+      expect(way[59]).toBeCloseTo(ROUND.hid, 2);
+    } finally {
+      LAMPS_ON.uLampsOn.value = was;
+      lampLight([]).near([0, 0, 0], NEAREST);
+    }
+  });
+
+  it("have a map that comes back out of its file as it went in, and lies where the ground does", async () => {
+    const one: Lamplight = { x: -3, z: 7, step: 2, nx: 2, nz: 3, light: new Uint8Array(24).map((_, i) => i * 9), out: [1, 0.25] };
+    const { head, body } = packLamplight(one);
+    const file = new Uint8Array(Buffer.concat([head, deflateRawSync(body)])).buffer;
+    expect(await unpackLamplight(file, inflate)).toEqual(one);
+    await expect(unpackLamplight(new Uint8Array(12).buffer, inflate)).rejects.toThrow();
+    const gone = setLamplight(one);
+    const a = LAMPLIGHT.uLamplightAt.value;
+    // The middle of the second texel of the third row.
+    expect((-1 - a.x) * a.z).toBeCloseTo(0.75, 9);
+    expect((11 - a.y) * a.w).toBeCloseTo(5 / 6, 9);
+    gone();
+    expect((LAMPLIGHT.uLamplight.value.image as { data: Uint8Array }).data.every((v) => v === 0)).toBe(true);
+  });
 });
 
 describe("what the lamps fall on", () => {
@@ -183,7 +296,7 @@ describe("what the lamps fall on", () => {
     const stage = read("lib/dyning/render/stage.ts");
     expect(stage).toMatch(/dome\.color\.setRGB\(light\.sky\[0\], light\.sky\[1\], light\.sky\[2\]\)/);
     expect(stage).toMatch(/dome\.groundColor\.setRGB\(light\.bounce\[0\], light\.bounce\[1\], light\.bounce\[2\]\)/);
-    for (const file of ["terrain", "planting", "near"]) expect(read(`lib/dyning/render/${file}.ts`), file).toMatch(/dyLamps(Round)?\(/);
+    for (const file of ["terrain", "planting", "near"]) expect(read(`lib/dyning/render/${file}.ts`), file).toMatch(/dyLamp(sLow|light)\(/);
     for (const file of ["creatures", "errands", "boards", "prints", "island", "glass"]) expect(read(`lib/dyning/render/${file}.ts`), file).toMatch(/underLamps\(/);
   });
 

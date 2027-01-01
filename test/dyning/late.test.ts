@@ -5,9 +5,11 @@
  * the people are still on their way. Whatever the line does, the game has
  * in the end what there is to be had, and is given nothing once it is gone.
  */
+import { deflateRawSync } from "node:zlib";
 import type * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOARDS } from "@/lib/dyning/content/boards";
+import { packLamplight } from "@/lib/dyning/land/lamplight";
 import { districts, loadRest, type Rest } from "@/lib/dyning/load";
 import { settled } from "@/lib/dyning/render/light";
 
@@ -42,7 +44,14 @@ function mesh(): ArrayBuffer {
   return out.buffer;
 }
 
+/** And an island without a lamp. */
+function dark(): Uint8Array<ArrayBuffer> {
+  const { head, body } = packLamplight({ x: 0, z: 0, step: 1, nx: 1, nz: 1, light: new Uint8Array(4), out: [] });
+  return new Uint8Array(Buffer.concat([head, deflateRawSync(body)]));
+}
+
 type Answer = "comes" | "breaks" | "missing" | "rubbish";
+const body = (url: string): BodyInit => (url.endsWith(".glb") ? model() : url.includes("lamplight") ? dark() : mesh());
 /** A line, and what it has been asked for. `how` is asked each time how it answers. */
 function line(how: (url: string) => Answer) {
   const seen = { asked: [] as string[], most: 0 };
@@ -59,7 +68,7 @@ function line(how: (url: string) => Answer) {
       const is = how(url);
       if (is === "breaks") throw new TypeError("Failed to fetch");
       if (is === "missing") return new Response("not here", { status: 404 });
-      return new Response(is === "rubbish" ? "<!doctype html>" : url.endsWith(".glb") ? model() : mesh());
+      return new Response(is === "rubbish" ? "<!doctype html>" : body(url));
     } finally {
       open--;
     }
@@ -72,7 +81,7 @@ function taker(): { came: string[]; rest: Rest } {
   const came: string[] = [];
   const got = (name: string) => (): void => void came.push(name);
   const rest: Rest = {
-    things: got("things"), district: (name) => void came.push(name), litter: got("litter"), wear: got("wear"),
+    lamplight: got("lamplight"), things: got("things"), district: (name) => void came.push(name), litter: got("litter"), wear: got("wear"),
     mopeds: got("mopeds"), people: got("people"), errands: got("errands"), board: (id) => void came.push(id),
   };
   return { came, rest };
@@ -80,7 +89,7 @@ function taker(): { came: string[]; rest: Rest } {
 
 const DISTRICTS = ["coast", "town_low", "town_high", "forest", "mountain", "headland"];
 const HIS = BOARDS[0].id;
-const EVERYTHING = ["things", ...DISTRICTS, "litter", "wear", "mopeds", "people", "errands", ...BOARDS.map((b) => b.id).filter((id) => id !== HIS)].sort();
+const EVERYTHING = ["lamplight", "things", ...DISTRICTS, "litter", "wear", "mopeds", "people", "errands", ...BOARDS.map((b) => b.id).filter((id) => id !== HIS)].sort();
 /** He stands in the first of them, and each of the others is a kilometre further off. */
 const away = (name: string, x: number): number => Math.abs(DISTRICTS.indexOf(name) * 1000 - x);
 
@@ -125,7 +134,7 @@ describe("what comes after the first load", () => {
       void loadRest({ at: () => ({ x, z: 0 }), his: HIS, away, reach: Infinity, surfaces: photographs }, rest, gone.signal);
       await until(() => came.length >= EVERYTHING.length);
       if (breaks) expect(came).not.toContain("surfaces");
-      else expect(came.slice(0, 4)).toEqual(["things", "coast", "surfaces", "litter"]);
+      else expect(came.slice(0, 5)).toEqual(["lamplight", "things", "coast", "surfaces", "litter"]);
       up = true;
       await until(() => came.length > EVERYTHING.length);
       expect([...came].sort()).toEqual([...EVERYTHING, "surfaces"].sort());
@@ -138,7 +147,7 @@ describe("what comes after the first load", () => {
     const how: (RequestCache | undefined)[] = [];
     vi.stubGlobal("fetch", async (url: string, o: RequestInit = {}): Promise<Response> => {
       if (url === once) how.push(o.cache);
-      return new Response(url.endsWith(".glb") ? model() : mesh());
+      return new Response(body(url));
     });
     for (let n = 0; n < 2; n++) await loadRest({ at: () => ({ x, z: 0 }), his: HIS, away, reach: Infinity, surfaces: once }, taker().rest, gone.signal);
     expect(how).toEqual(["default", "force-cache"]);

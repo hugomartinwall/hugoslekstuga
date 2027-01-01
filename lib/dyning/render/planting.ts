@@ -23,7 +23,7 @@ import { FALL, LIGHT, PLACES, SOLIDS } from "../content/places";
 import type { Land } from "../land/format";
 import type { World } from "../sea/field";
 import type { QualityTier } from "../types";
-import { LAMPS_GLSL, LAMPS_ON, NEAREST } from "./lamps";
+import { LAMPLIGHT, LAMPLIGHT_GLSL, LAMPS_GLSL, LAMPS_ON, NEAREST } from "./lamps";
 import { dress } from "./light";
 import { SEABED_UNIFORMS, atOnce, dice, fbm, ramp, type Work } from "./seabed";
 import { castOf } from "./shade";
@@ -1109,7 +1109,7 @@ uniform vec3 uEye; uniform vec4 uWind; uniform float uTime;
 varying vec2 vFade; varying vec4 vKin; varying vec3 vP; varying vec3 vL; varying vec3 vNo; varying vec4 vHill; flat varying vec4 vLook;
 #ifndef CASTS
 varying vec3 vLamps;
-${LAMPS_GLSL}
+${LAMPLIGHT_GLSL}
 #endif
 #ifdef SWAYS
 uniform sampler2D uZone;
@@ -1182,7 +1182,7 @@ attribute vec2 uv1; varying vec3 vCut; uniform sampler2D uBedTile;
   if (vFade.x <= 0.0 || vFade.y >= 1.0) transformed = pa.xyz;
   vP = transformed;
   #ifndef CASTS
-  vLamps = dyLampsRound(vP, vec3(0.0));
+  vLamps = dyLampsLow(vP, pa.xyz);
   #endif
   vKin = vec4(luck, position.y / way.y);
   #ifdef SWAYS
@@ -1630,6 +1630,7 @@ export function* plantingWork(world: World, flora: THREE.Object3D, quality: Qual
     ...SIGHT,
     ...NEAREST,
     ...LAMPS_ON,
+    ...LAMPLIGHT,
   };
   const read = plantRead(slotCount);
 

@@ -24,7 +24,7 @@ import { createGhost } from "./ghost";
 import { createGlass } from "./glass";
 import { buildIsland, type Island } from "./island";
 import { createLand, type LandView } from "./land";
-import { lampSet, underLamps } from "./lamps";
+import { lampSet, setLamplight, underLamps } from "./lamps";
 import { air, dress, setHour, settled } from "./light";
 import { createMopedsView, type MopedsSeen, type MopedsView } from "./moped";
 import { createNear, ringOf, type Near } from "./near";
@@ -313,7 +313,8 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
     mid.z += spot.p[2];
   }
   if (shop.children.length > 0) mid.divideScalar(shop.children.length);
-  land.lampsNear([mid.x, (ashore.spots.find((s) => s.k === "board")?.p[1] ?? 0) + 1.4, mid.z], inShop);
+  const lightShop = (): void => land.lampsNear([mid.x, (ashore.spots.find((s) => s.k === "board")?.p[1] ?? 0) + 1.4, mid.z], inShop);
+  lightShop();
   attire(shop);
   scene.add(shop);
   const home = new THREE.Group();
@@ -590,6 +591,10 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
     settle(solid) {
       surfer.setGround(solid);
       ghost.setGround(solid);
+      // From now on a wall keeps the light of a lamp off whoever is behind it.
+      land.lampsBehind(solid);
+      lightShop();
+      racked = null;
       // The trees that were there before the houses, and then the ones that are left when somebody has cleared the ground.
       solid.trunks(island.plants.trunks);
       island.plants.setLand(ashore, () => {
@@ -600,6 +605,10 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
       island.ground.setLand(ashore);
     },
     rest: {
+      lamplight(map) {
+        done.push(setLamplight(map));
+        land.lampsLet(map.out);
+      },
       things: (file) => land.things(file),
       district: (name, file) => land.near(name, file),
       async surfaces(file) {

@@ -187,7 +187,7 @@ export async function unpackLand(file: ArrayBuffer, inflate: (b: Uint8Array) => 
   return { corners, fabric: raw.slice(0, faces), ...rest };
 }
 
-async function inflateHere(b: Uint8Array): Promise<Uint8Array> {
+export async function inflateHere(b: Uint8Array): Promise<Uint8Array> {
   const stream = new Blob([b as BlobPart]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }

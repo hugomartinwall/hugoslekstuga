@@ -19,7 +19,7 @@ import { dice, fbm, ramp } from "../land/noise";
 import { surveyOf, type Survey } from "../land/survey";
 import type { World } from "../sea/field";
 import type { QualityTier, V3 } from "../types";
-import { LAMPS_GLSL, LAMPS_ON, NEAREST } from "./lamps";
+import { LAMPLIGHT, LAMPLIGHT_GLSL, LAMPS_ON, NEAREST } from "./lamps";
 import { dress } from "./light";
 import { SIGHT, SIGHT_GLSL, WIND, closeModels, type Close } from "./planting";
 import { SEABED_UNIFORMS } from "./seabed";
@@ -323,7 +323,7 @@ ${SHADE_GLSL}
 ${UNDER_GLSL}
 ${CAST_GLSL}
 varying vec2 vCut; varying vec3 vP; varying vec3 vNo; varying vec4 vLit; varying vec3 vTint; varying vec3 vLamps;
-${LAMPS_GLSL}
+${LAMPLIGHT_GLSL}
 `;
 
 const VERTEX_NORMAL = /* glsl */ `
@@ -364,7 +364,7 @@ const VERTEX_PLACE = /* glsl */ `
   float lit = dyShade(vP.xz) * mix(roof.x, 1.0, dyReal(vP));
   if (lit > 0.01) lit *= dyCast(vP + vec3(0.0, 0.05, 0.0), vec3(0.0, 1.0, 0.0));
   vLit = vec4(lit, G.z * (1.0 - 0.5 * roof.y), roof.y, luck);
-  vLamps = dyLampsRound(vP, vec3(0.0));
+  vLamps = dyLampsLow(vP, aAt.xyz);
   // The colour of the ground it stands on: green, or straw.
   vTint = mix(vec3(1.0), mix(vec3(0.80, 1.0, 0.76), vec3(1.34, 1.10, 0.78), hue), color.a * 2.0 - 1.0) * color.rgb * 2.0 * (0.84 + 0.32 * luck);
 `;
@@ -440,7 +440,7 @@ export function createNear(world: World, scene: THREE.Object3D, quality: Quality
 
   const steps = Array.from({ length: 6 }, () => new THREE.Vector4(0, -9999, 0, 1));
   const uniforms = {
-    ...WIND, ...LAND, ...SHADE, ...ZONE, ...CAST, ...SIGHT, ...NEAREST, ...LAMPS_ON,
+    ...WIND, ...LAND, ...SHADE, ...ZONE, ...CAST, ...SIGHT, ...NEAREST, ...LAMPS_ON, ...LAMPLIGHT,
     uBedTile: SEABED_UNIFORMS.uBedTile,
     uSteps: { value: steps },
     uEye: { value: new THREE.Vector3() },

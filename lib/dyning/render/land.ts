@@ -28,6 +28,7 @@
 import * as THREE from "three";
 import type { Lamp } from "../land/format";
 import { CARD, CELL, DRESSED, LAMP_MOST, SURFACES, UV_STEP, ownOfPut, type Cards, type Look, type MeshCell, type MeshFile, type MeshPart, type Put, type When } from "../land/mesh";
+import type { Solid } from "../land/solid";
 import type { Light, QualityTier, V3 } from "../types";
 import { AIR_GLSL, air } from "./light";
 import { handOver } from "./pictures";
@@ -58,6 +59,9 @@ export type LandView = {
   lampAt(p: V3, out: V3): V3;
   /** Puts the lamps nearest to p into a set: NEAREST, that of everything which moves, or one that stays where it is. */
   lampsNear(p: V3, set?: LampSet): void;
+  /** What stands between them and him, and how much of its light each lets out of its house (lamps.ts). */
+  lampsBehind(solid: Pick<Solid, "ray">): void;
+  lampsLet(out: readonly number[]): void;
   setQuality(q: QualityTier): void;
   /** What the last picture was made of, and how much is waiting to be laid out. */
   readonly stats: { triangles: number; calls: number; loose: number; waiting: number };
@@ -1163,6 +1167,8 @@ export function createLand(files: { far: MeshFile; lamps?: readonly Lamp[]; cut?
       return out;
     },
     lampsNear: (p, set) => lamps.near(p, set),
+    lampsBehind: (solid) => lamps.behind(solid),
+    lampsLet: (out) => lamps.lets(out),
     setQuality(q) {
       tier = TIERS[q];
       shared.uFine.value = q === "low" ? 0 : 1;
