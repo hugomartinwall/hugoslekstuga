@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beginner, hunter, idle } from "../../lib/dyning/bots/bots";
+import { makeSight } from "../../lib/dyning/bots/see";
 import { ASHORE, HINTS } from "../../lib/dyning/content/copy";
 import { CARRIES } from "../../lib/dyning/content/errands";
 import { LINES } from "../../lib/dyning/content/feed";
@@ -511,6 +513,28 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
       }, { steer: 0.42 });
       expect(inside).toBeGreaterThan(60);
       expect(begun).toEqual([]);
+    });
+
+    it("what the clock says last in a tube is what the card says after it, also when his board has hopped in there, and it never goes back", () => {
+      for (const [at, time, hands] of [["mormor", 271, beginner], ["mormor", 1234, beginner], ["strupen", 1086, hunter], ["strupen", 890, idle], ["langdans", 966, idle]] as const) {
+        const v = visit({ at, time });
+        const bot = hands();
+        const sight = makeSight(v.s);
+        const clock = v.root.querySelector(".dy-tube-time")!;
+        const where = `${at}, ${time}`;
+        let was = 0;
+        for (let i = 0; i < 60 * 60 && v.all("ride-over").length === 0; i++) {
+          v.step(bot.hands(sight.look()));
+          if (v.all("barrel-in").length === 0) continue;
+          expect(Number(clock.textContent), where).toBeGreaterThanOrEqual(was);
+          was = Number(clock.textContent);
+        }
+        expect(v.all("barrel-in").length, where).toBe(1);
+        const { ride } = v.all("ride-over")[0];
+        expect(ride.barrel, where).toBeGreaterThan(3);
+        v.play(3, () => v.card() !== "");
+        expect(v.card(), where).toContain(`${clock.textContent} seconds inside`);
+      }
     });
   });
 

@@ -242,8 +242,10 @@ export function createScorer(): Scorer {
 
   function begin(r: Rider, w: Water, where: BreakId | null, events: RideEvent[]): void {
     forget();
+    // He may be in a tube already, with its clock running.
+    const since = Math.min(JUDGE.begin, r.barrelTime);
     ride = {
-      break: where, k: w.k, seconds: JUDGE.begin, height: w.H, topSpeed: 0, metres: 0, barrel: 0, longest: 0, washed: false, near: 0, size: 0, stood: 0, turns: 0, airs: 0, tubes: 0, tube: 0, inside: 0, insideFor: 0, deepFor: 0, since: 0,
+      break: where, k: w.k, seconds: JUDGE.begin, height: w.H, topSpeed: 0, metres: 0, barrel: since, longest: 0, washed: false, near: 0, size: 0, stood: 0, turns: 0, airs: 0, tubes: 0, tube: 0, inside: 0, insideFor: 0, deepFor: 0, since,
       counts: new Map(), sinceTrick: 99, chain: [],
     };
     const side: V3 = [-w.nz, 0, w.nx];
@@ -466,7 +468,7 @@ export function createScorer(): Scorer {
       q.sinceTrick = 0;
       return;
     }
-    if (q.insideFor === 0) return;
+    if (q.since === 0) return;
     // Out, one way or the other: a fall has been dealt with before this.
     const secs = q.insideFor;
     const deep = q.deepFor / secs > 0.24;

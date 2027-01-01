@@ -412,6 +412,18 @@ describe("the judge: what is done on it", () => {
     expect(said(true, false)).toMatch(/shut on you/);
   });
 
+  it("a tube he was in already when the ride began is counted from where the tube began", () => {
+    const f = film();
+    f.to({}, 0.2);
+    f.to({ B: 1.2, barrel: 1 }, DT);
+    expect(f.judge.riding).toBe(false);
+    f.to({}, 2);
+    f.to({ B: 0, barrel: 0 }, DT);
+    const [clock] = f.events.flatMap((e) => (e.k === "barrel-out" ? [e.seconds] : []));
+    expect(clock).toBeCloseTo(2, 1);
+    expect(f.judge.live()!.barrel).toBeCloseTo(clock, 6);
+  });
+
   it("a drop, when it was a long way down", () => {
     const f = film();
     f.now.H = 11;
