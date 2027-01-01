@@ -3,15 +3,18 @@ import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { MeshoptDecoder } from "meshoptimizer/decoder";
 import * as THREE from "three";
 import { beforeAll, describe, expect, it } from "vitest";
-import { unpackLand, type Lamp, type Land } from "../../lib/dyning/land/format";
+import { noLand, unpackLand, type Lamp, type Land } from "../../lib/dyning/land/format";
 import { LAW, groundLight, lamplightOf, letsOut, packLamplight, reachOf, unpackLamplight, type Lamplight } from "../../lib/dyning/land/lamplight";
 import { LAMP_MOST, unpackMesh, type MeshFile } from "../../lib/dyning/land/mesh";
+import { ramp } from "../../lib/dyning/land/noise";
 import { createSolid, groundFabric, type Solid } from "../../lib/dyning/land/solid";
 import { surveyOf } from "../../lib/dyning/land/survey";
 import { LAMPLIGHT, LAMPS_GLSL, LAMPS_ON, NEAREST, ROUND, lampLight, lampSet, setLamplight, underLamps, type LampSet } from "../../lib/dyning/render/lamps";
-import { dress } from "../../lib/dyning/render/light";
+import { dress, setHour } from "../../lib/dyning/render/light";
+import { createMopedsView } from "../../lib/dyning/render/moped";
 import { livingMaterial } from "../../lib/dyning/render/skin";
 import { unpackWorld } from "../../lib/dyning/sea/field";
+import { createMoped } from "../../lib/dyning/sim/moped/moped";
 import type { V3 } from "../../lib/dyning/types";
 
 const open = (name: string): ArrayBuffer => {
@@ -355,6 +358,50 @@ describe("what the lamps fall on", () => {
     expect(stage).toMatch(/dome\.groundColor\.setRGB\(light\.bounce\[0\], light\.bounce\[1\], light\.bounce\[2\]\)/);
     for (const file of ["terrain", "planting", "near"]) expect(read(`lib/dyning/render/${file}.ts`), file).toMatch(/dyLamp(sLow|light)\(/);
     for (const file of ["creatures", "errands", "boards", "prints", "island", "glass"]) expect(read(`lib/dyning/render/${file}.ts`), file).toMatch(/underLamps\(/);
+  });
+
+  it("comes alight and goes out with them: a moped in the street, and the one he rides", () => {
+    // The pieces the file has, each of them a box.
+    const scene = new THREE.Group();
+    for (const name of ["body", "fork", "wheel_front", "wheel_rear", "stand", "strap", "far"]) {
+      const o = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+      o.name = name;
+      scene.add(o);
+    }
+    let on = 0;
+    const view = createMopedsView({ scene }, (_p, out) => ((out[0] = on), (out[1] = on * 0.6), (out[2] = on * 0.3), out));
+    const [parked, his] = (["kajen", "hemma"] as const).map((id, i) => {
+      const m = createMoped({ solid: createSolid(noLand(), () => 0, () => "stone"), water: () => -60 });
+      m.place([i * 4, 0, 0], 0);
+      return { id, tint: "#7fb4c8", p: m.p, yaw: 0, runs: i === 1, loaded: false, look: () => m.pose };
+    });
+    const seen = { all: [parked, his], between: () => 1, floor: () => 0 };
+    view.update(1 / 60, seen, [], [0, 2, 5], 0);
+    const street = view.group.getObjectsByProperty("name", "far").map((o) => (made((o as THREE.Mesh).material as THREE.Material).uniforms.uStreet as { value: THREE.Vector3 }).value);
+    expect(street.length).toBe(2);
+    // An evening and a morning at sixty pictures a second, 22 minutes to the day, and the lamps as land.ts turns them on and off.
+    for (const [from, to, when] of [[0.735, 0.8, "evening"], [0.2, 0.29, "morning"]] as const) {
+      let [least, most] = [1, 0];
+      // How far each of them is from what the lamps give, and how far it jumps from one picture to the next.
+      const off = [0, 0];
+      const jump = [0, 0];
+      const was: number[] = [];
+      for (let day: number = from; day < to; day += 1 / 60 / 1320) {
+        const light = setHour(day);
+        on = ramp(0.12, -0.03, light.sunDir[1]);
+        view.update(1 / 60, seen, [], [0, 2, 5], light.night);
+        [least, most] = [Math.min(least, on), Math.max(most, on)];
+        street.forEach(({ x }, i) => {
+          off[i] = Math.max(off[i], Math.abs(x - on));
+          jump[i] = Math.max(jump[i], Math.abs(x - (was[i] ?? x)));
+          was[i] = x;
+        });
+      }
+      expect([least, most], when).toEqual([0, 1]);
+      expect(Math.max(...off), `${when}: parked ${off[0].toFixed(3)}, his ${off[1].toFixed(3)}`).toBeLessThan(0.01);
+      expect(Math.max(...jump), `${when}: parked ${jump[0].toFixed(3)}, his ${jump[1].toFixed(3)}`).toBeLessThan(0.01);
+    }
+    view.dispose();
   });
 
   it("is put into a shader once, whatever else is done to it", () => {

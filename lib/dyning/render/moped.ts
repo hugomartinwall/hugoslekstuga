@@ -718,16 +718,17 @@ export function createMopedsView(gltf: Model, lamps?: (p: V3, out: V3) => V3): M
         const want = one.runs ? dark : 0;
         it.lit += (want - it.lit) * Math.min(1, 7 * dt);
         if (it.lit < 0.004) it.lit = 0;
-        // Which lamps it stands under is asked for now and then; the one he sits on goes from one to the next.
+        // What the street gives it is asked for now and then, and so often that it comes alight with the lamps and not in steps; the one he
+        // sits on goes from one to the next. They are on well before it is night, and give nothing by day.
         it.wait -= dt;
-        if (lamps && night > 0 && (one.runs || it.wait <= 0)) {
-          it.wait = 0.5;
+        if (lamps && (one.runs || it.wait <= 0)) {
+          it.wait = 0.1;
           spot[0] = q.p[0];
           spot[1] = q.p[1] + 0.8;
           spot[2] = q.p[2];
           lamps(spot, glow);
           for (let i = 0; i < 3; i++) it.street[i] = glow[i];
-        } else if (night <= 0) it.street.fill(0);
+        }
         it.body.street(it.street);
         it.body.pose(q, eye, it.lit);
         it.body.strap(one.loaded);
