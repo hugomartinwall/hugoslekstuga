@@ -327,6 +327,27 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
       expect(w.play(20, () => w.s.hud().ride !== null)).toBe(true);
       expect(w.play(4, () => line(w).length > 0, { steer: 0.12 + 0.3 })).toBe(true);
     });
+
+    it("nothing new is said to him in a tube: its clock has the place there, and it would be a blink", () => {
+      const v = visit({ at: "strupen" });
+      v.play(3, undefined, { steer: 0.8 });
+      expect(v.play(60, () => v.s.hud().ride !== null)).toBe(true);
+      v.play(2.25);
+      let was = v.s.hud().hint;
+      let inside = 0;
+      const begun: string[] = [];
+      v.play(7, () => {
+        const { hint, ride } = v.s.hud();
+        if (v.s.rider.barrelTime > 0) {
+          inside++;
+          if (hint && hint !== was) begun.push(hint);
+        }
+        was = hint;
+        return ride === null;
+      }, { steer: 0.42 });
+      expect(inside).toBeGreaterThan(60);
+      expect(begun).toEqual([]);
+    });
   });
 
   // ---------------------------------------------------------------- by the map

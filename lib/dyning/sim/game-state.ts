@@ -402,6 +402,8 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     if (rider.mode === "fall") return invitation();
     if (veil > 0.4) return null;
     if (riding) {
+      // In a tube its clock has the place, and he has something else to look at.
+      if (rider.barrelTime > 0) return null;
       return (
         // To let go is for somebody who holds on, at this very moment.
         can("line", been.ride > 0.4 && been.handsOn > 0.5 && been.handsOff === 0) ??
