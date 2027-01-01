@@ -1016,13 +1016,15 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
       if (!man) return;
       if (mode === "surf") out.push({ k: "mode", mode: "foot" });
       mode = "foot";
+      // It floats beside him while he gets on to it: then he has not put it down either.
+      const mounts = going?.k === "climb-on" || going?.k === "run-on";
       going = null;
       night = null;
       unseat();
       stopDoing();
       lies = under = 0;
       place(q, facing);
-      if (!leave || plank.at === "arm" || plank.at === "feet") {
+      if (!leave || mounts || plank.at === "arm" || plank.at === "feet") {
         hangs = null;
         underArm();
         man.carry = true;

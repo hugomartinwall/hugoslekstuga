@@ -571,6 +571,25 @@ describe("a route once more", () => {
       adds(g, 0);
     });
 
+    it("whoever presses it before he is up on his board has it in his arm as well: it floats beside him for that second, and nobody has put it down", () => {
+      // Every tenth of a second of it: on the pier, in the air, and while he gets on to it.
+      const moves = new Set<string>();
+      for (let soon = 0; soon < 40; soon++) {
+        const g = onTheWay();
+        g.lift([100, 1.3, 20]);
+        for (let i = 0; i < soon * 6 && g.s.mode === "foot"; i++) g.step({}, { y: 1, run: true });
+        if (g.s.mode !== "foot") break;
+        moves.add(g.s.man().pose.move);
+        expect(g.s.back(), `${soon}`).toBe(true);
+        g.wait(1.5);
+        expect(g.s.mode, `${soon}`).toBe("foot");
+        atTheFlag(g);
+        expect(g.s.board().at, `${soon}`).toBe("arm");
+        expect(g.s.man().pose.carry, `${soon}`).toBe(true);
+      }
+      expect([...moves]).toEqual(expect.arrayContaining(["ground", "air", "mount"]));
+    });
+
     it("when they are over it is the way back to the line-up, as it always was", () => {
       const g = overboard(onTheWay());
       const from = g.s.simTime;
