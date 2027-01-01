@@ -2660,6 +2660,27 @@ describe.runIf(existsSync(LAND))("the real island", () => {
         }
     });
 
+    it("he lies down in his hammock with the cones on his back, and gets up with four sticks", () => {
+      const g = visit({ wax: 1 });
+      g.before("prata-glass");
+      g.press("act", 1.2);
+      expect(g.errands.bag).toEqual({ thing: "cones", left: 4 });
+      const { bed } = homeRacks(land.spots);
+      g.s.put([bed!.p[0] + 1.2, bed!.p[1] + 0.05, bed!.p[2]], -Math.PI / 2);
+      g.wait(1);
+      expect(g.s.hud().prompt?.key).toBe("sleep");
+      const had = g.said().length;
+      g.press("act", 0);
+      for (let i = 0; i < 240; i++) {
+        g.step();
+        // As the page does it.
+        if (g.s.slept !== null) g.s.day = g.s.slept;
+      }
+      expect(g.errands.bag).toEqual({ thing: "cones", left: 0 });
+      expect(g.errands.line).toMatchObject({ more: "four sticks", hurry: null });
+      expect(g.said().slice(had)).toEqual([CARRIES.find((e) => e.id === "cones")!.lost!.slept]);
+    });
+
     it("whoever only hammers the key still has what he carries, in whatever time he does it", () => {
       for (const every of [0.2, 0.5, 0.8, 0.9, 1, 1.1]) {
         const g = visit({ wax: 1 });

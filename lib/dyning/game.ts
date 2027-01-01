@@ -29,6 +29,7 @@ import { createErrands, type Errands } from "./sim/errands";
 import { createMopeds, type Mopeds } from "./sim/moped/yard";
 import { createPeople } from "./sim/people";
 import { SOLIDS } from "./content/places";
+import { DAY } from "./content/tune";
 import type { BreakId, DyningHandle, DyningView, Frame, HudState, Look, Page, RideEvent, RideResult, Steps, V3 } from "./types";
 
 export type DyningOptions = {
@@ -51,8 +52,6 @@ export type DyningOptions = {
 const OPENS_AT = 0.69;
 /** And when it opens on his own porch. */
 const WAKES_AT = 0.36;
-/** A whole day, s of play. */
-const DAY = 1320;
 /** What stands where he is put down gets so long to be laid out before he sees it, s. */
 const LAYING = 2.5;
 /** And so long his feet do nothing, whatever is held: he would run where he cannot see, and a route's clock goes with his first step. */

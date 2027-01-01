@@ -390,6 +390,14 @@ offered stands on the glass for a moment after it is gone (`here.ts`), so each `
 asks again whether there is still something to hand over: a thumb presses twice in less
 than that.
 
+**What he has slept counts for what he carries.** A hammock moves the sun by hours in one
+step (`slept`). For a thing in his bag and for whoever waits for it those are hours like all
+others (`slept` in `step` of `sim/errands/index.ts`; `DAY` in `content/tune.ts` says how long
+they are): the cones melt in one go, and that is told once. Everything else goes by what he
+has played: when a day has been long enough to become another (`ERRANDS.rested`), what is
+forgotten at dawn, and when somebody writes what they have promised. And what is written
+about today is written today or never (`NOON.forgot`).
+
 **Whoever has answered him is heard out** (`hears` in `sim/life/island.ts`). When somebody
 says something in the step in which he has pressed the key, the key does nothing for a
 second, whatever it is for, and after that it is for their next sentence. Until they are
