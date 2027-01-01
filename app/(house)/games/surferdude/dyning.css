@@ -3981,6 +3981,11 @@ html.game-open:has(.dy) body {
   left: -12px;
   width: calc(100% + 24px);
 }
+/* The shortest of them comes first, and has nobody to its left. */
+.dy-radio .dy-pick label:first-child input {
+  left: -20px;
+  width: calc(100% + 32px);
+}
 .dy-phone-page .dy-radio > .dy-phone-small {
   position: absolute;
   top: 0;
@@ -4086,7 +4091,7 @@ html.game-open:has(.dy) body {
 }
 .dy-pick label {
   position: relative;
-  min-width: 40px;
+  min-width: 44px;
   min-height: 44px;
   padding: 0;
 }
