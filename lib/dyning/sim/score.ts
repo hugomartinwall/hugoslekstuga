@@ -128,16 +128,23 @@ type Ride = {
   height: number;
   topSpeed: number;
   metres: number;
+  /** Seconds in tubes, by the clock he sees in there, and how many they were when this one began, or when the last one was over. */
   barrel: number;
+  entered: number;
+  /** His longest one, s, and whether it came down on his back. */
+  longest: number;
+  washed: boolean;
   /** Seconds where it counts, weighed by how near. */
   near: number;
   /** The wave's worth over the ride, by where it counted. */
   size: number;
+  /** The most that the two of them have come to: a wave runs out and gets lower, and what he has he keeps. */
+  stood: number;
   /** Credit for turns and for airs, before their limits, and for having come out of tubes. */
   turns: number;
   airs: number;
   tubes: number;
-  /** Seconds of tube, weighed by how deep and how big: come out of, and in now. And by the clock, in now, and of those at the back wall. */
+  /** Seconds of tube, weighed by how deep and how big: come out of, and in now. And only by how deep, in now, and of those at the back wall. */
   tube: number;
   inside: number;
   insideFor: number;
@@ -222,7 +229,7 @@ export function createScorer(): Scorer {
     upTo(JUDGE.turns, q.turns) +
     upTo(JUDGE.airs, q.airs) +
     JUDGE.tube * (1 - Math.exp(-(((q.tube + q.inside) / JUDGE.tubeTime) ** JUDGE.tubeLate))) +
-    (q.near > 0 ? (q.size / q.near) * JUDGE.ride * (1 - Math.exp(-q.near / JUDGE.rideTime)) : 0);
+    q.stood;
 
   function forget(): void {
     onFor = offFor = behindFor = 0;
@@ -235,8 +242,10 @@ export function createScorer(): Scorer {
 
   function begin(r: Rider, w: Water, where: BreakId | null, events: RideEvent[]): void {
     forget();
+    // He may be in a tube already, with its clock running.
+    const barrel = Math.min(JUDGE.begin, r.barrelTime);
     ride = {
-      break: where, k: w.k, seconds: JUDGE.begin, height: w.H, topSpeed: 0, metres: 0, barrel: 0, near: 0, size: 0, turns: 0, airs: 0, tubes: 0, tube: 0, inside: 0, insideFor: 0, deepFor: 0,
+      break: where, k: w.k, seconds: JUDGE.begin, height: w.H, topSpeed: 0, metres: 0, barrel, entered: 0, longest: 0, washed: false, near: 0, size: 0, stood: 0, turns: 0, airs: 0, tubes: 0, tube: 0, inside: 0, insideFor: 0, deepFor: 0,
       counts: new Map(), sinceTrick: 99, chain: [],
     };
     const side: V3 = [-w.nz, 0, w.nx];
@@ -272,6 +281,8 @@ export function createScorer(): Scorer {
       made,
       best: [],
     };
+    if (q.barrel - q.entered > q.longest) result.inside = true;
+    else if (q.washed) result.washed = true;
     if (was - score > JUDGE.missed) result.cut = { from: was, by: left ? "left" : q.insideFor > 0 ? "shut" : "fell" };
     events.push({ k: "ride-over", ride: result });
   }
@@ -453,12 +464,26 @@ export function createScorer(): Scorer {
       q.inside += (JUDGE.tubeMouth + (1 - JUDGE.tubeMouth) * smooth01(0.35, 1, w.B)) * r.barrel * sizeWorth(w.H) * dt;
       q.deepFor += smooth01(0.55, 1.75, w.B) * r.barrel * dt;
       q.insideFor += dt * r.barrel;
-      q.barrel += dt * r.barrel;
+      q.barrel += dt;
       q.sinceTrick = 0;
       return;
     }
+    // Out, one way or the other: a fall has been dealt with before this. A board that hops in there has not come out.
+    if (q.barrel > q.entered && r.barrelTime === 0) {
+      const seconds = q.barrel - q.entered;
+      q.entered = q.barrel;
+      // Some boards take a small lip on their back, and him with it.
+      const washed = r.doused > 0;
+      if (seconds > q.longest) {
+        q.longest = seconds;
+        q.washed = washed;
+      }
+      // Whoever waits for him outside has counted what the clock in there shows, and it shows tenths.
+      const out = events.find((e) => e.k === "barrel-out");
+      if (out?.k === "barrel-out" && !washed) out.seconds = Math.max(out.seconds, Number(seconds.toFixed(1)));
+    }
+    // What he has done in there is his as soon as he is in the air, also if he comes down in there again.
     if (q.insideFor === 0) return;
-    // Out, one way or the other: a fall has been dealt with before this.
     const secs = q.insideFor;
     const deep = q.deepFor / secs > 0.24;
     q.tube += q.inside;
@@ -504,6 +529,7 @@ export function createScorer(): Scorer {
       const near = Math.max(JUDGE.edge, nearness(w, r) * (0.75 + 0.25 * smooth01(8, 17, flat))) * on * dt;
       q.near += near;
       q.size += sizeWorth(w.H) * near;
+      if (q.near > 0) q.stood = Math.max(q.stood, (q.size / q.near) * JUDGE.ride * (1 - Math.exp(-q.near / JUDGE.rideTime)));
       if (r.onFace > 0.4) q.height = Math.max(q.height, w.H);
       const along = (r.f[0] * -w.nz + r.f[2] * w.nx) * line;
       turns(q, r, w, dt, events);

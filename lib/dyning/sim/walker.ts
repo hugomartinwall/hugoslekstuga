@@ -59,6 +59,12 @@ export type Walker = {
   /** How tall he makes himself now, m. */
   readonly tall: number;
   /**
+   * There is something at his sides, or was a moment ago: a wall, a rock, a
+   * pile in the water. Or he slides, and the ground itself is in his way.
+   * The real one always says it; legs made for a suite need not.
+   */
+  readonly rubs?: boolean;
+  /**
    * Something knocks his legs away: he goes head over heels with the speed he
    * has, now, or when he comes down if he is in the air. In the water and
    * where he holds on with his hands nothing comes of it. How badly: 12 to 20.
@@ -435,6 +441,9 @@ export function createWalker(world: WalkWorld): Walker {
     },
     get tall() {
       return b.tall;
+    },
+    get rubs() {
+      return b.rubFor < 0.1 || b.move === "slide";
     },
     trip(hard = 14) {
       b.trips = clamp(hard, 1, 21);

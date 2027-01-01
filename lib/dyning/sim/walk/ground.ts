@@ -10,9 +10,10 @@ import { LEGS, strideAt } from "../../content/legs";
 import { climbOver, letDown } from "./hands";
 import { jump } from "./air";
 import { BANK, BODY_LOW, clamp, face, FEEL, flowed, go, mix, near1, ramp, shove, smooth, sole, speedOf, striding, toward, wrap, type Body } from "./body";
-import { BODY, makeUnder } from "./near";
+import { BODY, makePush, makeUnder } from "./near";
 
 const next = makeUnder();
+const shins = makePush();
 
 /** Makes himself as low as he wants to be, or has to be. */
 function stoop(b: Body, at: number): void {
@@ -107,6 +108,30 @@ function legs(b: Body): void {
 }
 
 /**
+ * Over a rim or out of the air he may have come to stand closer to something
+ * than he could have walked: no higher than a step, and no room on top of it.
+ * From there he goes away from it or along it, on the floor he is on, or he
+ * would be held there. False when it is not that.
+ */
+function pastIt(b: Body, at: number, down: number, low: number, least: number, ox: number, oz: number): boolean {
+  const { near, p, v } = b;
+  if (!near.push(ox, at, oz, 0.06, LEGS.step + 0.03, BODY.foot, shins)) return false;
+  const { depth } = shins;
+  const l = Math.hypot(shins.n[0], shins.n[2]) || 1;
+  const nx = shins.n[0] / l;
+  const nz = shins.n[2] / l;
+  const into = Math.min(0, (p[0] - ox) * nx + (p[2] - oz) * nz);
+  const fast = Math.min(0, v[0] * nx + v[2] * nz);
+  p[0] -= nx * into;
+  p[2] -= nz * into;
+  v[0] -= nx * fast;
+  v[2] -= nz * fast;
+  // Where there is one on two sides of him: along the one is not into the other.
+  if (near.push(p[0], at, p[2], 0.06, LEGS.step + 0.03, BODY.foot, shins) && shins.depth > depth + 1e-6) return false;
+  return near.under(p[0], at, p[2], BODY.foot, 0.06, down, b.under) && near.roof(p[0], b.under.h, p[2], 0.24, 1.2, low) >= least;
+}
+
+/**
  * Where his feet are after he has been moved: on what is there, or in the
  * air. True while there is something to stand on.
  */
@@ -121,7 +146,8 @@ function settle(b: Body, at: number, down: number, rate: number, ox: number, oz:
   if (b.under.h > at + 0.06 || b.tall < 1.4) {
     const low = b.move === "ground" ? Math.max(LEGS.step, down) + 0.04 : 0.3;
     const room = near.roof(p[0], b.under.h, p[2], 0.24, 1.2, low);
-    if (room < LEGS.crouched - 0.02 && room < near.roof(ox, at, oz, 0.24, 1.2, low) - 1e-4 && near.under(ox, at, oz, BODY.foot, 0.06, down, next)) {
+    const least = room < LEGS.crouched - 0.02 ? Math.min(LEGS.crouched - 0.02, near.roof(ox, at, oz, 0.24, 1.2, low) - 1e-4) : 0;
+    if (room < least && near.under(ox, at, oz, BODY.foot, 0.06, down, next) && !pastIt(b, at, down, low, least, ox, oz)) {
       p[0] = ox;
       p[2] = oz;
       v[0] = v[2] = 0;

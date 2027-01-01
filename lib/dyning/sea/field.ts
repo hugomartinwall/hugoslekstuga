@@ -7,6 +7,7 @@
  * same bilinear blend the GPU does, so the water the board slides on is
  * the water on the screen.
  */
+import { inflateHere } from "../inflate";
 
 export type Plane = { n: number; data: Float32Array };
 
@@ -27,18 +28,13 @@ export type World = {
 
 type Head = { v: number; size: number; period: number; planes: { name: string; n: number; lo: number; hi: number }[] };
 
-async function inflate(body: Uint8Array): Promise<Uint8Array> {
-  const stream = new Blob([body as BlobPart]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-
 export async function unpackWorld(file: ArrayBuffer): Promise<World> {
   const bytes = new Uint8Array(file);
   const view = new DataView(file);
   if (String.fromCharCode(...bytes.subarray(0, 4)) !== "DYN1") throw new Error("dyning: not a world file");
   const headLen = view.getUint32(4, true);
   const head = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + headLen))) as Head;
-  const raw = await inflate(bytes.subarray(8 + headLen));
+  const raw = await inflateHere(bytes.subarray(8 + headLen));
   const planes: Record<string, Plane> = {};
   let at = 0;
   for (const p of head.planes) {

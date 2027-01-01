@@ -370,9 +370,9 @@ void main() {
   // The surface goes with it, so it is laid on again: ripples, with the sky in them and the sun.
   vec3 V = normalize(uCam - vTop); vec2 s = vSea.xy + dyRipple(vTop.xz, uTime, length(fwidth(vTop.xz)));
   vec3 W = normalize(vec3(-s.x, 1.0, -s.y)); float nv = dot(W, V); if (nv < 0.03) { W = normalize(W + V * (0.03 - nv)); nv = 0.03; }
-  float F = 0.02 + 0.98 * pow(1.0 - nv, 3.8) / 1.6; vec3 R = reflect(-V, W);
+  float F = 0.02 + 0.98 * pow(1.0 - min(nv, 1.0), 3.8) / 1.6; vec3 R = reflect(-V, W);
   vec3 H = normalize(V + uSunDir); float nh = max(dot(W, H), 0.0); float dd = nh * nh * (0.006 - 1.0) + 1.0;
-  vec3 glint = uSun * min(0.0011 / (dd * dd) * (0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0)) * max(dot(W, uSunDir), 0.0) / (nv * 4.0 + 0.1), 40.0);
+  vec3 glint = uSun * min(0.0011 / (dd * dd) * (0.02 + 0.98 * pow(1.0 - clamp(dot(V, H), 0.0, 1.0), 5.0)) * max(dot(W, uSunDir), 0.0) / (nv * 4.0 + 0.1), 40.0);
   c = c * (1.0 - F) + (dySky(normalize(vec3(R.x, abs(R.y) * 0.9 + 0.02, R.z)), 0.2) * F + glint) * a;
   // Water is not quite clear: what is deep in it has no hard edge.
   float show = vHow.w * mix(1.0, smoothstep(0.0, 0.5, abs(dot(N, V))), smoothstep(0.4, 4.0, vHow.y) * 0.75);

@@ -49,6 +49,8 @@ export function runSwells(canvas: HTMLCanvasElement | OffscreenCanvas, tell: (wh
   let w = 0;
   let h = 0;
   let dpr = 1;
+  /** It has been given another size, and the canvas has not. */
+  let other = false;
   /** How coarse: 1 is one dot for each of the screen's. */
   let grain = 1;
   let id = 0;
@@ -72,8 +74,10 @@ export function runSwells(canvas: HTMLCanvasElement | OffscreenCanvas, tell: (wh
   let slow = 0;
   let counted = 0;
 
+  /** This empties the canvas: a picture has to follow at once. And its sky is painted afresh, which says nothing of what an ordinary picture takes (judge). */
   const fit = (): void => {
-    if (w < 1 || h < 1) return;
+    other = false;
+    counted = slow = 0;
     const d = Math.min(FINEST, dpr) * grain;
     canvas.width = Math.round(w * d);
     canvas.height = Math.round(h * d);
@@ -111,7 +115,7 @@ export function runSwells(canvas: HTMLCanvasElement | OffscreenCanvas, tell: (wh
     if (counted < 36) return;
     if (slow > 22 && grain > 0.4) {
       grain *= 0.76;
-      fit();
+      other = true;
     }
     counted = 0;
     slow = 0;
@@ -119,6 +123,7 @@ export function runSwells(canvas: HTMLCanvasElement | OffscreenCanvas, tell: (wh
 
   const draw = (): void => {
     if (w < 1 || h < 1) return;
+    if (other) fit();
     painter.paint(m);
     if (!painted) {
       painted = true;
@@ -171,7 +176,8 @@ export function runSwells(canvas: HTMLCanvasElement | OffscreenCanvas, tell: (wh
           w = msg.w;
           h = msg.h;
           dpr = msg.dpr;
-          fit();
+          // The canvas has it with the next picture and not before: until then the last one is there, stretched, and that is better than nothing.
+          other = true;
           if (still) wake();
           break;
         case "word":

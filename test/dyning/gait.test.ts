@@ -551,6 +551,29 @@ function frame(over: { mode: "surf" | "foot"; man?: Man; board?: LooseBoard; at?
 describe("off the board and on it", () => {
   const whole = (): IslandSurfer => createSurfer({ man: { scene: load(MEN[0]) }, boards: null, moves: bytes }, { ground: flat });
 
+  it("is not drawn when the camera is inside him, nor is the board in his arm: the one he has put down is", () => {
+    const s = whole();
+    const plank = s.group.getObjectByName("plank")!;
+    const drawn = (o: THREE.Object3D | null): boolean => !o || (o.visible && drawn(o.parent));
+    const at = (where: LooseBoard["at"]): Frame => frame({ mode: "foot", time: 1, board: { id: "gamla", at: where, pos: [0, 0.1, 1], forward: [0, 0, 1], up: [0, 1, 0] } });
+    for (const where of ["arm", "ground", "water", "rack"] as const) {
+      s.update(1 / 60, at(where));
+      s.hide(true);
+      expect(drawn(s.body), where).toBe(false);
+      expect(drawn(plank), where).toBe(where !== "arm");
+      s.hide(false);
+      expect(drawn(s.body) && drawn(plank), where).toBe(true);
+    }
+    // And on the water the camera never comes that near.
+    s.update(1 / 60, frame({ mode: "surf", time: 2 }));
+    s.hide(true);
+    expect(drawn(s.body) || drawn(plank)).toBe(false);
+    s.dispose();
+    // The bag of an errand hangs in a group of its own, and goes with him.
+    const stage = readFileSync("lib/dyning/render/stage.ts", "utf8");
+    expect(stage).toMatch(/const inside = \(shot\.fade \?\? 0\) >= 0\.5;\s+surfer\.hide\(inside\);\s+wanted\?\.hide\(inside\);/);
+  });
+
   it("is one body all the way", () => {
     const s = whole();
     const bones = s.body.skeleton.bones.filter((b) => KEPT.includes(b.name));

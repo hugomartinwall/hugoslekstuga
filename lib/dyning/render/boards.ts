@@ -24,7 +24,7 @@ import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { BOARDS, boardOf } from "../content/boards";
 import type { BoardId, Frame, V3 } from "../types";
-import { NEAREST, underLamps, type LampSet } from "./lamps";
+import { lampSet, NEAREST, underLamps, type LampSet } from "./lamps";
 import { AIR_GLSL, air, dress } from "./light";
 
 /**
@@ -392,6 +392,37 @@ export function createBoards(first: { id: BoardId; gltf: Model } | Model): Board
   };
 }
 
+// ------------------------------------------------------------- his own by night --
+
+/**
+ * The lamps over his own board: those nearest to him, as long as he has it. Once he has put it down, or left it in the rack
+ * of a moped, they are those of that place, looked for once: he looks back at it from the other end of the street, and the
+ * ones nearest to him do not reach it from there. `lamps` is for `make`, `near` is LandView.lampsNear, and `follow` comes
+ * once a frame.
+ */
+export function lampsOfHis(near: (p: V3, set: LampSet) => void): { readonly lamps: LampSet; follow(f: Pick<Frame, "board" | "man">): void } {
+  const lamps = lampSet();
+  const there = lampSet();
+  const at: V3 = [NaN, NaN, NaN];
+  const apart = (a: Readonly<V3>, b: Readonly<V3>): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  return {
+    lamps,
+    follow({ board, man }) {
+      // In the rack of the moped he sits on it goes along with him.
+      const left = board.at === "ground" || (board.at === "rack" && !(man.pose.move === "moped" && apart(board.pos, man.pos) < 2));
+      if (left && !(apart(board.pos, at) < 0.5)) {
+        for (let i = 0; i < 3; i++) at[i] = board.pos[i];
+        // From a little over it, for it may lie.
+        near([at[0], at[1] + 1.1, at[2]], there);
+      }
+      const from = left ? there : NEAREST;
+      lamps.uLampAt.value = from.uLampAt.value;
+      lamps.uLampHue.value = from.uLampHue.value;
+      lamps.uLampOut.value = from.uLampOut.value;
+    },
+  };
+}
+
 // ------------------------------------------------------------ where it stands --
 
 const up = new THREE.Vector3();
@@ -461,7 +492,7 @@ void main() {
   vAt = p;
   // It turns over as it goes, and catches the sun once every turn.
   float turn = 0.5 + 0.5 * sin(aOwn.z * 6.2832 + age * (7.0 + 16.0 * aOwn.z));
-  vShine = k >= 0.0 && k < 1.0 ? (0.12 + 0.88 * pow(turn, 7.0)) * smoothstep(0.0, 0.06, k) * (1.0 - k) : 0.0;
+  vShine = k >= 0.0 && k < 1.0 ? (0.12 + 0.88 * pow(max(turn, 0.0), 7.0)) * smoothstep(0.0, 0.06, k) * (1.0 - k) : 0.0;
   vec4 e = viewMatrix * vec4(p, 1.0);
   gl_Position = vShine > 0.0 ? projectionMatrix * e : vec4(0.0, 0.0, 2.0, 1.0);
   gl_PointSize = clamp((0.018 + 0.026 * fract(aOwn.z * 9.7)) * uPx / max(-e.z, 0.1), 1.8, 16.0);

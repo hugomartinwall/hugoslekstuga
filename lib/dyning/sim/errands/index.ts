@@ -23,6 +23,7 @@
  */
 import { AGAIN_PAYS, CAP, CARRIES, CAT, DENNIS, ERRANDS, NOON, NOTE, ORANGES, PELLE, TWINS, type ByLeft, type Carry, type ErrandId, type Find, type Thing } from "../../content/errands";
 import { personOf, type Who } from "../../content/feed";
+import { DAY } from "../../content/tune";
 import type { Spot } from "../../land/format";
 import { makeTouch, type Solid } from "../../land/solid";
 import type { RideEvent, V3 } from "../../types";
@@ -90,7 +91,7 @@ export type Errands = Guest & {
   readonly racer: Racer | null;
   /** The crate, whether it has given up, and the oranges as they roll. */
   readonly fruit: { p: V3; yaw: number; spilt: boolean; list: readonly Orange[] } | null;
-  /** Names of those who are not at their place just now (sim/people). One set, the same all the time. */
+  /** Names of those who are not at their place just now, and the places (their ids) where something of the captain's lies (sim/people). One set, the same all the time. */
   readonly elsewhere: ReadonlySet<string>;
   /** And the spot where somebody waits for what he has in the bag, when it is somebody without a name: he has no hours of his own. */
   readonly awaited: ReadonlySet<string>;
@@ -115,12 +116,16 @@ const HARD = {
   sees: 15,
   /** So long on the water, s, and he has gone out there with her: a visit begins there for a moment, also one that begins at his own door. */
   out: 5,
-  /** After so long, s, a thing that has not got there by the morning has been forgotten. */
+  /** After so long, s, a thing that has not got there by the morning has been forgotten. What he has slept of it is not held against him. */
   forgets: 240,
+  /** When the sun goes so far in one step, of a day, he has slept in between. */
+  sleeps: 0.001,
+  /** If it does so at all: in a hammock it goes as soon as it is dark round him. So long after he has lain down, s, it has not, because something carried him off first; whoever moves it after that does it by hand. */
+  naps: 3,
   /** How far off he may be and still be told the rest, m. */
   hears: 16,
-  /** He gives nothing back in the same breath: so long after the last press, s, the key begins to say so, and only when it has said so for so long does it do it. */
-  breath: 1.2,
+  /** He gives nothing back in the same breath: so long after the last press, s, the key begins to say so, and only when it has said so for so long does it do it. (For whoever hammers it, that is the last one that was heard: it does nothing for a second after each, ISLAND.rests.) */
+  breath: 2.2,
   sure: 0.45,
   /** Who has something for him has the first word when he comes as near as this, m, for so long, s. Then what lies before him is there as well. */
   before: 2.8,
@@ -153,6 +158,8 @@ export function createErrands(w: ErrandWorld): Errands {
   let running = false;
   let wet = false;
   let dayWas = w.day();
+  /** He has lain down in a hammock, and the sun has not moved yet: so long it still may, s. */
+  let naps = 0;
   let wishIn: number = ERRANDS.wish;
   const wished = new Set<ErrandId>();
   let huff = 0;
@@ -222,6 +229,12 @@ export function createErrands(w: ErrandWorld): Errands {
     for (const q of book.later) {
       q.in = Math.max(0, q.in - dt);
       if (q.in > 0 || typing.has(q)) continue;
+      // That it was noon today is true until midnight. By then he may have slept twice, or opened the page again in the morning.
+      if (q.text === NOON.forgot[1] && hour() < NOON.shut) {
+        book.later = book.later.filter((x) => x !== q);
+        change();
+        continue;
+      }
       typing.add(q);
       w.write(q.who, q.text, () => {
         book.later = book.later.filter((x) => x !== q);
@@ -282,13 +295,14 @@ export function createErrands(w: ErrandWorld): Errands {
     if (text) say("", text);
   }
 
-  function carry(e: Carry, dt: number, events: readonly RideEvent[]): void {
+  /** `slept`: and so long, s, he has slept with it. */
+  function carry(e: Carry, dt: number, slept: number, events: readonly RideEvent[]): void {
     const now = book.now!;
     const before = now.secs;
-    now.secs += dt;
+    now.secs += dt + slept;
     if (e.melts) {
       const k = (s: number): number => (s < e.melts!.after ? 0 : 1 + Math.floor((s - e.melts!.after) / e.melts!.each));
-      if (k(now.secs) > k(before)) lose(e, 1, e.lost?.melt);
+      lose(e, k(now.secs) - k(before), slept > 0 ? e.lost?.slept : e.lost?.melt);
     }
     for (const v of events) {
       if (v.k === "tumble") {
@@ -796,8 +810,9 @@ export function createErrands(w: ErrandWorld): Errands {
     snubbed = false;
     wishIn = ERRANDS.wish * 0.5;
     const { now } = book;
-    // What he has fetched is in his bag, and stays there.
-    if (now && now.secs > HARD.forgets && !((now.id === "cap" || now.id === "cat") && now.step === 1)) {
+    // What he has fetched is in his bag, and stays there. And nobody gives him up for the hours he has slept: by day the hammock
+    // only goes to the evening, and it takes two naps to get to the morning.
+    if (now && now.secs - (now.slept ?? 0) > HARD.forgets && !((now.id === "cap" || now.id === "cat") && now.step === 1)) {
       const e = CARRIES.find((c) => c.id === now.id);
       // Whoever came upon his mug without having been asked has promised him no cap. (She comes home by herself either way.)
       const words = e ? e.forgot : now.id === "cap" && !now.found ? CAP.forgot : now.id === "cat" ? CAT.forgot : null;
@@ -891,6 +906,11 @@ export function createErrands(w: ErrandWorld): Errands {
     const dawn = went > 0 && went < 0.75 && (((DAWN - dayWas) % 1) + 1) % 1 < went;
     dayWas = d;
     if (dawn && book.since >= ERRANDS.rested) morning();
+    // Those hours were none for him: a day is as long as it was, and nothing he took before he went to bed is forgotten in the
+    // morning. But what he carries has lain there all the while, and whoever waits for it has waited.
+    const slept = naps > 0 && went > HARD.sleeps ? went * DAY : 0;
+    naps = slept > 0 ? 0 : Math.max(0, naps - dt);
+    clock += slept;
     // Noon has been, and nobody rang. Somebody writes that it was, while it is still today.
     if (book.noon && (hour() < DAWN || hour() >= NOON.shut)) {
       book.noon = false;
@@ -902,11 +922,13 @@ export function createErrands(w: ErrandWorld): Errands {
     for (const e of own) {
       if (e.k === "route") running = e.did === "start" || e.did === "gate";
       else if (e.k === "use" && e.what === "bell") rang(e.id);
+      else if (e.k === "use" && e.what === "hammock") naps = HARD.naps;
       else if (e.k === "say") quiet = Math.max(quiet, e.seconds);
     }
     const e = book.now ? CARRIES.find((c) => c.id === book.now!.id) : undefined;
-    if (e) carry(e, dt, own);
-    else if (book.now) book.now.secs += dt;
+    if (book.now && slept > 0) book.now.slept = (book.now.slept ?? 0) + slept;
+    if (e) carry(e, dt, slept, own);
+    else if (book.now) book.now.secs += dt + slept;
     if (roofs.length > 0) mind(dt, own);
     pose(own);
     turn(dt);
@@ -936,6 +958,12 @@ export function createErrands(w: ErrandWorld): Errands {
       callOut();
       if (pelle.racer) elsewhere.add(PELLE.voice);
       else elsewhere.delete(PELLE.voice);
+      const aboard = capUp();
+      for (const f of finds) {
+        if (!f.seat) continue;
+        if (aboard && !book.finds.includes(f.id)) elsewhere.add(f.seat);
+        else elsewhere.delete(f.seat);
+      }
       line = told();
     }
     wish(dt);

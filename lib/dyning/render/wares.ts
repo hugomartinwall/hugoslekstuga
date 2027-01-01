@@ -82,7 +82,7 @@ const frame = (): Promise<void> =>
  * After dark each thing is told what the lamps of the shop give it, as an islander is (people/index.ts). Never less than he
  * has, though: he tries on what he stands before, and it is not darker than he is.
  */
-function inTheirLight(m: THREE.MeshStandardMaterial): THREE.Vector3 {
+export function inTheirLight(m: THREE.MeshStandardMaterial): THREE.Vector3 {
   const uLit = { value: new THREE.Vector3() };
   const [before, key] = [m.onBeforeCompile, m.customProgramCacheKey];
   m.onBeforeCompile = (s, r) => {

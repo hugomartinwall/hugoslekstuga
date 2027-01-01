@@ -27,8 +27,10 @@ import { aboard, newLife } from "./sim/afoot";
 import { createGameState } from "./sim/game-state";
 import { createErrands, type Errands } from "./sim/errands";
 import { createMopeds, type Mopeds } from "./sim/moped/yard";
+import { wayside } from "./sim/life/board";
 import { createPeople } from "./sim/people";
 import { SOLIDS } from "./content/places";
+import { DAY } from "./content/tune";
 import type { BreakId, DyningHandle, DyningView, Frame, HudState, Look, Page, RideEvent, RideResult, Steps, V3 } from "./types";
 
 export type DyningOptions = {
@@ -51,8 +53,6 @@ export type DyningOptions = {
 const OPENS_AT = 0.69;
 /** And when it opens on his own porch. */
 const WAKES_AT = 0.36;
-/** A whole day, s of play. */
-const DAY = 1320;
 /** What stands where he is put down gets so long to be laid out before he sees it, s. */
 const LAYING = 2.5;
 /** And so long his feet do nothing, whatever is held: he would run where he cannot see, and a route's clock goes with his first step. */
@@ -162,14 +162,16 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
     const people = createPeople(land, { ground: survey.groundAt, solid, sea });
     const crowd = (): number => (pace.tier === "low" ? 24 : 40);
     people.most = crowd();
+    /** His board, for those who are out walking: where it lies now. */
+    const plank = wayside(state.board());
     /** And some of them want something from him, or have something he may borrow. */
     let errands: Errands | null = null;
     let mopeds: Mopeds | null = null;
     // The mopeds are among the last things to come. Until they are drawn there are none to borrow.
     state.invite((ways) => {
       mopeds = createMopeds(ways, { drawn: false });
-      // Whoever is out walking goes round one that was left in his way.
-      people.round = mopeds.all;
+      // Whoever is out walking goes round one that was left in his way, and round his board where he has dropped it.
+      people.round = [plank, ...mopeds.all];
       return mopeds;
     });
     state.invite((ways) => {
@@ -248,6 +250,7 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
       folk.events = state.events;
       folk.stoke = stoke;
       folk.party = state.party;
+      wayside(frame.board, plank);
       people.step(dt, folk);
       for (const v of people.voices) audio.voice(v.p, v.kind, v.who);
     }
@@ -477,7 +480,7 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
     const hands = createControls(root, {
       onPause: () => handle.pause(),
       onMap: () => handle.openMap(),
-      onBack: () => handle.back(),
+      onBack: (way) => handle.back(way),
       onMute: () => handle.setMuted(!view.muted),
       playing: () => view.phase === "play",
       mode: () => state.mode,
@@ -613,9 +616,9 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
         audio.play({ k: "press" });
         entered = true;
       },
-      back() {
+      back(way) {
         // Only while it is played: from the pause and the map one goes somewhere by its name.
-        if (view.phase === "play" && state.back()) audio.play({ k: "press" });
+        if (view.phase === "play" && state.back(way)) audio.play({ k: "press" });
       },
       async begin(id) {
         // It is morning when somebody walks out of his own door. What happens to him there waits until this one has opened.
@@ -703,6 +706,8 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
         handle.pause();
         audio.sleep();
       } else {
+        state.meet();
+        tell({ life: state.life });
         redraw();
         wake();
       }

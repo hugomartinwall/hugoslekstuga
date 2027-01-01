@@ -4,7 +4,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { AGAIN_PAYS, ALL, CAP, CARRIES, CAT, DENNIS, ERRANDS, NOON, NOTE, ORANGES, PELLE, TWINS, type Carry, type ErrandId } from "../../lib/dyning/content/errands";
 import { CAST, CHATS, personOf } from "../../lib/dyning/content/feed";
 import { LAPS } from "../../lib/dyning/content/pelle";
-import { NAMED } from "../../lib/dyning/content/people";
+import { NAMED, wayOf } from "../../lib/dyning/content/people";
+import { DAY } from "../../lib/dyning/content/tune";
 import { joinLand, unpackLand, type Spot } from "../../lib/dyning/land/format";
 import { createSolid, groundFabric, makeTouch, type Solid } from "../../lib/dyning/land/solid";
 import { surveyOf } from "../../lib/dyning/land/survey";
@@ -152,6 +153,14 @@ function visit({ local = new Memory(), day = 0.4, who = () => true, isle = solid
       wait(1, [], true);
       hour = 0.24;
       wait(20, [], true);
+    },
+    /** In a hammock: dark, and it is that hour. How much of the day it was. */
+    nap(to: number): number {
+      wait(2, [{ k: "use", what: "hammock", id: "hemma-hangmatta", pos: [0, 0, 0], note: null }]);
+      const from = hour;
+      hour = to;
+      wait(1 / 120);
+      return to - from;
     },
   };
 }
@@ -386,6 +395,87 @@ describe("something for the bag", () => {
     v.wait(after, [], true);
     expect(v.errands.line!.hurry).toBeGreaterThan(0.4);
     expect(v.errands.line!.at).toEqual(at("kallbad-5"));
+  });
+
+  it("cones melt while he sleeps as well, as many as those hours make, and that is told once", () => {
+    const c = carry("cones");
+    const { after, each } = c.melts!;
+    for (const [from, left] of [[0.4, 0], [0.685, 2], [0.7, 3], [0.725, 4]] as const) {
+      const v = visit({ local: known(1), day: from });
+      v.talk("prata-glass");
+      const hours = v.nap(0.742);
+      // He had them for two seconds before he slept.
+      const { secs } = v.errands.book.now!;
+      expect(secs - hours * DAY, `${from}`).toBeCloseTo(2, 0);
+      expect(4 - left, `${from}`).toBe(secs < after ? 0 : Math.min(4, 1 + Math.floor((secs - after) / each)));
+      expect(v.errands.bag, `${from}`).toEqual({ thing: "cones", left });
+      expect(v.errands.line!.more).toBe(c.stands(left));
+      expect(v.said().filter((s) => s === c.lost!.slept), `${from}`).toHaveLength(left < 4 ? 1 : 0);
+      expect(v.said()).not.toContain(c.lost!.melt);
+      // And from there on by the clock, as always.
+      v.wait(each, [], true);
+      expect(v.errands.bag!.left).toBe(left === 4 ? (secs + each > after ? 3 : 4) : Math.max(0, left - 1));
+      v.go("kallbad-5");
+      const { left: had } = v.errands.bag!;
+      v.use("give:cones");
+      expect(v.money()).toBe(c.pay(had));
+    }
+    // The sun somewhere else for another reason is no night's sleep: he has opened the page again.
+    const v = visit({ local: known(1), day: 0.69 });
+    v.talk("prata-glass");
+    v.hour = 0.36;
+    v.wait(1);
+    expect(v.errands.bag!.left).toBe(4);
+    // Nor is it one when he has lain down and been carried home before it was dark, and moves the sun by hand when he is there.
+    v.wait(0.5, [{ k: "use", what: "hammock", id: "hemma-hangmatta", pos: [0, 0, 0], note: null }]);
+    v.wait(10);
+    v.hour = 0.74;
+    v.wait(1);
+    expect(v.errands.bag!.left).toBe(4);
+    expect(v.said()).not.toContain(c.lost!.slept);
+  });
+
+  it("whoever has slept on the way was not quick, and what he took before he went to bed he still has in the morning", () => {
+    for (const c of CARRIES) {
+      if (!c.quick) continue;
+      const v = visit({ local: known(3) });
+      v.talk(c.from);
+      v.nap(0.742);
+      v.go(c.to);
+      v.use(`give:${c.id}`);
+      expect(v.money(), c.id).toBe(nearly(c.pay(c.count)));
+      expect(v.said(), c.id).toContain(c.thanks.at(-1)![1]);
+    }
+    // The day was long enough for another one to begin: whoever asked him last evening has not waited in vain.
+    const v = visit({ day: 0.38 });
+    v.wait(ERRANDS.rested, [], true);
+    v.talk("prata-barbro");
+    const { day } = v.errands.book;
+    v.nap(1.268);
+    expect(v.errands.book.day).toBe(day + 1);
+    expect(v.errands.bag).toEqual({ thing: "wax", left: 1 });
+    expect(v.wrote.map((w) => w.text)).not.toContain(carry("wax").forgot[1]);
+    // Nor has she when he lies down twice, until the evening and then until the morning. Or once, and the page is opened again after that: a new visit is a new day.
+    for (const reopened of [false, true]) {
+      const early = visit({ day: 0.05 });
+      early.wait(ERRANDS.rested, [], true);
+      early.talk("prata-barbro");
+      const { day: then } = early.errands.book;
+      early.nap(0.742);
+      early.errands.keep();
+      const late = reopened ? visit({ local: early.local, day: 0.742 }) : early;
+      if (!reopened) late.nap(1.268);
+      late.wait(ERRANDS.later + 5, [], true);
+      expect(late.errands.book.day, `${reopened}`).toBe(then + 1);
+      expect(late.errands.bag, `${reopened}`).toEqual({ thing: "wax", left: 1 });
+      expect(late.wrote.map((w) => w.text), `${reopened}`).not.toContain(carry("wax").forgot[1]);
+      // But whoever has walked about with it for a day has forgotten it, however much of that he has slept.
+      late.wait(ERRANDS.rested, [], true);
+      late.nap(1.268);
+      late.wait(ERRANDS.later + 5, [], true);
+      expect(late.errands.bag, `${reopened}`).toBeNull();
+      expect(late.wrote.map((w) => w.text), `${reopened}`).toContain(carry("wax").forgot[1]);
+    }
   });
 
   it("whoever has no name waits for it as long as he is on his way, and in the night for a while", () => {
@@ -835,6 +925,26 @@ describe("the captain's cap", () => {
     for (const f of CAP.finds.slice(1)) expect(v.said()).toContain(f.back);
   });
 
+  it("keeps the chair and the tub that his things lie in free of everybody, until they have been taken", () => {
+    const v = visit({ local: known(2) });
+    const free = (): string[] => CAP.finds.flatMap((f) => (f.seat && v.errands.elsewhere.has(f.seat) ? [f.id] : []));
+    v.wait(1);
+    expect(free()).toEqual(["log", "duck"]);
+    expect(v.talk("prata-kapten")).toBe(CAP.ask[0]);
+    v.wait(1);
+    expect(free()).toEqual(["log", "duck"]);
+    aboard(v, 2);
+    v.use("find:log");
+    v.wait(1);
+    expect(free()).toEqual(["duck"]);
+    aboard(v, 0);
+    v.use("find:cap");
+    v.go("prata-kapten");
+    v.use("give:cap");
+    v.wait(1);
+    expect(free()).toEqual([]);
+  });
+
   it("may be found by him whom nobody has asked", () => {
     const v = visit();
     aboard(v, 0);
@@ -1224,6 +1334,26 @@ describe("noon", () => {
     x.wait(ERRANDS.later + 5, [], true);
     expect(x.errands.line).toBeNull();
     expect(x.wrote).toEqual([]);
+  });
+
+  it("it was noon that day and no other: whoever has slept twice since, or opened the page again, does not read it in the morning", () => {
+    const v = visit({ day: 0.45 });
+    askedAtNoon(v);
+    v.nap(0.74);
+    v.wait(5);
+    expect(v.errands.line).toBeNull();
+    expect(v.errands.book.later.map((q) => q.text)).toEqual([NOON.forgot[1]]);
+    v.errands.keep();
+    const w = visit({ local: v.local, day: 0.36 });
+    v.nap(0.31);
+    for (const one of [v, w]) {
+      one.wait(ERRANDS.later + 5, [], true);
+      // And it does not lie there until the next afternoon either.
+      one.hour = 0.6;
+      one.wait(ERRANDS.later + 5, [], true);
+      expect(one.wrote.map((q) => q.text)).not.toContain(NOON.forgot[1]);
+      expect(one.errands.book.later).toEqual([]);
+    }
   });
 
   it("whoever is asked last still gets up there in time", () => {
@@ -1646,6 +1776,32 @@ describe.skipIf(!existsSync(LAND))("the island itself", () => {
       expect(hit.p[1] - y, f.id).toBeCloseTo(f.id === "cap" ? 0.03 : 0, 1);
       expect(hit.p[1] - door[1], f.id).toBeGreaterThan(f.id === "cap" ? 0.75 : 0.4);
     }
+  });
+
+  it("what the captain left on board stands on something, and his cap hangs on the wheel", () => {
+    // How far under each of them it is, m: the wheel's foot, the barrel, the chair, and the rim of the tub the duck sits on the bottom of.
+    const over: Record<string, readonly [number, number]> = { cap: [0.5, 0.8], mug: [-0.06, 0.02], log: [-0.06, 0.02], duck: [-0.45, -0.38] };
+    for (const f of CAP.finds) {
+      const d = under(f.p);
+      expect(d, f.id).not.toBeNull();
+      expect(d!, f.id).toBeGreaterThan(over[f.id][0]);
+      expect(d!, f.id).toBeLessThan(over[f.id][1]);
+    }
+  });
+
+  it("nobody else has his place where one of them lies, unless it is kept free for it", () => {
+    for (const f of CAP.finds) {
+      const there = solid.land.spots.filter((s) => wayOf(s.k, s.id, s.note) && Math.hypot(s.p[0] - f.p[0], s.p[1] - f.p[1], s.p[2] - f.p[2]) < 1).map((s) => s.id);
+      expect(there, f.id).toEqual(f.seat ? [f.seat] : []);
+    }
+    // And while it is, nobody is there at any hour.
+    const people = createPeople(solid.land, { ground, solid });
+    const hours = Array.from({ length: 48 }, (_, i) => i / 48);
+    const busy = (id: string): number => hours.filter((d) => people.due(id, d)).length;
+    const seats = CAP.finds.flatMap((f) => f.seat ?? []);
+    expect(seats.map(busy).every((n) => n > 0)).toBe(true);
+    people.elsewhere = new Set(seats);
+    expect(seats.map(busy)).toEqual([0, 0]);
   });
 
   it("Skorpan sits on something, wherever she sits", () => {

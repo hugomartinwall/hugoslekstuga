@@ -5,7 +5,7 @@
  * while, and then only once. Whoever wants it once more can have it, with
  * one key, for as long as he may still be thinking of it.
  */
-import { medalFor } from "../../content/routes";
+import { clocked, medalFor } from "../../content/routes";
 import type { Route } from "../../land/format";
 import type { HudState, Life, Medal, RideEvent, V3 } from "../../types";
 import type { Solid } from "./contract";
@@ -43,6 +43,10 @@ export type Runs = {
   coin(): void;
   /** He is somewhere else now: it is over. */
   stop(out: RideEvent[]): void;
+  /** He is on his board: fallen in with it in his arm, or off to the waves. The clock has stopped, and he can have that one once more from out there, if he had come to a gate: who has only walked past its post has not run. Of what had its bell before that he has gone away. */
+  afloat(out: RideEvent[]): void;
+  /** A step on the water. Once a wave has him he is at sea, and that key is the way back to the line-up. */
+  sea(dt: number, rides: boolean): void;
   hud(): HudState["route"];
   ghost(): Ghost | null;
   /** The route for his own legs whose post stands within `m` of p. */
@@ -190,13 +194,15 @@ export function createRuns(solid: Solid, book: GhostBook, lay: (route: string) =
         }
       }
       if (gate >= r.gates.length) {
-        // Hundredths, as they are written down: a record is only a record when it can be read off the board.
+        // Hundredths, as they are written down. The clock shows tenths, and a record is only one when it can be read off it:
+        // what is better by less than that is kept without a word.
         seconds = Math.round(seconds * 100) / 100;
         const was = life.routes[r.id];
         const medal = medalFor(r, seconds);
-        const best = !was || was.best === 0 || seconds < was.best;
+        const sooner = !was || was.best === 0 || seconds < was.best;
+        const best = sooner && (!was || was.best === 0 || clocked(seconds) < clocked(was.best));
         tell("end", out, medal, best);
-        if (best && !rides) {
+        if (sooner && !rides) {
           track.push({ p: [p[0], p[1], p[2]], yaw, move, speed });
           book.write(r.id, packTrack(track));
         }
@@ -220,6 +226,16 @@ export function createRuns(solid: Solid, book: GhostBook, lay: (route: string) =
     stop(out) {
       if (on) drop(out);
       at = last = waits = null;
+    },
+    afloat(out) {
+      const ran = gate > 0;
+      if (on) drop(out);
+      if (rang || !ran) last = null;
+      at = waits = null;
+    },
+    sea(dt, rides) {
+      over += dt;
+      if (rides || over > RUN.more) last = null;
     },
     hud() {
       if (!on) return null;

@@ -16,7 +16,7 @@ import { makeWater, type Sea } from "../sea/sea";
 import type { Ghost as Seen } from "../sim/life/track";
 import type { Person } from "../sim/people";
 import type { BoardId, Frame, Light, Look, Photos, QualityTier, V3 } from "../types";
-import { createBoards, createGoldTrail, standBoard } from "./boards";
+import { createBoards, createGoldTrail, lampsOfHis, standBoard, type MakeBoard } from "./boards";
 import { createCreatures, type CreatureCue } from "./creatures";
 import { createErrandsView, type ErrandsSeen, type ErrandsView } from "./errands";
 import type { Cut } from "./foam";
@@ -243,7 +243,10 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
   const ghost = createGhost(assets.man, moves);
   done.push(ghost.dispose);
   scene.add(ghost.group);
-  const surfer = createSurfer({ man: assets.man, boards, moves }, { reducedMotion: calm, bank: BANK });
+  // His own board is where he has left it, and lit by the lamps there.
+  const overHis = lampsOfHis(land.lampsNear);
+  const his = { ...boards, make: (id: BoardId, how?: MakeBoard) => boards.make(id, { ...how, lamps: overHis.lamps }) };
+  const surfer = createSurfer({ man: assets.man, boards: his, moves }, { reducedMotion: calm, bank: BANK });
   done.push(surfer.dispose);
   /** He is where he moves, not where he was modelled: he is never left out by the box he was modelled in. */
   const outfit = (): void => {
@@ -294,10 +297,10 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
   const gold = createGoldTrail();
   done.push(gold.dispose);
   scene.add(gold.object);
-  const prints = createPrints(WALLS);
+  const prints = createPrints(WALLS, land.lampsNear);
   done.push(prints.dispose);
   scene.add(prints.group);
-  const tokens = createTokens();
+  const tokens = createTokens(land.lampAt);
   done.push(tokens.dispose);
   scene.add(tokens.group);
 
@@ -534,6 +537,7 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
       lamp[1] = at[1] + 1.4;
       lamp[2] = at[2];
       land.lampsNear(lamp);
+      overHis.follow(frame);
       land.lampAt(lamp, lit);
       island.update(camera, light, frame.time, frame.dt, land.stats.triangles);
       near?.update(camera, frame.mode === "foot" ? frame.man.pos : null, frame.dt);
@@ -544,7 +548,9 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
       rack();
       shop.visible = Math.hypot(mid.x - c.pos[0], mid.z - c.pos[2]) < 160;
       wares?.update(c.pos, lit);
-      surfer.group.visible = (shot.fade ?? 0) < 0.5;
+      const inside = (shot.fade ?? 0) >= 0.5;
+      surfer.hide(inside);
+      wanted?.hide(inside);
       shade.update(light, at);
       if (glass && floatAt) glass.update(c.pos, light, frame.time, pixels, (i, out) => floatAt(i, frame.time, out), found ?? none);
       water.update(renderer, frame, shot.eye, frame.dt > 0 ? track(frame) : []);
@@ -598,6 +604,7 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
       // From now on a wall keeps the light of a lamp off whoever is behind it.
       land.lampsBehind(solid);
       lightShop();
+      prints.light();
       racked = null;
       // The trees that were there before the houses, and then the ones that are left when somebody has cleared the ground.
       solid.trunks(island.plants.trunks);
@@ -671,7 +678,7 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
         folk = made;
       },
       async errands(gltf) {
-        const made = createErrandsView(gltf, surfer.body, islanders);
+        const made = createErrandsView(gltf, surfer.body, islanders, land);
         done.push(made.dispose);
         if (!(await rehearse([made.group]))) return;
         if (wears) made.wear(wears);

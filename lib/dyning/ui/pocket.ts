@@ -47,7 +47,7 @@ export function createPocket(home: HTMLElement, hooks: PocketHooks): Pocket {
   const box = document.createElement("div");
   box.className = "dy-pocket";
   box.setAttribute("aria-hidden", "true");
-  box.innerHTML = `<p class="dy-sum"><b>0</b> ${MONEY.unit}</p><p class="dy-stoke">${SHAKA.repeat(5)}</p><p class="dy-errand" hidden><b></b><span></span><i hidden></i></p><p class="dy-gain"></p>`;
+  box.innerHTML = `<p class="dy-sum"><b>0</b>\u00a0${MONEY.unit}</p><p class="dy-stoke">${SHAKA.repeat(5)}</p><p class="dy-errand" hidden><b></b><span></span><i hidden></i></p><p class="dy-gain"></p>`;
   const air = document.createElement("div");
   air.className = "dy-air";
   air.setAttribute("aria-hidden", "true");

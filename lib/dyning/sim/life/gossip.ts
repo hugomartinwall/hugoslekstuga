@@ -9,7 +9,7 @@
  */
 import { breakById } from "../../content/breaks";
 import { CAST, CUES, LINES, type Cue, type Facts, type Line } from "../../content/feed";
-import { garmentOf, kr } from "../../content/shop";
+import { garmentOf, kr, whole } from "../../content/shop";
 import { boardOf } from "../../content/boards";
 import type { BoardId, BreakId, Post, RideEvent, RideResult } from "../../types";
 import { dice } from "./dice";
@@ -57,17 +57,17 @@ export type Gossip = {
 const HOLES = /\{(\w+)(?::(\w+))?\}/g;
 /** Fills in what stands in braces. Null when it asks for something nobody knows. */
 export function fill(text: string, f: Partial<Facts>): string | null {
-  let whole = true;
+  let all = true;
   const out = text.replace(HOLES, (_, k: string, of?: string) => {
     if (of) return kr(boardOf(of as BoardId).price);
     const v = (f as Record<string, unknown>)[k];
     if (typeof v !== "string" || v === "") {
-      whole = false;
+      all = false;
       return "";
     }
     return v;
   });
-  return whole ? out : null;
+  return all ? whole(out) : null;
 }
 
 /** 48.2 s, 1 min 12 s: as the clock showed it, which leaves out the rest (clockText in content/copy.ts). */

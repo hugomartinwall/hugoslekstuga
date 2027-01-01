@@ -91,8 +91,11 @@ export function createTeacher(learn: (key: LandHint) => void): Lessons {
       }
     },
     next(can) {
+      const hands = can("hands", wants > 0);
+      // That names the key for the board. Nobody has to read it again right after, in other words.
+      if (hands) been.carrying = 0;
       return (
-        can("hands", wants > 0) ??
+        hands ??
         can("walk", been.still > 2.2 && walked < 3 && been.ashore > 2) ??
         can("lost", now?.far === true && been.ashore > 6) ??
         can("look", been.ashore > 5) ??

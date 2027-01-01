@@ -3,7 +3,7 @@
  * the name, so it is asked once a frame; what counts as a press is a button
  * that was up the last time.
  */
-import type { Hands, Mode } from "../types";
+import type { Back, Hands, Mode } from "../types";
 import { letGo, noHands, padLook, padStick, padStroll } from "./hands";
 
 /** By their places in the standard layout. */
@@ -36,7 +36,7 @@ export function createPresses(): { look(p: Gamepad | null): (i: number) => boole
   };
 }
 
-export type PadHooks = { onUse(): void; onPause(): void; onMap(): void; onBack(): void };
+export type PadHooks = { onUse(): void; onPause(): void; onMap(): void; onBack(way?: Back): void };
 
 export type Pad = {
   readonly state: Hands;
@@ -131,8 +131,9 @@ export function createPad(hooks: PadHooks): Pad {
       if (surf.steer || surf.lean || surf.crouch || foot.x || foot.y || foot.lookX || foot.lookY || foot.jump || foot.down || foot.act || foot.board) hooks.onUse();
       if (fresh(BUTTON.MENU)) hooks.onPause();
       else if (fresh(BUTTON.VIEW)) hooks.onMap();
-      // Up on dry land this one is the board's, and the stick that looks is pressed in instead.
-      else if (mode === "surf" ? fresh(BUTTON.Y) && !spent.includes(BUTTON.Y) : fresh(BUTTON.R3) && !spent.includes(BUTTON.R3) && Math.hypot(p.axes[2] ?? 0, p.axes[3] ?? 0) < MEANT) hooks.onBack();
+      // Up on dry land this one is the board's, and the stick that looks is pressed in instead. That one is for a route once more at sea as well, when he has fallen in.
+      else if (mode === "surf" && fresh(BUTTON.Y) && !spent.includes(BUTTON.Y)) hooks.onBack("line-up");
+      else if (fresh(BUTTON.R3) && !spent.includes(BUTTON.R3) && Math.hypot(p.axes[2] ?? 0, p.axes[3] ?? 0) < MEANT) hooks.onBack(mode === "surf" ? "flag" : undefined);
     },
     rest,
   };

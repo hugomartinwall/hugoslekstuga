@@ -59,8 +59,8 @@ export type Carry = Wish & No & {
   quick?: { within: number; more: number };
   /** Never fewer than this, whatever he does. */
   least: number;
-  /** Said when some of it is gone: by a fall, by water, by itself. */
-  lost?: { fall: string; wet: string; melt?: string };
+  /** Said when some of it is gone: by a fall, by water, by itself, and by itself while he lay in a hammock. */
+  lost?: { fall: string; wet: string; melt?: string; slept?: string };
   /** Under the small map: what, and how it stands. */
   line: string;
   stands(left: number): string;
@@ -80,7 +80,7 @@ export const CARRIES: readonly Carry[] = [
   {
     id: "wax", who: "barbro", voice: "Barbro", dye: dyeOf("barbro"), from: "prata-barbro", to: "prata-gun", after: 0,
     thing: "wax", count: 1, least: 1, tumble: 0, wet: 0,
-    call: "You, with the wet hair. Have you got a minute?",
+    call: "You, with the hair. Have you got a minute?",
     wish: "Gun has gone down to the beach without her wax. Again.",
     ask: ["Gun is on the beach without her wax. She says she does not need it. She does.", "She has used it up. She says she has not. Here."],
     where: "Down by the water. She will say she does not know what it is for.",
@@ -98,7 +98,7 @@ export const CARRIES: readonly Carry[] = [
     id: "cones", who: "goran", voice: "Glass-Göran", dye: dyeOf("goran"), from: "prata-glass", to: "kallbad-5", after: 1,
     thing: "cones", count: 4, least: 0, tumble: 1, wet: 4,
     melts: { after: 52, each: 14 },
-    lost: { fall: "One cone fewer. It landed the way they do.", wet: "There is sea in the cones now.", melt: "One of the cones has given up." },
+    lost: { fall: "One cone fewer. It landed the way they do.", wet: "There is sea in the cones now.", melt: "One of the cones has given up.", slept: "You slept. The cones did not." },
     call: "You look fast. Are you fast?",
     wish: "The bath house has rung about four cones. I sell ice cream, not legs. Is anybody going that way?",
     ask: ["Four cones for the bath house. They melt. That is the whole problem with ice cream.", "Four more. They say the last ones were nearly ice cream."],
@@ -231,6 +231,8 @@ export type Find = {
   /** Where it hangs or stands, m, and which way it is turned: on the wheel, on the barrel, on the chair and in the last of the tubs (scripts/dyning/blender/coast.py). */
   p: V3;
   yaw: number;
+  /** The place (its id) where somebody else would sit or lie on it: as long as it is there, nobody does. */
+  seat?: string;
   /** And where he puts it when the captain has gone home: the cap over the corner of his bench, the rest at that end of the seat, for somebody may sit in the middle. */
   bench: { p: V3; yaw: number };
   take: string;
@@ -262,9 +264,9 @@ export const CAP: Wish & No & Left & { line: string; home: string; pay: number; 
   thanks: "It fits. So it was not the cap that had shrunk.",
   finds: [
     { id: "cap", model: "cap", p: [307.9, 7.2, 355.59], yaw: 2.06, bench: { p: [122.4, 5.45, -83.5], yaw: 0.35 }, take: "Take the captain's cap", said: "It hangs on the wheel. Of course it does.", back: "" },
-    { id: "mug", model: "mug", p: [307.13, 6.77, 357.96], yaw: 0.7, bench: { p: [122.38, 5.11, -83.1], yaw: 0.9 }, take: "Take the tin mug", said: "A tin mug. It says SIGRID. There is still a ring in it.", back: "My mug. I left coffee in it. I see that somebody has had it." },
-    { id: "log", model: "log", p: [306.3, 5.71, 355.3], yaw: 1.46, bench: { p: [122.15, 5.11, -83.2], yaw: 1.4 }, take: "Take the log book", said: "The log. The last line says: Fog. Soup.", back: "The log. It was good soup." },
-    { id: "duck", model: "duck", p: [302.68, 5.33, 355.94], yaw: -0.4, bench: { p: [121.96, 5.11, -83.1], yaw: 0.3 }, take: "Take the rubber duck", said: "A rubber duck. The only one who stayed on board.", back: "And the duck. I always said that he would make it." },
+    { id: "mug", model: "mug", p: [309.63, 6.86, 356.91], yaw: 0.7, bench: { p: [122.38, 5.11, -83.1], yaw: 0.9 }, take: "Take the tin mug", said: "A tin mug. It says SIGRID. There is still a ring in it.", back: "My mug. I left coffee in it. I see that somebody has had it." },
+    { id: "log", model: "log", p: [306.3, 5.71, 355.3], yaw: 1.46, seat: "vrak-rorhytt", bench: { p: [122.15, 5.11, -83.2], yaw: 1.4 }, take: "Take the log book", said: "The log. The last line says: Fog. Soup.", back: "The log. It was good soup." },
+    { id: "duck", model: "duck", p: [302.55, 5.17, 355.94], yaw: -0.4, seat: "vrak-badkar", bench: { p: [121.96, 5.11, -83.1], yaw: 0.3 }, take: "Take the rubber duck", said: "A rubber duck. The only one who stayed on board.", back: "And the duck. I always said that he would make it." },
   ],
   later: ["blom", "I have a cap again. People have started asking me about the weather."],
   found: ["blom", "My cap hung on the bench. It fits. So it was not the cap that had shrunk."],

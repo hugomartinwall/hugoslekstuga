@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { rideFacts } from "../../lib/dyning/content/copy";
 import { WARDROBE } from "../../lib/dyning/content/wardrobe";
 import { better, createStore, KEY, meetLives, noSave, parseLife, parseSave, type StorageLike } from "../../lib/dyning/save";
 import { newLife } from "../../lib/dyning/sim/afoot";
@@ -46,6 +47,7 @@ describe("the keys", () => {
       quality: "hugoslekstuga:dyning:quality",
       hands: "hugoslekstuga:dyning:hands",
       errands: "hugoslekstuga:dyning:errands",
+      racks: "hugoslekstuga:dyning:racks",
     });
   });
 
@@ -100,6 +102,55 @@ describe("the record", () => {
     expect(last.save.breaks.langdans).toEqual({ score: 9.1, height: 6, speed: 18, barrel: 6.2, metres: 900, rides: 4 });
     // Out on the open sea there is nothing to beat.
     expect(s.rideEnded(ride({ break: null, score: 10 })).best).toEqual([]);
+  });
+
+  it("calls nothing a record that cannot be read off the card, and keeps it all the same", () => {
+    const s = createStore(new Memory());
+    s.rideEnded(ride({ barrel: 0 }));
+    const inside = (r: RideResult): boolean => rideFacts(r).some((f) => f.of === "seconds inside");
+    // A look into the tube, and no figure on the card speaks of it.
+    for (const [barrel, told] of [[0.08, false], [0.5, false], [0.7, true], [0.72, false], [0.83, true]] as const) {
+      const r = ride({ barrel });
+      expect(s.rideEnded(r).best, `${barrel}`).toEqual(told ? ["barrel"] : []);
+      expect(told && !inside(r), `${barrel}`).toBe(false);
+    }
+    expect(s.readSave().breaks.langdans!.barrel).toBe(0.83);
+    // 4.8 metres and 4.8 metres, 55 km/h and 55 km/h, and a step further out.
+    expect(s.rideEnded(ride({ barrel: 0, height: 4.83, topSpeed: 15.3, metres: 320.3 })).best).toEqual([]);
+    expect(s.rideEnded(ride({ barrel: 0, height: 4.93, topSpeed: 15.6, metres: 324 })).best).toEqual(["height", "speed", "metres"]);
+  });
+
+  it("calls nothing a record that an earlier card has shown already, however it is rounded there", () => {
+    // From ten metres on the card writes whole ones.
+    const big = createStore(new Memory());
+    big.rideEnded(ride({ height: 13.85 }));
+    expect(big.rideEnded(ride({ height: 14.02 })).best).toEqual([]);
+    expect(big.rideEnded(ride({ height: 14.5 })).best).toEqual(["height"]);
+    // Half a second inside was kept, and no card has spoken of it.
+    const tube = createStore(new Memory());
+    tube.rideEnded(ride({ barrel: 0.58 }));
+    expect(tube.rideEnded(ride({ barrel: 0.62 })).best).toEqual(["barrel"]);
+    // And whatever lies near a rounding: what is kept has two decimals, and the card was written from all of them.
+    let at = 7;
+    const dice = (): number => (at = (at * 16807) % 2147483647) / 2147483647;
+    const KINDS = [["height", "metre wave"], ["speed", "km/h"], ["barrel", "seconds inside"]] as const;
+    for (let who = 0; who < 300; who++) {
+      const s = createStore(new Memory());
+      const shown = { height: 0, speed: 0, barrel: 0 };
+      const about = 2 + dice() * 12;
+      for (let n = 0; n < 12; n++) {
+        const r = ride({ height: about + dice() * 0.6, topSpeed: 14 + dice(), barrel: dice() * 1.2 });
+        const { best } = s.rideEnded(r);
+        for (const [k, of] of KINDS) {
+          const now = Number(rideFacts(r).find((f) => f.of === of)?.figure ?? 0);
+          if (n > 0 && best.includes(k)) expect(now, `${k} ${JSON.stringify(r)}`).toBeGreaterThan(shown[k]);
+          // And what is better by more than one step of the card is never kept in silence.
+          const step = k === "speed" || now >= 10 ? 1 : 0.1;
+          if (n > 0 && !best.includes(k)) expect(now - shown[k], `${k} ${JSON.stringify(r)}`).toBeLessThan(k === "barrel" && shown.barrel === 0 ? 0.65 : step * 1.5);
+          shown[k] = Math.max(shown[k], now);
+        }
+      }
+    }
   });
 
   it("does not count a float or a place twice", () => {
@@ -274,6 +325,35 @@ describe("his life on land", () => {
     expect(createStore(local).readLife().money).toBe(550);
   });
 
+  it("a tab that only looks again finds what the other has bought and paid, and writes nothing down for it; what it has made itself is not lost by that", () => {
+    const local = new Memory();
+    createStore(local).keepLife({ ...newLife(), money: 2500, earned: 2500 });
+    const here = createPurse(createStore(local));
+    const there = createPurse(createStore(local));
+    there.spend(1900);
+    there.change({ boards: ["gamla", "sillen"], board: "sillen" });
+    there.once("float:3");
+    there.keep(true);
+    const stood = local.getItem(KEY.life);
+    here.meet();
+    expect(here.life).toMatchObject({ money: 600, earned: 2500, boards: ["gamla", "sillen"], board: "gamla" });
+    expect(here.once("float:3")).toBe(false);
+    expect(local.getItem(KEY.life)).toBe(stood);
+    // And both go on. Each of them looks when it likes, and as often.
+    for (let i = 0; i < 3; i++) {
+      here.pocket(40);
+      there.pocket(25);
+      there.keep(true);
+      here.meet();
+      here.meet();
+      here.spend(10);
+      here.keep(true);
+      there.meet();
+    }
+    for (const p of [here, there]) expect(p.life).toMatchObject({ money: 600 + 3 * 55, earned: 2500 + 3 * 65 });
+    expect(parseLife(local.getItem(KEY.life))).toMatchObject({ money: 600 + 3 * 55, earned: 2500 + 3 * 65 });
+  });
+
   it("the best of each route is kept, whoever ran it, and every run counts once", () => {
     const was = rich({ routes: { taken: { best: 60, medal: "bronze", runs: 2 } } });
     const disk = rich({ routes: { taken: { best: 50, medal: "silver", runs: 3 }, bryggan: { best: 30, medal: null, runs: 1 } } });
@@ -290,6 +370,30 @@ describe("his life on land", () => {
     local.map.clear();
     life = s.keepLife({ ...life, money: life.money + 5, earned: life.earned + 5 });
     expect(life).toMatchObject({ money: 705, earned: 905, boards: ["gamla", "lagom"], done: ["ashore"] });
+  });
+
+  it("a storage that can be read and takes nothing more gives him nothing back of what he has paid, however often he looks", () => {
+    const local = new Memory();
+    createStore(local).keepLife(rich({ money: 5000, earned: 5000 }));
+    const full: StorageLike = {
+      getItem: (key) => local.getItem(key),
+      setItem() {
+        throw new Error("QuotaExceededError");
+      },
+    };
+    const p = createPurse(createStore(full));
+    const left = [900, 1900, 600].map((price) => {
+      p.meet();
+      p.spend(price);
+      p.keep(true);
+      return p.life.money;
+    });
+    expect(left).toEqual([4100, 2200, 1600]);
+    p.meet();
+    expect(p.life).toMatchObject({ money: 1600, earned: 5000 });
+    // It was emptied, and somebody has begun again there and made more since: what has been paid here is still paid.
+    const was = rich({ money: 100, earned: 900, boards: ["gamla", "lagom"] });
+    expect(meetLives(rich({ money: 1000, earned: 1000 }), was, was)).toMatchObject({ money: 200, earned: 1000, boards: ["gamla", "lagom"] });
   });
 
   it("anything that is not a life is none, and what can be read of a broken one is kept", () => {
@@ -339,6 +443,22 @@ describe("his life on land", () => {
     expect(createStore(local).readGhost("taken")).toBe("1ABC");
     expect(createStore(local).readGhost("bryggan")).toBeNull();
     expect([...local.map.keys()]).toEqual(["hugoslekstuga:dyning:ghost:taken"]);
+  });
+
+  it("keeps which board stands in which rack at home, and of what is no board of his shop it makes an empty one", () => {
+    const local = new Memory();
+    const s = createStore(local);
+    expect(s.readRacks()).toEqual([]);
+    s.writeRacks(["sillen", null, "gamla"]);
+    expect(createStore(local).readRacks()).toEqual(["sillen", null, "gamla"]);
+    expect([...local.map.keys()]).toEqual([KEY.racks]);
+    const read = (text: string): unknown => {
+      local.setItem(KEY.racks, text);
+      return createStore(local).readRacks();
+    };
+    for (const text of ["", "{", "null", "7", "{}", '"sillen"']) expect(read(text), text).toEqual([]);
+    // One of them cannot stand in two racks.
+    expect(read('[1,"sillen",{},"planka","sillen",["gamla"],null,"gamla"]')).toEqual([null, "sillen", null, null, null, null, null, "gamla"]);
   });
 });
 
@@ -391,6 +511,8 @@ describe("a storage that says no", () => {
     expect(s.readErrands()).toBeNull();
     s.writeErrands('{"v":1}');
     expect(s.readErrands()).toBe('{"v":1}');
+    s.writeRacks([null, "gamla"]);
+    expect(s.readRacks()).toEqual([null, "gamla"]);
     const life = s.keepLife({ ...s.readLife(), money: 60, earned: 60 });
     expect(s.keepLife({ ...life, money: 20 })).toMatchObject({ money: 20, earned: 60 });
   });
@@ -427,6 +549,7 @@ describe("the settings", () => {
     expect([s.readMuted(), s.readMusic(), s.readMotion(), s.readQuality()]).toEqual([false, true, "auto", "auto"]);
     const plain = { latch: false, lefty: false, sense: 1, flip: false };
     expect(s.readHands()).toEqual(plain);
+    expect(s.readRacks()).toEqual([]);
     local.setItem(KEY.hands, '{"latch":"yes","sense":null,"flip":true}');
     expect(s.readHands()).toEqual({ ...plain, flip: true });
   });

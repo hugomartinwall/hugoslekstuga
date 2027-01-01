@@ -26,7 +26,7 @@ import { TUNE } from "../content/tune";
 import type { Route, Spot } from "../land/format";
 import type { Store } from "../save";
 import { makeWater, setSize, smooth01, type Sea } from "../sea/sea";
-import type { BoardId, BreakId, Controls, DyningSave, Frame, Hands, HudState, Life, Look, LooseBoard, Mode, Page, Post, RideEvent, RiderPose, RideResult, Steps, V3 } from "../types";
+import type { Back, BoardId, BreakId, Controls, DyningSave, Frame, Hands, HudState, Life, Look, LooseBoard, Mode, Page, Post, RideEvent, RiderPose, RideResult, Steps, V3 } from "../types";
 import { aboard } from "./afoot";
 import type { MakeWalker, Solid } from "./life/contract";
 import type { Offer } from "./life/here";
@@ -42,7 +42,7 @@ import { fallLength, makeRider, stepRider, type Rider } from "./rider";
 import { createScorer, type Scorer } from "./score";
 import { cross, norm } from "./surface";
 import { createWalker } from "./walker";
-import { createWorldRules, finish, placeRider, type Incoming, type Search, type Start, type WorldRules } from "./world";
+import { createWorldRules, finish, placeRider, WORLD, type Incoming, type Search, type Start, type WorldRules } from "./world";
 
 export const STATE = {
   /** The most that is caught up in one go, s: a tab that was asleep does not surf on without anybody. */
@@ -70,11 +70,20 @@ export const STATE = {
   hintWait: 12,
   /** The same for what he gets on without: he has read it. */
   hintAgain: 50,
+  /** What was offered to him on his board is still what he means by the key, s, when he has glided on meanwhile. */
+  read: 0.5,
+  /** On a hollow wave: below this state of it, B, the lip is seconds away, and above it he has his hands full. */
+  calm: -0.08,
   /** Between two of those that are no key but an invitation (the map, the shop, the town, the water): nobody wants to be asked ashore twice in a minute. */
   inviteRest: 90,
   /** They want a quiet moment: so long after a ride, and no wave that is nearer than this, s. */
   quiet: 1.2,
   soon: 3.4,
+  /** A wave that will lift him is told of from so long before it, and until so long before it, s: two lines are to be read, and then to be done. */
+  liftFrom: 9,
+  liftTo: 4.5,
+  /** Held for so long it was meant, s. */
+  crouched: 0.25,
   /** What a place is called is said when it can be seen: so long after he was set down there, and after a door has opened on it, s. */
   light: 0.5,
   opens: 1.2,
@@ -197,6 +206,8 @@ export type GameState = {
   camera: { p: V3; dir: V3 } | null;
   /** Write down what has not been yet: when the page is hidden, left or closed. */
   keep(): void;
+  /** And when it is seen again: what he has bought and paid in another tab meanwhile is so in this one as well. */
+  meet(): void;
   /** Frame["rider"], for this moment between two steps. */
   look(): Frame["rider"];
   pose(): RiderPose;
@@ -210,8 +221,8 @@ export type GameState = {
   begin(id: "home" | "shop"): void;
   /** What of it there was to read in the last picture. The page writes it. Null: nobody looks, and all of it counts as read. */
   page: Page | null;
-  /** One key, and what it means where he is: on a route, or just after one, its flag again (`hud().again` says so before); on the board and swimming, `goTo(null)`. On dry feet with nothing behind him, nothing, and false. */
-  back(): boolean;
+  /** One key, and what it means where he is: on a route, or just after one, its flag again (`hud().again` says so before); on the board and swimming, `goTo(null)`. On dry feet with nothing behind him, nothing, and false. `way`: only that one of the two, or nothing. */
+  back(way?: Back): boolean;
   /** Stand him somewhere on land, on his feet, with the board where it is: for benches. Nothing before there is an island. */
   put(p: V3, yaw: number): void;
   /** Something the game can teach has been done outside the water (the map was opened, the view was turned). */
@@ -312,7 +323,8 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
       roam.settle(fresh);
       island?.gone(fresh);
       fresh.push({ k: "board", did: "on" }, { k: "mode", mode: "surf" });
-    }
+    // He has gone there, and not only come up again where he fell: what he was on before is behind him.
+    } else if (leaves()) island?.gone(fresh);
     roam.aboard();
     placeRider(rider, sea, s, clock());
     hold();
@@ -332,19 +344,27 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
   /** How long it has stood there to be read, and how long it has waited for its place, s. */
   let hintFor = 0;
   let hintWaits = 0;
+  /** Was it thought of on a wave? */
+  let hintRode = false;
   /** When there was last one to read. */
   let hintAt = -Infinity;
   const said = new Map<string, { at: number; times: number }>();
   /** When he was last invited somewhere. */
   let asked = -Infinity;
   const taught = new Set<string>(save.taught);
+  // An older game took a board's leap over the lip for the key. Who has held it has "crouch" written down as well.
+  if (!taught.has("crouch")) taught.delete("spring");
   /** How long each of these has been going on, s. */
-  const been = { afloat: 0, steering: 0, jetting: 0, still: 0, handsOn: 0, handsOff: 0, fast: 0, ride: 0, inside: 0 };
+  const been = { afloat: 0, steering: 0, jetting: 0, still: 0, handsOn: 0, handsOff: 0, fast: 0, ride: 0, inside: 0, passed: 0, crouched: 0 };
   let turned = 0;
-  let sprung = false;
   let ahead: Incoming | null = null;
   let lookAhead = 0;
   let missing = 0;
+  /** Would the wave that comes lift him (`rules.lifts`)? Asked again and again while it comes, for he moves; and of which wave it was so last, and when. */
+  let asks: ReturnType<WorldRules["lifts"]> | null = null;
+  const lifts = { k: NaN, at: -Infinity };
+  /** The wave he was waiting for a moment ago. */
+  let waited = NaN;
 
   function learn(key: string): void {
     // Whoever has had the map open knows his way home.
@@ -404,6 +424,38 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     );
   }
 
+  const willLift = (): boolean => ahead !== null && ahead.k === lifts.k && clock() - lifts.at < 1.5;
+
+  /** Only for somebody who has to be told how it is done: whoever has been lifted once knows what to look for. */
+  function foresee(c: Controls): void {
+    if (scorer.riding || rider.mode !== "ride" || taught.has("catch")) {
+      asks = null;
+      waited = NaN;
+      been.passed = 0;
+      return;
+    }
+    // Put down somewhere else he waits for another wave. What went by before that went by where he was.
+    if (sincePut === 0) {
+      waited = NaN;
+      been.passed = 0;
+    }
+    if (!ahead) return;
+    if (ahead.k !== waited) {
+      // One has gone by under somebody who lay there, and there was no saying that it would take him.
+      if (ahead.k > waited) been.passed = waited === lifts.k || Math.hypot(rider.v[0], rider.v[2]) > WORLD.brisk ? 0 : been.passed + 1;
+      waited = ahead.k;
+      asks = null;
+    }
+    if (ahead.seconds < STATE.liftTo || ahead.seconds > STATE.liftFrom + 1) return;
+    asks ??= rules.lifts(rider, clock(), ahead.seconds, c.lean);
+    const next = asks.next();
+    if (!next.done) return;
+    asks = null;
+    // What was so a moment ago and is no longer is not said any more.
+    lifts.at = next.value ? clock() : -Infinity;
+    if (next.value) lifts.k = ahead.k;
+  }
+
   /** The things that can be taught now, the most pressing first. */
   function lesson(): string | null {
     const riding = scorer.riding && rider.mode === "ride";
@@ -413,11 +465,11 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
       // In a tube its clock has the place, and he has something else to look at.
       if (rider.barrelTime > 0) return null;
       return (
-        // To let go is for somebody who holds on, at this very moment.
-        can("line", been.ride > 0.4 && been.handsOn > 0.5 && been.handsOff === 0) ??
+        // To let go is for somebody who holds on, at this very moment, and who has the time to read it: not where the lip is about to come down over him.
+        can("line", been.ride > 0.4 && been.handsOn > 0.5 && been.handsOff === 0 && (w.K < 0.5 || w.B < STATE.calm)) ??
         can("carve", been.ride > 5 && turned === 0 && rider.barrel < 0.2) ??
         can("stall", taught.has("carve") && been.ride > 4 && w.K > 0.55 && w.H > 2.4 && w.B < -0.12 && w.B > -0.6 && rider.barrel < 0.1) ??
-        can("spring", taught.has("carve") && been.ride > 9 && been.fast > 1 && w.sigma < 1) ??
+        can("spring", (taught.has("carve") || turned > 0) && been.ride > 9 && been.fast > 1 && w.sigma < 1) ??
         can("out", been.ride > 14 && (w.B < -0.62 || w.H < 1.7 || been.ride > 34) && w.sigma > 0)
       );
     }
@@ -426,11 +478,14 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     return (
       // In his first minute on the water: he may have been about in town for an hour before that.
       can("steer", sincePut > 1.2 && been.afloat < 60) ??
-      can("catch", ahead !== null && ahead.seconds > 2 && ahead.seconds < 9 && sincePut > 9) ??
+      can("catch", willLift() && ahead!.seconds > STATE.liftTo && ahead!.seconds < STATE.liftFrom && sincePut > 9) ??
       can("go", been.still > 4 && rider.onFace < 0.2) ??
-      can("back", been.inside > 5) ??
+      // For as long as that key is the flag's, nobody is told that it takes him back out.
+      can("back", !island?.runs.again && (been.inside > 5 || been.passed > 1)) ??
       invitation() ??
-      can("spring", been.fast > 5)
+      // The flat water between two waves is where one can try it. First things first: how one gets onto them. Who has been on a
+      // few has found that out, whether he waited for them or was put down before them.
+      can("spring", !waveNear() && (been.fast > 5 || ((taught.has("catch") || save.rides > 4) && been.still > 3)))
     );
   }
 
@@ -451,7 +506,6 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     if (!scorer.riding) turned = 0;
     for (const e of fresh) {
       if (e.k === "trick" && /turn|snap|cutback/.test(e.name)) turned++;
-      if (e.k === "take-off") sprung = true;
       if (e.k === "wave-on" && sincePut > 12) learn("catch");
       if (e.k === "ride-over" && e.ride.made && e.ride.seconds > 8 && w.sigma < -0.5) learn("out");
     }
@@ -460,11 +514,17 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     // Never having had them on is not a thing that was learned: he has to have been told, or to have let go.
     if (been.handsOff > 2.5 && taught.has("steer")) learn("line");
     if (turned >= 3) learn("carve");
-    if (sprung) learn("spring");
+    // A board leaves the water by itself as well, over the lip. The key is known to whoever has held it for a moment, and let go.
+    if (r.pop === 1 && been.crouched > STATE.crouched) {
+      learn("spring");
+      learn("crouch");
+    }
+    been.crouched = c.crouch ? been.crouched + dt : 0;
     if (r.barrelTime > 1.2) learn("stall");
     // Where he could go is no matter for somebody who is on his way, on a wave or through the dark. What a key does is none for somebody under water.
-    // And one that has waited for its place is not put up for the last second before a wave.
-    const gone = hint !== null && INVITES.has(hint) ? scorer.riding || leaves() || (hintFor === 0 && waveNear()) : r.mode === "fall" || veil > 0.4;
+    // And one that has waited for its place has to be as true by then, and as early, as when it was thought of.
+    const late = hintFor === 0 && (hint === "catch" ? !(willLift() && ahead!.seconds > STATE.liftTo) : hint === "spring" && !hintRode && (waveNear() || scorer.riding));
+    const gone = hint !== null && INVITES.has(hint) ? scorer.riding || leaves() || (hintFor === 0 && waveNear()) : r.mode === "fall" || veil > 0.4 || late;
     show(dt, gone, lessonOver, lesson);
   }
 
@@ -487,13 +547,18 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     if (!key || clock() - hintAt < 1.6) return;
     hint = key;
     hintFor = hintWaits = 0;
+    hintRode = scorer.riding;
   }
 
   /** What a hint was about has passed: the wave went by, or the ride ended. */
   function lessonOver(k: string): boolean {
     if (k === "line" && been.handsOff > 0) return true;
     if (k === "line" || k === "carve" || k === "stall" || k === "out") return !scorer.riding;
-    if (k === "catch" || k === "go" || k === "back") return scorer.riding;
+    // The wave it was said of has him, or has gone by.
+    if (k === "catch") return scorer.riding || ahead?.k !== lifts.k;
+    if (k === "go" || k === "back") return scorer.riding;
+    // It was for the flat water.
+    if (k === "spring") return scorer.riding && !hintRode;
     return false;
   }
 
@@ -573,6 +638,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     if (at) home = at;
     scorer.step(r, w, h, at, fresh);
     let told = book(fresh, 0);
+    island?.runs.sea(h, scorer.riding);
 
     // ---------- carried ----------
     const nowhere = r.mode === "ride" && !scorer.riding && w.depth + r.p[1] < STATE.shoal && Math.hypot(r.p[0] - strandedAt[0], r.p[2] - strandedAt[1]) < STATE.astray;
@@ -602,6 +668,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
         missing = 0;
       }
     }
+    foresee(c);
     teach(c, h, fresh);
     posing(h, fresh);
 
@@ -610,7 +677,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     if (roam.landed && roam.mode === "surf" && !carry) {
       roam.afloat(h);
       const asks = pressed(foot);
-      if (roam.beached(r, c.lean) || (asks && Math.hypot(r.v[0], r.v[2]) < ROAM.slow)) getOff(now, false, fresh);
+      if (roam.beached(r, c.lean) || (asks && (exit !== null || Math.hypot(r.v[0], r.v[2]) < ROAM.slow))) getOff(now, false, fresh);
       offers(now);
     } else pressed(foot);
     book(fresh, told);
@@ -646,6 +713,8 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     cuts++;
   });
   let island: Island | null = null;
+  /** What is his is read again: the game may be open in another tab as well. */
+  const meet = (): void => (island ? island.meet() : purse.meet());
   let there: Solid | null = null;
   const guests: Guest[] = [];
   roam.stands = (q) => guests.some((g) => g.stands?.(q) ?? false);
@@ -670,6 +739,8 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
   const keys = { act: true, board: true, used: false };
   let exit: Exit | null = null;
   let exitLook = 0;
+  /** So long ago it was offered last, s. */
+  let sinceExit = Infinity;
   /** Seen from the water, as somebody who only swims by: for the floats and the names of places. */
   const swimmer = makeRider();
   let waits: RideEvent[] = [];
@@ -695,8 +766,13 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
 
   function getOff(now: number, any: boolean, fresh: RideEvent[]): boolean {
     if (!roam.landed || rider.mode !== "ride") return false;
-    const to = roam.exit(rider, now);
+    const anew = roam.exit(rider, now);
+    // What he is offered holds: it is looked for five times a second, and until he presses he has glided on, or a wave has pushed him.
+    const holds = exit !== null && Math.hypot(exit.p[0] - rider.p[0], exit.p[2] - rider.p[2]) < ROAM.far + 0.8;
+    const to = holds && (!anew || anew.k === "deep") ? exit : anew;
     if (!to || (any && to.k === "deep")) return false;
+    // He read a moment ago that he can climb up there, and has glided past it. That was no wish to be in the water.
+    if (to.k === "deep" && sinceExit < STATE.read) return false;
     // The wave has done what it could for him.
     if (scorer.riding) scorer.stop(fresh);
     if (!roam.leave(rider, to, now, fresh)) return false;
@@ -716,7 +792,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
    */
   function setAshore(to: Stand, again: Route | null, fresh: RideEvent[], then: number = STATE.light): void {
     roam.settle(fresh);
-    if (roam.mode === "foot" && !again) island?.gone(fresh);
+    if (!again) island?.gone(fresh);
     roam.arrive(to.p, to.yaw, fresh, again !== null);
     if (again) island?.back(again, fresh);
     else island?.arrived(to.p, then);
@@ -745,6 +821,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
 
   /** At sea there is one thing to do with that key: on to something he lies beside. */
   function offers(now: number): void {
+    sinceExit = exit ? 0 : sinceExit + h;
     exitLook -= h;
     if (exitLook > 0) return;
     exitLook = 0.2;
@@ -793,7 +870,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     const up = roam.step(busy ? STILL : foot, view, foot.act && !keys.used, now, h, fresh);
     if (up && !carry) {
       placeRider(rider, sea, { a: up.a, b: up.b, fx: up.fx, fz: up.fz, speed: up.speed, wave: null }, now);
-      island?.gone(fresh);
+      island?.afloat(fresh);
       stranded = 0;
       ahead = null;
       sincePut = 0;
@@ -899,7 +976,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     // A new day, by the clock on the wall and not by his hammock.
     if (dayWas < STATE.dawn && day >= STATE.dawn && day - dayWas < 0.2) sunrise();
     dayWas = day;
-    island?.idle();
+    island?.idle(fresh);
     for (const e of fresh) gossip.hear(e);
     gossip.step(h);
     purse.keep();
@@ -923,10 +1000,10 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     if (share < 0.75) gossip.cue("again", { wave: name, at: r.break });
   }
 
-  /** On his feet for the first time: and somebody wants the old glass, too. */
+  /** On his feet. Out of the sea for the first time, that is, and not only out of his door, they have something to say about it. And somebody wants the old glass, too. */
   function landfall(fresh: RideEvent[]): void {
-    if (purse.once("ashore")) {
-      learn("ashore");
+    learn("ashore");
+    if ((save.rides > 0 || been.afloat > 1) && purse.once("ashore")) {
       gossip.cue("ashore");
       purse.stir(STOKE.ashore, 0, fresh);
     }
@@ -1005,6 +1082,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
       purse,
       roam,
       ghosts: { read: store.readGhost, write: store.writeGhost },
+      racks: { read: store.readRacks, write: store.writeRacks },
       seen,
       somebody: (id) => somebody(id),
       day: () => day,
@@ -1159,8 +1237,14 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
         const g = garmentOf(id);
         if (g?.part !== part) return false;
         if (!purse.has(g)) {
-          if (part !== "hair" || !purse.spend(g.price)) return false;
+          if (part !== "hair") return false;
+          // In another tab he may have had it cut like that already.
+          meet();
+        }
+        if (!purse.has(g)) {
+          if (!purse.spend(g.price)) return false;
           purse.change({ owns: [...purse.life.owns, id] });
+          purse.keep(true);
           waits.push({ k: "bought", what: id, price: g.price });
         }
       }
@@ -1228,6 +1312,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
       roam.camera = c;
     },
     keep: () => purse.keep(true),
+    meet,
     look() {
       const k = between();
       const f = norm(mix3(was.f, rider.f, k));
@@ -1273,7 +1358,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
           : roam.seated ? { key: "off", name: "seat", quiet: stood < STATE.seatTold } : (island?.prompt ?? null),
         ware: island?.ware ?? null,
         route: island?.runs.hud() ?? null,
-        again: roam.mode === "foot" && !carry ? (island?.runs.again?.name ?? null) : null,
+        again: leaves() ? null : (island?.runs.again?.name ?? null),
         flow: roam.mode === "foot" ? (island?.flow ?? 0) : 0,
         board: roam.mode === "foot" && roam.plank.at !== "arm" && roam.plank.at !== "feet" ? { x: roam.plank.p[0], z: roam.plank.p[2] } : null,
         veil: Math.max(veil, roam.dark),
@@ -1307,8 +1392,8 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     set page(p) {
       page = p;
     },
-    back() {
-      const r = roam.mode === "foot" ? island?.runs.again : null;
+    back(way) {
+      const r = way === "line-up" ? null : island?.runs.again;
       if (r && there) {
         // Somebody who presses twice in a hurry does not wait twice.
         if (carry?.again === r) return false;
@@ -1317,7 +1402,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
         carry!.again = r;
         return true;
       }
-      if (roam.mode === "foot" && roam.move !== "swim" && roam.move !== "under") return false;
+      if (way === "flag" || (roam.mode === "foot" && roam.move !== "swim" && roam.move !== "under")) return false;
       state.goTo(null);
       return true;
     },

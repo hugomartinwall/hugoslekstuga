@@ -1,10 +1,10 @@
 /**
- * The board when he is not standing on it: under his arm, dug into the
- * sand, on its back on the stones, in a rack, or out on the water, where it
- * goes with the waves and, when nobody comes for it, slowly home to the
- * nearest beach. It has a motor, so it comes when he whistles: over the
- * water to whoever is in it, and on land it is beside him when he turns
- * round (fetch.ts). It cannot be lost.
+ * The board when he is not standing on it: under his arm, put down where he
+ * was (setdown.ts), in a rack, or out on the water, where it goes with the
+ * waves and, when nobody comes for it, slowly home to the nearest beach. It
+ * has a motor, so it comes when he whistles: over the water to whoever is in
+ * it, and on land it is beside him when he turns round (fetch.ts). It cannot
+ * be lost.
  *
  * Its place is always that of the model's own origin, under the middle of
  * it, with the nose along `f` and the deck facing `n`, whether it lies or
@@ -14,13 +14,11 @@ import { boardOf } from "../../content/boards";
 import { LEGS } from "../../content/legs";
 import type { Sea } from "../../sea/sea";
 import type { BoardId, LooseBoard, RideEvent, V3 } from "../../types";
+import type { Left } from "../people";
 import { groundAt, makeGround, norm, sheetsAt, type Sheet } from "../surface";
 import type { Channels, Way } from "./channels";
-import { makeTouch, type Solid } from "./contract";
 
 export const PLANK = {
-  /** How far its fins go down under it, m. */
-  fins: 0.115,
   /** Leaning back when it stands, and how deep it is dug in, m. */
   lean: (8 * Math.PI) / 180,
   dug: 0.17,
@@ -70,6 +68,21 @@ export function standing(id: BoardId, x: number, y: number, z: number, yaw: numb
   return { p: [x + f[0] * tail, y - dug + f[1] * tail, z + f[2] * tail], f, n: [dx * c, s, dz * c] };
 }
 
+/** What it is to whoever is out walking (`round` in sim/people): a long thing where it lies, a short one where it stands on its tail, and nothing at all when he has it, or a rack, or the sea. */
+export function wayside(b: LooseBoard, into: Partial<Left> = {}): Left {
+  const { nose, tail, long, wide } = boardOf(b.id).size;
+  const lies = Math.hypot(b.forward[0], b.forward[2]) > 0.5;
+  // From the model's own origin to the middle of it, or down to where it stands.
+  const to = lies ? (nose + tail) / 2 : tail;
+  return Object.assign(into, {
+    p: [b.pos[0] + b.forward[0] * to, b.pos[1] + b.forward[1] * to, b.pos[2] + b.forward[2] * to] as V3,
+    yaw: Math.atan2(b.forward[0], b.forward[2]),
+    runs: b.at !== "ground",
+    half: (lies ? long : wide) / 2,
+    thick: wide / 2,
+  });
+}
+
 export type Plank = {
   id: BoardId;
   at: LooseBoard["at"];
@@ -84,8 +97,6 @@ export type Plank = {
   float(x: number, z: number, t: number, yaw: number, speed: number): void;
   /** Put down on something: standing or lying as told. */
   set(how: { p: V3; f: V3; n: V3 }, at: "ground" | "rack"): void;
-  /** Looks for a way to put it down in front of him: `y` is what it is put on. Null when there is no place for it: he keeps it. */
-  place(solid: Solid, p: V3, yaw: number, t: number): { p: V3; f: V3; n: V3; y: number; sand: boolean } | null;
   /** He whistled. `near`: he could walk straight to it, and sees it. */
   call(t: number, man: V3, him: Whistler, near: boolean): void;
   /** `him` only matters when he has whistled. Null: just now he has other things to do. */
@@ -325,67 +336,6 @@ export function createPlank(sea: Sea, channels: Channels, id: BoardId): Plank {
       coming = keeps = false;
       come = null;
     },
-    place(solid, q, facing, t) {
-      const from: V3 = [q[0], q[1] + 0.9, q[2]];
-      const wall = makeTouch();
-      const floor = makeTouch();
-      const end = makeTouch();
-      for (const turn of [-0.35, 0.35, -1.1, 1.1, -2, 2, Math.PI]) {
-        const an = facing + turn;
-        const dir: V3 = [Math.sin(an), 0, Math.cos(an)];
-        for (const far of [0.82, 1, 0.68]) {
-          if (solid.ray(from, dir, far + 0.45, wall)) continue;
-          const x = q[0] + dir[0] * far;
-          const z = q[2] + dir[2] * far;
-          // Something to put it on: not further down than he can reach, not higher than his hip.
-          const ground = solid.ground(x, z);
-          const has = solid.floor(x, q[1] + 1.1, z, 1.9, floor);
-          const y = has ? Math.max(floor.p[1], ground > q[1] + 1.1 ? -99 : ground) : ground;
-          if (y < q[1] - 0.8 || y > q[1] + 1) continue;
-          const onLand = !has || floor.p[1] <= ground + 0.02;
-          const up: V3 = onLand ? slopeAt(solid, x, z) : [...floor.n];
-          if (up[1] < 0.8) continue;
-          const fabric = onLand ? (floor.fabric ?? "sand") : floor.fabric;
-          const sand = onLand && (fabric === "sand" || !has);
-          // Not where the next wave takes it.
-          if (sand && y < 0.55) continue;
-          if (sand) {
-            // It stands, its deck to him.
-            const tall: V3 = [x, y + 0.4, z];
-            if (solid.ray(tall, [0, 1, 0], 1.8, wall)) continue;
-            return { ...standing(self.id, x, y, z, an + Math.PI, PLANK.dug), y, sand: true };
-          }
-          // It lies, across his way and not along it, where both its ends have something under them.
-          for (const lie of [-Math.PI / 2, 0, -Math.PI / 4]) {
-            const la = an + lie;
-            const lx = Math.sin(la);
-            const lz = Math.cos(la);
-            // Nearer than one that stands: its rail just before his toes, or he could not lay it there with his hand on it.
-            const cx = x - dir[0] * 0.1;
-            const cz = z - dir[2] * 0.1;
-            let good = true;
-            const ends: number[] = [];
-            for (const side of [-1, 1]) {
-              if (solid.ray([cx, y + 0.3, cz], [lx * side, 0, lz * side], tailOf(self.id) + 0.1, wall)) good = false;
-              const ex = cx + lx * side * 0.75;
-              const ez = cz + lz * side * 0.75;
-              const under = solid.ground(ex, ez);
-              const ey = solid.floor(ex, y + 0.35, ez, 1, end) ? Math.max(end.p[1], under < y + 0.35 ? under : -99) : under;
-              ends.push(ey);
-              if (Math.abs(ey - y) > 0.3) good = false;
-            }
-            if (!good) continue;
-            const rise = (ends[1] - ends[0]) / 1.5;
-            const nose: V3 = norm([lx, rise, lz]);
-            const d = nose[0] * up[0] + nose[1] * up[1] + nose[2] * up[2];
-            const deck: V3 = norm([up[0] - nose[0] * d, up[1] - nose[1] * d, up[2] - nose[2] * d]);
-            return { p: [cx, (ends[0] + ends[1]) / 2 + PLANK.fins, cz], f: nose, n: deck, y, sand: false };
-          }
-        }
-      }
-      void t;
-      return null;
-    },
     call(t, man, him, near) {
       alone = 0;
       keeps = false;
@@ -507,11 +457,6 @@ export function createPlank(sea: Sea, channels: Channels, id: BoardId): Plank {
     },
   };
   return self;
-}
-
-function slopeAt(solid: Solid, x: number, z: number): V3 {
-  const e = 0.4;
-  return norm([(solid.ground(x - e, z) - solid.ground(x + e, z)) / (2 * e), 1, (solid.ground(x, z - e) - solid.ground(x, z + e)) / (2 * e)]);
 }
 
 /** Where the water reaches to on him when he only just floats, and so how high his feet are then, m over the sea bed's own height or under the surface. */

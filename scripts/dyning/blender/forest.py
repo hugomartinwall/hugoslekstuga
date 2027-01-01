@@ -2513,7 +2513,7 @@ def paths():
         path_light(x, zz, h)
     for x, zz, w in ((150.2, -258.2, 95), (152.0, -272.4, 85)):
         d.put("bench_stone", (x, float(ground(x, zz)), zz), math.radians(w)); d.spot(f"aq_bench_{int(-zz)}", "sit", (x, float(ground(x, zz)) + 0.45, zz), math.radians(w))
-    board_on_posts("sign_akvedukt", 152.7, -194.0, math.radians(8), h) or d.put("trail_sign", (152.2, 24.05, -193.4), math.radians(10)); d.spot("aq_photo_low", "photo", (155.2, float(ground(155.2, -233.0)) + 0.04, -233.0), math.radians(110), note="Three hundred years, and not a spoonful of mortar"); gd = float(ground(153.2, -262.6)); d.put("stool", (153.2, gd - 0.02, -262.6), math.radians(80)); d.put("paint_tins", (153.0, gd, -262.0), math.radians(200)); d.spot("aq_draw", "sit", (153.2, gd + 0.43, -262.6), math.radians(80), note="drawing")
+    board_on_posts("sign_akvedukt", 152.7, -194.0, math.radians(8), h, 2.3) or d.put("trail_sign", (152.2, 24.05, -193.4), math.radians(10)); d.spot("aq_photo_low", "photo", (155.2, float(ground(155.2, -233.0)) + 0.04, -233.0), math.radians(110), note="Three hundred years, and not a spoonful of mortar"); gd = float(ground(153.2, -262.6)); d.put("stool", (153.2, gd - 0.02, -262.6), math.radians(80)); d.put("paint_tins", (153.0, gd, -262.0), math.radians(200)); d.spot("aq_draw", "sit", (153.2, gd + 0.43, -262.6), math.radians(80), note="drawing")
     # under the arches, on their sea side: where it drips and everything is green
     w6 = trail([(153.0, -262.8), (158.4, -268.6), (163.4, -272.0), (168.4, -271.6), (170.4, -266.0)], 1.2, h); d.walk([min(thin(w5), key=lambda p: math.dist(p, (151.6, 50.4, -263.0))), *thin(w6, 3)])
     # and on, up into the mountain, to where one stops to look

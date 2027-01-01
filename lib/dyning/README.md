@@ -65,6 +65,7 @@ swell to a lip that lands to white water.
 | `lib/dyning/ui/`, `input/` | the front door, the words on the water, the small map in the corner (`minimap.ts`), the chart with the settings beside it; keys, thumbs, a gamepad |
 | `lib/dyning/game.ts` | the running game: `createDyning(root, canvas, opts)` gives a handle with `destroy()` |
 | `lib/dyning/load.ts` | what is fetched before one can play, and what comes after, the nearest first |
+| `lib/dyning/inflate.ts` | unpacks it: the browser's own way, and where a browser has none, the unpacker that comes with three, fetched only then |
 | `lib/dyning/pace.ts` | fewer pixels, then a plainer sea, when a machine drags |
 
 **There is a photographer in the channel** (`render/photo.ts`). Once a
@@ -98,11 +99,12 @@ and run `npx tsx scripts/dyning-balance.ts --boards` (table and drills) and
 `test/dyning/boards.test.ts`: Gamla may not change by a bit, and each of
 the others has to stay the best at something.
 
-Keys: `hugoslekstuga:dyning:{save,life,errands,muted,music,motion,quality,hands}`,
+Keys: `hugoslekstuga:dyning:{save,life,errands,racks,muted,music,motion,quality,hands}`,
 `hugoslekstuga:dyning:photo:<wave>` and `hugoslekstuga:dyning:ghost:<route>`,
 all through `lib/dyning/save.ts`. `save` is the first version's record of
 rides and has kept its shape; money, boards, clothes and routes are in
-`life`, what people want from him in `errands`. The dev handle is
+`life`, what people want from him in `errands`, and which of the boards
+stands in which rack at home in `racks`. The dev handle is
 `window.__dyning`, development only; its `run(hands, n, photos, feet)` plays
 n sixtieths of a second without drawing (`photos`: with the photographer or
 without), which is what a machine without a graphics card needs.
@@ -183,8 +185,42 @@ he gets into and not out of again. `sim/walk/stuck.ts` watches for it: whoever
 has pushed for five seconds (ten, if he has not jumped) and found every way
 round shut is put back where he last stood well, in the dark that also follows a
 fall, and the second time within half a minute on the beach. Whoever leans on a
-wall, turns on the spot or plays with the stick is left alone. It is a net and
-no more: a corner that somebody finds wants mending all the same.
+wall, turns on the spot or plays with the stick is left alone. In the open, on
+land or in the water, quick keys do not get him going either, so a way that he
+pushes only for moments counts as shut only while something is at his sides
+(`rubs` in `sim/walker.ts`). Whoever comes ashore begins anew (`forget`): where
+he walked before he went to sea may be half a mile away. It is a net and no
+more: a corner that somebody finds wants mending all the same. "Climb up" from
+the board is therefore only offered where all of him has room, by the same test
+the legs use (`fits` in `sim/walk/near.ts`), and not only the middle of him. And
+what is offered holds: the page looks for it five times a second, and until he
+presses the board has glided on or a wave has pushed it (`getOff` in
+`sim/game-state.ts`).
+
+**A board lies where he puts it** (`sim/life/setdown.ts`). He leans it on the
+wall before him, stands it in the sand, or lays it down on its fins and its
+belly over the two highest things under it: a kerb, a step, the keel of a boat.
+Nothing comes up through it, none of its ends is in a wall or in the hill, it is
+not laid down under water, nor in whoever he talks to if there is another place,
+and where there is no room for it he keeps it. Whoever drops it, whistles for it
+or comes home with it asks there. How it lies and how it leans is worked out from
+the shape of each board (`size.lies` and `size.leans` in `content/boards.ts`).
+
+**A ladder brings him to where it ends.** Whoever pushes on is brought up by
+that alone: half way he gets off it only on to a floor that it stands close to,
+never on to what it stands on or on to the top of a wall beside it, and with the
+last rung in his hands or a roof over his head he takes whatever his hands can
+reach (`climbStep` in `sim/walk/climb.ts`). Down it is the same: who pushes on at
+its foot is off it, on to the ground a step further down or into the water, and
+only where there is neither does he hold on. The picture comes round behind him on
+the way, so the key that took him over the edge is read by the view it was pressed
+in for as long as it is held, and at its foot, where the picture still looks at the
+ladder, until it has come round and says the same (`readBy` in `sim/roam.ts`): or he
+would go up it again. Whoever turns the picture himself down there goes where it
+looks as soon as that is no longer the ladder. What a ladder asks of a district is room for him all the way
+up, and a floor within his arm's length of its last rung.
+`test/dyning/ladders.test.ts` climbs every one of them on the packed island: a
+porch or a rail that is moved can shut one off, and it looks no different for that.
 
 **His moves are recordings of people** (`public/dyning/moves.v1.bin`,
 written by `scripts/dyning/moves.py`): the data used in this project was
@@ -216,9 +252,14 @@ not free of all claims keeps its line there and in the game.
   Where they part, he stands in a bright room as a shadow. Nobody's lamps belong in the
   scene's own light: that falls on the whole island, and by night it is the sky and
   nothing else. So a new thing that is not baked in Blender asks for the lamps itself
-  (`underLamps` in `render/lamps.ts`), or it is black in a lit street. Walls stand before
-  lamps in both halves too: for him a line is drawn to the nearest of them, for the ground
-  it is worked out beforehand (`land/lamplight.ts`).
+  (`underLamps` in `render/lamps.ts`), or it is black in a lit street. Those are the lamps
+  nearest to him, and a dozen metres off they say nothing any more: what one sees while he
+  is somewhere else asks for the lamps of its own place. What stays there has a set of its
+  own (`lampSet`, `land.lampsNear`: the cat, the boards in the shop, his photographs, and
+  his own board once he has left it somewhere), and what walks about has one answer for all
+  of it (`land.lampAt`: people and what they hold, mopeds, coins). Walls stand before lamps in both
+  halves too: for him a line is drawn to the nearest of them, for the ground it is worked
+  out beforehand (`land/lamplight.ts`).
 - How white water is lit: the shader in `render/water.ts`, and `sunAt`, `white` and
   `green` in `render/spray.ts`. Where they part, drops have another colour than the foam
   they leave.
@@ -349,27 +390,40 @@ while he is there, and 10 MB on the card.
 **The storage may be full, blocked, or somebody else's.** Only `save.ts` touches
 it. Two tabs meet in the better of each: the sea's record and the errands by the more
 of each (`better`, `meetBooks` in `sim/errands/book.ts`), money by what each has made
-and spent since (`meetLives`). When there is no room the photographs go first, never
-the money. And a page from yesterday may still be open while the new one is out: it writes only
-the fields it knows, and a record with another `v` is nothing to it, so it writes over it.
-What is new to keep therefore gets a key of its own, and nobody counts `v` up without
-changing the key too.
+and spent since (`meetLives`). What is his is read again just before anything is sold to him,
+and when the page is seen again after having been hidden (`meet`, from `sim/game-state.ts` down
+to the purse), and what he has bought is written down that moment: so nobody pays for a board
+twice, nor with money he has spent in the other tab. Whoever sells him something new asks
+`meet()` first. Which board stands in which rack at home is no sum: there whoever has moved one
+last is right (`racks`), and to have looked is not to have moved. When there is no room the
+photographs go first, never the money. And a page from yesterday may still be open while the new one is
+out: it writes only the fields it knows, and a record with another `v` is nothing to it, so
+it writes over it. What is new to keep therefore gets a key of its own, and nobody counts
+`v` up without changing the key too.
 
 **A route with `wheels` is for the moped only.** Robots, Pelle and whatever else
 goes over `land.routes` on foot leave it out.
 
 **Once more is one key, and `hud().again` is when it is there**: the name of the route he
 can have again, while he runs it, for twenty seconds after, and as long as he stands by its
-bell (`sim/life/runs.ts`). R, the right stick and the key on the glass all ask that and
-nothing else. With no name there R does nothing on dry feet, and is the way back to the
-line-up while he swims; on the board it is always that. What the run was worth has been paid
-at its bell. Whoever is in it with him begins again as well: Pelle by the event
-(`did: "again"`), a moped by `again` of a guest.
+bell (`sim/life/runs.ts`). That holds on his board too: whoever falls in with it in his arm is
+on it a second later, and the clock has stopped. In that second it floats beside him and comes
+along all the same, for he has not put it down (`arrive` in `sim/roam.ts`). Out there the key was
+the line-up's a moment ago, and the card that says so comes only to somebody who had come to a
+gate. So whoever has only walked past a post has not run, and out on his board it is the line-up's
+for him as ever: many come by sea, look about beside a flag and want the waves again. It is over
+as soon as a wave has him, and at once for what had its bell before he went to sea. With no name
+there R does nothing on dry feet, and is the way back to the line-up on the board and while he
+swims. The key on the glass and the right stick pressed in at sea are only ever for the flag
+(`back("flag")`), and Y at sea is only for the line-up. What the run was worth has been paid at
+its bell. Whoever is in it with him begins again as well: Pelle by the event (`did: "again"`), a
+moped by `again` of a guest.
 
 **Who asks for something is offered under the island's own id for that spot**
 (`sim/life/here.ts`), only nearer: two offers with one id are one offer. While
 Pelle races, his place at the castle is empty (`errands.elsewhere`, handed to
-the people in `game.ts`).
+the people in `game.ts`), and so is a chair or a tub on the wreck as long as
+something of the captain's lies in it (`seat` of a find).
 
 **An errand has an end, and the end is told.** There are four of them, and whoever
 writes a fifth gives it its words too. It is handed over (`give`, `hat`, `brought` in
@@ -384,6 +438,22 @@ it (`Ways.write`, its `done`), also when the page is closed in between. And what
 offered stands on the glass for a moment after it is gone (`here.ts`), so each `use()`
 asks again whether there is still something to hand over: a thumb presses twice in less
 than that.
+
+**What he has slept counts for what he carries.** A hammock moves the sun by hours in one
+step (`slept`). For a thing in his bag and for whoever waits for it those are hours like all
+others (`slept` in `step` of `sim/errands/index.ts`; `DAY` in `content/tune.ts` says how long
+they are): the cones melt in one go, and that is told once. Everything else goes by what he
+has played: when a day has been long enough to become another (`ERRANDS.rested`), what is
+forgotten at dawn (`Now.slept` in the book keeps those hours apart for that), and when
+somebody writes what they have promised. And what is written about today is written today or
+never (`NOON.forgot`).
+
+**Whoever has answered him is heard out** (`hears` in `sim/life/island.ts`). When somebody
+says something in the step in which he has pressed the key, the key does nothing for a
+second, whatever it is for, and after that it is for their next sentence. Until they are
+done nothing is for sale where he stands, or until he has gone a step: at the counter the
+sunglasses lie right before him. It is enough to push a `say` in that step; what is said
+later, or by itself, holds up nothing.
 
 **Who has asked for something is there to take it.** At the bath house and at the
 hatch stand people without a name, who come and go as the crowd does. As long as he
@@ -422,7 +492,36 @@ and is the last line under the result of a ride: the card makes room for it (`li
 `ui/hud.ts`). What is said in other words to somebody on land is in `ASHORE`, beside
 `HINTS`; it is one thing to learn. Nothing is put up that the next moment takes down
 again: no hint in a tube or under a card that is leaving, and no old result in the last
-two seconds before a wave.
+two seconds before a wave. And a thing is learned when he has done it, not when it has
+happened to him: a board that leaves the lip by itself has taught nobody to crouch and spring.
+(An older game thought so, and wrote it down: "spring" in a save counts when "crouch" stands
+there too.) That line is for the flat water, with no wave upon him, and goes when one has him.
+
+**A wave is promised only when it will lift him.** The figure in the corner speaks of any
+wave that stands up somewhere round him (`nextWave` in `sim/world.ts`). The line that says
+what to do about it is another matter: it is put up when the rules have tried it out.
+`lifts()` takes a copy of him, lets it go on as it is while it reads, and then point at the
+beach and push, on the same sea some seconds on: somebody who acts at once, somebody who
+reads for two seconds, and one who takes nearly four. It has to be true for all three, and
+it is the quick one who is missed most easily: more than seven seconds before a wave nobody
+holds him back yet (`waitFor`), and he runs away from it. That is a tenth of a millisecond
+a step, only while a wave is on its way, and only until one that he waited for has lifted
+him. Where two have gone by and neither would have had him, he is told how he gets back out
+instead; what went by somewhere else does not count.
+
+**The seconds in a tube are counted once**, by the judge (`barrel` in `sim/score.ts`). The
+clock in there shows what he has (`ui/hud.ts`), rounded as on the card that says it again,
+and waits while the board is in the air in there: a hop is not the end of a tube. Whoever
+is told how long it was when he is out (`barrel-out`: a man with a camera asks for two
+seconds) is told that figure. Only the points ask how deep it was.
+
+**A record is one that can be read.** What is kept is finer than what the card of a ride
+and the clock of a route show, and "new best" under the same figure as last time is not
+believed. So a best is one when the figure that is shown is better (`ON_CARD` in
+`content/copy.ts`, `clocked` in `content/routes.ts`, where the medals count by the same
+tenth); what is better by less than that is kept without a word. Whoever shows a figure
+finer or coarser changes it there as well. And the record that a card names has its figure
+on that card: how many metres a ride was stands there only when it was the longest.
 
 **Where he is, is the smallest circle he stands in that has a name**, whether he knows it
 or not, and a larger one when he walks out into it: never one after the other on one
@@ -478,18 +577,30 @@ its place in the stylesheet, and on a small page two of those can be the same on
 read in an order (`READ`), what somebody says before all the rest: what would lie on
 something that is read before it steps back (`data-back`) for as long as that stands, and
 its time stands still, for nobody has read it. Whatever else says with `data-at` that it is
-there never steps back, and a line goes round it. So does the mark of the next gate (`along`),
+there never steps back, and a line goes round it. The card at the lower left gives up only
+the rows the thumb's own key stands on, from below (`data-bare`), so that a score is the last
+to go. With keys there is one line for what they do, and at sea that makes way itself: over a
+card that reaches the middle of the page, or beside it (`clear`). Round all of that goes the
+mark of the next gate as well (`along`),
 and where that is a ring round the gate itself the ring goes pale on a word. Look at a new one
 with left hands as well: on a phone that lies down their keys reach up to where the words are,
 and those stand on the other side of him then ("the other way round" in `dyning.css`). On the
 chart it is a name that makes way (`makeWay` in `ui/chart-plan.ts`), for him, for a door and
-for where somebody waits: a new mark goes in there too.
+for where somebody waits: a new mark goes in there too. The flags of the routes come last of
+all: each is drawn as near to its post as it can be told from the others with nothing written
+under it, at most `FLAG.aside` away. Where one of them finds no such place the chart has none,
+and his phone then says that it is the small map that shows them (`PHONE.moreRoutes`). His
+pictures hang, on an upright page, in the corner of the clock and of the key for once more:
+under what is there when they are laid down (`data-print`), and there they stay. One that hung
+there before the clock goes for it.
 
 **A thumb beside another thumb sends no click.** While one is on its stick a phone gives
 the other a `pointerdown` and a `pointerup`, and that is all. So a button on the glass has
 its press from `onTap` (`ui/tap.ts`), as the small map does, or from the first touch when
 it has to be quick, as the key for once more does (`ui/afoot.ts`). In a panel there is no
-stick, and a click is enough.
+stick, and a click is enough, but for what closes the chart: it opens under the free thumb,
+and the other one may not have left its stick yet (`useTap`). Two quick taps are one press
+there: a slow page hears of the second when the chart is up already, and goes by when it was.
 
 **What is measured on the page is measured again when the page takes another shape**, not
 only when it takes another size: the chart lies in three ways (`data-shape`), and in the

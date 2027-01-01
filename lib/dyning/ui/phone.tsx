@@ -14,7 +14,7 @@
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { BOARDS, boardOf, MEASURES } from "../content/boards";
 import { BREAKS, breakById } from "../content/breaks";
-import { FLOATS as GLASS, MONEY, PHONE, STOKE_LABEL, STOKE_WORDS, clockText, hourText, inTime, kronor, metresText, scoreText, wornName } from "../content/copy";
+import { FLOATS as GLASS, MAP, MONEY, PHONE, STOKE_LABEL, STOKE_WORDS, clockText, hourText, inTime, kronor, metresText, scoreText, wornName } from "../content/copy";
 import { CAST } from "../content/feed";
 import { FLOATS } from "../content/floats";
 import { CUTS, DYES, WARDROBE, type Item } from "../content/wardrobe";
@@ -54,6 +54,8 @@ export type PhoneProps = PhoneActs & {
   stoke: number;
   coming: readonly Coming[] | null;
   land: Land | null;
+  /** The chart behind it shows where the posts with a flag are. Left out: it is the small map that shows them, and that is always true. */
+  flagged?: boolean;
   leaving: boolean;
   onClose(): void;
   /** The keys that close the whole page close it from here as well. */
@@ -74,9 +76,7 @@ export function PhoneLying({ view, day, errand, wide, onOpen }: { view: DyningVi
       <span className="dy-sr">{PHONE.open}. </span>
       <span className="dy-phone-top">
         <span>{hourText(day)}</span>
-        <span>
-          {kronor(view.life.money)} {MONEY.unit}
-        </span>
+        <span>{PHONE.cost(view.life.money)}</span>
       </span>
       {errand ? (
         // What he was on his way to comes before what anybody says about it.
@@ -147,9 +147,7 @@ export function Phone(p: PhoneProps) {
       <div ref={panel} role="dialog" aria-modal="true" aria-label={PHONE.label} tabIndex={-1} className="dy-phone" data-leaving={leaving || undefined} inert={leaving}>
         <p className="dy-phone-top" aria-hidden="true">
           <span>{hourText(p.day)}</span>
-          <span>
-            {kronor(view.life.money)} {MONEY.unit}
-          </span>
+          <span>{PHONE.cost(view.life.money)}</span>
         </p>
         <h2>{PHONE.titles[tab]}</h2>
         <div ref={page} key={tab} role="tabpanel" id={`${id}page`} aria-labelledby={id + tab} className="dy-phone-page" data-of={tab} tabIndex={tab === "bag" ? -1 : 0}>
@@ -162,7 +160,7 @@ export function Phone(p: PhoneProps) {
           )}
           {tab === "bag" && <Bag life={view.life} onWear={p.onWear} onRide={p.onRide} />}
           {tab === "sea" && <Sea coming={p.coming} />}
-          {tab === "me" && <Me view={view} stoke={p.stoke} land={p.land} />}
+          {tab === "me" && <Me view={view} stoke={p.stoke} land={p.land} flagged={p.flagged} />}
         </div>
         <div role="tablist" aria-label={PHONE.label} className="dy-phone-tabs" onKeyDown={walk}>
           {TABS.map((t) => (
@@ -377,7 +375,7 @@ export function Sea({ coming }: { coming: readonly Coming[] | null }) {
   );
 }
 
-function Me({ view, stoke, land }: { view: DyningView; stoke: number; land: Land | null }) {
+export function Me({ view, stoke, land, flagged = false }: { view: DyningView; stoke: number; land: Land | null; flagged?: boolean }) {
   const { life, save } = view;
   const runs = Object.entries(life.routes).flatMap(([id, r]) => (r && r.runs > 0 ? [{ id, r }] : []));
   const nameOf = (id: string): string => land?.routes.find((r) => r.id === id)?.name ?? `${id[0]?.toUpperCase() ?? ""}${id.slice(1)}`;
@@ -385,7 +383,9 @@ function Me({ view, stoke, land }: { view: DyningView; stoke: number; land: Land
   return (
     <>
       <p className="dy-phone-sum">
-        {kronor(life.money)} <small>{MONEY.unit}</small>
+        {kronor(life.money)}
+        {"\u00a0"}
+        <small>{MONEY.unit}</small>
       </p>
       <p className="dy-phone-small">{PHONE.earned(life.earned)}</p>
       <p className="dy-stoke" data-of="phone" role="img" aria-label={STOKE_LABEL(level)}>
@@ -422,10 +422,10 @@ function Me({ view, stoke, land }: { view: DyningView; stoke: number; land: Land
         <p className="dy-phone-line">{PHONE.noRoutes}</p>
       )}
       {/* Whoever has rung one bell does not know how many there are. */}
-      {land && runs.length > 0 && <p className="dy-phone-small">{PHONE.moreRoutes(land.routes.filter((r) => !life.routes[r.id]?.runs).length)}</p>}
+      {land && runs.length > 0 && <p className="dy-phone-small">{PHONE.moreRoutes(land.routes.filter((r) => !life.routes[r.id]?.runs).length, flagged)}</p>}
       <h3>{PHONE.found}</h3>
       <ul className="dy-facts-list">
-        <Row name={GLASS.name}>
+        <Row name={MAP.floats}>
           <b>{GLASS.count(save.floats.length, FLOATS.length)}</b>
         </Row>
         <Row name={PHONE.places(save.places.length)} />

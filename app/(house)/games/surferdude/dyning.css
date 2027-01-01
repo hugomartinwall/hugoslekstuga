@@ -43,7 +43,8 @@
   position: fixed;
   inset: 0;
   z-index: 50;
-  overflow: hidden;
+  /* Cut off, and not only hidden: what is hidden can still be scrolled, and a browser that brings a key into view does that. */
+  overflow: clip;
   background: var(--dy-night);
   color: var(--dy-foam);
   cursor: default;
@@ -185,7 +186,7 @@ html.game-open:has(.dy) body {
 .dy-door {
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  overflow: clip;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -464,7 +465,7 @@ html.game-open:has(.dy) body {
   position: absolute;
   inset: 0;
   z-index: 2;
-  overflow: hidden;
+  overflow: clip;
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.45s ease;
@@ -1016,6 +1017,10 @@ html.game-open:has(.dy) body {
     top: var(--dy-top);
     right: calc(var(--dy-right) + 116px);
     bottom: auto;
+  }
+  /* And clear of the thumb's key under it, which comes in further than the corner does where a hole for a camera is on that side. */
+  [data-hands="touch"] .dy-print {
+    right: max(calc(var(--dy-right) + 116px), calc(max(18px, calc(env(safe-area-inset-right) + 12px)) + 150px));
   }
   .dy-hud[data-print] .dy-low {
     right: var(--dy-right);
@@ -1673,11 +1678,11 @@ html.game-open:has(.dy) body {
   visibility: visible;
 }
 
-/* What the key does here. It is there at once, and it does not travel: it is read in the corner of an eye. */
+/* What the key does here. It is there at once, and it does not travel: it is read in the corner of an eye. Where the figures of a long ride go past there it stands over them, and beside a name that ends there (room.ts). */
 .dy-do {
   position: absolute;
-  left: 50%;
-  bottom: calc(var(--dy-bottom) + 1.4vh);
+  left: calc(50% + var(--dy-aside, 0px));
+  bottom: calc(var(--dy-bottom) + 1.4vh + var(--dy-above, 0px));
   width: max-content;
   max-width: min(88vw, 720px);
   translate: -50% 0;
@@ -2012,9 +2017,20 @@ html.game-open:has(.dy) body {
 .dy-afoot:has(> .dy-tag[data-fixed][data-at="in"]) > .dy-again {
   visibility: hidden;
 }
-/* He is on his board again, and there the same key is the way back to the line-up. */
-.dy-hud:not([data-mode="foot"]) .dy-once {
-  display: none;
+/* He is on his board, and there the same key is the way back to the line-up, but for a while when he has fallen in with it: the card
+   names it for as long as it is the flag's. Its line keeps its place, so that what stands over it does not fall down a step. */
+.dy-hud:not([data-mode="foot"]):not(:has(.dy-again[data-at="in"])) .dy-once {
+  visibility: hidden;
+}
+/* Out there that corner is the next wave's. It moves over, as the clock of the run does. */
+[data-hands="touch"] .dy-hud:not([data-mode="foot"]):has(.dy-again[data-at="in"]) .dy-cue {
+  left: 60px;
+}
+/* On the lowest pages there is no line left for it under a medal, and the key itself is right above. */
+@media (max-height: 330px) and (min-aspect-ratio: 1/1) {
+  [data-hands="touch"] .dy-facts > .dy-once {
+    display: none;
+  }
 }
 
 /* The next gate: a ring round where it is, and on the edge of the picture when it is not in it. */
@@ -2718,6 +2734,13 @@ html.game-open:has(.dy) body {
 .dy-post {
   transition: opacity 0.24s ease;
 }
+/* The thumb's own key has the row of what stands under a score or a name, of the figures or of the line over them as well: that goes, and the rest of the card stays. */
+.dy-low[data-bare] > .dy-facts,
+.dy-low[data-bare="2"] > :is(.dy-result-line, .dy-name-line) {
+  opacity: 0;
+  animation: none;
+  transition: opacity 0.16s ease;
+}
 /* What belongs to it goes with it: the string of a tag, and the shade under a card. */
 .dy-afoot:has(> .dy-tag[data-back]) > .dy-string {
   opacity: 0;
@@ -2796,6 +2819,18 @@ html.game-open:has(.dy) body {
 @media (max-aspect-ratio: 1/1) {
   .dy-hud[data-print] > .dy-now > .dy-cue {
     top: calc(0.69 * var(--dy-print) + 20px);
+  }
+  /* The clock of a route has that corner as well. What he takes on the way hangs under it, smaller and without its words: he has a road to look at. */
+  .dy-hud[data-print="clock"] > .dy-print {
+    top: calc(var(--dy-top) + max(76px, 46px + 5vw));
+    width: calc(0.8 * var(--dy-print));
+  }
+  .dy-hud[data-print="clock"] .dy-paper > p {
+    display: none;
+  }
+  /* And so has the key for once more, for thumbs: a picture hangs under that. */
+  [data-hands="touch"] .dy-hud[data-print="key"] > .dy-print {
+    top: calc(var(--dy-top) + 58px);
   }
 }
 

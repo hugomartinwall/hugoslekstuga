@@ -124,7 +124,8 @@ async function hands() {
   return createControls(root as unknown as HTMLElement, {
     onPause: () => asked.push("pause"),
     onMap: () => asked.push("map"),
-    onBack: () => asked.push("back"),
+    // For the key that is both, a bare wish; and the one of the two that a key of its own stands for.
+    onBack: (way) => asked.push(way ?? "back"),
     onMute: () => asked.push("mute"),
     playing: () => playing,
     mode: () => mode,
@@ -1056,13 +1057,13 @@ describe("a gamepad, on foot", () => {
       pads = [pad([0, 0, 0, 0])];
       expect(foot(h), String(button)).toEqual(noSteps());
     }
-    // Y is the way back to the wave at sea, and the board on land.
+    // Y is the way back to the wave at sea, and nothing else there; and the board on land.
     expect(asked).toEqual([]);
     mode = "surf";
     foot(h);
     pads = [pad([0, 0, 0, 0], { 3: 1 })];
     foot(h);
-    expect(asked).toEqual(["back"]);
+    expect(asked).toEqual(["line-up"]);
     h.detach();
   });
 
@@ -1082,16 +1083,22 @@ describe("a gamepad, on foot", () => {
     pads = [pad([0, -1, 0, 0], { 11: 1 })];
     foot(h);
     expect(asked).toEqual(["back"]);
-    // At sea it is nothing: Y is the way back there. And what was pressed there is not pressed here.
+    // At sea it is the flag of a route he has just fallen off, and never the line-up: that is Y. What was pressed there is not pressed here.
     pads = [pad([0, 0, 0, 0])];
     mode = "surf";
     foot(h);
+    pads = [pad([0, 0, 0.95, 0], { 11: 1 })];
+    foot(h);
+    expect(asked).toEqual(["back"]);
+    pads = [pad([0, 0, 0, 0])];
+    foot(h);
     pads = [pad([0, 0, 0, 0], { 11: 1 })];
     foot(h);
+    expect(asked).toEqual(["back", "flag"]);
     mode = "foot";
     foot(h);
     foot(h);
-    expect(asked).toEqual(["back"]);
+    expect(asked).toEqual(["back", "flag"]);
     h.detach();
   });
 
@@ -1237,10 +1244,11 @@ describe("the words", () => {
       // For somebody who hears it: no drawing, and the same two words.
       expect(copy.ROUTE.againSpoken[hands], hands).toMatch(/^Once more: [^[]+\.$/);
     }
-    // It is one key with two uses, and neither list tells of the other's.
-    expect(does("keys", "sea", "R")).toEqual(["Back to the line-up"]);
+    // It is one key with two uses, and each list says what it is there. At sea it is the other one for as long as somebody who has fallen in off a route may want it.
+    expect(does("keys", "sea", "R")).toEqual(["Back to the line-up", "Fallen in on a route: once more"]);
     expect(does("keys", "both", "R")).toEqual([]);
     expect(does("pad", "sea", "Y")).toEqual(["Back to the line-up"]);
+    for (const hands of ["touch", "pad"] as const) expect(does(hands, "sea", KEY_NAMES[hands].again![0]), hands).toEqual(["Fallen in on a route: once more"]);
     for (const [hands, key] of [["keys", "R"], ["pad", "R3"]] as const) expect(does(hands, "land", key)[0], hands).toMatch(/Swimming: the line-up$/);
     expect(copy.ROOT_LABEL).toMatch(/On the board:[^.]*R takes you back to the line-up\..*you walk:[^.]*R for a route once more\./);
   });
@@ -1256,6 +1264,17 @@ describe("the words", () => {
     // The whole lists are where the page says they are.
     expect(copy.CREDITS.lists.map((l) => l.href)).toEqual(["/dyning/credits.txt", "/dyning/sound/credits.txt"]);
     for (const { href } of copy.CREDITS.lists) expect(readFileSync(join(__dirname, "..", "..", "public", href), "utf8").length, href).toBeGreaterThan(1000);
+  });
+
+  it("name no record without its figure, to whoever reads the card and to whoever hears it", () => {
+    const ride: RideResult = { break: "langdans", score: 5.21, seconds: 41, height: 4.83, topSpeed: 15.2, barrel: 1.44, metres: 712.3, tricks: [], made: true, best: [] };
+    for (const [k, figure] of [["score", "5.21"], ["barrel", "1.4"], ["height", "4.8"], ["speed", "55"], ["metres", "712"]] as const) {
+      const card = { ...ride, best: [k] };
+      expect([copy.scoreText(card.score), ...copy.rideFacts(card).map((f) => f.figure)], k).toContain(figure);
+      expect(copy.rideSpoken(card, copy.bestWord(card.best)).split(/[ ,]+|\.(?= |$)/), k).toContain(figure);
+    }
+    // How long it was in metres stands there only when that is what the card names: its seconds say enough otherwise.
+    for (const best of [[], ["height", "metres"]] as RideResult["best"][]) expect(copy.rideFacts({ ...ride, best }).map((f) => f.of)).toEqual(["seconds", "metre wave", "km/h", "seconds inside"]);
   });
 
   it("count one second as one", () => {

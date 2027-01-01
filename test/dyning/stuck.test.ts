@@ -23,8 +23,9 @@ function yard(boxes: readonly Box[], ground: (x: number, z: number) => number = 
 }
 
 /** When he is found to be stuck, s, or null if he never is; and where he was then. */
-function watch(solid: Solid, at: V3, seconds: number, hands: (t: number, w: Walker) => Push) {
-  const w = createWalker({ solid, water: () => -999 });
+function watch(solid: Solid, at: V3, seconds: number, hands: (t: number, w: Walker) => Push, { sea = -999, carry = false } = {}) {
+  const w = createWalker({ solid, water: () => sea });
+  w.carry = carry;
   w.place(at, 0);
   const s = createStuck();
   for (let n = 0; n < seconds * 120; n++) {
@@ -60,6 +61,18 @@ describe("he is stuck", () => {
     expect(watch(well, [0, 0, 0], 20, (t) => ({ x: Math.sin(t * 0.9), z: Math.cos(t * 0.9), jump: t % 2 > 1.7 })).after).toBeLessThan(STUCK.after + 5);
     // Every key a little beside where it was the last time.
     expect(watch(well, [0, 0, 0], 20, (t) => { const a = Math.floor(t / 0.6) * (Math.PI / 2 + 0.15); return { x: Math.sin(a), z: Math.cos(a), jump: t % 2 > 1.7 }; }).after).toBeLessThan(STUCK.after + 5);
+  });
+  it("also with a stick that goes round and round, once in a second and a half, and with keys that are only tapped", () => {
+    for (const wide of [0.6, 0.8, 1]) {
+      const well = yard(shaft(wide, 7));
+      for (const turn of [1.6, 2, 3, 4]) expect(watch(well, [0, 0, 0], 25, (t) => ({ x: Math.sin(t * turn), z: Math.cos(t * turn), jump: t % 2 > 1.7 })).after ?? Infinity, `${wide} m, ${turn} a second`).toBeLessThan(STUCK.after + 4);
+      expect(watch(well, [0, 0, 0], 25, keys(0.5)).after ?? Infinity, `${wide} m`).toBeLessThan(STUCK.after + 1);
+    }
+  });
+  it("in the water too, between the piles of a pier", () => {
+    const cage = yard(shaft(0.8, 9).map(([a, b, , , c, d]) => [a, b, -7, 4, c, d] as Box), () => -6);
+    for (const turn of [1.6, 3]) expect(watch(cage, [0, -1.2, 0], 25, (t) => ({ x: Math.sin(t * turn), z: Math.cos(t * turn), jump: t % 2 > 1.7 }), { sea: 0 }).after ?? Infinity, `${turn} a second`).toBeLessThan(STUCK.after + 4);
+    expect(watch(cage, [0, -1.2, 0], 25, keys(0.5), { sea: 0 }).after ?? Infinity).toBeLessThan(STUCK.after + 2);
   });
   it("in a steep pit he slides back down into, whichever way he runs up", () => {
     const pit = yard([], (x, z) => Math.min(9, Math.max(0, Math.hypot(x, z) - 0.2) * 4));
@@ -106,6 +119,19 @@ describe("he is not stuck", () => {
         return { x, z, jump: t % 1.1 > 0.9 };
       });
       expect(after).toBeNull();
+    }
+  });
+  it("where there is nothing he could be stuck at, however quickly he hammers the keys or whirls the stick", () => {
+    const [open, deep] = [yard([]), yard([], () => -6)];
+    const tapped = (each: number, jumps: boolean) => (t: number): Push => (t % each < each * 0.7 ? { ...keys(each, jumps)(t), run: false } : { jump: jumps && t % 1.3 > 1 });
+    for (const jumps of [false, true]) {
+      for (const each of [0.08, 0.1, 0.12, 0.15, 0.2, 0.25])
+        for (const hands of [(t: number) => ({ ...keys(each, jumps)(t), run: false }), tapped(each, jumps)]) {
+          expect(watch(open, [0, 0, 0], 20, hands).after, `on the ground, ${each} s a key`).toBeNull();
+          expect(watch(open, [0, 0, 0], 20, hands, { carry: true }).after, `with his board, ${each} s a key`).toBeNull();
+          expect(watch(deep, [0, -1.2, 0], 20, hands, { sea: 0 }).after, `in the water, ${each} s a key`).toBeNull();
+        }
+      for (const turn of [6, 8, 10, 13]) expect(watch(deep, [0, -1.2, 0], 20, (t) => ({ x: Math.sin(t * turn), z: Math.cos(t * turn), jump: jumps && t % 1.5 > 1.3 }), { sea: 0 }).after, `in the water, ${turn} a second`).toBeNull();
     }
   });
   it("on a small roof he keeps to, ducking at its edge", () => {

@@ -5,6 +5,7 @@ import { beginner, carver, flyer, hunter, idle, trimmer } from "../../lib/dyning
 import { sendOut, stayOut } from "../../lib/dyning/bots/play";
 import { makeSight, type Bot } from "../../lib/dyning/bots/see";
 import { BREAKS, breakAt } from "../../lib/dyning/content/breaks";
+import { rideLine } from "../../lib/dyning/content/copy";
 import { FLOATS } from "../../lib/dyning/content/floats";
 import { PLACES, SOLIDS, type Solid } from "../../lib/dyning/content/places";
 import { TUNE } from "../../lib/dyning/content/tune";
@@ -69,10 +70,13 @@ function film() {
       if (r.mode !== "fall") r.mode = "ride";
       airFor = 0;
     }
-    if (now.barrel > 0.35) barrelFor += DT;
-    else if (barrelFor > 0) {
-      fresh.push({ k: "barrel-out", seconds: barrelFor });
-      barrelFor = 0;
+    // A board that is in the air for a moment counts nothing, and has not come out either.
+    if (!now.air) {
+      if (now.barrel > 0.35) barrelFor += DT;
+      else if (barrelFor > 0) {
+        fresh.push({ k: "barrel-out", seconds: barrelFor });
+        barrelFor = 0;
+      }
     }
     r.barrelTime = barrelFor;
     judge.step(r, w, DT, "langdans", fresh);
@@ -369,6 +373,111 @@ describe("the judge: what is done on it", () => {
     expect(tube(0.3, 0.8).after).toEqual([]);
   });
 
+  it("a second in there is a second on every board: that one lies further out on a wide one is in the points, and not in what he is told", () => {
+    const tube = (deep: number) => {
+      const f = film();
+      f.ride();
+      f.to({ B: 1.2, barrel: deep }, DT);
+      f.to({}, 5);
+      f.to({ B: 0, barrel: 0 }, DT);
+      const clock = f.events.flatMap((e) => (e.k === "barrel-out" ? [e.seconds] : []));
+      return { ride: f.judge.live()!, clock };
+    };
+    const [slim, wide] = [tube(1), tube(0.45)];
+    for (const { ride, clock } of [slim, wide]) {
+      expect(clock).toHaveLength(1);
+      expect(Math.abs(ride.barrel - clock[0])).toBeLessThan(0.05);
+    }
+    expect(wide.ride.score).toBeLessThan(slim.ride.score - 0.5);
+  });
+
+  it("a tube that came down on his back has no other end, also when his board took it", () => {
+    const said = (...lips: boolean[]): string => {
+      const f = film();
+      f.ride();
+      for (const [i, lip] of lips.entries()) {
+        f.r.doused = 0;
+        f.to({ B: 1.2, barrel: 1 }, 0.1);
+        f.to({}, 4 - 2 * i);
+        if (lip) f.r.doused = 0.8;
+        f.to({ B: 0, barrel: 0 }, DT);
+        f.to({}, 1);
+      }
+      f.to({ sigma: -1.2, onFace: 0 }, 0.1);
+      f.to({}, 0.6);
+      expect(f.over()!.made).toBe(true);
+      return rideLine(f.over()!);
+    };
+    expect(said(false)).toMatch(/out the other/);
+    expect(said(true)).toMatch(/shut on you/);
+    // It is the longest one that is spoken of.
+    expect(said(false, true)).toMatch(/out the other/);
+    expect(said(true, false)).toMatch(/shut on you/);
+  });
+
+  it("nor has the one he was carried out of, by the map or back to the start, however little it took from him", () => {
+    const left = (...tubes: number[]): RideResult => {
+      const f = film();
+      f.ride();
+      for (const [i, seconds] of tubes.entries()) {
+        if (i > 0) f.to({ B: 0, barrel: 0 }, DT);
+        f.to({}, 1);
+        // Out by its mouth, where a second is worth next to nothing: the figure he leaves with is the one he had.
+        f.to({ B: 0.5, barrel: 0.5 }, DT);
+        f.to({}, seconds);
+      }
+      f.judge.stop(f.events);
+      expect(f.over()).toMatchObject({ made: true });
+      expect(f.over()!.cut).toBeUndefined();
+      expect(f.over()!.barrel).toBeGreaterThan(3);
+      return f.over()!;
+    };
+    expect(rideLine(left(3.5))).not.toMatch(/out the other/);
+    // Out of this one he had come by then.
+    expect(rideLine(left(3.5, 0.5))).toMatch(/out the other/);
+  });
+
+  it("a hop in there is not the end of it: what is said is said of the whole of it", () => {
+    const said = (ends: (f: ReturnType<typeof film>) => void): string => {
+      const f = film();
+      f.ride();
+      f.to({ B: 0.5, barrel: 0.5 }, DT);
+      f.to({}, 3.5);
+      f.to({ air: true }, 0.3);
+      f.to({ air: false }, 0.5);
+      ends(f);
+      expect(f.over()).toMatchObject({ made: true });
+      expect(f.over()!.barrel).toBeCloseTo(4, 1);
+      return rideLine(f.over()!);
+    };
+    const rideOut = (f: ReturnType<typeof film>): void => {
+      f.to({ B: 0, barrel: 0 }, DT);
+      f.to({}, 1);
+      f.to({ sigma: -1.2, onFace: 0 }, 0.1);
+      f.to({}, 0.6);
+    };
+    expect(said((f) => f.judge.stop(f.events))).not.toMatch(/out the other/);
+    expect(
+      said((f) => {
+        f.r.doused = 0.8;
+        rideOut(f);
+      }),
+    ).toMatch(/shut on you/);
+    expect(said(rideOut)).toMatch(/out the other/);
+  });
+
+  it("a tube he was in already when the ride began is counted from where the tube began", () => {
+    const f = film();
+    f.to({}, 0.2);
+    f.to({ B: 1.2, barrel: 1 }, DT);
+    expect(f.judge.riding).toBe(false);
+    f.to({}, 2);
+    f.to({ B: 0, barrel: 0 }, DT);
+    const [clock] = f.events.flatMap((e) => (e.k === "barrel-out" ? [e.seconds] : []));
+    expect(clock).toBeCloseTo(2, 1);
+    expect(f.judge.live()!.barrel).toBeCloseTo(clock, 6);
+  });
+
   it("a drop, when it was a long way down", () => {
     const f = film();
     f.now.H = 11;
@@ -440,6 +549,19 @@ describe("the judge: what it is worth", () => {
     };
     expect(score(6, 0)).toBeGreaterThan(1.3 * score(2, 0));
     expect(score(6, 0)).toBeGreaterThan(1.25 * score(6, -0.5));
+  });
+
+  it("takes nothing back from whoever stays on while the wave gets lower under him", () => {
+    const f = film();
+    f.ride();
+    f.to({}, 12);
+    let was = f.judge.live()!.score;
+    for (let H = 5; H > 1.4; H -= 0.1) {
+      f.to({ H }, 1);
+      const now = f.judge.live()!.score;
+      expect(now, `${H.toFixed(1)} m`).toBeGreaterThanOrEqual(was);
+      was = now;
+    }
   });
 
   it("gives little for a tube nobody came out of", () => {

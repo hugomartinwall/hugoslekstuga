@@ -3,30 +3,33 @@
  * sticks out of it, Skorpan on her roof, what is left in the wheelhouse,
  * fourteen oranges on their way down a stair, and Pelle.
  *
- *   const view = createErrandsView(gltf, surfer.body, { people, moves });   // people.v1.glb, moves.v1.bin: for Pelle
+ *   const view = createErrandsView(gltf, surfer.body, { people, moves }, land);   // people.v1.glb, moves.v1.bin: for Pelle
  *   scene.add(view.group); shade.cast(view.group, true);
  *   view.wear(look);                              // whose straps lie on what
  *   view.update(dt, errands, frame, camera.pos);  // after the surfer has moved
  *
- * One model (scripts/dyning/blender/errands.py) and one material: the file
- * says what every point is, the shader makes canvas, fur, glass and the skin
- * of an orange of it. The sack hangs on his chest by one matrix, the same
- * that moves his shirt there. The cat has a head of her own and uses it. The
- * oranges are one mesh, each turned by as far as it has come. Pelle has a
- * body of his own (pelle.ts).
+ * One model (scripts/dyning/blender/errands.py) and one stuff: the file says
+ * what every point is, the shader makes canvas, fur, glass and the skin of an
+ * orange of it. What he has on his back is lit by the lamps nearest to him,
+ * what lies or sits somewhere by the lamps of its own place. The sack hangs on
+ * his chest by one matrix, the same that moves his shirt there. The cat has a
+ * head of her own and uses it. The oranges are one mesh, each turned by as far
+ * as it has come. Pelle has a body of his own (pelle.ts).
  */
 import * as THREE from "three";
 import { ABOARD_UP, type Thing } from "../content/errands";
 import type { Errands } from "../sim/errands";
 import type { Frame, Look, V3 } from "../types";
 import type { Moves } from "./gait/clips";
-import { underLamps } from "./lamps";
+import { lampSet, litEach, underLamps, type LampSet } from "./lamps";
+import type { LandView } from "./land";
 import { dress } from "./light";
 import { createBoy, type Boy } from "./pelle";
 import { receives } from "./shade";
 
 type Model = { scene: THREE.Object3D };
 type Islanders = { people: Model; moves: ArrayBuffer | Moves };
+type Lamps = Pick<LandView, "lampAt" | "lampsNear">;
 /** What is looked at every frame (sim/errands). */
 export type ErrandsSeen = Pick<Errands, "bag" | "cat" | "finds" | "fruit" | "racer" | "solid">;
 
@@ -35,6 +38,8 @@ export type ErrandsView = {
   /** What he has on: over a thick jersey the straps lie further out. */
   wear(look: Look): void;
   update(dt: number, seen: ErrandsSeen | null, frame: Frame, eye: V3): void;
+  /** The camera is inside him: what he has on his back is not drawn either. After `update`. */
+  hide(gone: boolean): void;
   /** Those Pelle is one of have come, and later than this did. */
   meet(islanders: Islanders): void;
   /** Nothing swings that need not: for whoever has asked for that. */
@@ -107,7 +112,7 @@ float dyFine(float per) { return 1.0 - smoothstep(0.25, 0.8, per * length(fwidth
 const PAINT = /* glsl */ `
 #include <color_fragment>
 {
-  vec3 c = pow(vPaint.rgb, vec3(2.2));
+  vec3 c = pow(max(vPaint.rgb, 0.0), vec3(2.2));
   dyHair = 0.5;
   if (dyIs(0.2)) {
     // Canvas: two threads over and two under, paler where it is worn, darker where it has been wet.
@@ -201,7 +206,7 @@ const LIT = /* glsl */ `
 #endif
 `;
 
-function stuff(lid: { value: number }, over = 0): THREE.MeshStandardMaterial {
+function stuff(lid: { value: number }, over = 0, lit: (m: THREE.MeshStandardMaterial) => void = underLamps): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1 });
   m.name = "errands";
   m.onBeforeCompile = (s) => {
@@ -217,22 +222,38 @@ function stuff(lid: { value: number }, over = 0): THREE.MeshStandardMaterial {
       .replace("#include <lights_fragment_end>", LIT);
   };
   m.customProgramCacheKey = () => "dyning-errands";
-  underLamps(dress(m));
+  lit(dress(m));
   receives(m, true);
   m.userData.dressed = true;
   return m;
 }
 
+/** What lies or sits somewhere by itself: what it is made of, the lamps of its place, and where that was when they were looked for. */
+type Alone = { of: THREE.MeshStandardMaterial; near: LampSet; at: THREE.Vector3 };
+
 /** How many of what he has are to be seen: out of forty buns, three heaps. */
 const HEAPS: Partial<Record<Thing, (left: number) => number>> = { cones: (n) => n, buns: (n) => (n > 27 ? 3 : n > 13 ? 2 : 1) };
 const Y = new THREE.Vector3(0, 1, 0);
 
-export function createErrandsView(gltf: Model, man: THREE.SkinnedMesh, islanders: Islanders | null = null): ErrandsView {
+export function createErrandsView(gltf: Model, man: THREE.SkinnedMesh, islanders: Islanders | null = null, lamps?: Lamps): ErrandsView {
   const group = new THREE.Group();
   group.name = "errands";
   const lid = { value: 0.42 };
   const material = stuff(lid);
   const worn = stuff(lid, 0.012);
+  const apart: Alone[] = [];
+  function alone(): Alone {
+    const near = lampSet();
+    const a = { of: stuff(lid, 0, (m) => underLamps(m, near)), near, at: new THREE.Vector3(NaN, NaN, NaN) };
+    apart.push(a);
+    return a;
+  }
+  /** Looked for once, and again when it has been put somewhere else. From a little over it: it lies on something. */
+  function light(a: Alone, p: THREE.Vector3): void {
+    if (a.at.equals(p)) return;
+    a.at.copy(p);
+    lamps?.lampsNear([p.x, p.y + 1.1, p.z], a.near);
+  }
   const shapes = new Map<string, { g: THREE.BufferGeometry; at: THREE.Vector3 }>();
   const marks = new Map<string, THREE.Vector3>();
   gltf.scene.traverse((o) => {
@@ -308,25 +329,31 @@ export function createErrandsView(gltf: Model, man: THREE.SkinnedMesh, islanders
   cat.name = "cat";
   cat.visible = false;
   group.add(cat);
-  const body = make("cat", cat);
-  const tail = make("cat_tail", cat);
-  const head = make("cat_head", cat);
+  const hers = alone();
+  const body = make("cat", cat, hers.of);
+  const tail = make("cat_tail", cat, hers.of);
+  const head = make("cat_head", cat, hers.of);
 
   // ---------- what is left on board, and what lies on the captain's bench afterwards
-  const left = new Map<string, THREE.Mesh>();
+  const left = new Map<string, { m: THREE.Mesh; its: Alone }>();
   const lean = new THREE.Quaternion().setFromUnitVectors(Y, new THREE.Vector3(...ABOARD_UP).normalize());
   for (const name of ["cap", "mug", "log", "duck"]) {
-    const m = make(name, group);
+    const its = alone();
+    const m = make(name, group, its.of);
     m.visible = false;
-    left.set(name, m);
+    left.set(name, { m, its });
   }
 
   // ---------- fourteen oranges, and the crate they were in
-  const crate = make("crate", group);
+  const wood = alone();
+  const crate = make("crate", group, wood.of);
   crate.visible = false;
   crate.rotation.order = "YXZ";
   const peel = shapes.get("orange");
-  const oranges = new THREE.InstancedMesh(peel!.g, material, 14);
+  const skin = stuff(lid, 0, litEach);
+  const oranges = new THREE.InstancedMesh(peel!.g, skin, 14);
+  const glow = new THREE.InstancedBufferAttribute(new Float32Array(14 * 3), 3);
+  peel!.g.setAttribute("aLit", glow);
   oranges.name = "oranges";
   oranges.castShadow = true;
   oranges.receiveShadow = false;
@@ -335,14 +362,23 @@ export function createErrandsView(gltf: Model, man: THREE.SkinnedMesh, islanders
   // They are all over the street: whether one sees them is not asked.
   oranges.frustumCulled = false;
   group.add(oranges);
-  /** How each has turned, and where it was in the last picture. */
-  const rolled = Array.from({ length: 14 }, (_, i) => ({ q: new THREE.Quaternion().setFromEuler(new THREE.Euler(i * 1.7, i * 2.9, i * 0.8)), p: new THREE.Vector3(), known: false }));
+  /** How each has turned, where it was in the last picture, and what the lamps give it. */
+  const rolled = Array.from({ length: 14 }, (_, i) => ({ q: new THREE.Quaternion().setFromEuler(new THREE.Euler(i * 1.7, i * 2.9, i * 0.8)), p: new THREE.Vector3(), known: false, lit: [0, 0, 0] as V3 }));
   const turn = new THREE.Quaternion();
   const axle = new THREE.Vector3();
   const place = new THREE.Matrix4();
   const one = new THREE.Vector3(1, 1, 1);
+  const here: V3 = [0, 0, 0];
+  let count = 0;
+  /** The i-th of them as the n-th that is drawn, at `spot`. Each asks the lamps for itself, for they are all over the street: by turns, as people do, and all at once when they have come into sight. */
+  function lay(i: number, n: number, fresh: boolean): void {
+    const { q, lit } = rolled[i];
+    oranges.setMatrixAt(n, place.compose(spot, q, one));
+    if (fresh || (count + i) % 6 === 0) lamps?.lampAt(spot.toArray(here), lit);
+    glow.set(lit, n * 3);
+  }
   /** As they lie in the crate while it still is one: the topmost of them, the others are taken on trust. */
-  function heap(at: THREE.Object3D): void {
+  function heap(at: THREE.Object3D, fresh: boolean): void {
     at.updateMatrixWorld(true);
     rolled.forEach((r, i) => {
       const a = i % 5;
@@ -350,12 +386,11 @@ export function createErrandsView(gltf: Model, man: THREE.SkinnedMesh, islanders
       spot.set((a - 2) * 0.083 + (b % 2) * 0.03 - 0.01, 0.235 + ((i * 7) % 5) * 0.006 - Math.abs(a - 2) * 0.006, (b - 1) * 0.088 + ((i * 3) % 4) * 0.004);
       at.localToWorld(spot);
       r.known = false;
-      oranges.setMatrixAt(i, place.compose(spot, r.q, one));
+      lay(i, i, fresh);
     });
     oranges.count = rolled.length;
-    oranges.instanceMatrix.needsUpdate = true;
   }
-  function roll(list: NonNullable<ErrandsSeen["fruit"]>["list"]): void {
+  function roll(list: NonNullable<ErrandsSeen["fruit"]>["list"], fresh: boolean): void {
     let n = 0;
     list.forEach((o, i) => {
       const r = rolled[i];
@@ -374,17 +409,16 @@ export function createErrandsView(gltf: Model, man: THREE.SkinnedMesh, islanders
       }
       r.p.copy(spot);
       r.known = true;
-      oranges.setMatrixAt(n++, place.compose(spot, r.q, one));
+      lay(i, n++, fresh);
     });
     oranges.count = n;
-    oranges.instanceMatrix.needsUpdate = true;
   }
 
   // ---------- Pelle
   let boy: Boy | null = null;
   function meet({ people, moves }: Islanders): void {
     if (boy) return;
-    boy = createBoy(people, moves);
+    boy = createBoy(people, moves, lamps?.lampAt);
     if (!boy) return;
     group.add(boy.group);
     // One more who throws a shadow (shade.ts, cast).
@@ -489,6 +523,9 @@ export function createErrandsView(gltf: Model, man: THREE.SkinnedMesh, islanders
       over.visible = thick;
       straps.visible = !thick;
     },
+    hide(gone) {
+      if (gone) sack.visible = false;
+    },
     update(dt, seen, frame, eye) {
       const bag = seen?.bag ?? null;
       const c = seen?.cat ?? null;
@@ -504,6 +541,7 @@ export function createErrandsView(gltf: Model, man: THREE.SkinnedMesh, islanders
       cat.visible = c !== null && Math.hypot(c.p[0] - eye[0], c.p[1] - eye[1], c.p[2] - eye[2]) < LOOKS.cat;
       if (c && cat.visible) {
         cat.position.set(c.p[0], c.p[1], c.p[2]);
+        light(hers, cat.position);
         cat.rotation.y = c.yaw;
         cat.updateMatrixWorld(true);
         const { man: his } = frame;
@@ -522,24 +560,29 @@ export function createErrandsView(gltf: Model, man: THREE.SkinnedMesh, islanders
 
       const fruit = seen?.fruit ?? null;
       crate.visible = fruit !== null && Math.hypot(fruit.p[0] - eye[0], fruit.p[1] - eye[1], fruit.p[2] - eye[2]) < LOOKS.fruit;
+      const fresh = !oranges.visible;
       oranges.visible = fruit !== null && (crate.visible || fruit.list.length > 0);
       if (fruit && crate.visible) {
         // It has gone over the way the street goes.
         crate.position.set(fruit.p[0], fruit.p[1] + (fruit.spilt ? LOOKS.crate : 0), fruit.p[2]);
         crate.rotation.set(fruit.spilt ? Math.PI / 2 : 0, fruit.yaw + (fruit.spilt ? 0 : 0.3), 0);
+        light(wood, crate.position);
       }
       if (fruit && oranges.visible) {
-        if (fruit.spilt) roll(fruit.list);
-        else heap(crate);
+        count++;
+        if (fruit.spilt) roll(fruit.list, fresh);
+        else heap(crate, fresh);
+        oranges.instanceMatrix.needsUpdate = glow.needsUpdate = true;
       }
 
       if (boy && seen) boy.update(dt, seen.racer, seen.solid, frame, eye);
 
-      for (const [name, m] of left) {
+      for (const [name, { m, its }] of left) {
         const f = seen?.finds.find((x) => x.model === name);
         m.visible = f !== undefined && Math.hypot(f.at[0] - eye[0], f.at[1] - eye[1], f.at[2] - eye[2]) < LOOKS.finds;
         if (!f || !m.visible) continue;
         m.position.set(f.at[0], f.at[1], f.at[2]);
+        light(its, m.position);
         m.quaternion.setFromAxisAngle(Y, f.yaw);
         // On board everything leans as she does.
         if (!f.level) m.quaternion.premultiply(lean);
@@ -552,6 +595,8 @@ export function createErrandsView(gltf: Model, man: THREE.SkinnedMesh, islanders
       boy?.dispose();
       material.dispose();
       worn.dispose();
+      skin.dispose();
+      for (const a of apart) a.of.dispose();
       group.clear();
     },
   };

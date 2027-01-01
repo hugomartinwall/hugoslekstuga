@@ -3,10 +3,11 @@ import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import * as THREE from "three";
 import { beforeAll, describe, expect, it } from "vitest";
-import { idle, trimmer } from "../../lib/dyning/bots/bots";
+import { beginner, idle, trimmer } from "../../lib/dyning/bots/bots";
 import { sendOut } from "../../lib/dyning/bots/play";
 import type { Bot } from "../../lib/dyning/bots/see";
 import { BOARDS, boardOf, MEASURES, PLAIN } from "../../lib/dyning/content/boards";
+import { rideLine } from "../../lib/dyning/content/copy";
 import { SOLIDS } from "../../lib/dyning/content/places";
 import { createBoards, standBoard } from "../../lib/dyning/render/boards";
 import { unpackWorld } from "../../lib/dyning/sea/field";
@@ -166,6 +167,13 @@ describe("the row of them", () => {
     const told = (board: BoardId): string[] => sendOut(sea, SOLIDS, "langdans", 40, on(board, idle())).events.map((e) => e.k).filter((k) => ["barrel-in", "barrel-out", "lip-hit", "fall"].includes(k));
     expect(told("bordet")).toEqual(["barrel-in", "barrel-out"]);
     expect(told("gamla").slice(-2)).toEqual(["lip-hit", "fall"]);
+  });
+
+  it("and the card knows it: the lip at Strupen came down on him, his board took it, and he has not come out at the other end", () => {
+    const { ride } = sendOut(sea, SOLIDS, "strupen", 460, on("potatisen", beginner()));
+    expect(ride).toMatchObject({ made: true, washed: true });
+    expect(ride!.barrel).toBeGreaterThan(20);
+    expect(rideLine(ride!)).toMatch(/shut on you/);
   });
 });
 

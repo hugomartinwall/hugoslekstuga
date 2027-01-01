@@ -62,7 +62,7 @@ export type Hint = Readonly<Record<HintHands, string>>;
  *   catch   a good wave is on its way and nobody is on it
  *   line    on a face for the first time: let the board find its place
  *   carve   a few seconds into a ride with no turns in it
- *   spring  up to speed and never sprung
+ *   spring  up to speed and never sprung, or between two waves
  *   stall   on a hollow wave, ahead of the lip
  *   out     the end of a wave is near, or a long ride is running out
  *   back    after the first fall, or washed up inside
@@ -112,7 +112,7 @@ export const HINTS = {
   },
   spring: {
     keys: "Hold [Space] to crouch, let go to spring",
-    touch: "[hold] Hold to crouch, let go to spring",
+    touch: "[hold] Hold your right thumb down to crouch, let go to spring",
     pad: "Hold [A] to crouch, let go to spring",
   },
   stall: {
@@ -126,9 +126,9 @@ export const HINTS = {
     pad: "Had enough? Turn up and over the top.",
   },
   back: {
-    keys: "[R] takes you back out",
-    touch: "The map takes you back out",
-    pad: "[Y] takes you back out",
+    keys: "[R] takes you to the waves",
+    touch: "The map takes you to the waves",
+    pad: "[Y] takes you to the waves",
   },
   map: {
     keys: "[M] for the map. There are four waves out here, and a town.",
@@ -246,12 +246,23 @@ const BEST: readonly (readonly [RideResult["best"][number], string])[] = [
   ["speed", "Fastest yet"],
   ["metres", "Longest ride yet"],
 ];
-export const bestWord = (best: RideResult["best"]): string | null => BEST.find(([k]) => best.includes(k))?.[1] ?? null;
+const named = (best: RideResult["best"]): (typeof BEST)[number] | undefined => BEST.find(([k]) => best.includes(k));
+export const bestWord = (best: RideResult["best"]): string | null => named(best)?.[1] ?? null;
 
 /** Out of ten, two decimals, the way a judge writes it. */
 export const scoreText = (score: number): string => score.toFixed(2);
 export const metresText = (m: number): string => (m >= 9.95 ? String(Math.round(m)) : m.toFixed(1));
 export const kmh = (metresPerSecond: number): string => String(Math.round(metresPerSecond * 3.6));
+/** A shorter look into the tube than this, s, is not spoken of. */
+const GLIMPSE = 0.6;
+/** What the card of a ride makes of each thing that can be a record, 0 where it does not speak of it. Nothing is called a record that does not read better here (save.ts). */
+export const ON_CARD: Readonly<Record<RideResult["best"][number], (v: number) => number>> = {
+  score: (v) => Number(scoreText(v)),
+  height: (v) => Number(metresText(v)),
+  speed: (v) => Number(kmh(v)),
+  barrel: (v) => (v < GLIMPSE ? 0 : Number(v.toFixed(1))),
+  metres: (v) => Number(metresText(v)),
+};
 
 /** How good each of them looks from the beach, for which ones the card names. */
 const SHOWY: readonly TrickName[] = ["air 540", "air 360", "deep barrel", "air 180", "air", "snap", "cutback", "floater", "drop", "top turn", "bottom turn", "barrel"];
@@ -264,7 +275,9 @@ export function rideFacts(r: RideResult): { figure: string; of: string }[] {
     { figure: metresText(r.height), of: "metre wave" },
     { figure: kmh(r.topSpeed), of: "km/h" },
   ];
-  if (r.barrel >= 0.6) out.push({ figure: r.barrel.toFixed(1), of: "seconds inside" });
+  // How far it took him stands there only when that is the record: no other figure says it.
+  if (named(r.best)?.[0] === "metres") out.splice(1, 0, { figure: metresText(r.metres), of: "metres" });
+  if (r.barrel >= GLIMPSE) out.push({ figure: r.barrel.toFixed(1), of: "seconds inside" });
   const best = SHOWY.map((name) => r.tricks.find((t) => t.name === name)).filter((t) => t !== undefined && t.name !== "barrel");
   for (const t of best.slice(0, 2)) if (t) out.push({ figure: TRICK_WORD[t.name], of: t.count > 1 ? `× ${t.count}` : "" });
   return out;
@@ -273,8 +286,11 @@ export function rideFacts(r: RideResult): { figure: string; of: string }[] {
 /** The same for somebody who hears it: once, in one sentence or two. */
 export function rideSpoken(r: RideResult, best: string | null): string {
   const seconds = Math.round(r.seconds);
-  const inside = r.barrel >= 0.6 ? `, ${r.barrel.toFixed(1)} of them inside` : "";
-  return `${scoreText(r.score)} out of ten. ${seconds} ${seconds === 1 ? "second" : "seconds"}${inside}, on a wave of ${metresText(r.height)} metres.${best ? ` ${best}.` : ""} ${rideLine(r)}`;
+  const inside = r.barrel >= GLIMPSE ? `, ${r.barrel.toFixed(1)} of them inside` : "";
+  // The record, and its figure where he has not just heard it.
+  const which = named(r.best)?.[0];
+  const figure = which === "speed" ? `, ${kmh(r.topSpeed)} kilometres an hour` : which === "metres" ? `, ${metresText(r.metres)} metres` : "";
+  return `${scoreText(r.score)} out of ten. ${seconds} ${seconds === 1 ? "second" : "seconds"}${inside}, on a wave of ${metresText(r.height)} metres.${best ? ` ${best}${figure}.` : ""} ${rideLine(r)}`;
 }
 
 /** Why it came to less than what had stood in the corner a moment before. */
@@ -295,7 +311,7 @@ function dryLine(r: RideResult): string {
     return r.height >= 8 ? "She did warn you." : "The water is warm, at least.";
   }
   if (r.score >= 9.5) return "Nobody will believe you.";
-  if (r.barrel >= 3 && !r.cut) return "In one end and out the other.";
+  if (r.barrel >= 3 && !r.cut && !r.inside) return r.washed ? "It shut on you. The board shrugged." : "In one end and out the other.";
   if (r.score >= 8) return "The whole beach looked up.";
   if (r.score >= 6) return "Somebody on the beach looked up.";
   if (r.score >= 4) return "Tidy.";
@@ -322,7 +338,7 @@ export const FLOATS = {
 export const kronor = (n: number): string => `${Math.round(n)}`.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 export const MONEY = {
   unit: "kr",
-  plus: (n: number): string => `+${kronor(n)} kr`,
+  plus: (n: number): string => `+${kronor(n)}\u00a0kr`,
   run: (n: number): string => `${n} in a row`,
   spoken: (n: number, what: string, have: number): string => `${kronor(n)} kronor. ${what}. You have ${kronor(have)}.`,
 } as const;
@@ -351,7 +367,7 @@ export function promptWords(p: NonNullable<HudState["prompt"]>, ware: Ware | nul
     case "buy":
       // Whoever has not saved up for it is told how far he is from it. That is an answer, and not a purchase.
       if (ware && !ware.can) return ware.note ? { line: `Read about ${p.name}`, short: "Read the note" } : { line: `Ask about ${p.name}`, short: "Ask" };
-      return { line: ware ? `Buy ${p.name}, ${kronor(ware.price)} kr` : `Buy ${p.name}`, short: `Buy ${p.name}` };
+      return { line: ware ? `Buy ${p.name}, ${kronor(ware.price)}\u00a0kr` : `Buy ${p.name}`, short: `Buy ${p.name}` };
     case "ride":
       return same(`Take ${p.name}`);
     case "wear":
@@ -393,7 +409,7 @@ export const TAG = {
   yours: "Yours",
   riding: "The one you have",
   wearing: "You have it on",
-  missing: (kr: number): string => `${kronor(kr)} kr to go`,
+  missing: (kr: number): string => `${kronor(kr)}\u00a0kr to go`,
   /** Beside the small mark on the bars. */
   now: (name: string): string => `${name}, now`,
   /** For somebody who hears it. */
@@ -483,17 +499,21 @@ export const PHONE = {
   bare: "Nothing",
   shopClothes: "The rest hangs at Brädgården, on hooks.",
   parts: { hair: "Hair", dye: "Colour", top: "Top", legs: "Legs", feet: "Feet", head: "Head", eyes: "Eyes" } satisfies Record<keyof Look, string>,
-  cost: (kr: number): string => `${kronor(kr)} kr`,
+  cost: (kr: number): string => `${kronor(kr)}\u00a0kr`,
   next: "The next big ones",
   size: (m: number): string => `${metresText(m)} m`,
   train: "Each line is a wave, the first of them the next one.",
   pocket: "In your pocket",
-  earned: (kr: number): string => `${kronor(kr)} kr, all told`,
+  earned: (kr: number): string => `${kronor(kr)}\u00a0kr, all told`,
   waves: "Waves",
   routes: "Routes",
   /** Before the first bell. */
   noRoutes: "No bell has been rung. Look for a post with a flag.",
-  moreRoutes: (n: number): string => (n <= 0 ? "Every bell has been rung. They can be rung faster." : `${n} more ${n === 1 ? "post" : "posts"} with a flag. The map has them.`),
+  /** `large`: they are all on the big map. Where there is no room for one of them it has none, and the small one shows what is near him. */
+  moreRoutes: (n: number, large: boolean): string =>
+    n <= 0
+      ? "Every bell has been rung. They can be rung faster."
+      : `${n} more ${n === 1 ? "post" : "posts"} with a flag. ${large ? `The map has ${n === 1 ? "it" : "them"}.` : `The small map shows ${n === 1 ? "it" : "one"} when you are near.`}`,
   runs: (n: number): string => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`),
   found: "Found",
   places: (n: number): string => `${n} ${n === 1 ? "place" : "places"}`,
@@ -590,6 +610,7 @@ export const LEGEND: Readonly<Record<HintHands, { title: string; rows: readonly 
       { on: "sea", keys: ["Space"], does: "Hold to crouch, let go to spring" },
       { on: "sea", keys: ["E"], does: "Off the board, when it is slow" },
       { on: "sea", keys: ["R"], does: "Back to the line-up" },
+      { on: "sea", keys: ["R"], does: "Fallen in on a route: once more" },
       { on: "land", keys: ["W", "A", "S", "D"], does: "Walk" },
       { on: "land", keys: ["Shift"], does: "Run" },
       { on: "land", keys: ["Space"], does: "Jump, and hold on" },
@@ -611,6 +632,7 @@ export const LEGEND: Readonly<Record<HintHands, { title: string; rows: readonly 
       { on: "sea", keys: ["push"], does: "Up: jet" },
       { on: "sea", keys: ["pull"], does: "Down: slow down" },
       { on: "sea", keys: ["hold"], does: "Right thumb: hold to crouch, let go to spring" },
+      { on: "sea", keys: ["again"], does: "Fallen in on a route: once more" },
       { on: "land", keys: ["walk"], does: "Left thumb: walk. Past the rim: run." },
       { on: "land", keys: ["look"], does: "Right thumb: look around" },
       { on: "land", keys: ["jump"], does: "Jump, and hold on" },
@@ -640,6 +662,7 @@ export const LEGEND: Readonly<Record<HintHands, { title: string; rows: readonly 
       { on: "land", keys: ["X"], does: "On a moped: get off" },
       { on: "land", keys: ["R3"], does: "A route once more. Swimming: the line-up" },
       { on: "sea", keys: ["Y"], does: "Back to the line-up" },
+      { on: "sea", keys: ["R3"], does: "Fallen in on a route: once more" },
       { on: "both", keys: ["View"], does: "Map and pause" },
     ],
   },

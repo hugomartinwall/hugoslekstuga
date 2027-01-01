@@ -48,9 +48,12 @@ export function medalsOf(route: Route): Medals {
   return { gold: half(robot * 1.12), silver: half(robot * 1.45), bronze: half(robot * 2.2) };
 }
 
-/** What the clock shows is what counts, and it leaves out the hundredths (clockText in content/copy.ts): on the medal's own tenth he has it. */
+/** What the clock shows, s: it leaves out the hundredths (clockText in content/copy.ts). */
+export const clocked = (seconds: number): number => Math.floor(seconds * 10 + 1e-6) / 10;
+
+/** That is what counts: on the medal's own tenth he has it. */
 export function medalFor(route: Route, seconds: number): Medal | null {
   const m = medalsOf(route);
-  const shown = Math.floor(seconds * 10 + 1e-6) / 10;
+  const shown = clocked(seconds);
   return shown <= m.gold ? "gold" : shown <= m.silver ? "silver" : shown <= m.bronze ? "bronze" : null;
 }

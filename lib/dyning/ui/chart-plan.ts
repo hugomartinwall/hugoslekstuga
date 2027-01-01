@@ -22,6 +22,12 @@ export type DoorId = "home" | "shop";
 export type DoorSpot = { id: DoorId; x: number; z: number };
 export type DoorWord = { id: DoorId; at: [number, number]; text: string; x: number; y: number; line: string; box: Box; pale: boolean };
 
+/** A post with a flag: where it stands, m. And on the page: where that is, and where the foot of its flag is drawn, px. */
+export type FlagSpot = { id: string; x: number; z: number };
+export type FlagMark = { id: string; post: [number, number]; at: [number, number] };
+/** A flag is this wide and this high, px, and on a small chart so much of that. It goes this far from its post for a place of its own, px: on an upright phone that is from the one end of the town to the other. */
+export const FLAG = { w: 7, h: 10, small: 0.8, aside: 18 } as const;
+
 export type Plan = {
   shape: Shape;
   w: number;
@@ -35,6 +41,8 @@ export type Plan = {
   places: SmallWord[];
   /** On a small chart they are only marks: their names are in the list. */
   doors: DoorWord[];
+  /** Every post with a flag, each to be told from the others. Or none: there is no room for all of them, and it is the small map that has them. */
+  flags: FlagMark[];
   unknown: [number, number][];
   depths: { x: number; y: number; m: number }[];
   /** How long the scale is, m, and px. */
@@ -178,6 +186,55 @@ const isPale = (world: World | null, x: number, z: number, half: number): boolea
 const hits = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const inside = (a: Box, b: Box): boolean => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
 
+const around = ([x, y]: readonly [number, number], r: number): Box => ({ x: x - r, y: y - r, w: r * 2, h: r * 2 });
+
+/** What the small words of a chart take of it: the names of places, a question mark for each that is still to be found, and on a big one the names of the two doors. */
+function written({ shape, places, unknown, doors }: Pick<Plan, "shape" | "places" | "unknown" | "doors">): Box[] {
+  const big = shape === "wide";
+  const small = big ? 14 : 12;
+  const word = (text: string, x: number, y: number, size: number): Box => ({ x, y: y - size, w: wide(text, size), h: size * 1.3 });
+  return [
+    ...places.filter((p) => p.text).map((p) => word(p.text, p.x - (p.anchor === "start" ? 0 : wide(p.text, small) / (p.anchor === "end" ? 1 : 2)), p.y, small)),
+    ...unknown.map(([x, y]) => ({ x: x - 9, y: y - 10, w: 18, h: 20 })),
+    ...(big ? doors.map((d) => word(d.text, d.x - wide(d.text, 15) / 2, d.y, 15)) : []),
+  ];
+}
+
+/** What a flag takes of the page, with a hair of air round it: its pole, and the cloth at the top of that. Beside a pole there is room for the cloth of the next one. `k`: how much of it is drawn. */
+const flagBits = ([x, y]: readonly [number, number], k: number): readonly Box[] => {
+  const top = y - FLAG.h * k - 0.5;
+  return [
+    { x: x - 1, y: top, w: 2, h: FLAG.h * k + 1 },
+    { x: x - 1, y: top, w: FLAG.w * k + 2, h: FLAG.h * k * 0.5 + 1 },
+  ];
+};
+
+/** As near to its post as a flag has a place of its own. Null: there is none within `most` px. */
+function planted(post: readonly [number, number], k: number, most: number, frame: Box, free: (b: readonly Box[]) => boolean): [number, number] | null {
+  for (let r = 0; r <= most; r++)
+    for (let i = 0; i < (r > 0 ? 16 : 1); i++) {
+      const at: [number, number] = [post[0] + r * Math.cos((i * Math.PI) / 8), post[1] + r * Math.sin((i * Math.PI) / 8)];
+      const bits = flagBits(at, k);
+      if (bits.every((b) => inside(b, frame)) && free(bits)) return at;
+    }
+  return null;
+}
+
+/** Three of them stand under one mast, and five in the town: on the page they would be one flag. So each goes as far aside as it has to, and where one of them finds no place there is none of them. */
+function flagsOf(posts: readonly { id: string; post: [number, number] }[], k: number, full: readonly Box[], frame: Box): FlagMark[] {
+  const crowd = ({ post: [x, y] }: { post: readonly [number, number] }): number => posts.filter(({ post: [a, b] }) => Math.hypot(a - x, b - y) < FLAG.w * 2).length;
+  const taken = [...full];
+  const flags: FlagMark[] = [];
+  // Whoever stands alone stays where he is, and the others go round him.
+  for (const q of [...posts].sort((a, b) => crowd(a) - crowd(b))) {
+    const at = planted(q.post, k, FLAG.aside, frame, (bits) => !taken.some((t) => bits.some((b) => hits(t, b))));
+    if (!at) return [];
+    taken.push(...flagBits(at, k));
+    flags.push({ ...q, at });
+  }
+  return flags;
+}
+
 /** Always the same scatter for the same place. */
 const chance = (a: number, b: number): number => {
   const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
@@ -196,13 +253,14 @@ export type PlanInput = {
   world: World | null;
   seen: readonly string[];
   doors?: readonly DoorSpot[];
+  flags?: readonly FlagSpot[];
 };
 
 /** The ways a name can lie from its door, turned from straight up, and how far off, px: up into the green first, where there is nothing to read. */
 const WAYS = [0, 32, -32, 62, -62, 90, -90, 125, -125] as const;
 const OFF = [30, 46, 64, 84, 108] as const;
 
-export function planChart({ w, h, keep, list, wall, world, seen, doors: spots = [] }: PlanInput): Plan {
+export function planChart({ w, h, keep, list, wall, world, seen, doors: spots = [], flags: posts = [] }: PlanInput): Plan {
   const shape = shapeOf(w, h);
   const view = viewOf(shape, w, h, list, wall);
   const at = (x: number, z: number) => toPage(view, w, h, x, z);
@@ -289,6 +347,21 @@ export function planChart({ w, h, keep, list, wall, world, seen, doors: spots = 
     places.push({ text: free ? p.name : "", x: x + (free?.[0] ?? 0), y: y + (free?.[1] ?? 0), anchor: free?.[2] ?? "start", dot: [x, y], pale: isPale(world, p.x + ((free?.[0] ?? 0) + (free?.[3] ?? 0) + tw / 2) / view.scale, p.z + (free?.[1] ?? 0) / view.scale, tw / 2 / view.scale) });
   }
 
+  // ---------- the posts with a flag: each where it stands, or as near to that as nothing is written (on the dot of a place it may stand: there it is) ----------
+  const k = big ? 1 : FLAG.small;
+  const flags = flagsOf(
+    posts.map((q) => ({ id: q.id, post: at(q.x, q.z) })),
+    k,
+    [
+      ...keep,
+      ...breaks.flatMap((b) => [...bitsOf(b), ...(big ? saidOf(b) : []), around(b.peak, 6)]),
+      ...written({ shape, places, unknown, doors }),
+      ...marks.map(({ p }) => around(p, 6)),
+    ],
+    frame,
+  );
+  const poles = flags.flatMap((f) => flagBits(f.at, k));
+
   // ---------- the open sea ----------
   const waters: Plan["waters"] = [];
   const name = (text: string, x: number, z: number, size: number): void => {
@@ -314,14 +387,14 @@ export function planChart({ w, h, keep, list, wall, world, seen, doors: spots = 
         const mz = view.z + (y - h / 2) / view.scale;
         const m = -readPlane(world.height, world.size, Math.max(-edge, Math.min(edge, mx)), Math.max(-edge, Math.min(edge, mz)));
         const b = { x: x - 10, y: y - 11, w: 20, h: 15 };
-        if (m < 1.5 || !inside(b, { x: frame.x + 12, y: frame.y + 12, w: frame.w - 24, h: frame.h - 24 }) || taken.some((t) => hits(t, b))) continue;
+        if (m < 1.5 || !inside(b, { x: frame.x + 12, y: frame.y + 12, w: frame.w - 24, h: frame.h - 24 }) || taken.some((t) => hits(t, b)) || poles.some((t) => hits(t, b))) continue;
         depths.push({ x, y, m: Math.round(m) });
       }
     }
   }
 
   const metres = [1000, 500, 250, 200, 100].find((m) => m * view.scale < (big ? 190 : 110)) ?? 100;
-  return { shape, w, h, view, frame, breaks, waters, places, doors, unknown, depths, scale: { metres, px: metres * view.scale } };
+  return { shape, w, h, view, frame, breaks, waters, places, doors, flags, unknown, depths, scale: { metres, px: metres * view.scale } };
 }
 
 // ---------------------------------------------------------------- what stands on the names
@@ -331,7 +404,7 @@ export type Mark = readonly [x: number, y: number, r: number];
 /** How far his arrow reaches from its middle, whichever way he looks, and the dot where somebody waits, with a little air round them, px. */
 export const REACH = { him: 18, wanted: 10 } as const;
 type By = readonly [dx: number, dy: number];
-export type Way = { readonly by: Readonly<Record<BreakId, By>>; readonly depths: Plan["depths"] };
+export type Way = { readonly by: Readonly<Record<BreakId, By>>; readonly depths: Plan["depths"]; readonly flags: Plan["flags"] };
 
 /** Which way a name can go, degrees: up and down first, for it is longer than it is high. */
 const TURNS = [-90, 90, -60, -120, 60, 120, -30, -150, 30, 150, 0, 180] as const;
@@ -359,8 +432,9 @@ const saidOf = ({ at: [x, y], curve }: Plan["breaks"][number]): Box[] => {
  * He is on the chart as well, and so are the two doors, and on a small one
  * each of them is as large as a name. A name that would lie under one of
  * them goes out of its way, as little as it can and to where nothing else
- * is written: for each of the four how far, px. `keep` is what the page's
- * own words take.
+ * is written: for each of the four how far, px. And so does a flag under
+ * him or where somebody waits, or where a name has gone. `keep` is what the
+ * page's own words take.
  */
 export function makeWay(plan: Plan, marks: readonly Mark[], keep: readonly Box[] = []): Way {
   const big = plan.shape === "wide";
@@ -372,14 +446,11 @@ export function makeWay(plan: Plan, marks: readonly Mark[], keep: readonly Box[]
     const bits = bitsOf(b);
     return { id: b.id, bits, all: big ? [...bits, ...saidOf(b)] : bits, by: [0, 0] as By };
   });
-  const small = big ? 14 : 12;
-  const word = (text: string, x: number, y: number, size: number): Box => ({ x, y: y - size, w: wide(text, size), h: size * 1.3 });
-  const words: Box[] = [
-    ...plan.places.flatMap((p) => [{ x: p.dot[0] - 4, y: p.dot[1] - 4, w: 8, h: 8 }, word(p.text, p.x - (p.anchor === "start" ? 0 : wide(p.text, small) / (p.anchor === "end" ? 1 : 2)), p.y, small)]),
-    ...plan.unknown.map(([x, y]) => ({ x: x - 9, y: y - 10, w: 18, h: 20 })),
-    ...(big ? plan.doors.map((d) => word(d.text, d.x - wide(d.text, 15) / 2, d.y, 15)) : []),
-  ];
+  const small = written(plan);
+  const words: Box[] = [...small, ...plan.places.map((p) => around(p.dot, 4))];
   const peaks = plan.breaks.map((b): Mark => [...b.peak, 6]);
+  const k = big ? 1 : FLAG.small;
+  const poles = plan.flags.map((f) => flagBits(f.at, k));
 
   for (const n of names) {
     if (clear(n.bits, n.by, over)) continue;
@@ -394,10 +465,19 @@ export function makeWay(plan: Plan, marks: readonly Mark[], keep: readonly Box[]
       return null;
     };
     // At a pinch on one of the small words; and if there is no room at all for what it means, he may stand on that.
-    n.by = goes([...others, ...keep, ...words]) ?? goes([...others, ...keep]) ?? goes([...others, ...keep], n.bits) ?? n.by;
+    n.by = goes([...others, ...keep, ...words, ...poles.flat()]) ?? goes([...others, ...keep]) ?? goes([...others, ...keep], n.bits) ?? n.by;
   }
-  // How deep it is under a name is not said, here as little as where they always stand.
   const lain = names.flatMap((n) => n.all.map((b) => ({ ...b, x: b.x + n.by[0], y: b.y + n.by[1] })));
-  const depths = plan.depths.filter((d) => !lain.some((b) => hits(b, { x: d.x - 10, y: d.y - 11, w: 20, h: 15 })));
-  return { by: Object.fromEntries(names.map((n) => [n.id, n.by])) as Record<BreakId, By>, depths };
+  const full = [...keep, ...lain, ...small, ...plan.doors.map((d) => around(d.at, 6)), ...plan.breaks.map((b) => around(b.peak, 6))];
+  const stands = (bits: readonly Box[]): boolean => !full.some((t) => bits.some((b) => hits(t, b))) && clear(bits, [0, 0], marks);
+  const flags: FlagMark[] = plan.flags.map((f) => ({ ...f }));
+  flags.forEach((f, i) => {
+    if (stands(poles[i])) return;
+    // He is broad: whoever stood under him has to go round him.
+    f.at = planted(f.post, k, FLAG.aside * 2, plan.frame, (bits) => stands(bits) && !poles.some((of, j) => j !== i && of.some((t) => bits.some((b) => hits(t, b))))) ?? f.at;
+    poles[i] = flagBits(f.at, k);
+  });
+  // How deep it is under a name is not said, here as little as where they always stand.
+  const depths = plan.depths.filter((d) => ![...lain, ...poles.flat()].some((b) => hits(b, { x: d.x - 10, y: d.y - 11, w: 20, h: 15 })));
+  return { by: Object.fromEntries(names.map((n) => [n.id, n.by])) as Record<BreakId, By>, depths, flags };
 }

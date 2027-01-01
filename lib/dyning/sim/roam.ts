@@ -10,6 +10,7 @@
  * "on foot", and moves by a curve of its own that no wall and no wave can
  * break off.
  */
+import { boardOf } from "../content/boards";
 import { LEGS } from "../content/legs";
 import type { Solid as Round } from "../content/places";
 import type { Spot } from "../land/format";
@@ -20,7 +21,9 @@ import { createPlank, PLANK, standing, type Plank, type Whistler } from "./life/
 import { createChannels } from "./life/channels";
 import { makeTouch, type MakeWalker, type Solid, type WalkHands, type Walker } from "./life/contract";
 import { createFetch, type Fetch } from "./life/fetch";
+import { setdown } from "./life/setdown";
 import type { Rider } from "./rider";
+import { createNear, type Near } from "./walk/near";
 import { createStuck } from "./walk/stuck";
 
 export const ROAM = {
@@ -127,7 +130,7 @@ export type Seat = {
 export type Off = { p: V3; yaw: number; v?: V3; hard?: number };
 
 type Then = (out: RideEvent[]) => void;
-type Doing = { name: Gesture; time: number; total: number; at: number; then: Then | null; must: boolean };
+type Doing = { name: Gesture; time: number; total: number; at: number; then: Then | null; must: boolean; up: boolean };
 
 export type Roam = {
   readonly mode: Mode;
@@ -201,6 +204,8 @@ const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 /** Moves in which his feet are on something and his hands are his own. */
 const STANDS: ReadonlySet<Move> = new Set<Move>(["ground", "land", "balance", "rest"]);
 const SWIMS: ReadonlySet<Move> = new Set<Move>(["swim", "under"]);
+/** What takes both his hands. */
+const GRIPS: ReadonlySet<Move> = new Set<Move>(["hang", "climb", "zip", "swing", "mantle", "vault"]);
 /** And those on the same ground in which they are not. In all the others he is off it. */
 const ROLLS: ReadonlySet<Move> = new Set<Move>(["roll", "slide", "tumble"]);
 /** Here, and a step to each side. */
@@ -296,6 +301,32 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
     off = 0;
   };
 
+  /** What his hand said on his way down a ladder, and by which view. `own`: how far he has turned the picture himself since then. */
+  const said = { down: false, x: 0, y: 0, view: 0, own: 0 };
+  /**
+   * The view his hand is read by: the picture's own. Only on his way down a ladder that comes round behind him, and the key
+   * that took him over the edge would mean "along it" half way, and "up" a little further down. As long as his hand stays as
+   * it is, it goes on saying what it said: also when he is off it at its foot, where the picture still looks at the ladder and
+   * the same key would take him up it again, until the picture has come round and says the same. Whoever turns it himself down
+   * there says where he wants to: then only as long as it still looks at the ladder.
+   */
+  function readBy(hands: Steps): number {
+    const same = said.down && Math.hypot(hands.x - said.x, hands.y - said.y) < 0.3;
+    if (!man || !solid) said.down = false;
+    else if (man.pose.move !== "climb" || man.line < 0 || solid.land.lines[man.line].k !== "ladder") {
+      said.own += Math.abs(hands.lookX);
+      said.down = same && Math.cos(view - said.view) < (said.own > 0.2 ? -0.5 : 0.7);
+    } else if (!same) {
+      said.own = 0;
+      said.x = hands.x;
+      said.y = hands.y;
+      said.view = view;
+      const d = view - man.yaw;
+      said.down = Math.cos(d) * hands.y + Math.sin(d) * hands.x < -0.25;
+    }
+    return said.down ? said.view : view;
+  }
+
   /** Under his right arm, its nose forward and its deck to his side. */
   function underArm(): void {
     const s = Math.sin(yaw);
@@ -305,12 +336,22 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
 
   // ---------------------------------------------------------------- off
 
+  let about: Near | null = null;
   const DIRS = 16;
   function upFrom(r: Rider): Exit | null {
     if (!solid) return null;
     const [x, y, z] = r.p;
     const sky: V3 = [0, 1, 0];
     const chest: V3 = [x, y + 0.9, z];
+    // Room for all of him, and not only over the middle of him. What stands nearer to him than he is wide pushes him away from
+    // it: on the rim behind a house he would be back in the water before he had looked up, and in a corner he is held fast.
+    const near = (about ??= createNear(solid));
+    let looked = false;
+    const room = (q: V3): boolean => {
+      if (!looked) near.look(x - 2.5, y, z - 2.5, x + 2.5, y + ROAM.high + 2, z + 2.5);
+      looked = true;
+      return near.fits(q[0], q[1], q[2], LEGS.tall);
+    };
     let best: Exit | null = null;
     let least = Infinity;
     for (let i = 0; i < DIRS; i++) {
@@ -330,6 +371,7 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
         // Up beside it, and then over the edge.
         if (solid.ray(chest, sky, Math.max(0.3, h + 0.5), wall)) continue;
         if (solid.ray([x, q[1] + 0.45, z], [dx, 0, dz], d, wall)) continue;
+        if (!room(q)) continue;
         least = score;
         best = { k: "up", p: q };
       }
@@ -564,6 +606,8 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
       return { a: r.a, b: r.b, fx: Math.sin(q.turn), fz: Math.cos(q.turn), speed: q.speed };
     }
     place(q.to, q.turn, [Math.sin(q.turn) * q.speed, 0, Math.cos(q.turn) * q.speed]);
+    // He has come over the sea: where he walked before that is no place to be brought back to.
+    stuck.forget();
     return null;
   }
 
@@ -637,7 +681,7 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
 
   function gesture(name: Gesture, seconds: number, at = 0, then?: Then, must = false): void {
     stopDoing();
-    doing = { name, time: 0, total: seconds, at, then: then ?? null, must };
+    doing = { name, time: 0, total: seconds, at, then: then ?? null, must, up: false };
   }
   function stopDoing(): void {
     if (doing?.then && doing.must) late.push(doing.then);
@@ -651,6 +695,8 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
   }
 
   const close = (): boolean => {
+    // Who swims beside one that lies on something cannot bend down for it. For him it is away, and comes when he whistles.
+    if (plank.at !== "water" && (!man || SWIMS.has(man.pose.move))) return false;
     const flat = Math.hypot(plank.p[0] - p[0], plank.p[2] - p[2]);
     if (plank.at === "water") return flat < PLANK.swimReach && Math.abs(plank.p[1] - p[1]) < 2.2;
     // It stands on its tail: that is what is by his feet, not the middle of it.
@@ -660,6 +706,8 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
   const takes = (): void =>
     gesture("pick", 0.45, 0.2, (out) => {
       if (plank.at !== "ground" && plank.at !== "rack" && plank.at !== "water") return;
+      // He has gone up a ladder meanwhile.
+      if (man && GRIPS.has(man.pose.move)) return;
       underArm();
       if (man) man.carry = true;
       out.push({ k: "board", did: "pick" });
@@ -671,7 +719,7 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
     const { move } = man.pose;
     if (plank.at === "arm") {
       if (!STANDS.has(move)) return null;
-      const how = plank.place(solid, p, yaw, t);
+      const how = setdown(solid, plank.id, p, yaw, stands);
       if (!how) {
         gesture("shake", 0.6);
         return "no-room";
@@ -682,6 +730,7 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
         if (man) man.carry = false;
         o.push({ k: "board", did: "put" });
       });
+      doing!.up = how.stands;
       return "put";
     }
     if (close()) {
@@ -841,7 +890,8 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
     },
     land(s) {
       solid = s;
-      fetch = createFetch({ solid: s, sees, stands: (q) => stands(q), place: (q, facing) => plank.place(s, q, facing, now), rack: (r) => racked(plank.id, r) });
+      about = null;
+      fetch = createFetch({ solid: s, sees, stands: (q) => stands(q), place: (q, facing) => setdown(s, plank.id, q, facing), ends: () => [boardOf(plank.id).size.tail, boardOf(plank.id).size.nose], rack: (r) => racked(plank.id, r) });
       const had = man;
       man = make({ solid: s, water: level });
       if (had) man.place([...had.p], had.yaw, [...had.v]);
@@ -899,8 +949,9 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
         lost(out);
         return null;
       }
-      const s = Math.sin(view);
-      const c = Math.cos(view);
+      const by = readBy(hands);
+      const s = Math.sin(by);
+      const c = Math.cos(by);
       let x = can ? s * hands.y - c * hands.x : 0;
       let z = can ? c * hands.y + s * hands.x : 0;
       const l = Math.hypot(x, z);
@@ -967,7 +1018,8 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
     board,
     climb: () => climb(),
     get near() {
-      return close();
+      // Hanging from an edge or on a ladder he has no hand free for what lies there. What floats at its foot he can get on to.
+      return close() && (plank.at === "water" || !man || !GRIPS.has(man.pose.move));
     },
     gesture,
     settle,
@@ -1015,6 +1067,8 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
     arrive(q, facing, out, leave = false) {
       if (!man) return;
       if (mode === "surf") out.push({ k: "mode", mode: "foot" });
+      // Also the one he is just getting on to: it floats beside him, but he has not put it down.
+      const his = plank.at === "arm" || plank.at === "feet" || going?.k === "climb-on" || going?.k === "run-on";
       mode = "foot";
       going = null;
       night = null;
@@ -1022,7 +1076,7 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
       stopDoing();
       lies = under = 0;
       place(q, facing);
-      if (!leave || plank.at === "arm" || plank.at === "feet") {
+      if (!leave || his) {
         hangs = null;
         underArm();
         man.carry = true;
@@ -1032,7 +1086,7 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
     },
     look(k) {
       const from = going || seat ? pose : (man?.pose ?? pose);
-      const shows = doing ? { name: doing.name, k: Math.min(1, doing.time / doing.total) } : from.gesture;
+      const shows = doing ? { name: doing.name, k: Math.min(1, doing.time / doing.total), up: doing.up } : from.gesture;
       const shown: WalkPose = { ...from, carry: plank.at === "arm", gesture: shows };
       seat?.look?.(k, shown);
       return {
@@ -1059,7 +1113,6 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
     if (night.time >= ROAM.darkUp + ROAM.darkHold) night = null;
   }
 }
-
 /** Hands that do nothing: it is dark. */
 const LAP: Steps = { x: 0, y: 0, lookX: 0, lookY: 0, run: false, jump: false, down: false, act: false, board: false };
 

@@ -111,6 +111,13 @@ export type WorldRules = {
   /** Seconds until the crest of wave `k` is where he is: below zero it has gone by. */
   due(r: Rider, k: number, t: number): number;
   /**
+   * Would the next wave, `seconds` from now, lift him if he did as the line about it says? He goes on as he is (`lean`)
+   * while he reads it, and then points at the beach and pushes. A bit at a time, like `seek`. What a clock in the corner
+   * is right to announce, a wave that stands up somewhere round him, is not yet one that will have him: it may be too low,
+   * or broken long before it is here, or he is out of its way before it comes.
+   */
+  lifts(r: Rider, t: number, seconds: number, lean: number): Generator<undefined, boolean, undefined>;
+  /**
    * What his hands come to while a wave is on its way to him. The jet is a good deal faster than a wave: whoever does
    * what everybody does, look at the beach and lean forward, would leave every one of them behind and end on the sand.
    * So the board holds itself back, just enough, and the moment the wave has him his hands are his own again. One for
@@ -250,6 +257,8 @@ export function createWorldRules(sea: Sea, solids: readonly Solid[]): WorldRules
 
   /** On a face for this much of the first seconds after it has come, s: the wave has him. */
   const HAD = 4.5;
+  /** And this long without a break, s: he has been lifted. What becomes of it is another thing. */
+  const TAKEN = 0.6;
   const spare: RideEvent[] = [];
   /**
    * Put somebody there who does nothing, or somebody who only leans
@@ -274,6 +283,42 @@ export function createWorldRules(sea: Sea, solids: readonly Solid[]): WorldRules
       if (face < 0.6 && i * dt > most - 2.7) return 0;
     }
     return face;
+  }
+
+  /**
+   * One acts at once, one reads a line in a second, and one in three. It is true when it is true for all of them. By the time
+   * it is said he was looked at up to a second ago, so it is counted from there. Of whom it is least true is whoever is quick:
+   * where nobody makes him wait yet (`waitFor`) he runs away from the wave.
+   */
+  const READS = [0.5, 2, 3.7] as const;
+  const copied = (r: Rider): Rider => ({ ...r, p: [...r.p], v: [...r.v], f: [...r.f], n: [...r.n] });
+  function* lifts(r: Rider, t: number, seconds: number, lean: number): Generator<undefined, boolean, undefined> {
+    const dt = 1 / 60;
+    // While one after the other is tried he goes on. They all begin where he is now.
+    const from = copied(r);
+    for (const read of READS) {
+      const scout = copied(from);
+      const wait = patience();
+      const hands: Controls = { steer: 0, lean, crouch: false };
+      let had = 0;
+      for (let i = 0; had < TAKEN; i++) {
+        const now = t + i * dt;
+        if (i * dt > seconds + 5) return false;
+        if (i % 15 === 14) yield;
+        if (i * dt > read) {
+          sea.state(scout.a, scout.b, now, w1);
+          const off = scout.f[0] * w1.nz - scout.f[2] * w1.nx;
+          const to = scout.f[0] * w1.nx + scout.f[2] * w1.nz;
+          hands.steer = to > 0 && Math.abs(off) < 0.15 ? 0 : off > 0 ? 1 : -1;
+          hands.lean = 1;
+        }
+        spare.length = 0;
+        stepRider(scout, wait(scout, hands, now, dt), sea, now, dt, spare);
+        if (scout.mode !== "ride" || sea.depth(scout.p[0], scout.p[2]) + scout.p[1] < 0.5) return false;
+        had = scout.onFace > 0.5 ? had + dt : Math.max(0, had - 2 * dt);
+      }
+    }
+    return true;
   }
 
   /**
@@ -691,6 +736,7 @@ export function createWorldRules(sea: Sea, solids: readonly Solid[]): WorldRules
     floatAt,
     nextWave,
     due,
+    lifts,
     placeAt,
     seek,
     placeCalm,
