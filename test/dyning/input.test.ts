@@ -1185,6 +1185,10 @@ describe("the words", () => {
     expect(said.size).toBe(3);
     // Old ones know nothing of it.
     expect(plain).not.toMatch(/\d/);
+    // Whoever left while he was in there has not come out at the other end.
+    const tube = { ...ride, made: true, barrel: 3.6 };
+    expect(copy.rideLine(tube)).toMatch(/out the other/);
+    expect(copy.rideLine({ ...tube, cut: { from: 8.19, by: "left" } })).not.toMatch(/out the other/);
   });
 
   it("cannot be made into something else on the way to the page", () => {
