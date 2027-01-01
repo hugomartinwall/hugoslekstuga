@@ -459,9 +459,12 @@ describe("what came in", () => {
     // As much of a page as the corner asks for: the sum, the five hands, what somebody waits for, and this line.
     const el = (...children: object[]) => ({ children, dataset: {} as Record<string, string>, style: { setProperty() {} }, hidden: false, innerHTML: "", textContent: "", offsetWidth: 1, setAttribute() {}, toggleAttribute() {}, remove() {}, append() {} });
     const line = el();
-    const made = [el(el(el()), el(el(), el(), el(), el(), el()), el(el(), el(), el()), line), el()];
+    const box = el(el(el()), el(el(), el(), el(), el(), el()), el(el(), el(), el()), line);
+    const made = [box, el()];
     vi.stubGlobal("document", { createElement: () => made.shift() });
     const pocket = createPocket(el() as never, { calm: () => true, tell() {} });
+    // What he has is a figure and its unit, and never on two lines.
+    expect(box.innerHTML).toMatch(/^<p class="dy-sum"><b>0<\/b>\u00a0kr<\/p>/);
     const s = { money: 960, stoke: 0, errand: null, mode: "foot", ride: null } as unknown as HudState;
     const play = (seconds: number): void => {
       for (let t = 0; t < seconds; t += 1 / 60) pocket.frame(s, 1 / 60);

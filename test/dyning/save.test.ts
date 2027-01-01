@@ -119,6 +119,39 @@ describe("the record", () => {
     expect(s.rideEnded(ride({ barrel: 0, height: 4.93, topSpeed: 15.6, metres: 324 })).best).toEqual(["height", "speed", "metres"]);
   });
 
+  it("calls nothing a record that an earlier card has shown already, however it is rounded there", () => {
+    // From ten metres on the card writes whole ones.
+    const big = createStore(new Memory());
+    big.rideEnded(ride({ height: 13.85 }));
+    expect(big.rideEnded(ride({ height: 14.02 })).best).toEqual([]);
+    expect(big.rideEnded(ride({ height: 14.5 })).best).toEqual(["height"]);
+    // Half a second inside was kept, and no card has spoken of it.
+    const tube = createStore(new Memory());
+    tube.rideEnded(ride({ barrel: 0.58 }));
+    expect(tube.rideEnded(ride({ barrel: 0.62 })).best).toEqual(["barrel"]);
+    // And whatever lies near a rounding: what is kept has two decimals, and the card was written from all of them.
+    let at = 7;
+    const dice = (): number => (at = (at * 16807) % 2147483647) / 2147483647;
+    const KINDS = [["height", "metre wave"], ["speed", "km/h"], ["barrel", "seconds inside"]] as const;
+    for (let who = 0; who < 300; who++) {
+      const s = createStore(new Memory());
+      const shown = { height: 0, speed: 0, barrel: 0 };
+      const about = 2 + dice() * 12;
+      for (let n = 0; n < 12; n++) {
+        const r = ride({ height: about + dice() * 0.6, topSpeed: 14 + dice(), barrel: dice() * 1.2 });
+        const { best } = s.rideEnded(r);
+        for (const [k, of] of KINDS) {
+          const now = Number(rideFacts(r).find((f) => f.of === of)?.figure ?? 0);
+          if (n > 0 && best.includes(k)) expect(now, `${k} ${JSON.stringify(r)}`).toBeGreaterThan(shown[k]);
+          // And what is better by more than one step of the card is never kept in silence.
+          const step = k === "speed" || now >= 10 ? 1 : 0.1;
+          if (n > 0 && !best.includes(k)) expect(now - shown[k], `${k} ${JSON.stringify(r)}`).toBeLessThan(k === "barrel" && shown.barrel === 0 ? 0.65 : step * 1.5);
+          shown[k] = Math.max(shown[k], now);
+        }
+      }
+    }
+  });
+
   it("does not count a float or a place twice", () => {
     const s = createStore(new Memory());
     s.floatFound(4);

@@ -1258,6 +1258,17 @@ describe("the words", () => {
     for (const { href } of copy.CREDITS.lists) expect(readFileSync(join(__dirname, "..", "..", "public", href), "utf8").length, href).toBeGreaterThan(1000);
   });
 
+  it("name no record without its figure, to whoever reads the card and to whoever hears it", () => {
+    const ride: RideResult = { break: "langdans", score: 5.21, seconds: 41, height: 4.83, topSpeed: 15.2, barrel: 1.44, metres: 712.3, tricks: [], made: true, best: [] };
+    for (const [k, figure] of [["score", "5.21"], ["barrel", "1.4"], ["height", "4.8"], ["speed", "55"], ["metres", "712"]] as const) {
+      const card = { ...ride, best: [k] };
+      expect([copy.scoreText(card.score), ...copy.rideFacts(card).map((f) => f.figure)], k).toContain(figure);
+      expect(copy.rideSpoken(card, copy.bestWord(card.best)).split(/[ ,]+|\.(?= |$)/), k).toContain(figure);
+    }
+    // How long it was in metres stands there only when that is what the card names: its seconds say enough otherwise.
+    for (const best of [[], ["height", "metres"]] as RideResult["best"][]) expect(copy.rideFacts({ ...ride, best }).map((f) => f.of)).toEqual(["seconds", "metre wave", "km/h", "seconds inside"]);
+  });
+
   it("count one second as one", () => {
     const short: RideResult = { break: null, score: 5, seconds: 1.2, height: 3, topSpeed: 10, barrel: 0, metres: 9, tricks: [{ name: "snap", count: 2 }], made: true, best: [] };
     const facts = copy.rideFacts(short);

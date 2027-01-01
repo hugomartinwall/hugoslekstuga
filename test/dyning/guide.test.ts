@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ASHORE, HINTS } from "../../lib/dyning/content/copy";
 import { CARRIES } from "../../lib/dyning/content/errands";
-import { LINES } from "../../lib/dyning/content/feed";
+import { CHATS, KNOCKS, LINES, TOPICS } from "../../lib/dyning/content/feed";
 import { PAY } from "../../lib/dyning/content/shop";
 import { unpackLand } from "../../lib/dyning/land/format";
 import { createSolid, groundFabric, type Solid } from "../../lib/dyning/land/solid";
@@ -91,8 +91,8 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
       v.play(2);
       expect(v.sail(56, -30, 120)).toBe(true);
       expect(v.play(60, greeted)).toBe(true);
-      // What anybody on the beach calls out to him is true for whoever comes down the street as well.
-      for (const c of CARRIES) expect(c.call).not.toMatch(/\bwet\b/);
+      // What anybody on the beach calls out to him is true for whoever comes down the street as well, and so is what he is answered, over a table or through a door.
+      for (const said of [...CARRIES.map((c) => c.call), ...Object.values(CHATS).flat(), ...Object.values(TOPICS).flat(), ...KNOCKS]) expect(said).not.toMatch(/\b(wet|dry)\b/i);
     });
 
     it("comes to Långdans for the first time when he comes there", () => {
