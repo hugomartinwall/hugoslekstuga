@@ -30,10 +30,11 @@ const DOWN = {
   nearer: 0.1,
   /** It lies across his way and not along it, if it can. */
   lies: [-Math.PI / 2, 0, -Math.PI / 4, Math.PI / 4],
-  /** Not further down than he can reach, and not higher than his hip. Nor where the next wave takes it. */
+  /** Not further down than he can reach, and not higher than his hip. Nor where the next wave takes it: in the sand, and on everything else. */
   low: 0.8,
   high: 1,
   dry: 0.55,
+  wet: 0.35,
   /** No steeper than this, as the height of what it lies on for every metre along it. */
   steep: 0.4,
   /** How far up and down from there what is under its ends may be: a step or two. */
@@ -88,7 +89,7 @@ export function setdown(solid: Solid, id: BoardId, q: V3, facing: number): Down 
       const z = q[2] + dir[2] * far;
       if (!solid.floor(x, q[1] + 1.1, z, 1.9, floor)) continue;
       const y = floor.p[1];
-      if (y < q[1] - DOWN.low || y > q[1] + DOWN.high || floor.n[1] < 0.8) continue;
+      if (y < q[1] - DOWN.low || y > q[1] + DOWN.high || y < DOWN.wet || floor.n[1] < 0.8) continue;
       const land = y <= solid.ground(x, z) + 0.02;
       const up: V3 = land ? slopeAt(solid, x, z) : [...floor.n];
       if (up[1] < 0.8) continue;
@@ -165,7 +166,7 @@ function against(solid: Solid, id: BoardId, q: V3, facing: number): Down | null 
     const sz = z + oz * 0.15 - q[2];
     const sees = Math.hypot(sx, sz);
     if (solid.ray([q[0], q[1] + 0.9, q[2]], [sx / sees, 0, sz / sees], sees, hit)) continue;
-    if (!solid.floor(x, q[1] + 0.6, z, 1.1, floor) || Math.abs(floor.p[1] - q[1]) > wall.floor || floor.n[1] < 0.95 || (floor.fabric === "sand" && floor.p[1] < DOWN.dry)) continue;
+    if (!solid.floor(x, q[1] + 0.6, z, 1.1, floor) || Math.abs(floor.p[1] - q[1]) > wall.floor || floor.n[1] < 0.95 || floor.p[1] < (floor.fabric === "sand" ? DOWN.dry : DOWN.wet)) continue;
     const y = floor.p[1];
     for (let h = tip; h > wall.often / 2; h -= wall.often) for (const r of [-DOWN.rail, DOWN.rail]) {
       from[0] = x + ox * 0.5 - oz * r * wide;

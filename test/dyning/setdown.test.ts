@@ -223,6 +223,21 @@ describe("where there is less room for it than one sees at once", () => {
     }
     expect(near).toBeGreaterThan(20);
   });
+
+  it("where steps go down into the sea it is on a dry one of them, and out on the last one he keeps it", () => {
+    const sea = -UP;
+    const steps: Box[] = Array.from({ length: 12 }, (_, i) => ({ x: [-4, 4], y: [sea - 2, sea - 0.9 + i * 0.16], z: [i * 0.34, 9] }));
+    let dry = 0;
+    for (const id of ALL) for (let k = 0; k < 12; k++) for (const z of [0.2, 1.2, 1.9, 2.5, 3.2]) {
+      const q: V3 = [0, Math.max(...steps.filter((b) => z > b.z[0]).map((b) => b.y[1])), z];
+      const how = put(yard(steps, "stone", () => sea - 2), id, q, k / 2);
+      if (!how) continue;
+      dry++;
+      expect(how.y - sea, `${id} from ${z}`).toBeGreaterThan(0.3);
+    }
+    expect(dry).toBeGreaterThan(60);
+    for (const id of ALL) expect(put(yard(steps, "stone", () => sea - 2), id, [0, sea - 0.9, 0.2], 0), id).toBeNull();
+  });
 });
 
 describe("with a wall before him", () => {
