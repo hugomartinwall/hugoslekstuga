@@ -327,7 +327,9 @@ wave at his back (`rear`) it goes the other way, however far that is, no faster 
 him; where he goes over the crest it goes over with him, and so does the view (`gone`).
 To which side he is going to ride is a guess until the wave has him, and another guess is
 another walk round him: it stays with the first until his nose has said something else for
-a while (`PATIENCE`). With calm motion it does not go down with him when he falls. It waits
+a while (`PATIENCE`). Nobody holds a thumb quite still, so a nose a little to the other side
+of the way to the beach is no turn yet, on a wave either (`strays`): it has to stay there
+twice as long. With calm motion it does not go down with him when he falls. It waits
 on the water, the further off the higher the wave takes it (`afloat`), and where the way
 up there is through water it is there at once. The same tests hold all this in numbers, on
 a wide page and on three phones: how far down it looks, how steeply it stands over him, how

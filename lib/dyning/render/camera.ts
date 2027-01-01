@@ -360,8 +360,11 @@ function createSeaRig(): Rig {
       const rear = Math.max(face, near);
       // The line on one wave says nothing about the next.
       line = r.onFace > 0.3 ? ease(line, along, 1.5, dt) : Math.max(face, wall) < 0.05 ? 0 : ease(line, line * 0.6, 0.6, dt);
-      const set = Math.max(face * smooth01(0.12, 0.5, Math.abs(line)), wall);
-      if (Math.abs(line) > 0.12) {
+      // A little to the other side than it thought is no turn yet: as long as he looks at the beach he goes straight on. After a
+      // cut it has thought nothing.
+      const strays = !snap && line * side < -0.12 && Math.abs(along) < 0.5;
+      const set = Math.max(strays ? 0 : face * smooth01(0.12, 0.5, Math.abs(line)), wall);
+      if (Math.abs(line) > 0.12 && !strays) {
         side = line > 0 ? 1 : -1;
         doubt = 0;
       } else {
@@ -376,8 +379,8 @@ function createSeaRig(): Rig {
           way = r.onFace <= 0.05 && Math.abs(less) > 0.05 ? -less : r.line;
         }
         // It is a guess, and another one is a walk round him: with the wave at his back it stays with the first until the wave has
-        // him, or until he has had his nose the other way for a while.
-        doubt = way * side < 0 && Math.abs(along) > 0.5 ? doubt + dt : 0;
+        // him, or until he has had his nose the other way for a while. A little that way has to last twice as long.
+        doubt = along * side < (strays ? -0.25 : -0.5) ? doubt + (strays ? dt / 2 : dt) : 0;
         if (set < 0.02 || doubt > PATIENCE) {
           side = way >= 0 ? 1 : -1;
           doubt = 0;

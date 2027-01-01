@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { beginner, carver, charger, hunter, trimmer } from "../../lib/dyning/bots/bots";
-import { makeSight, type Bot } from "../../lib/dyning/bots/see";
+import { bearing, makeSight, type Bot } from "../../lib/dyning/bots/see";
 import { SOLIDS } from "../../lib/dyning/content/places";
 import { TUNE } from "../../lib/dyning/content/tune";
 import { HELD } from "../../lib/dyning/input/hands";
@@ -95,20 +95,23 @@ const PAGES = [
 /**
  * How calm a ride looks on one of them, until so many seconds after the wave has him (`hands` is told how long that is ago, less
  * than nothing before): how far down it looks, how steeply it stands over him, how much it turns in a second at its fastest, over
- * a tenth of one, and how far to and fro, all in degrees; in how many pictures he is missing, and for how long in a row, s, he is
- * so near the side of it that half of him is cut off.
+ * a tenth of one, how far to and fro, how far in all from the one end to the other, and how far from his nose it looks when it is
+ * over, all in degrees; in how many pictures he is missing, and for how long in a row, s, he is so near the side of it that half of
+ * him is cut off.
  */
-function ridden(place: BreakId, time: number, seconds: number, hands: (since: number, sight: Parameters<Bot["hands"]>[0]) => Controls, page: number): { down: number; over: number; turn: number; sway: number; missing: number; edge: number } {
+function ridden(place: BreakId, time: number, seconds: number, hands: (since: number, sight: Parameters<Bot["hands"]>[0]) => Controls, page: number): { down: number; over: number; turn: number; sway: number; span: number; aside: number; missing: number; edge: number } {
   const [aspect, hz] = PAGES[page % PAGES.length];
   const state = createGameState(sea, SOLIDS, createStore(null), { time, at: place });
   const sight = makeSight(state);
   const rig = createRig();
   const ways: V3[] = [];
-  const s = { down: 0, over: 0, turn: 0, sway: 0, missing: 0, edge: 0 };
+  const s = { down: 0, over: 0, turn: 0, sway: 0, span: 0, aside: 0, missing: 0, edge: 0 };
   let since = -1;
   let edge = 0;
   let way = 0;
   let round = 0;
+  let least = 0;
+  let most = 0;
   for (let i = 1; since < seconds; i++) {
     if (i > 50 * TUNE.hz) throw new Error(`no wave at ${place} in time`);
     state.step(hands(since, sight.look()), 1 / TUNE.hz);
@@ -131,11 +134,24 @@ function ridden(place: BreakId, time: number, seconds: number, hands: (since: nu
       const [a, b] = ways.slice(-2).map((v) => Math.atan2(v[0], v[2]));
       way += Math.abs(wrapped(b - a)) / DEG;
       round += wrapped(b - a) / DEG;
+      least = Math.min(least, round);
+      most = Math.max(most, round);
+      s.aside = Math.abs(wrapped(b - Math.atan2(state.rider.f[0], state.rider.f[2]))) / DEG;
     }
     if (ways.length > hz / 10) s.turn = Math.max(s.turn, (Math.acos(Math.min(1, ways[0][0] * f[0] + ways[0][1] * f[1] + ways[0][2] * f[2])) / DEG) * 10);
   }
   s.sway = way - Math.abs(round);
+  s.span = most - least;
   return s;
+}
+
+/** Turns his nose so many degrees from the way to the beach, and holds it there as a thumb does. */
+function aim(sight: Parameters<Bot["hands"]>[0], off: number): number {
+  const { nx, nz } = sight.w;
+  const [x, , z] = sight.g.rider.p;
+  const cos = Math.cos(off * DEG);
+  const sin = Math.sin(off * DEG);
+  return Math.max(-1, Math.min(1, 3 * bearing(sight, x + nx * cos - nz * sin, z + nz * cos + nx * sin)));
 }
 
 describe("the camera", () => {
@@ -334,6 +350,44 @@ describe("the camera", () => {
       calm(s, place);
       expect(s.sway, `${place} ${time}: ${told(s)}`).toBeLessThan(70);
     }
+  });
+
+  it("nor when his nose is a little to one side of that, unless he keeps to it", () => {
+    // Nobody holds a thumb quite still, and as long as he looks at the beach the one side is as good as the other.
+    for (const [i, [place, time, off, lean]] of ([["plask", 157.8, 12, 1], ["langdans", 82.8, 12, 0], ["strupen", 50.4, 12, 1], ["mormor", 136.5, -12, 0]] as const).entries()) {
+      const s = ridden(place, time, 4, (_, sight) => ({ steer: aim(sight, off), lean, crouch: false }), i);
+      calm(s, place);
+      expect(s.span, `${place} ${time}: ${told(s)}`).toBeLessThan(130);
+    }
+    // But he wants to see where he goes.
+    for (const [i, [place, time, off]] of ([["mormor", 44.65, -22], ["langdans", 152.05, 22]] as const).entries()) {
+      const s = ridden(place, time, 6, (since, sight) => ({ steer: aim(sight, since < 0.5 ? 0 : off), lean: 0, crouch: false }), i);
+      calm(s, place);
+      expect(s.aside, `${place} ${time}: ${told(s)}`).toBeLessThan(90);
+    }
+  });
+
+  it("and where it begins on a wave it begins on the side he is going to", () => {
+    // He gets on his board in front of one: it has thought of no side yet, and a little to one side is all there is to go by.
+    for (const place of ["plask", "langdans", "strupen", "mormor"] as const)
+      for (const off of [-12, 12]) {
+        const state = createGameState(sea, SOLIDS, createStore(null), { time: 60, at: place });
+        const sight = makeSight(state);
+        const { rider } = state;
+        const w = makeWater();
+        const nose = (): number => {
+          const { nx, nz } = sea.state(rider.a, rider.b, state.time, w);
+          return Math.atan2(rider.f[2] * nx - rider.f[0] * nz, rider.f[0] * nx + rider.f[2] * nz) / DEG;
+        };
+        for (let i = 0; rider.onFace < 0.9 || Math.abs(nose() - off) > 2; i++) {
+          if (i > 50 * TUNE.hz) throw new Error(`no wave at ${place} in time`);
+          state.step({ steer: aim(sight.look(), off), lean: 1, crouch: false }, 1 / TUNE.hz);
+        }
+        const { pos: p } = state.look();
+        const rig = createRig();
+        rig.update({ rider, p, sea, time: state.time, dt: 1 / 60, aspect: 16 / 9, calm: false, rumble: 0 });
+        expect(((rig.pos[2] - p[2]) * w.nx - (rig.pos[0] - p[0]) * w.nz) * off, `${place}, his nose ${off} degrees off`).toBeLessThan(0);
+      }
   });
 
   it("waits for him on the water when he falls and calm motion is on, and is never in it", () => {
