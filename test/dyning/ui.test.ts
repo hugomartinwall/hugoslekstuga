@@ -25,7 +25,7 @@ import { boardDrawing, spell } from "../../lib/dyning/ui/glyphs";
 import { doorsOf, marksOf } from "../../lib/dyning/ui/hud";
 import { MINI, dishOf, lightAt, onRim, rangeAt, stepped, toGlass, turnTo } from "../../lib/dyning/ui/minimap";
 import { onward } from "../../lib/dyning/ui/pause";
-import { Phone, PhoneLying } from "../../lib/dyning/ui/phone";
+import { Phone, PhoneLying, Sea } from "../../lib/dyning/ui/phone";
 import { lens, toRim } from "../../lib/dyning/ui/place";
 import { SHEET, townSheets, type Sheet } from "../../lib/dyning/ui/town";
 
@@ -736,6 +736,31 @@ describe("what is coming", () => {
     expect(Math.min(...said.waves.map((v) => Math.abs((((v.seconds - said.big.seconds) % w.period) + w.period) % w.period)).map((v) => Math.min(v, w.period - v)))).toBeLessThan(1e-6);
     // And one that the game cannot say yet is left as it was.
     expect(comingTo(w, 812.3, [{ break: plain.id, seconds: Infinity, height: 0 }])[0]).toEqual(plain);
+  });
+
+  it("is drawn inside its own column: the last one on its way ends where the words above it end", async () => {
+    const w = await world;
+    const out: string[] = [];
+    for (let time = 700; time < 900; time += 1.7) {
+      // As the sea has it, and as it is when the game has said when the big one comes, a little sooner or a little later.
+      for (const by of [0, -6, 6]) {
+        const plain = comingTo(w, time);
+        const all = by ? comingTo(w, time, plain.map((c) => ({ break: c.id, seconds: Math.max(1, c.big.seconds + by), height: c.big.height }))) : plain;
+        const drawn = renderToString(createElement(Sea, { coming: all }));
+        const [, wide] = /viewBox="0 0 (\d+) 44"/.exec(drawn)!.map(Number);
+        const waves = [...drawn.matchAll(/<path d="([^"]+)"/g)];
+        expect(waves).toHaveLength(4);
+        for (const [i, [, d]] of waves.entries()) {
+          const xs = d.match(/-?[\d.]+/g)!.map(Number).filter((_, k) => k % 2 === 0);
+          if (Math.min(...xs) < 0 || Math.max(...xs) > wide) out.push(`${all[i].id} at ${time.toFixed(1)}: from ${Math.min(...xs)} to ${Math.max(...xs)} of ${wide}`);
+          // And none is left out to have it so: all that come within the time that is on the page.
+          const [drawnOnes, come] = [(d.split("C").length - 1) / 2, all[i].waves.filter((v) => v.seconds <= 104).length];
+          if (drawnOnes !== come) out.push(`${all[i].id} at ${time.toFixed(1)}: ${drawnOnes} of ${come}`);
+        }
+        for (const [, cx, r] of drawn.matchAll(/<circle cx="([\d.]+)" cy="[\d.]+" r="([\d.]+)"/g)) if (Number(cx) - Number(r) < 0 || Number(cx) + Number(r) > wide) out.push(`the sun at ${cx} of ${wide}`);
+      }
+    }
+    expect(out.slice(0, 6)).toEqual([]);
   });
 
   it("knows which of the train are the big ones", () => {
