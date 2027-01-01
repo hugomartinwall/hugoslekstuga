@@ -1220,11 +1220,11 @@ describe("the words", () => {
     expect(copy.rideLine({ ...tube, cut: { from: 8.19, by: "left" } })).not.toMatch(/out the other/);
   });
 
-  it("say to every pair of hands how one gets off a moped again: where it is taught, and in the list for whoever looks it up", () => {
+  it("say to every pair of hands what the key for the thing in front of him is, and how one gets off a moped again: where it is taught, and in the list for whoever looks it up", () => {
     for (const hands of ["keys", "touch", "pad"] as const) {
       const [key] = KEY_NAMES[hands].act!;
       expect(copy.HINTS.moped[hands], hands).toMatch(new RegExp(`\\[${key}\\] gets off`));
-      expect(copy.LEGEND[hands].rows.filter((r) => r.keys.length === 1 && r.keys[0] === key).map((r) => r.does), hands).toContain("On a moped: get off");
+      expect(copy.LEGEND[hands].rows.filter((r) => r.on !== "sea" && r.keys.join() === key).map((r) => r.does), hands).toEqual(["The thing in front of you", "On a moped: get off"]);
     }
   });
 
