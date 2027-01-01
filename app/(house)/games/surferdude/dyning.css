@@ -2814,14 +2814,16 @@ html.game-open:has(.dy) body {
   .dy-hud[data-print] > .dy-now > .dy-cue {
     top: calc(0.69 * var(--dy-print) + 20px);
   }
-  /* The clock of a route has that corner as well, and once it runs it is what he looks at. */
-  .dy-hud:has(.dy-run[data-at="in"]) > .dy-print {
-    opacity: 0;
-    animation: none;
-    transition: opacity 0.16s ease;
+  /* The clock of a route has that corner as well. What he takes on the way hangs under it, smaller and without its words: he has a road to look at. */
+  .dy-hud[data-print="clock"] > .dy-print {
+    top: calc(var(--dy-top) + max(76px, 46px + 5vw));
+    width: calc(0.8 * var(--dy-print));
   }
-  /* And so has the key for once more: a picture hangs under that. */
-  [data-hands="touch"] .dy-hud:has(.dy-again[data-at="in"]) > .dy-print {
+  .dy-hud[data-print="clock"] .dy-paper > p {
+    display: none;
+  }
+  /* And so has the key for once more, for thumbs: a picture hangs under that. */
+  [data-hands="touch"] .dy-hud[data-print="key"] > .dy-print {
     top: calc(var(--dy-top) + 58px);
   }
 }

@@ -290,6 +290,8 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
   };
   /** The result of the ride that has just ended: the picture that comes now is of that one. */
   let fresh: Low | null = null;
+  /** Who has the upper left corner now, where a picture hangs on an upright page: the clock of a route, or the key for once more. */
+  let corner: "clock" | "key" | "" = "";
   const lay = (c: Low): void => {
     paper.replaceChildren(...(c.print ? [c.print] : []));
     if (c.print && c.under) {
@@ -297,7 +299,9 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
       p.textContent = c.under;
       paper.append(p);
     }
-    home.toggleAttribute("data-print", !!c.print);
+    // It hangs under that (dyning.css), and stays where it is when that goes: he is looking at it.
+    if (c.print) home.dataset.print = corner;
+    else home.removeAttribute("data-print");
   };
   const leave = (): void => {
     if (!card || leaving > 0) return;
@@ -480,6 +484,10 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
       const dt = f.dt;
       eye.from(f.camera);
       if (s.mode !== mode) home.dataset.mode = mode = s.mode;
+      const has = s.route ? "clock" : s.again !== null ? "key" : "";
+      // The clock comes where a picture hangs on an upright page, and it is what he looks at now.
+      if (has === "clock" && corner !== has && card?.print && eye.h >= eye.w) leave();
+      corner = has;
       happen(f.events, f, s.again !== null);
       mini.frame(s, f);
       pocket.frame(s, dt);
