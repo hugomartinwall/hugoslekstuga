@@ -14,7 +14,7 @@
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { BOARDS, boardOf, MEASURES } from "../content/boards";
 import { BREAKS, breakById } from "../content/breaks";
-import { FLOATS as GLASS, MONEY, PHONE, STOKE_LABEL, STOKE_WORDS, clockText, hourText, inTime, kronor, metresText, scoreText, wornName } from "../content/copy";
+import { FLOATS as GLASS, MAP, MONEY, PHONE, STOKE_LABEL, STOKE_WORDS, clockText, hourText, inTime, kronor, metresText, scoreText, wornName } from "../content/copy";
 import { CAST } from "../content/feed";
 import { FLOATS } from "../content/floats";
 import { CUTS, DYES, WARDROBE, type Item } from "../content/wardrobe";
@@ -377,7 +377,7 @@ export function Sea({ coming }: { coming: readonly Coming[] | null }) {
   );
 }
 
-function Me({ view, stoke, land }: { view: DyningView; stoke: number; land: Land | null }) {
+export function Me({ view, stoke, land }: { view: DyningView; stoke: number; land: Land | null }) {
   const { life, save } = view;
   const runs = Object.entries(life.routes).flatMap(([id, r]) => (r && r.runs > 0 ? [{ id, r }] : []));
   const nameOf = (id: string): string => land?.routes.find((r) => r.id === id)?.name ?? `${id[0]?.toUpperCase() ?? ""}${id.slice(1)}`;
@@ -425,7 +425,7 @@ function Me({ view, stoke, land }: { view: DyningView; stoke: number; land: Land
       {land && runs.length > 0 && <p className="dy-phone-small">{PHONE.moreRoutes(land.routes.filter((r) => !life.routes[r.id]?.runs).length)}</p>}
       <h3>{PHONE.found}</h3>
       <ul className="dy-facts-list">
-        <Row name={GLASS.name}>
+        <Row name={MAP.floats}>
           <b>{GLASS.count(save.floats.length, FLOATS.length)}</b>
         </Row>
         <Row name={PHONE.places(save.places.length)} />

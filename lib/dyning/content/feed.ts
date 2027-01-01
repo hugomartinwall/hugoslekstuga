@@ -26,14 +26,14 @@ export type Who =
   | "barbro" | "goran" | "fyren" | "siv" | "sven" | "radio" | "gun" | "dennis" | "olle" | "hotell"
   | "lena" | "ek" | "posten" | "lind" | "maja" | "pelle" | "blom" | "anders" | "rut" | "bjorn";
 
-/** Their names as they stand on the phone, who they are, and a colour for the small round picture. */
+/** Their names as they stand on the phone, who they are, and a colour for the small round picture, light enough for the letter on it. */
 export const CAST: Readonly<Record<Who, { name: string; does: string; dye: string }>> = {
   barbro: { name: "Barbro, Brädgården", does: "sells boards", dye: "#ff6f4e" },
   goran: { name: "Glass-Göran", does: "sells ice cream", dye: "#f7b7c5" },
   fyren: { name: "Fyren", does: "keeps the light", dye: "#fff1c9" },
   siv: { name: "Siv, twin", does: "likes it", dye: "#ffc65c" },
-  sven: { name: "Sven, twin", does: "does not", dye: "#5f7f9e" },
-  radio: { name: "Radio Saltvik", does: "is on the air", dye: "#d8443c" },
+  sven: { name: "Sven, twin", does: "does not", dye: "#6d8fb0" },
+  radio: { name: "Radio Saltvik", does: "is on the air", dye: "#ea5a50" },
   gun: { name: "Farmor Gun", does: "surfs", dye: "#37b7b0" },
   dennis: { name: "Dennis (visiting)", does: "is on holiday", dye: "#9bd36b" },
   olle: { name: "Fisk-Olle", does: "sells fish", dye: "#7fb4d6" },
@@ -41,13 +41,13 @@ export const CAST: Readonly<Record<Who, { name: string; does: string; dye: strin
   lena: { name: "Bagar-Lena", does: "bakes", dye: "#e8b06a" },
   ek: { name: "Doktor Ek", does: "is a doctor", dye: "#e9efe8" },
   posten: { name: "Posten", does: "carries letters", dye: "#f2cf3f" },
-  lind: { name: "Fröken Lind", does: "teaches", dye: "#8a6fae" },
+  lind: { name: "Fröken Lind", does: "teaches", dye: "#9c82c0" },
   maja: { name: "Tvätt-Maja", does: "washes", dye: "#a9d8e8" },
   pelle: { name: "Pelle, 9", does: "is nine", dye: "#ff9d3c" },
-  blom: { name: "Kapten Blom", does: "was a captain", dye: "#2f5d8a" },
+  blom: { name: "Kapten Blom", does: "was a captain", dye: "#5c8fdc" },
   anders: { name: "Klockar-Anders", does: "minds the bell", dye: "#b9853b" },
   rut: { name: "Rut i Byn", does: "lives on the water", dye: "#4f9a7a" },
-  bjorn: { name: "Björn i trädet", does: "lives in a tree", dye: "#6d8f3e" },
+  bjorn: { name: "Björn i trädet", does: "lives in a tree", dye: "#779b45" },
 };
 
 /** What somebody answers. How eager they are to: 0 when there is nothing else, 3 before anything else. */

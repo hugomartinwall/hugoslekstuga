@@ -29,7 +29,7 @@ import { boardDrawing, spell } from "../../lib/dyning/ui/glyphs";
 import { bellCard, doorsOf, lostCard, marksOf } from "../../lib/dyning/ui/hud";
 import { MINI, atHeels, dishOf, fromAfar, lightAt, onRim, rangeAt, stepped, toGlass, turnTo } from "../../lib/dyning/ui/minimap";
 import { onward } from "../../lib/dyning/ui/pause";
-import { Phone, PhoneLying, Sea } from "../../lib/dyning/ui/phone";
+import { Me, Phone, PhoneLying, Sea } from "../../lib/dyning/ui/phone";
 import { lens, toRim, type Eye } from "../../lib/dyning/ui/place";
 import { SHEET, townSheets, type Sheet } from "../../lib/dyning/ui/town";
 
@@ -862,6 +862,25 @@ describe("what the page is made of", () => {
     // As it lies there, it is the first thing one sees of it as well.
     expect(renderToString(createElement(PhoneLying, { view, errand, day: 0.5, wide: true, onOpen: nothing }))).toContain("Buns to the treetops");
     expect(renderToString(createElement(PhoneLying, { view, errand: null, day: 0.5, wide: true, onOpen: nothing }))).toContain(copy.PHONE.quiet);
+  });
+
+  it("counts the glass floats under the name they have on the map", () => {
+    const view = { life: newLife(), save: noSave() } as unknown as DyningView;
+    const mine = renderToString(createElement(Me, { view, stoke: 0, land: null }));
+    expect(mine).toContain(copy.MAP.floats);
+    expect(mine).toContain(copy.FLOATS.count(0, FLOATS.length));
+  });
+
+  it("gives everybody a colour that the letter on it can be read on", () => {
+    const sheet = readFileSync(join(HERE, "app", "(house)", "games", "surferdude", "dyning.css"), "utf8");
+    const ink = /\n\.dy-face \{[^}]*\n {2}color: (#[0-9a-f]{6});/.exec(sheet)![1];
+    const light = (hex: string): number => {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
+    };
+    for (const { name, dye } of Object.values(CAST)) expect(light(dye) / light(ink), name).toBeGreaterThan(4.5);
+    // And nobody is taken for somebody else.
+    expect(new Set(Object.values(CAST).map((c) => c.dye)).size).toBe(Object.keys(CAST).length);
   });
 
   it("knows the stations by the names they go by on the air", () => {
