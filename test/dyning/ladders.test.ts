@@ -1,10 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import { SOLIDS } from "../../lib/dyning/content/places";
 import { unpackLand, type Land, type Line } from "../../lib/dyning/land/format";
 import { createSolid, groundFabric, makeTouch, type Solid } from "../../lib/dyning/land/solid";
 import { surveyOf } from "../../lib/dyning/land/survey";
+import { createFollow } from "../../lib/dyning/render/follow";
+import { createStore } from "../../lib/dyning/save";
 import { unpackWorld } from "../../lib/dyning/sea/field";
+import { createSea, type Sea } from "../../lib/dyning/sea/sea";
+import { createGameState } from "../../lib/dyning/sim/game-state";
 import { createWalker, type Walker } from "../../lib/dyning/sim/walker";
 import type { V3 } from "../../lib/dyning/types";
 
@@ -19,10 +24,13 @@ const STILL = { x: 0, z: 0, run: false, jump: false, down: false, act: false };
 
 let land: Land;
 let solid: Solid;
+let sea: Sea;
 let walker: Walker;
 let wet: (x: number, z: number) => boolean;
 beforeAll(async () => {
-  const survey = surveyOf(await unpackWorld(open("world.v1.bin")));
+  const world = await unpackWorld(open("world.v1.bin"));
+  const survey = surveyOf(world);
+  sea = createSea(world);
   land = await unpackLand(open("land.v1.bin"));
   solid = createSolid(land, survey.groundAt, groundFabric(survey));
   wet = (x, z) => survey.groundAt(x, z) < -0.2;
@@ -67,6 +75,28 @@ function climbs(l: Line, from: V3, back = false): boolean {
   return walker.pose.move !== "climb";
 }
 
+/**
+ * Up it, and then out over its top with one key held, the real picture behind him, sixty of them a second: `key` says whether
+ * it is pressed, by how long he has been on it. Until he is off it again or has been on it for so long, s.
+ */
+function overTheTop(l: Line, key: (on: number) => number, most = 12): { on: number; move: string; y: number } {
+  const state = createGameState(sea, SOLIDS, createStore(null), solid, { time: 88, at: "plask" });
+  const { pos, pose } = state.man();
+  const back = (l.yaw ?? 0) + Math.PI;
+  const picture = createFollow();
+  let on = 0;
+  if (!feet(l).some((p) => climbs(l, p))) return { on, move: pose.move, y: pos[1] };
+  state.put([...walker.p], back);
+  picture.start({ yaw: back, pitch: -0.1 });
+  for (let t = 0; t < 3 + most && on < most; t += 1 / 60) {
+    state.step({ surf: { steer: 0, lean: 0, crouch: false }, foot: { x: 0, y: key(on), lookX: 0, lookY: 0, run: false, jump: false, down: false, act: false, board: false } }, picture.yaw, 1 / 60);
+    picture.update({ man: state.man(), solid, look: { x: 0, y: 0 }, sea, time: state.time, dt: 1 / 60, aspect: 16 / 9, calm: false, rumble: 0 });
+    if (state.man().pose.move === "climb") on += 1 / 60;
+    else if (on > 0) break;
+  }
+  return { on, move: state.man().pose.move, y: state.man().pos[1] };
+}
+
 describe("every ladder on the island", () => {
   it("brings up whoever goes to its foot and pushes on", () => {
     const ladders = land.lines.filter((l) => l.k === "ladder");
@@ -77,6 +107,24 @@ describe("every ladder on the island", () => {
   it("and lets him off at its foot when he goes back down it, on to the ground or into the water", () => {
     const held = land.lines.filter((l) => l.k === "ladder" && !feet(l).some((p) => climbs(l, p, true)));
     expect(held.map((l) => `from ${ends(l)[0].join(" ")} to ${ends(l)[1].join(" ")}`).join("; "), "nobody gets off these").toBe("");
+  }, 120_000);
+  it("and takes him all the way down with the one key that took him over its top, though the picture comes round behind him meanwhile", () => {
+    const long = land.lines.filter((l) => l.k === "ladder" && ends(l)[1][1] - ends(l)[0][1] >= 4);
+    let down = 0;
+    const held: string[] = [];
+    for (const l of long) {
+      const { on, move, y } = overTheTop(l, () => 1);
+      // Where his first step leads somewhere else there is nothing to be seen.
+      if (on > 0) down++;
+      if (on > 0 && move === "climb") held.push(`from ${ends(l)[0].join(" ")} to ${ends(l)[1].join(" ")}: still on it at ${y.toFixed(1)}`);
+    }
+    expect(down).toBeGreaterThan(8);
+    expect(held.join("; "), "half way down the key that took him there says something else").toBe("");
+    // Let go and pressed anew it is the picture that says what it means: he looks at the ladder now, and into the picture is up.
+    const longest = long.reduce((m, l) => (ends(l)[1][1] - ends(l)[0][1] > ends(m)[1][1] - ends(m)[0][1] ? l : m));
+    const [before, after] = [3.7, 4.9].map((most) => overTheTop(longest, (on) => (on > 3.6 && on < 3.7 ? 0 : 1), most));
+    expect([before.move, after.move]).toEqual(["climb", "climb"]);
+    expect(after.y).toBeGreaterThan(before.y + 0.6);
   }, 120_000);
   it("and the twelve houses out on the water each have one by their back door, out of the sea", () => {
     // From the sea on to somebody's floor: fifteen seconds at the most, and nobody swims there for nothing.
