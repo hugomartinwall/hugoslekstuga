@@ -1094,6 +1094,37 @@ html.game-open:has(.dy) body {
   text-shadow: var(--dy-small-dark);
 }
 
+/* An invitation can come while the result of a ride still stands: it is the last line under that then, and the card moves up for it. */
+.dy-hud > .dy-hint[data-beside] {
+  left: var(--dy-left);
+  bottom: var(--dy-bottom);
+  max-width: calc(100vw - var(--dy-left) - var(--dy-right));
+  translate: none;
+  text-align: left;
+}
+.dy-low[data-up] {
+  margin-bottom: calc(var(--dy-up) + 12px);
+}
+.dy-low[data-up][data-at="in"] {
+  animation: dy-make-room 0.5s var(--dy-spring) both;
+}
+@keyframes dy-make-room {
+  from {
+    transform: translateY(var(--dy-from));
+  }
+}
+@media (min-aspect-ratio: 1/1) and (min-height: 521px) {
+  .dy-water:not([data-hands="touch"]) .dy-hud[data-print] > .dy-hint[data-beside] {
+    max-width: calc(100vw - var(--dy-left) - var(--dy-right) - var(--dy-print) - 40px);
+  }
+}
+/* Where the page is too short for both, the small figures give way to it. */
+@media (max-height: 640px) and (max-aspect-ratio: 1/1), (max-height: 339px) {
+  .dy-low[data-up] > .dy-facts {
+    display: none;
+  }
+}
+
 /* What is drawn among the words has the same edge as they have. */
 .dy-hint :is(.dy-key, .dy-thumb) {
   filter: drop-shadow(0 0 1.5px rgb(3 34 54 / 0.8)) drop-shadow(0 0 4px rgb(3 34 54 / 0.4));
@@ -2273,6 +2304,9 @@ html.game-open:has(.dy) body {
     bottom: calc(max(30px, calc(env(safe-area-inset-bottom) + 22px)) + 124px);
   }
 }
+[data-hands="touch"] .dy-hud > .dy-hint[data-beside] {
+  bottom: max(150px, calc(env(safe-area-inset-bottom) + 146px));
+}
 /* A short phone held upright: the surfer's feet are close above. */
 @media (max-height: 640px) and (max-aspect-ratio: 1/1) {
   [data-hands="touch"] .dy-tube {
@@ -2282,6 +2316,13 @@ html.game-open:has(.dy) body {
     font-size: 76px;
   }
   .dy-tube-word {
+    font-size: 15px;
+  }
+}
+/* And the picture of a ride is close above what is written about it. */
+@media (max-height: 700px) and (max-aspect-ratio: 1/1) {
+  .dy-facts {
+    gap: 2px 18px;
     font-size: 15px;
   }
 }
@@ -2295,8 +2336,12 @@ html.game-open:has(.dy) body {
     bottom: var(--dy-bottom);
   }
   /* The ring has the corner. */
-  [data-hands="touch"] .dy-facts {
+  [data-hands="touch"] :is(.dy-facts, .dy-result-line),
+  [data-hands="touch"] .dy-hud > .dy-hint[data-beside] {
     max-width: calc(100vw - var(--dy-left) - max(26px, calc(env(safe-area-inset-right) + 18px)) - 136px);
+  }
+  [data-hands="touch"] .dy-hud > .dy-hint[data-beside] {
+    bottom: var(--dy-bottom);
   }
   .dy-facts {
     gap: 2px 18px;
@@ -4113,6 +4158,9 @@ html.game-open:has(.dy) body {
 .dy[data-calm] .dy-low[data-at="in"] > :is(.dy-name, .dy-result) > span,
 .dy[data-calm] .dy-low[data-at="in"] > .dy-hair {
   animation: dy-show 0.22s ease both;
+}
+.dy[data-calm] .dy-low[data-up] {
+  animation: none;
 }
 .dy[data-calm] :is(.dy-door-step, .dy-door-way, .dy-print[data-at="in"], .dy-map-wall .dy-paper) {
   animation: dy-show 0.22s ease both;

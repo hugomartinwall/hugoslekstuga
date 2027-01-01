@@ -38,6 +38,7 @@ export class El {
   height = 0;
   clientWidth = 1280;
   clientHeight = 720;
+  offsetTop = 0;
   offsetWidth = 200;
   offsetHeight = 60;
 

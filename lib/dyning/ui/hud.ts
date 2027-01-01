@@ -280,6 +280,15 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
     leaving = STAY.leave;
     low.dataset.at = "out";
   };
+  /** An invitation stands under the result as the last line of it, and the card moves up for it: for how wide a page that was reckoned. */
+  let lifted = 0;
+  const lift = (): void => {
+    const was = low.offsetTop;
+    low.style.setProperty("--dy-up", `${hint.offsetHeight}px`);
+    low.dataset.up = "1";
+    low.style.setProperty("--dy-from", `${was - low.offsetTop}px`);
+    lifted = eye.w;
+  };
   /** `lesson`: a hint waits for its place. */
   function lower(dt: number, s: HudState, riding: boolean, lesson: boolean): void {
     const dark = s.veil > 0.5;
@@ -297,6 +306,8 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
           card = null;
           leaving = 0;
           low.innerHTML = "";
+          delete low.dataset.up;
+          lifted = 0;
           paper.replaceChildren();
         }
       } else if (cardFor > card.stay || (riding && NEWS.has(card.kind) && cardFor > 1) || (card.kind === "result" && cardFor > stays) || (lesson && card.kind === "name" && cardFor > STAY.read)) leave();
@@ -501,9 +512,9 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
       lower(dt, s, riding, lesson !== null);
       // It lies there as long as the result does, and is out of the way the moment there is a wave to look at instead.
       light(print, !!card?.print && leaving <= 0 && !riding);
-      // What a key does here and now comes before what it could be taught to do. Where he could go next is read beside how
+      // What a key does here and now comes before what it could be taught to do. Where he could go next is read under how
       // the ride went: between two waves there is no other quiet moment.
-      const beside = card?.kind === "result" && s.invite === true;
+      const beside = card?.kind === "result" && s.invite === true && s.mode !== "foot";
       const key = (card && !beside) || afoot.asks || afoot.post ? null : lesson;
       const hands = (root.dataset.hands as HintHands | undefined) ?? "keys";
       const ashore = s.mode === "foot" && key ? ASHORE[key] : undefined;
@@ -514,12 +525,16 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
           const words = (ashore ?? HINTS[key])[hands];
           hint.innerHTML = `<span>${spell(root.dataset.lefty ? mirrored(words) : words, hands === "pad")}</span>`;
           hint.dataset.at = "";
+          hint.toggleAttribute("data-beside", beside);
           void hint.offsetWidth;
+          if (beside) lift();
         }
         light(hint, false);
         light(hint, key !== null);
         hintWas = want;
       }
+      // A phone that is turned has its lines broken somewhere else.
+      if (lifted > 0 && lifted !== eye.w) lift();
 
       // ---------- under water, and the shade under the words ----------
       // The picture itself goes dim as he goes under (render/post.ts). This is for the deep end: teal, where that one ends in black.
@@ -538,7 +553,7 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
       const under = card ? card.kind : afoot.post ? "post" : underWas;
       if (under !== underWas) shades.low.dataset.for = underWas = under;
       light(shades.low, (!!card?.html && leaving <= 0) || afoot.post);
-      light(shades.hint, key !== null || covered || afoot.asks);
+      light(shades.hint, (key !== null && !beside) || covered || afoot.asks);
       // On an upright page under two thumbs a lesson waits while somebody speaks: the style sheet hides it there.
       const waits = afoot.talks && s.mode === "foot" && hands === "touch" && eye.h >= eye.w;
       return { hint: key !== null && !waits, name: !card && !next && !lesson && !afoot.post };

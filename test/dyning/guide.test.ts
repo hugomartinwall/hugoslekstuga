@@ -232,6 +232,30 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
       expect(card.to).toBeGreaterThan(map[0].from);
     });
 
+    it("the two of them have a place each, and keep it: it stands under the result, which has moved up for it", () => {
+      const v = visit();
+      const [hint, low] = [".dy-hint", ".dy-low"].map((q) => v.root.querySelector(q)!);
+      const under = (): boolean => "data-beside" in hint.at;
+      const up = (): boolean => "data-up" in low.at;
+      expect(v.play(60, () => v.all("ride-over").length > 0)).toBe(true);
+      expect(v.play(6, () => v.hint() !== "")).toBe(true);
+      expect(says(v.hint(), HINTS.map.keys)).toBe(true);
+      expect(v.card()).not.toBe("");
+      expect([under(), up(), low.style["--dy-up"]]).toEqual([true, true, `${hint.offsetHeight}px`]);
+      // Whichever of them goes first, the other one stays where it is.
+      v.play(20, () => {
+        if (v.hint() !== "") expect(under()).toBe(true);
+        if (v.card() !== "") expect(up()).toBe(true);
+        return v.hint() === "" && v.card() === "";
+      });
+      v.play(1);
+      expect(up()).toBe(false);
+      // What is said when nothing else is there has the middle of the page, as ever.
+      carried(v, "home");
+      expect(v.play(12, () => v.hint() !== "")).toBe(true);
+      expect([under(), up()]).toEqual([false, false]);
+    });
+
     it("he reads, and hears, why a fall came to less than what had stood in the corner", () => {
       const v = visit();
       const corner = v.root.querySelector(".dy-score")!;
