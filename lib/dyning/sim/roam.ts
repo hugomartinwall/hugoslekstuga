@@ -1067,7 +1067,7 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
     arrive(q, facing, out, leave = false) {
       if (!man) return;
       if (mode === "surf") out.push({ k: "mode", mode: "foot" });
-      // Also the one he was just climbing on to.
+      // Also the one he is just getting on to: it floats beside him, but he has not put it down.
       const his = plank.at === "arm" || plank.at === "feet" || going?.k === "climb-on" || going?.k === "run-on";
       mode = "foot";
       going = null;

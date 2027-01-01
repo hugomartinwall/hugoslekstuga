@@ -615,17 +615,23 @@ describe("a route once more", () => {
       adds(g, 0);
     });
 
-    it("and whoever presses it while he is still climbing on to the board he fell in with has it under his arm at the flag", () => {
-      const g = onTheWay();
-      const { s } = g;
-      g.lift([100, 1.3, 20]);
-      for (let i = 0; i < 6 * 60 && s.board().at === "arm"; i++) g.step({}, { y: 1, run: true });
-      g.step();
-      expect([s.mode, s.board().at, s.man().pose.move]).toEqual(["foot", "water", "mount"]);
-      expect(s.back("flag")).toBe(true);
-      g.wait(1);
-      expect([s.mode, s.board().at]).toEqual(["foot", "arm"]);
-      expect(Math.hypot(g.pos()[0] - 30, g.pos()[2] + 44)).toBeLessThan(4);
+    it("whoever presses it before he is up on his board has it in his arm as well: it floats beside him for that second, and nobody has put it down", () => {
+      // Every tenth of a second of it: on the pier, in the air, and while he gets on to it.
+      const moves = new Set<string>();
+      for (let soon = 0; soon < 40; soon++) {
+        const g = onTheWay();
+        g.lift([100, 1.3, 20]);
+        for (let i = 0; i < soon * 6 && g.s.mode === "foot"; i++) g.step({}, { y: 1, run: true });
+        if (g.s.mode !== "foot") break;
+        moves.add(g.s.man().pose.move);
+        expect(g.s.back(), `${soon}`).toBe(true);
+        g.wait(1.5);
+        expect(g.s.mode, `${soon}`).toBe("foot");
+        atTheFlag(g);
+        expect(g.s.board().at, `${soon}`).toBe("arm");
+        expect(g.s.man().pose.carry, `${soon}`).toBe(true);
+      }
+      expect([...moves]).toEqual(expect.arrayContaining(["ground", "air", "mount"]));
     });
 
     it("for as long as it is the flag's nobody is told that it takes him to the waves, however many go by under him", () => {
