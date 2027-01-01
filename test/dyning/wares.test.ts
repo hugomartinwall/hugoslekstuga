@@ -17,8 +17,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIRST_LOOK, itemById, WARDROBE } from "@/lib/dyning/content/wardrobe";
 import { unpackLand, type Spot } from "@/lib/dyning/land/format";
 import { SURFACES, unpackMesh, type Decoder, type MeshCell, type MeshFile } from "@/lib/dyning/land/mesh";
+import { createSolid } from "@/lib/dyning/land/solid";
 import { createWardrobe } from "@/lib/dyning/render/skin";
 import { createWares, HOW, type Wares } from "@/lib/dyning/render/wares";
+import { createWalker } from "@/lib/dyning/sim/walker";
 import type { V3 } from "@/lib/dyning/types";
 
 type Words = { images?: unknown; textures?: unknown; samplers?: unknown; extensionsUsed?: string[]; extensionsRequired?: string[]; materials: { name: string }[] };
@@ -256,6 +258,21 @@ describe("what is for sale in Brädgården", () => {
       }
       expect(signs.size, `${CLOTHES[i - 1]} and ${id}`).toBeLessThanOrEqual(1);
       expect(signs.has(0), `${CLOTHES[i - 1]} and ${id}`).toBe(false);
+    }
+  });
+
+  it("is nothing he walks into: he stops before it, as before a wall, and has it in reach there", async () => {
+    // The shop has a floor of its own. What the ground is like under that does not matter here.
+    const solid = createSolid(await unpackLand(bytes("public/dyning/land.v1.bin"), inflate), () => 0);
+    const cloth = CLOTHES.flatMap((id) => all(thing(wares, id)).map((p) => p.applyMatrix4(thing(wares, id).matrixWorld)));
+    for (const { note: id = "", p } of spots.filter((s) => CLOTHES.includes(s.note ?? ""))) {
+      const walker = createWalker({ solid, water: () => -100 });
+      walker.place([p[0] - 1.6, p[1], p[2]], Math.PI / 2);
+      for (let i = 0; i < 360; i++) walker.step({ x: 1, z: 0, run: false, jump: false, down: false, act: false }, 1 / 120, []);
+      // As wide as he is. His chest is some fifteen centimetres before the middle of him.
+      const first = Math.min(...cloth.filter((q) => Math.abs(q.z - walker.p[2]) < 0.3).map((q) => q.x));
+      expect(first - walker.p[0], id).toBeGreaterThan(0.2);
+      expect(Math.hypot(p[0] - walker.p[0], p[2] - walker.p[2]), id).toBeLessThan(0.8);
     }
   });
 

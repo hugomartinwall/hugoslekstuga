@@ -1325,6 +1325,8 @@ def boathouse():
     X = BX1 - 0.5; rail((X, BF + 1.78, -84.0), (X, BF + 1.78, -78.7), 0.022, "#c39a45"); d.add([pole((X, BF + 1.78, z), (BX1 - 0.2, BF + 1.78, z), 0.011, colour(IRON_), sides=5, segs=1) for z in (-78.74, -79.8, -82.525, -83.96)], "metal", small=True)
     for i, id in enumerate(("tshirt", "skjorta", "troja", "vatdrakt", "shorts_korall", "shorts_rand", "linnebyxor", "jeans")):
         z = -79.05 - i * 0.62; hanger((X, BF + 1.72, z), -math.pi / 2 - 0.2, i < 4, (0.72, 0.72, 0.72, 0.88, 0.53, 0.53, 0.93, 0.48)[i]); d.spot(f"bradgarden-{id}", "wear", (X - 0.07, BF, z), -math.pi / 2, id)
+    # He stops before what hangs there, as before a wall: nobody wants him in among it. Too smooth to hold on to and too steep to stand on; and cloth, which the camera looks through
+    solid_faces([(x_, y_, z_) for z_ in (-84.0, -78.62) for x_, y_ in ((X - 0.1, BF), (X - 0.1, BF + 1.1), (BX1 - 0.2, BF + 2.5), (BX1 - 0.2, BF))], [(0, 1, 2), (0, 2, 3), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7)], "cloth", SMOOTH)
     box(23.0, 25.1, BF + 0.62, BF + 0.68, -78.86, -78.42, "timber", RAFT, 0.012, along=(1, 0, 0)); box(23.0, 25.1, BF + 0.2, BF + 0.25, -78.86, -78.42, "timber", RAFT, 0.012, along=(1, 0, 0)); d.block(23.0, 25.1, BF, BF + 0.68, -78.86, -78.4, "wood")
     for i, id in enumerate(("halmhatt", "keps", "solhatt")):
         x = 23.4 + 0.68 * i; head((x, BF + 0.68, -78.64)); d.spot(f"bradgarden-{id}", "wear", (x, BF, -78.75), math.pi, id)

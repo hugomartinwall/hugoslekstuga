@@ -214,8 +214,10 @@ not free of all claims keeps its line there and in the game.
   hangs there is the piece he gets, out of `wear.v1.glb`. `town_low.py` builds empty
   hangers, wooden heads and pegs (`hanger`, `head`, `nose`), and the light that is baked
   there knows of the clothes by boxes nobody sees (`stock`); `PLACES` in `render/wares.ts`
-  hangs them there, and `HOW` says by which height in the file each is hung. Something
-  more to buy needs a spot of the kind `wear` and a line in `HOW`.
+  hangs them there, and `HOW` says by which height in the file each is hung. He stops
+  before the clothes at a wall nobody sees (`boathouse`, the `solid_faces` after the
+  hangers): without it he stands in among them. Something more to buy needs a spot of
+  the kind `wear` and a line in `HOW`.
 - Seat, grips, pegs, rack and lamp of a moped: `MACHINE` in
   `content/moped.ts` and in `scripts/dyning/blender/moped.py`; the suite
   compares them through the file. His body on it is a clip, so a seat or a
