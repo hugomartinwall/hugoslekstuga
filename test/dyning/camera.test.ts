@@ -1,14 +1,14 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { beginner, carver, charger, hunter } from "../../lib/dyning/bots/bots";
+import { beginner, carver, charger, hunter, trimmer } from "../../lib/dyning/bots/bots";
 import { makeSight, type Bot } from "../../lib/dyning/bots/see";
 import { SOLIDS } from "../../lib/dyning/content/places";
 import { TUNE } from "../../lib/dyning/content/tune";
 import { HELD } from "../../lib/dyning/input/hands";
 import { noLand } from "../../lib/dyning/land/format";
 import { createSolid, makeTouch, type Solid } from "../../lib/dyning/land/solid";
-import { createRig, fovFor } from "../../lib/dyning/render/camera";
+import { createRig, fovFor, type Rig } from "../../lib/dyning/render/camera";
 import { createStore } from "../../lib/dyning/save";
 import { unpackWorld } from "../../lib/dyning/sea/field";
 import { createSea, makeWater, type Sea } from "../../lib/dyning/sea/sea";
@@ -16,7 +16,7 @@ import { makeWalkPose } from "../../lib/dyning/sim/afoot";
 import { createGameState, STATE } from "../../lib/dyning/sim/game-state";
 import { sheetsAt, type Sheet } from "../../lib/dyning/sim/surface";
 import { createWalker } from "../../lib/dyning/sim/walker";
-import type { BreakId, Frame, V3 } from "../../lib/dyning/types";
+import type { BreakId, Controls, Frame, V3 } from "../../lib/dyning/types";
 
 /**
  * What the eye rides on. A camera that leaps a metre and back in one frame
@@ -30,6 +30,8 @@ beforeAll(async () => {
   sea = createSea(await unpackWorld(bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.byteLength) as ArrayBuffer));
 });
 
+const DEG = Math.PI / 180;
+const wrapped = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 const at = (v: number[], q: number): number => [...v].sort((a, b) => a - b)[Math.floor(q * (v.length - 1))];
 
 /** So many seconds of a robot's evening, seen: how hard the camera is pushed, m/s2, and how suddenly it turns, degrees a frame a frame. */
@@ -61,6 +63,79 @@ function film(bot: Bot, place: BreakId, seconds: number): { push: number[]; jolt
     jolt.push((Math.hypot(bend[3], bend[4], bend[5]) * 180) / Math.PI);
   }
   return { push, jolt, lost };
+}
+
+/** How far from the middle of the picture so much of him over his feet is: 1 is at the side of it, or at the top or the bottom. */
+function spot(rig: Rig, p: V3, up: V3, h: number, aspect: number): { side: number; high: number } {
+  const f = rig.forward;
+  const flat = Math.hypot(f[0], f[2]);
+  const d = [0, 1, 2].map((a) => p[a] + up[a] * h - rig.pos[a]);
+  const deep = d[0] * f[0] + d[1] * f[1] + d[2] * f[2];
+  if (deep < 0.2) return { side: Infinity, high: Infinity };
+  const wide = deep * Math.tan((rig.fov * Math.PI) / 360);
+  return { side: Math.abs(d[2] * f[0] - d[0] * f[2]) / flat / (wide * aspect), high: Math.abs(d[1] - deep * f[1]) / flat / wide };
+}
+
+/** Somewhere between his knees and his head he is in the picture. */
+function shows(rig: Rig, p: V3, up: V3, aspect: number): boolean {
+  return [0.5, 1, 1.5].some((h) => {
+    const { side, high } = spot(rig, p, up, h, aspect);
+    return side < 1 && high < 1;
+  });
+}
+
+/** The pages it is played on, and how many pictures a second they give: a wide one, a phone held upright with the browser's bars and without, and one lying down. */
+const PAGES = [
+  [16 / 9, 60],
+  [390 / 664, 30],
+  [390 / 844, 60],
+  [844 / 390, 120],
+] as const;
+
+/**
+ * How calm a ride looks on one of them, until so many seconds after the wave has him (`hands` is told how long that is ago, less
+ * than nothing before): how far down it looks, how steeply it stands over him, how much it turns in a second at its fastest, over
+ * a tenth of one, and how far to and fro, all in degrees; in how many pictures he is missing, and for how long in a row, s, he is
+ * so near the side of it that half of him is cut off.
+ */
+function ridden(place: BreakId, time: number, seconds: number, hands: (since: number, sight: Parameters<Bot["hands"]>[0]) => Controls, page: number): { down: number; over: number; turn: number; sway: number; missing: number; edge: number } {
+  const [aspect, hz] = PAGES[page % PAGES.length];
+  const state = createGameState(sea, SOLIDS, createStore(null), { time, at: place });
+  const sight = makeSight(state);
+  const rig = createRig();
+  const ways: V3[] = [];
+  const s = { down: 0, over: 0, turn: 0, sway: 0, missing: 0, edge: 0 };
+  let since = -1;
+  let edge = 0;
+  let way = 0;
+  let round = 0;
+  for (let i = 1; since < seconds; i++) {
+    if (i > 50 * TUNE.hz) throw new Error(`no wave at ${place} in time`);
+    state.step(hands(since, sight.look()), 1 / TUNE.hz);
+    if (since >= 0) since += 1 / TUNE.hz;
+    else if (state.rider.onFace > 0.5) since = 0;
+    if (i % (TUNE.hz / hz)) continue;
+    // Under water it is another picture.
+    if (state.rider.mode === "fall") break;
+    const { pos: p, up } = state.look();
+    rig.update({ rider: state.rider, p, sea, time: state.time, dt: 1 / hz, aspect, calm: false, rumble: 0 });
+    const f = rig.forward;
+    s.down = Math.min(s.down, Math.asin(f[1]) / DEG);
+    s.over = Math.max(s.over, Math.atan2(rig.pos[1] - p[1] - 0.95, Math.hypot(rig.pos[0] - p[0], rig.pos[2] - p[2])) / DEG);
+    if (!shows(rig, p, up, aspect)) s.missing++;
+    edge = spot(rig, p, up, 1, aspect).side > 0.85 ? edge + 1 / hz : 0;
+    s.edge = Math.max(s.edge, edge);
+    ways.push([...f]);
+    if (ways.length > hz / 10 + 1) ways.shift();
+    if (ways.length > 1) {
+      const [a, b] = ways.slice(-2).map((v) => Math.atan2(v[0], v[2]));
+      way += Math.abs(wrapped(b - a)) / DEG;
+      round += wrapped(b - a) / DEG;
+    }
+    if (ways.length > hz / 10) s.turn = Math.max(s.turn, (Math.acos(Math.min(1, ways[0][0] * f[0] + ways[0][1] * f[1] + ways[0][2] * f[2])) / DEG) * 10);
+  }
+  s.sway = way - Math.abs(round);
+  return s;
 }
 
 describe("the camera", () => {
@@ -196,18 +271,7 @@ describe("the camera", () => {
         rig.update({ rider: state.rider, p, sea, time: state.time, dt: 1 / 60, aspect, calm: false, rumble: 0 });
         if (state.rider.mode === "fall") continue;
         n++;
-        // Somewhere between his knees and his head.
-        const f = rig.forward;
-        const flat = Math.hypot(f[0], f[2]);
-        const wide = Math.tan((rig.fov * Math.PI) / 360);
-        const seen = [0.5, 1, 1.5].some((h) => {
-          const d = [0, 1, 2].map((a) => p[a] + up[a] * h - rig.pos[a]);
-          const deep = d[0] * f[0] + d[1] * f[1] + d[2] * f[2];
-          const side = (d[2] * f[0] - d[0] * f[2]) / flat;
-          const high = (d[1] - deep * f[1]) / flat;
-          return deep > 0.2 && Math.abs(side) < deep * wide * aspect && Math.abs(high) < deep * wide;
-        });
-        if (!seen) e.out++;
+        if (!shows(rig, p, up, aspect)) e.out++;
         if (i % 3) continue;
         // How much water the way to his shoulders goes through.
         const to = [0, 1, 2].map((a) => p[a] + up[a] * 1.4);
@@ -223,6 +287,44 @@ describe("the camera", () => {
     expect(n).toBeGreaterThan(1000);
     // The moment he goes up through the lip of the giant is the one that is left.
     for (const e of eyes) expect([e.out, e.behind <= 12], `${e.aspect}: ${e.out} out, ${e.behind} behind`).toEqual([0, true]);
+  });
+
+  const told = (s: object): string => JSON.stringify(s, (_, v: unknown) => (typeof v === "number" ? Math.round(v * 100) / 100 : v));
+  /** Calm: not over his head and not steeply down on him, not round him in a moment, and never without him, or with half of him. */
+  const calm = (s: ReturnType<typeof ridden>, what: string): void => {
+    const say = `${what}: ${told(s)}`;
+    expect(s.missing, say).toBe(0);
+    expect(s.edge, say).toBeLessThan(0.1);
+    expect(s.down, say).toBeGreaterThan(-35);
+    expect(s.over, say).toBeLessThan(50);
+    expect(s.turn, say).toBeLessThan(260);
+  };
+
+  it.each([
+    ["plask", 93, 0],
+    ["langdans", 73.3, 1],
+    ["strupen", 252.9, 0],
+    ["mormor", 93, 0],
+  ] as const)("walks round him on the side of the beach, whichever way he turns when the wave has him and however long: %s", (place, time, lean) => {
+    for (const steer of [-1, 1]) {
+      for (const [i, hold] of [0.3, 0.8, 1.6, 3].entries()) {
+        const s = ridden(place, time, hold + 2.5, (t) => ({ steer: t >= 0 && t < hold ? steer : 0, lean, crouch: false }), steer < 0 ? i : i + 2);
+        calm(s, `${steer < 0 ? "left" : "right"}, ${hold} s`);
+      }
+    }
+  });
+
+  it.each([
+    ["plask", 20, 1, 0.9],
+    ["langdans", 94.2, 1, 0.9],
+    ["strupen", 131.3, 1, 1.4],
+    ["mormor", 131.3, -1, 0.9],
+  ] as const)("and in the middle of a long ride: %s", (place, time, steer, hold) => {
+    for (const page of [0, 2]) {
+      const bot = trimmer();
+      const s = ridden(place, time, hold + 7, (t, sight) => (t < 4 ? bot.hands(sight) : { steer: t < 4 + hold ? steer : 0, lean: 0, crouch: false }), page);
+      calm(s, `page ${page}`);
+    }
   });
 
   it("sees as much of the wave on a phone held upright as on a wide screen", () => {
@@ -321,8 +423,6 @@ function town(seed: number): { boxes: Box[]; solid: Solid; ground(x: number, z: 
 
 const standing = (pos: V3, yaw = 0): Man => ({ pos: [...pos], vel: [0, 0, 0], yaw, pose: makeWalkPose() });
 const STILL = { x: 0, y: 0 };
-const DEG = Math.PI / 180;
-const wrapped = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 describe("the camera on land", () => {
   const see = (rig: ReturnType<typeof createRig>, man: Man, solid: Solid | null, more: { look?: { x: number; y: number }; aspect?: number; calm?: boolean; dt?: number; time?: number } = {}): void =>
