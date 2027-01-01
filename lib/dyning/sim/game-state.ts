@@ -331,7 +331,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
   let asked = -Infinity;
   const taught = new Set<string>(save.taught);
   /** How long each of these has been going on, s. */
-  const been = { steering: 0, jetting: 0, still: 0, handsOn: 0, handsOff: 0, fast: 0, ride: 0, inside: 0 };
+  const been = { afloat: 0, steering: 0, jetting: 0, still: 0, handsOn: 0, handsOff: 0, fast: 0, ride: 0, inside: 0 };
   let turned = 0;
   let sprung = false;
   let ahead: Incoming | null = null;
@@ -409,7 +409,8 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     // In the air it is still the same ride, and he looks where he comes down.
     if (scorer.riding) return null;
     return (
-      can("steer", sincePut > 1.2 && ticks * h < 60) ??
+      // In his first minute on the water: he may have been about in town for an hour before that.
+      can("steer", sincePut > 1.2 && been.afloat < 60) ??
       can("catch", ahead !== null && ahead.seconds > 2 && ahead.seconds < 9 && sincePut > 9) ??
       can("go", been.still > 4 && rider.onFace < 0.2) ??
       can("back", been.inside > 5) ??
@@ -421,6 +422,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
   function teach(c: Controls, dt: number, fresh: readonly RideEvent[]): void {
     const r = rider;
     sincePut += dt;
+    been.afloat += dt;
     const steers = Math.abs(c.steer) > 0.35;
     been.steering += steers ? dt : 0;
     been.jetting = c.lean > 0.4 ? been.jetting + dt : Math.max(0, been.jetting - dt);

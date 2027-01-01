@@ -88,6 +88,17 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
       expect(long(name)).toBeGreaterThan(2.4);
       expect(v.all("money").filter((e) => e.for === "Långdans").map((e) => e.sum)).toEqual([PAY.place]);
     });
+
+    it("is told how a board is turned when he comes out to the waves for the first time, however long he has been about in town", () => {
+      const v = visit();
+      v.s.begin("home");
+      v.play(70);
+      const there = carried(v, "plask");
+      v.play(12);
+      const steer = v.read("hint", there).find((d) => says(d.words, HINTS.steer.keys))!;
+      expect(steer.from - there).toBeLessThan(6);
+      expect(long(steer)).toBeGreaterThan(2.4);
+    });
   });
 
   // ---------------------------------------------------------------- the map
