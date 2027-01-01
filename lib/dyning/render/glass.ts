@@ -7,6 +7,7 @@
  */
 import * as THREE from "three";
 import type { Light, V3 } from "../types";
+import { underLamps } from "./lamps";
 import { air, AIR_GLSL, dress } from "./light";
 
 const NEAR = 260;
@@ -74,7 +75,7 @@ export function createGlass(places: THREE.Object3D, count: number): Glass {
     const material = glassy
       ? new THREE.MeshStandardMaterial({ color: 0x3fae8c, roughness: 0.08, metalness: 0, emissive: 0x0f5b46, emissiveIntensity: 0.5, vertexColors: p.geometry.hasAttribute("color") })
       : (p.material as THREE.MeshStandardMaterial).clone();
-    dress(material);
+    underLamps(dress(material));
     own.push(material);
     const mesh = new THREE.InstancedMesh(p.geometry, material, count);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

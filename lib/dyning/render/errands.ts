@@ -20,6 +20,7 @@ import { ABOARD_UP, type Thing } from "../content/errands";
 import type { Errands } from "../sim/errands";
 import type { Frame, Look, V3 } from "../types";
 import type { Moves } from "./gait/clips";
+import { underLamps } from "./lamps";
 import { dress } from "./light";
 import { createBoy, type Boy } from "./pelle";
 import { receives } from "./shade";
@@ -216,7 +217,7 @@ function stuff(lid: { value: number }, over = 0): THREE.MeshStandardMaterial {
       .replace("#include <lights_fragment_end>", LIT);
   };
   m.customProgramCacheKey = () => "dyning-errands";
-  dress(m);
+  underLamps(dress(m));
   receives(m, true);
   m.userData.dressed = true;
   return m;

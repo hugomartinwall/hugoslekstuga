@@ -214,15 +214,14 @@ const LIT = /* glsl */ `
   float above = mix(mix(0.62, 1.0, past), 1.0, uNight);
   // What the ground and the walls send back, warm: every wall has the same (dyBack in land.ts), or it stands beside them as if the sea were under it.
   vec3 back = uSun * (max(uSunDir.y, 0.0) * 0.80 + 0.09) * vec3(0.360, 0.290, 0.200) * (0.62 - 0.38 * n.y) * (0.25 + 0.75 * above);
-  // The scene's own soft light has the lamps in it that light the camera's man: this one stands under others.
-  reflectedLight.indirectDiffuse = material.diffuseColor * (dySky(n, 1.0) * above + back + uStreet * (0.50 + 0.24 * n.y)) * (0.12 + 0.88 * open_);
+  reflectedLight.indirectDiffuse = material.diffuseColor * (dySky(n, 1.0) * above + back + uStreet * (0.90 + 0.34 * n.y)) * (0.12 + 0.88 * open_);
   reflectedLight.directDiffuse *= mix(1.0, smoothstep(0.0, 0.42, open_), 0.75);
   // What it mirrors: the sky, a street under it, and a dark line where the houses and the hills stand.
   vec3 s = dySky(vec3(r.x, abs(r.y) * 0.96 + 0.02, r.z), 0.02 + 0.62 * roughnessFactor);
   vec3 street = uBounce * vec3(1.05, 0.98, 0.88) + uSun * 0.10 * max(uSunDir.y, 0.0);
   s = mix(street * (0.55 + 0.45 * smoothstep(0.0, -0.8, r.y)), s, smoothstep(-0.10, 0.10, r.y));
   s *= 1.0 - 0.38 * exp(-r.y * r.y * 60.0) * (1.0 - roughnessFactor);
-  s += uStreet * (0.12 + 2.6 * pow(saturate(r.y), 14.0));
+  s += uStreet * (0.07 + 1.4 * pow(saturate(r.y), 14.0));
   float seen = mix(open_ * open_, open_, 0.4);
   reflectedLight.indirectSpecular += s * film * gloss * seen * (1.0 - metalnessFactor);
   reflectedLight.indirectSpecular += s * diffuseColor.rgb * metalnessFactor * (0.10 + 0.90 * seen);

@@ -6,6 +6,7 @@
  */
 import * as THREE from "three";
 import type { Busy, Person } from "../../sim/people";
+import { underLamps } from "../lamps";
 import { dress } from "../light";
 import { receives } from "../shade";
 import { mix, type Frame } from "./bones";
@@ -182,7 +183,7 @@ function thingOf(s: State, p: Person): Thing | null {
 }
 
 export function createProps(group: THREE.Group): Props {
-  const mat = receives(dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0, side: THREE.DoubleSide })), true);
+  const mat = receives(underLamps(dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0, side: THREE.DoubleSide }))), true);
   mat.name = "people-things";
   const meshes = new Map<Thing, THREE.InstancedMesh>();
   const stats = { triangles: 0, calls: 0 };

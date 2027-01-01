@@ -9,6 +9,7 @@
 import * as THREE from "three";
 import type { Wall } from "../content/prints";
 import type { BreakId, Photos, V3 } from "../types";
+import { underLamps } from "./lamps";
 import { dress } from "./light";
 import { receives } from "./shade";
 
@@ -76,8 +77,8 @@ export function createPrints(walls: readonly Wall[]): Prints {
   const paper = new THREE.PlaneGeometry(PRINT.wide, PRINT.high).translate(0, 0, PRINT.sunk);
   const done: (() => void)[] = [() => wood.dispose(), () => paper.dispose()];
   const spots = walls.map(({ p, yaw, sky }) => {
-    const birch = receives(dress(new THREE.MeshStandardMaterial({ color: new THREE.Color("#c49a62").multiplyScalar(sky), roughness: 0.55 })));
-    const ink = receives(dress(new THREE.MeshStandardMaterial({ color: new THREE.Color(sky, sky, sky), roughness: 0.42 })));
+    const birch = receives(underLamps(dress(new THREE.MeshStandardMaterial({ color: new THREE.Color("#c49a62").multiplyScalar(sky), roughness: 0.55 }))));
+    const ink = receives(underLamps(dress(new THREE.MeshStandardMaterial({ color: new THREE.Color(sky, sky, sky), roughness: 0.42 }))));
     const one = new THREE.Group();
     one.position.set(p[0], p[1], p[2]);
     one.rotation.y = yaw;

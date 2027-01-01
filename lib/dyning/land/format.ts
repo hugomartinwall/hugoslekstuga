@@ -71,8 +71,11 @@ export type SpotKind =
   | "sit" | "lean" | "stand" | "lie" | "dance" | "fish" | "work" | "play" | "eat";
 export type Spot = { id: string; k: SpotKind; p: V3; yaw: number; note?: string };
 
-/** A light that comes on at dusk: for the glow round it. What it does to the walls is in the models already. */
-export type Lamp = { p: V3; colour: V3; size: number };
+/**
+ * A light that comes on at dusk. What it does to the walls is in the models already; for the glow round it, and for whoever
+ * stands under it (render/lamps.ts). `power`: 1 lights a doorway, 3 a small square. Not said: 1.
+ */
+export type Lamp = { p: V3; colour: V3; size: number; power?: number };
 
 /** A place with a name, for the map and for the words on the screen. */
 export type Named = { id: string; name: string; x: number; z: number; r: number; line: string };

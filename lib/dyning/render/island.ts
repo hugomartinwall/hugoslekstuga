@@ -12,6 +12,7 @@ import { BUILDINGS, FALL, LIGHT, SOLIDS, type Put, type Solid } from "../content
 import type { World } from "../sea/field";
 import { createSea, makeWater, type Sea } from "../sea/sea";
 import type { Light, QualityTier } from "../types";
+import { underLamps } from "./lamps";
 import { AIR_GLSL, air, dress } from "./light";
 import { WIND, plantingWork, type Planting } from "./planting";
 import { SEABED_UNIFORMS, dice, inPieces, noise, ramp, type Work } from "./seabed";
@@ -572,7 +573,7 @@ function* buildingsWork(world: World, places: THREE.Object3D, quality: QualityTi
       .replace("#include <aomap_fragment>", HOUSE_LIGHT);
   };
   material.customProgramCacheKey = () => "dyning-buildings";
-  dress(material);
+  underLamps(dress(material));
 
   const drawn = (g: THREE.InstancedBufferGeometry, count: number, name: string): Drawn => {
     const at = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4);

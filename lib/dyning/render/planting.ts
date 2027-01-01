@@ -23,6 +23,7 @@ import { FALL, LIGHT, PLACES, SOLIDS } from "../content/places";
 import type { Land } from "../land/format";
 import type { World } from "../sea/field";
 import type { QualityTier } from "../types";
+import { LAMPS_GLSL, LAMPS_ON, NEAREST } from "./lamps";
 import { dress } from "./light";
 import { SEABED_UNIFORMS, atOnce, dice, fbm, ramp, type Work } from "./seabed";
 import { castOf } from "./shade";
@@ -1106,6 +1107,10 @@ uniform highp sampler2D uPlants; uniform highp sampler2D uKinds; uniform sampler
 uniform vec4 uBand[${slots}];
 uniform vec3 uEye; uniform vec4 uWind; uniform float uTime;
 varying vec2 vFade; varying vec4 vKin; varying vec3 vP; varying vec3 vL; varying vec3 vNo; varying vec4 vHill; flat varying vec4 vLook;
+#ifndef CASTS
+varying vec3 vLamps;
+${LAMPS_GLSL}
+#endif
 #ifdef SWAYS
 uniform sampler2D uZone;
 #endif
@@ -1176,6 +1181,9 @@ attribute vec2 uv1; varying vec3 vCut; uniform sampler2D uBedTile;
   // Wrong level of detail for this distance: fold it up to nothing.
   if (vFade.x <= 0.0 || vFade.y >= 1.0) transformed = pa.xyz;
   vP = transformed;
+  #ifndef CASTS
+  vLamps = dyLampsRound(vP, vec3(0.0));
+  #endif
   vKin = vec4(luck, position.y / way.y);
   #ifdef SWAYS
     // Low things under tall ones: there the sky is made of leaves.
@@ -1196,6 +1204,8 @@ varying vec3 vCut; uniform sampler2D uLeafMap; uniform sampler2D uLeafRelief; un
 #endif
 varying vec2 vFade; varying vec4 vKin; varying vec3 vP; varying vec3 vL; varying vec3 vNo; varying vec4 vHill; flat varying vec4 vLook;
 uniform vec3 uEye; uniform sampler2D uLeaves;
+// What the lamps give it, and the colour they show: by the moon there is less of that (dyMoon).
+varying vec3 vLamps; vec3 dyPlain;
 ${SIGHT_GLSL}
 ${SHADE_GLSL}
 ${CAST_GLSL}
@@ -1244,7 +1254,7 @@ const LEAF_COLOUR = /* glsl */ `
     // A trunk stands in the shade of its own crown.
     diffuseColor.rgb *= 1.0 - vLook.w * mix(0.12, 0.92, smoothstep(30.0, 170.0, away));
   }
-  diffuseColor.rgb = dyMoon(diffuseColor.rgb * mix(0.86, 1.14, vKin.x) * hollow);
+  dyPlain = diffuseColor.rgb * mix(0.86, 1.14, vKin.x) * hollow; diffuseColor.rgb = dyMoon(dyPlain);
 `;
 
 /**
@@ -1306,7 +1316,7 @@ const CARD_COLOUR = /* glsl */ `
   }
   // In the shade of the others: patches of sun on trunks and bushes, less of it the closer the crowns stand.
   { vec2 roof = dyUnder(vP, px_.xz, py_.xz, vCut.z, away); lit = mix(roof.x, 1.0, max(smoothstep(2.2, 5.5, vCut.z), dyReal(vP))); }
-  diffuseColor.rgb = dyMoon(diffuseColor.rgb * mix(0.86, 1.14, vKin.x) * hollow);
+  dyPlain = diffuseColor.rgb * mix(0.86, 1.14, vKin.x) * hollow; diffuseColor.rgb = dyMoon(dyPlain);
 `;
 
 const LEAF_LIGHT = /* glsl */ `
@@ -1337,6 +1347,7 @@ const LEAF_LIGHT = /* glsl */ `
   #if NUM_DIR_LIGHTS > 0
   reflectedLight.indirectDiffuse += diffuseColor.rgb * directLight.color * RECIPROCAL_PI * dyThroughLeaves(vKin.z) * inside * (0.35 + 0.65 * dyShade(vP.xz)) * (0.75 + 0.35 * N.y);
   #endif
+  reflectedLight.indirectDiffuse += dyPlain * vLamps * dim;
 `;
 
 /** Coral is seen by whoever has just fallen off, from a metre away: knobs and pits, and algae where it pleased. */
@@ -1354,7 +1365,7 @@ const STONE_COLOUR = /* glsl */ `
   Stone st = dyStone(vP, normalize(vNo), dFdx(vP), dFdy(vP), 0.085, vKin.x * 0.5 - 0.25, 1.0 - smoothstep(60.0, 220.0, away));
   // The model's own light and dark, on the island's own rock.
   float own = clamp(dot(diffuseColor.rgb, vec3(0.34, 0.45, 0.21)) * 5.0, 0.25, 1.5);
-  diffuseColor.rgb = dyMoon(mix(st.col, diffuseColor.rgb, 0.25) * mix(own, 1.0, 0.25) * mix(0.86, 1.14, vKin.x));
+  dyPlain = mix(st.col, diffuseColor.rgb, 0.25) * mix(own, 1.0, 0.25) * mix(0.86, 1.14, vKin.x); diffuseColor.rgb = dyMoon(dyPlain);
   vec3 N = st.n;
 `;
 
@@ -1362,6 +1373,7 @@ const STONE_LIGHT = /* glsl */ `
   float sunHere = dyShade(vP.xz);
   { vec3 flat_ = normalize(vNo); if (sunHere > 0.01 && dot(flat_, uSunDir) > 0.0) sunHere *= dyCast(vP, flat_); }
   reflectedLight.directDiffuse *= sunHere;
+  reflectedLight.indirectDiffuse += dyPlain * dyLamps(vP, N);
   if (st.wet > 0.01) {
     // The water lies over the cracks: it shines the way the stone lies, not the way each crack does.
     vec3 film = normalize(mix(normalize(vNo), st.n, 0.35));
@@ -1616,6 +1628,8 @@ export function* plantingWork(world: World, flora: THREE.Object3D, quality: Qual
     uLeafRelief: { value: null as THREE.Texture | null },
     uLeafWide: { value: 2048 },
     ...SIGHT,
+    ...NEAREST,
+    ...LAMPS_ON,
   };
   const read = plantRead(slotCount);
 
@@ -1632,7 +1646,7 @@ export function* plantingWork(world: World, flora: THREE.Object3D, quality: Qual
         .replace("#include <beginnormal_vertex>", read.normal)
         .replace("#include <begin_vertex>", read.place);
       const [more, colour, light] =
-        stuff === "leaf" ? [WOOD_GLSL + THROUGH_GLSL, LEAF_COLOUR, LEAF_LIGHT] : stuff === "card" ? [WOOD_GLSL + SURF_GLSL + UNDER_GLSL + THROUGH_GLSL, CARD_COLOUR, LEAF_LIGHT] : stuff === "rock" ? [STONE_GLSL, STONE_COLOUR, STONE_LIGHT] : ["uniform sampler2D uBedTile;", CORAL_COLOUR, ""];
+        stuff === "leaf" ? [WOOD_GLSL + THROUGH_GLSL, LEAF_COLOUR, LEAF_LIGHT] : stuff === "card" ? [WOOD_GLSL + SURF_GLSL + UNDER_GLSL + THROUGH_GLSL, CARD_COLOUR, LEAF_LIGHT] : stuff === "rock" ? [STONE_GLSL + LAMPS_GLSL, STONE_COLOUR, STONE_LIGHT] : ["uniform sampler2D uBedTile;", CORAL_COLOUR, ""];
       shader.fragmentShader = shader.fragmentShader
         .replace("#include <common>", `#include <common>\n${PLANT_PARS}${more}`)
         .replace("#include <color_pars_fragment>", ON_IT.fragment)

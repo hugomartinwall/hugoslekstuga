@@ -64,7 +64,7 @@ const STAYS = 2;
 
 export type Wares = {
   readonly group: THREE.Group;
-  /** Once a frame: where one looks from, and what of the lamps is in the scene's own light already. */
+  /** Once a frame: where one looks from, and what the lamps he stands under give him. */
   update(eye: V3, lit?: V3): void;
   /** Whether somebody who stands there finds them where they belong. */
   ready(at: V3): boolean;
@@ -79,11 +79,10 @@ const frame = (): Promise<void> =>
   });
 
 /**
- * After dark the scene's own light has the lamps in it that he stands under (stage.ts). When he was on the square before the
- * shop, what hangs here was black, in a room full of light. So each thing is told what its own lamps give it beyond that, as an
- * islander is (people/index.ts). Never less, though: he tries on what he stands before, and it is not darker than he is.
+ * After dark each thing is told what the lamps of the shop give it, as an islander is (people/index.ts). Never less than he
+ * has, though: he tries on what he stands before, and it is not darker than he is.
  */
-function underLamps(m: THREE.MeshStandardMaterial): THREE.Vector3 {
+function inTheirLight(m: THREE.MeshStandardMaterial): THREE.Vector3 {
   const uLit = { value: new THREE.Vector3() };
   const [before, key] = [m.onBeforeCompile, m.customProgramCacheKey];
   m.onBeforeCompile = (s, r) => {
@@ -92,10 +91,10 @@ function underLamps(m: THREE.MeshStandardMaterial): THREE.Vector3 {
     s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform vec3 uLit;").replace(
       "#include <lights_fragment_maps>",
       `#include <lights_fragment_maps>
-  irradiance += uLit * PI * mix(0.5, 0.7, normal.y * 0.5 + 0.5);`,
+  irradiance += uLit * PI * (1.0 + 0.17 * inverseTransformDirection(geometryNormal, viewMatrix).y);`,
     );
   };
-  m.customProgramCacheKey = () => `${key.call(m)}|under-lamps`;
+  m.customProgramCacheKey = () => `${key.call(m)}|in-their-light`;
   return uLit.value;
 }
 
@@ -111,10 +110,10 @@ export function createWares(file: THREE.Object3D, spots: readonly Spot[], fine: 
   const middle = new THREE.Vector3();
   const packed: { piece: Piece; how: How; mesh: THREE.Mesh }[] = [];
   /**
-   * Where each asks for its lamps, what they give there, and how much more that is than what he has. They hang in the middle of the
-   * room, and it at the wall: so it asks where somebody stands who has come to look at it, m before it and up.
+   * Where each asks for its lamps, what they give there, and what it gets. They hang in the middle of the room, and it at the
+   * wall: so it asks where somebody stands who has come to look at it, m before it and up.
    */
-  const lights: { at: V3; has: V3; more: THREE.Vector3 }[] = [];
+  const lights: { at: V3; has: V3; gets: THREE.Vector3 }[] = [];
   for (const { k, note = "", p, yaw } of spots) {
     const how = k === "wear" ? HOW[note] : undefined;
     const worn = how && (file.getObjectByName(note) as THREE.SkinnedMesh | undefined);
@@ -127,7 +126,7 @@ export function createWares(file: THREE.Object3D, spots: readonly Spot[], fine: 
     const stuff = (worn.material as THREE.MeshStandardMaterial).clone();
     if (!fine) stuff.normalMap = null;
     livingMaterial(stuff, "cloth", (stuff.userData as { weave?: number[] }).weave).uLand.value = 1;
-    lights.push({ at: [p[0] + Math.sin(yaw) * 1.5, p[1] + 1.4, p[2] + Math.cos(yaw) * 1.5], has: [0, 0, 0], more: underLamps(stuff) });
+    lights.push({ at: [p[0] + Math.sin(yaw) * 1.5, p[1] + 1.4, p[2] + Math.cos(yaw) * 1.5], has: [0, 0, 0], gets: inTheirLight(stuff) });
     const mesh = new THREE.Mesh(undefined, stuff);
     mesh.name = `for sale: ${note}`;
     const { past, up, aside } = placeOf(how);
@@ -148,9 +147,9 @@ export function createWares(file: THREE.Object3D, spots: readonly Spot[], fine: 
     if (!lamps) return;
     turn = (turn + 1) % lights.length;
     for (let i = 0; i < lights.length; i++) {
-      const { at, has, more } = lights[i];
+      const { at, has, gets } = lights[i];
       if (all || i === turn) lamps(at, has);
-      for (let c = 0; c < 3; c++) more.setComponent(c, Math.max(0, has[c] - (lit ? lit[c] : 0)));
+      for (let c = 0; c < 3; c++) gets.setComponent(c, Math.max(has[c], lit ? lit[c] : 0));
     }
   }
   async function hangUp(): Promise<void> {

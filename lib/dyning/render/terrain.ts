@@ -27,6 +27,7 @@ import { grade } from "../land/grading";
 import { surveyWork, type Survey } from "../land/survey";
 import type { World } from "../sea/field";
 import type { Light, QualityTier } from "../types";
+import { LAMPS_GLSL, LAMPS_ON, NEAREST } from "./lamps";
 import { dress } from "./light";
 import { handOver } from "./pictures";
 import { SEABED_GLSL, SEABED_UNIFORMS, seabedWork } from "./seabed";
@@ -1108,6 +1109,8 @@ const FRAGMENT_LIGHT = /* glsl */ `
   #if NUM_DIR_LIGHTS > 0
   reflectedLight.indirectDiffuse += diffuseColor.rgb * directionalLights[0].color * RECIPROCAL_PI * dyThroughLeaves(under_) * (0.35 + 0.65 * dyShade(P.xz)) * (1.0 - 0.62 * corner);
   #endif
+  // After dark the lamps that stand on it. By their light one sees what colour it has, which one does not by the moon's.
+  reflectedLight.indirectDiffuse += col * dyLamps(P, N) * (1.0 - 0.30 * corner);
   vec3 toEye = (uEye - P) / max(away, 1e-3);
   #if NUM_DIR_LIGHTS > 0
   if (leaf > 0.0) {
@@ -1396,6 +1399,8 @@ export function* terrainWork(world: World, quality: QualityTier): Work<Terrain> 
     uLand: { value: land },
     uLandN: { value: survey.n },
     ...ZONE,
+    ...NEAREST,
+    ...LAMPS_ON,
     uSwash: { value: 0 },
   };
 
@@ -1407,7 +1412,7 @@ export function* terrainWork(world: World, quality: QualityTier): Work<Terrain> 
       .replace("#include <common>", `#include <common>\n${VERTEX_HEAD}`)
       .replace("#include <begin_vertex>", `vec3 transformed;\n{${VERTEX_BODY}}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\n${FRAGMENT_HEAD}`)
+      .replace("#include <common>", `#include <common>\n${FRAGMENT_HEAD}${LAMPS_GLSL}`)
       .replace("#include <map_fragment>", FRAGMENT_BODY)
       .replace("#include <normal_fragment_begin>", "vec3 normal = normalize((viewMatrix * vec4(N, 0.0)).xyz);\nvec3 nonPerturbedNormal = normal;")
       // His shadow comes out of shade.ts with the others. Three's own small map would be the seventeenth picture.

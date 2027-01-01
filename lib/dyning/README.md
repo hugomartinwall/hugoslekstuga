@@ -199,6 +199,11 @@ not free of all claims keeps its line there and in the game.
   `render/land.ts`, `dyGround` in `render/skin.ts`, and `back` in `render/moped.ts` and
   `render/boards.ts`, with the same numbers. Where they part, whoever stands in a street
   is as blue as a ghost.
+- How bright a lamp is: `lit` in `scripts/dyning/blender/kit.py` paints it into walls,
+  floors and streets, and `LAW` in `render/lamps.ts` lights everything else by it, he
+  and the sand first of all. How strong each lamp is (`power`) comes with the island.
+  Where they part, he stands in a bright room as a shadow. Nobody's lamps belong in the
+  scene's own light: that falls on the whole island.
 - How white water is lit: the shader in `render/water.ts`, and `sunAt`, `white` and
   `green` in `render/spray.ts`. Where they part, drops have another colour than the foam
   they leave.

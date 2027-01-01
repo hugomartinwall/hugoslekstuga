@@ -231,7 +231,8 @@ float dyPast = 1.0;
   // The light of the whole sky, from where it comes, and not only from above and below. A part of it comes back out of the skin red;
   // what the ground sends him is red enough as it is.
   float above = dyAbove(dyPast);
-  vec3 all = mix(reflectedLight.indirectDiffuse, material.diffuseColor * dySky(n, 1.0), 0.65) * above * mix(vec3(1.0), vec3(1.10, 0.98, 0.95), dySkin);
+  // What the lamps give is in that sum as well and is not the sky's: of theirs nothing is taken away.
+  vec3 all = (reflectedLight.indirectDiffuse + 0.65 * material.diffuseColor * (dySky(n, 1.0) - dyDome(n))) * above * mix(vec3(1.0), vec3(1.10, 0.98, 0.95), dySkin);
   reflectedLight.indirectDiffuse = (all + material.diffuseColor * dyGround(n, above)) * dyOpen * mix(1.0, 0.62, dyEye);
   float shut = saturate(dyOpen.g * 1.4 - 0.4);
   float film = (0.028 + 0.42 * pow(dyEdge, 5.0)) * mix(0.60, 1.25, dyWet) * (r.y < 0.0 ? 0.55 : 1.0);
@@ -333,7 +334,7 @@ material.specularF90 = 0.0;
     vec3 v = normalize(vDyWorld - uCam);
     // What the sky sends into a head of hair comes out again warmer: it has been through many strands.
     float above = dyAbove(dyPast);
-    reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, material.diffuseColor * dySky(n, 1.0), 0.65) * vec3(1.34, 1.16, 1.00) * above + material.diffuseColor * dyGround(n, above) * 0.8;
+    reflectedLight.indirectDiffuse = (reflectedLight.indirectDiffuse + 0.65 * material.diffuseColor * (dySky(n, 1.0) - dyDome(n))) * vec3(1.34, 1.16, 1.00) * above + material.diffuseColor * dyGround(n, above) * 0.8;
     vec3 r = reflect(v, normalize(n + 0.25 * inverseTransformDirection(T, viewMatrix)));
     reflectedLight.indirectSpecular += dySky(r, mix(0.6, 0.25, uWet)) * mix(sqrt(max(material.diffuseColor, 0.0)), vec3(1.0), 0.25) * (0.012 + 0.07 * pow(edge, 4.0)) * mix(1.0, 2.6, uWet) * saturate(dyShut) * (1.0 - uUnder);
     reflectedLight.directDiffuse *= mix(1.0, dyRipples(vDyWorld, uSunDir, uTime), uUnder);
@@ -408,7 +409,7 @@ material.specularF90 *= mix(1.0, mix(0.30, 0.8, dyWet), dyCloth);
     vec3 n = inverseTransformDirection(geometryNormal, viewMatrix);
     vec3 r = reflect(normalize(vDyWorld - uCam), n);
     float above = dyAbove(dyPast);
-    reflectedLight.indirectDiffuse = (mix(reflectedLight.indirectDiffuse, material.diffuseColor * dySky(n, 1.0), 0.65) * above + material.diffuseColor * dyGround(n, above)) * dyOpen;
+    reflectedLight.indirectDiffuse = ((reflectedLight.indirectDiffuse + 0.65 * material.diffuseColor * (dySky(n, 1.0) - dyDome(n))) * above + material.diffuseColor * dyGround(n, above)) * dyOpen;
     float shut = saturate(dyOpen.g * 1.3 - 0.3);
     float film = mix((0.03 + 0.5 * pow(edge, 5.0)), 0.05 + 0.8 * pow(edge, 5.0), dyGlass);
     film *= mix(1.0, mix(0.16, 0.65, dyWet), dyCloth);

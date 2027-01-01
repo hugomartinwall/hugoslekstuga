@@ -339,7 +339,7 @@ describe("what is for sale in Brädgården", () => {
   });
 
   it("is lit by the lamps of the shop, from wherever one looks at it", async () => {
-    // After dark the light that is everybody's has the lamps in it he stands under (stage.ts). On the square before the shop those are none.
+    // Of the lamps nothing is in the light that is everybody's (stage.ts). On the square before the shop he stands under none.
     const [x, y, z] = spots[0].p;
     const [away, shop, brighter]: V3[] = [[0, 0, 0], [0.4, 0.2, 0.1], [0.9, 0.4, 0.2]];
     let on = 1;
@@ -349,7 +349,7 @@ describe("what is for sale in Brädgården", () => {
       for (let i = 0; i < 3; i++) out[i] = shop[i] * on;
       return out;
     });
-    const more = (): number[][] =>
+    const gets = (): number[][] =>
       spots.map(({ note = "" }) => {
         const s = { uniforms: {} as Record<string, { value: THREE.Vector3 }>, vertexShader: "", fragmentShader: "#include <common>\n#include <lights_fragment_maps>" };
         thing(w, note).material.onBeforeCompile(s as never, null as never);
@@ -360,18 +360,18 @@ describe("what is for sale in Brädgården", () => {
     w.update([x, y + 1.6, z + 12], away);
     while (!w.ready([x, y, z])) await new Promise((r) => setTimeout(r, 1));
     w.update([x, y + 1.6, z + 12], away);
-    expect(more()).toEqual(each(shop));
+    expect(gets()).toEqual(each(shop));
     // They hang at the walls and the lamps in the middle: each has the light it is seen in by somebody who has come to look at it.
     for (const s of spots) expect(asked.some((p) => Math.hypot(p[0] - s.p[0] - 1.5 * Math.sin(s.yaw), p[1] - s.p[1] - 1.4, p[2] - s.p[2] - 1.5 * Math.cos(s.yaw)) < 0.01), s.note).toBe(true);
     // He tries on what hangs before him and sees both: then it is not darker than he is, under the lamp in the middle either.
     for (const his of [shop, brighter]) {
       w.update([x, y + 1.6, z + 2], his);
-      expect(more()).toEqual(each(away));
+      expect(gets()).toEqual(each(his));
     }
     // It gets light outside: they are asked one after the other, and soon all of them know.
     on = 0;
     for (let i = 0; i < spots.length; i++) w.update([x, y + 1.6, z + 12], away);
-    expect(more()).toEqual(each(away));
+    expect(gets()).toEqual(each(away));
     w.dispose();
     const stage = readFileSync("lib/dyning/render/stage.ts", "utf8");
     expect(stage).toMatch(/wares\?\.update\(c\.pos, lit\)/);

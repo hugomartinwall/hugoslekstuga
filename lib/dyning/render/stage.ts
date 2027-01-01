@@ -24,6 +24,7 @@ import { createGhost } from "./ghost";
 import { createGlass } from "./glass";
 import { buildIsland, type Island } from "./island";
 import { createLand, type LandView } from "./land";
+import { lampSet, underLamps } from "./lamps";
 import { air, dress, setHour, settled } from "./light";
 import { createMopedsView, type MopedsSeen, type MopedsView } from "./moped";
 import { createNear, ringOf, type Near } from "./near";
@@ -209,9 +210,12 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
   scene.add(land.group);
   await breath();
 
-  /** The game's air on everything stock, and the shadows of the houses. Once each: a board's are dressed when it is made. */
+  /**
+   * The game's air on everything stock, the lamps nearest to him, and the shadows of the houses. Once each: a board's are
+   * dressed when it is made. `lamps` false: it knows better which lamps it hangs under.
+   */
   const worn = new Set<THREE.Material>();
-  const attire = (root: THREE.Object3D): void =>
+  const attire = (root: THREE.Object3D, lamps = true): void =>
     root.traverse((m) => {
       const mesh = m as THREE.Mesh;
       if (!mesh.isMesh) return;
@@ -219,7 +223,10 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
       for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
         if (worn.has(mat) || (mat as THREE.RawShaderMaterial).isRawShaderMaterial) continue;
         worn.add(mat);
-        if (!mat.userData.dressed) dress(mat);
+        if (!mat.userData.dressed) {
+          dress(mat);
+          if (lamps) underLamps(mat);
+        }
         receives(mat);
       }
     });
@@ -290,19 +297,23 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
   done.push(tokens.dispose);
   scene.add(tokens.group);
 
-  // The boards in the shop lean where the shop's builder has said, and his own stand at home.
+  // The boards in the shop lean where the shop's builder has said, and his own stand at home: each under the lamps of its place,
+  // which he sees from the square and from the beach before he stands under them himself.
   const shop = new THREE.Group();
   shop.name = "the shop's boards";
+  const inShop = lampSet();
+  const atHome = lampSet();
   const mid = new THREE.Vector3();
   for (const spot of ashore.spots) {
     if (spot.k !== "board" || !spot.note) continue;
-    const b = boards.make(spot.note as BoardId);
+    const b = boards.make(spot.note as BoardId, { lamps: inShop });
     standBoard(b, spot.p, spot.yaw);
     shop.add(b);
     mid.x += spot.p[0];
     mid.z += spot.p[2];
   }
   if (shop.children.length > 0) mid.divideScalar(shop.children.length);
+  land.lampsNear([mid.x, (ashore.spots.find((s) => s.k === "board")?.p[1] ?? 0) + 1.4, mid.z], inShop);
   attire(shop);
   scene.add(shop);
   const home = new THREE.Group();
@@ -437,8 +448,9 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
     if (!things || things.racked === racked) return;
     racked = things.racked;
     home.clear();
+    if (racked.length > 0) land.lampsNear([racked[0].p[0], racked[0].p[1] + 1.4, racked[0].p[2]], atHome);
     for (const { id, p, yaw } of racked) {
-      const b = boards.make(id);
+      const b = boards.make(id, { lamps: atHome });
       standBoard(b, p, yaw);
       home.add(b);
     }
@@ -491,7 +503,7 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
       live(frame);
       if (folk) {
         folk.calm = calm();
-        folk.update(frame.dt, people, camera, lit);
+        folk.update(frame.dt, people, camera);
       }
       if (wanted) {
         wanted.calm = calm();
@@ -506,17 +518,18 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
       key.target.position.set(at[0], at[1] + 0.8, at[2]);
       key.color.setRGB(light.key[0], light.key[1], light.key[2]);
       key.intensity = Math.PI;
-      // After dark the lamps he walks under light him as well: from all sides, softly, as they do the walls.
-      lamp[0] = at[0];
-      lamp[1] = at[1] + 1.4;
-      lamp[2] = at[2];
-      land.lampAt(lamp, lit);
-      dome.color.setRGB(light.sky[0] + lit[0] * 0.7, light.sky[1] + lit[1] * 0.7, light.sky[2] + lit[2] * 0.7);
-      dome.groundColor.setRGB(light.bounce[0] + lit[0] * 0.5, light.bounce[1] + lit[1] * 0.5, light.bounce[2] + lit[2] * 0.5);
+      // The sky and the ground, and nothing of the lamps: it falls on everything in the picture, and those light what is near them (lamps.ts).
+      dome.color.setRGB(light.sky[0], light.sky[1], light.sky[2]);
+      dome.groundColor.setRGB(light.bounce[0], light.bounce[1], light.bounce[2]);
       dome.intensity = Math.PI;
 
       sky.update(light, frame.time, camera);
       land.update(c.pos, light, frame.dt);
+      lamp[0] = at[0];
+      lamp[1] = at[1] + 1.4;
+      lamp[2] = at[2];
+      land.lampsNear(lamp);
+      land.lampAt(lamp, lit);
       island.update(camera, light, frame.time, frame.dt, land.stats.triangles);
       near?.update(camera, frame.mode === "foot" ? frame.man.pos : null, frame.dt);
       if (things) tokens.coins(things.coins, things.coinsTurn);
@@ -599,7 +612,7 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
         const fine = quality !== "low" && !small;
         // The shop first: his wardrobe takes the file apart.
         wares = createWares(gltf.scene, ashore.spots, fine, async (group) => {
-          attire(group);
+          attire(group, false);
           if (!(await rehearse([group]))) return;
           shade.cast(group);
           scene.add(group);
