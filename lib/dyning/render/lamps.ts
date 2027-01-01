@@ -7,7 +7,8 @@
  * the world asks here:
  *
  *   lampLight(list).at(p, out)    one answer for a whole person: a white thing at p, lit from all sides
- *   underLamps(material)          each spot of it by itself, by the lamps nearest to him: he, a board, the cat
+ *   underLamps(material)          each spot of it by itself, by the lamps nearest to him (he, a board) or to where it is (the cat)
+ *   litEach(material)             many of one thing, each by one answer as a person is: what people hold
  *   LAMPLIGHT_GLSL                     the ground, and what grows low on it: from the map of it (land/lamplight.ts)
  *   LAMPS_GLSL                    trees and stones, and in which way the sand's ripples are lit
  *
@@ -165,6 +166,25 @@ export function underLamps<M extends THREE.Material>(m: M, set: LampSet = NEARES
     );
   };
   m.customProgramCacheKey = () => `${key.call(m)}|under-lamps`;
+  return m;
+}
+
+/**
+ * Lights many of one thing that are drawn in one go, each by one answer (`at`, below), as those are lit who live here
+ * (people/index.ts): they are seen from further off than the lamps nearest to him reach. The shape says what each has, in "aLit".
+ */
+export function litEach<M extends THREE.Material>(m: M): M {
+  const [before, key] = [m.onBeforeCompile, m.customProgramCacheKey];
+  m.onBeforeCompile = (s, r) => {
+    before.call(m, s, r);
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 aLit; varying vec3 vDyLit;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvDyLit = aLit;");
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vDyLit;").replace(
+      "#include <lights_fragment_maps>",
+      `#include <lights_fragment_maps>
+  irradiance += vDyLit * PI * (1.0 + 0.17 * inverseTransformDirection(geometryNormal, viewMatrix).y);`,
+    );
+  };
+  m.customProgramCacheKey = () => `${key.call(m)}|lit-each`;
   return m;
 }
 

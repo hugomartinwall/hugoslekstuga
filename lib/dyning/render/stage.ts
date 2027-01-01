@@ -671,7 +671,7 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
         folk = made;
       },
       async errands(gltf) {
-        const made = createErrandsView(gltf, surfer.body, islanders);
+        const made = createErrandsView(gltf, surfer.body, islanders, land);
         done.push(made.dispose);
         if (!(await rehearse([made.group]))) return;
         if (wears) made.wear(wears);

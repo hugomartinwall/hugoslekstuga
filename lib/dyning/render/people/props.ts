@@ -2,11 +2,12 @@
  * What they hold: a cup, a rod, a guitar, last week's paper. Each is made
  * here of a few boxes and tubes, once, and drawn as often as it is needed
  * in one go. Where it is follows from the hands: puppet.ts says where those
- * are and what they are at.
+ * are and what they are at. By night it has the light of whoever holds it:
+ * the lamps nearest to the one who looks do not reach across a street.
  */
 import * as THREE from "three";
 import type { Busy, Person } from "../../sim/people";
-import { underLamps } from "../lamps";
+import { litEach } from "../lamps";
 import { dress } from "../light";
 import { receives } from "../shade";
 import { mix, type Frame } from "./bones";
@@ -16,7 +17,7 @@ export type Props = {
   begin(): void;
   /** Posed anew: puts into his hands what he has in them, and remembers how. `at`: where the figure stands. */
   /** The ball that is in the air: once for each game. */
-  ball(p: Person, far: number): void;
+  ball(s: State, p: Person, far: number): void;
   hold(s: State, p: Person, puppet: Puppet, f: Frame, at: THREE.Matrix4, far: number): void;
   /** Not posed this time: as it was. */
   again(s: State, p: Person, at: THREE.Matrix4, far: number): void;
@@ -183,7 +184,7 @@ function thingOf(s: State, p: Person): Thing | null {
 }
 
 export function createProps(group: THREE.Group): Props {
-  const mat = receives(underLamps(dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0, side: THREE.DoubleSide }))), true);
+  const mat = receives(litEach(dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0, side: THREE.DoubleSide }))), true);
   mat.name = "people-things";
   const meshes = new Map<Thing, THREE.InstancedMesh>();
   const stats = { triangles: 0, calls: 0 };
@@ -200,6 +201,7 @@ export function createProps(group: THREE.Group): Props {
       mesh.castShadow = false;
       mesh.visible = false;
       mesh.count = 0;
+      mesh.geometry.setAttribute("aLit", new THREE.InstancedBufferAttribute(new Float32Array(ROOM * 3), 3));
       group.add(mesh);
       meshes.set(t, mesh);
     }
@@ -207,9 +209,11 @@ export function createProps(group: THREE.Group): Props {
   }
   // One of them is there from the start: so the stage can have their program made before anybody is seen.
   madeOf("cup");
-  function put(t: Thing, w: THREE.Matrix4): void {
+  function put(t: Thing, w: THREE.Matrix4, { lit }: State): void {
     const mesh = madeOf(t);
-    if (mesh.count < ROOM) mesh.setMatrixAt(mesh.count++, w);
+    if (mesh.count >= ROOM) return;
+    mesh.geometry.attributes.aLit.setXYZ(mesh.count, lit[0], lit[1], lit[2]);
+    mesh.setMatrixAt(mesh.count++, w);
   }
 
   // ---- the hands, in his own axes
@@ -370,22 +374,22 @@ export function createProps(group: THREE.Group): Props {
     if (!t || far > FAR[t] || s.busyOn < 0.6) return;
     m.fromArray(s.held);
     world.multiplyMatrices(at, m);
-    put(t, world);
+    put(t, world, s);
     if (t === "rod" && far < FAR.line) {
       // From the top of it to the water, or as far down as one can see it.
       v.set(0, -0.145, 2.56).applyMatrix4(world);
       const long = Math.min(v.y > 0.1 ? v.y : 2, 9);
       m.makeScale(1, long, 1).setPosition(v);
-      put("line", m);
+      put("line", m, s);
     }
   }
 
   /** What nobody has in his hands just now: the ball they play with. */
-  function loose(p: Person, far: number): void {
+  function loose(s: State, p: Person, far: number): void {
     if (!p.ball || far > FAR.ball) return;
     turned1.set(p.since * 5.1, p.since * 2.3, 0);
     m.makeRotationFromEuler(turned1).setPosition(p.ball[0], p.ball[1], p.ball[2]);
-    put("ball", m);
+    put("ball", m, s);
   }
 
   return {
@@ -411,6 +415,7 @@ export function createProps(group: THREE.Group): Props {
         mesh.visible = mesh.count > 0;
         if (!mesh.count) continue;
         mesh.instanceMatrix.needsUpdate = true;
+        mesh.geometry.attributes.aLit.needsUpdate = true;
         stats.calls++;
         stats.triangles += (mesh.count * (mesh.geometry.index?.count ?? 0)) / 3;
       }
