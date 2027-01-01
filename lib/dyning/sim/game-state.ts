@@ -70,6 +70,8 @@ export const STATE = {
   hintWait: 12,
   /** The same for what he gets on without: he has read it. */
   hintAgain: 50,
+  /** On a hollow wave: below this state of it, B, the lip is seconds away, and above it he has his hands full. */
+  calm: -0.08,
   /** Between two of those that are no key but an invitation (the map, the shop, the town, the water): nobody wants to be asked ashore twice in a minute. */
   inviteRest: 90,
   /** They want a quiet moment: so long after a ride, and no wave that is nearer than this, s. */
@@ -461,8 +463,8 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
       // In a tube its clock has the place, and he has something else to look at.
       if (rider.barrelTime > 0) return null;
       return (
-        // To let go is for somebody who holds on, at this very moment.
-        can("line", been.ride > 0.4 && been.handsOn > 0.5 && been.handsOff === 0) ??
+        // To let go is for somebody who holds on, at this very moment, and who has the time to read it: not where the lip is about to come down over him.
+        can("line", been.ride > 0.4 && been.handsOn > 0.5 && been.handsOff === 0 && (w.K < 0.5 || w.B < STATE.calm)) ??
         can("carve", been.ride > 5 && turned === 0 && rider.barrel < 0.2) ??
         can("stall", taught.has("carve") && been.ride > 4 && w.K > 0.55 && w.H > 2.4 && w.B < -0.12 && w.B > -0.6 && rider.barrel < 0.1) ??
         can("spring", (taught.has("carve") || turned > 0) && been.ride > 9 && been.fast > 1 && w.sigma < 1) ??

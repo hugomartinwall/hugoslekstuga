@@ -364,6 +364,23 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
       expect(w.play(4, () => line(w).length > 0, { steer: 0.12 + 0.3 })).toBe(true);
     });
 
+    it("and he has the time to read it: it does not flash by before a tube that closes over him two seconds after every take-off", () => {
+      const turns = (t: number): number => (t % 3 < 0.5 ? 0.6 : t % 3 > 1.5 && t % 3 < 2 ? -0.6 : 0);
+      for (const at of ["strupen", "langdans", "mormor"] as const) {
+        for (const time of [20, 88, 150]) {
+          const v = visit({ at, time });
+          let ride = 0;
+          for (let i = 0; i < 60 * 60; i++) {
+            ride = v.s.hud().ride ? ride + 1 / 60 : 0;
+            v.step({ steer: ride ? turns(ride) : 0 });
+          }
+          const line = v.read("hint").filter((h) => says(h.words, HINTS.line.keys));
+          for (const h of line) expect(long(h), `${at} ${time}`).toBeGreaterThan(1.8);
+          if (at === "mormor") expect(line.length, `${at} ${time}`).toBeGreaterThan(0);
+        }
+      }
+    });
+
     it("he is told of a wave that is coming only where it will lift him, in time to read it, and it does when he does as he is told, at once or three seconds later", () => {
       const coming = (v: Visit): boolean => says(v.hint(), HINTS.catch.keys);
       let told = 0;
