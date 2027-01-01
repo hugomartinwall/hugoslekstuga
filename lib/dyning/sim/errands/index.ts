@@ -72,7 +72,8 @@ export type CatSeen = {
   /** At home with the one she lives with. */
   home: boolean;
 };
-export type FindSeen = Find & { at: V3 };
+/** `level`: it lies on the captain's bench, which does not lean as she does. */
+export type FindSeen = Find & { at: V3; level?: true };
 
 export type Errands = Guest & {
   offers(p: V3): readonly Offer[];
@@ -321,6 +322,8 @@ export function createErrands(w: ErrandWorld): Errands {
       say("", f.said);
     }, true);
   }
+  /** What lies on his bench, until he comes and takes it in. */
+  let hung: readonly FindSeen[] = [];
   function hat(): void {
     // The key stands there for a moment after it has been pressed (here.ts), and thumbs are quick.
     if (book.now?.id !== "cap" || book.now.step !== 1) return;
@@ -340,6 +343,7 @@ export function createErrands(w: ErrandWorld): Errands {
       else later(CAP.who, f.back);
       after = reads(f.back);
     }
+    if (!up) hung = finds.filter((f) => book.finds.includes(f.id)).map((f) => ({ ...f, at: [...f.bench.p], yaw: f.bench.yaw, level: true }));
     pay("cap", CAP.pay + CAP.each * more, more ? `A cap from '61, and ${more === 1 ? "one thing" : `${more} things`} more` : "A cap from '61");
     book.finds = [];
     finish("cap");
@@ -907,6 +911,7 @@ export function createErrands(w: ErrandWorld): Errands {
       look = HARD.every;
       foothold();
       expect();
+      if (hung.length > 0 && there(CAP.from, CAP.voice)) hung = [];
       watchCrate();
       callOut();
       if (pelle.racer) elsewhere.add(PELLE.voice);
@@ -960,7 +965,7 @@ export function createErrands(w: ErrandWorld): Errands {
       return whereCat();
     },
     get finds() {
-      return capUp() ? finds.filter((f) => !book.finds.includes(f.id)) : [];
+      return capUp() ? finds.filter((f) => !book.finds.includes(f.id)) : hung;
     },
     get kept() {
       return book.finds;

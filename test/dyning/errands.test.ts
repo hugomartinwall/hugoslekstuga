@@ -793,7 +793,8 @@ describe("the captain's cap", () => {
   });
 
   it("is hung up when the captain has gone home: paid all the same, and he writes about all of it", () => {
-    const v = visit({ local: known(2), who: (s) => s !== "prata-kapten" });
+    let home = false;
+    const v = visit({ local: known(2), who: (s) => s !== "prata-kapten" || home });
     for (const i of [0, 1, 3]) {
       aboard(v, i);
       v.use(`find:${CAP.finds[i].id}`);
@@ -811,6 +812,11 @@ describe("the captain's cap", () => {
     const wrote = v.wrote.map((w) => w.text);
     expect(wrote).toEqual(expect.arrayContaining([CAP.found[1], CAP.finds[1].back, CAP.finds[3].back]));
     expect(wrote).not.toContain(CAP.finds[2].back);
+    // And there it all is, on his bench, until he comes and takes it in.
+    expect(v.errands.finds.map((f) => [f.model, f.at, f.level])).toEqual([0, 1, 3].map((i) => [CAP.finds[i].model, CAP.finds[i].bench.p, true]));
+    home = true;
+    v.wait(1);
+    expect(v.errands.finds).toEqual([]);
   });
 });
 
@@ -1535,6 +1541,19 @@ describe.skipIf(!existsSync(LAND))("the island itself", () => {
     for (const id of [CAP.from, CAT.from, DENNIS.from, TWINS.from]) expect(up(id), id).toBeGreaterThan(6);
     // At ten to twelve he sits where he always sits.
     expect(people.due(NOON.seat, 0.45)).toBe(true);
+  });
+
+  it("what is hung up at the captain's when he has gone home is on his bench", () => {
+    const hit = makeTouch();
+    const door = spot(CAP.from)!.p;
+    for (const f of CAP.finds) {
+      const [x, y, z] = f.bench.p;
+      expect(Math.hypot(x - door[0], z - door[2]), f.id).toBeLessThan(2.5);
+      // The cap goes over the corner of the back, the rest stands on the seat.
+      expect(solid.floor(x, y + 0.3, z, 0.6, hit), f.id).toBeTruthy();
+      expect(hit.p[1] - y, f.id).toBeCloseTo(f.id === "cap" ? 0.03 : 0, 1);
+      expect(hit.p[1] - door[1], f.id).toBeGreaterThan(f.id === "cap" ? 0.75 : 0.4);
+    }
   });
 
   it("Skorpan sits on something, wherever she sits", () => {
