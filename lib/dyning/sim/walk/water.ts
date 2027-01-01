@@ -33,6 +33,7 @@ function drift(b: Body): void {
   let z = p[2] + v[2] * dt;
   for (let i = 0; i < 4 && near.push(x, y, z, 0.72, 1.42, 0.3, tight); i++) {
     const { n, depth } = tight;
+    b.rubFor = 0;
     const by = Math.min(depth + 1e-4, 0.05);
     x += n[0] * by;
     y += n[1] * by;

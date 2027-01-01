@@ -183,8 +183,11 @@ he gets into and not out of again. `sim/walk/stuck.ts` watches for it: whoever
 has pushed for five seconds (ten, if he has not jumped) and found every way
 round shut is put back where he last stood well, in the dark that also follows a
 fall, and the second time within half a minute on the beach. Whoever leans on a
-wall, turns on the spot or plays with the stick is left alone. It is a net and
-no more: a corner that somebody finds wants mending all the same.
+wall, turns on the spot or plays with the stick is left alone. In the open, on
+land or in the water, quick keys do not get him going either, so a way that he
+pushes only for moments counts as shut only while something is at his sides
+(`rubs` in `sim/walker.ts`). It is a net and no more: a corner that somebody
+finds wants mending all the same.
 
 **A board lies where he puts it** (`sim/life/setdown.ts`). He leans it on the
 wall before him, stands it in the sand, or lays it down on its fins and its
