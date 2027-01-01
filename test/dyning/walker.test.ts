@@ -345,6 +345,24 @@ describe("who climbs a ladder and pushes on", () => {
     // A roof is one.
     expect(up(new Yard().box(-3, 3, -1, 0, 0, 5).box(-3, 3, 2.9, 3.1, 0, 9).line("ladder", [0, 0, 4.9], [0, 4.1, 4.9], 0), [0, 0, 3], 7).w.p[1]).toBeLessThan(1.2);
   });
+  it("and down it the same way: at its foot he is off it, a step over the ground or up to his chest in the water", () => {
+    /** Over the edge of a roof and down its ladder, pushing on all the while. */
+    const down = (foot: number, ground: number, sea = DRY, k: LineKind = "ladder"): Track => run(new Yard().box(-3, 3, 3.8, 4, 5, 9).line(k, [0, foot, 4.9], [0, 4, 4.9], 0).solid(() => ground), [0, 4, 5.4], 9, () => ({ x: 0, z: -1 }), { sea });
+    for (const over of [0, 0.1, 0.16, 0.3, 0.45]) {
+      const r = down(over, 0);
+      expect(r.moves, `${over} m`).toContain("climb");
+      expect([r.w.pose.move, r.w.p[2] < 3], `${over} m`).toEqual(["ground", true]);
+    }
+    // As at the back door of a house in the floating village, and at the steps of every pier: also when the sea is low, or the ladder short.
+    for (const [foot, sea] of [[-1.2, 0], [-1.2, 0.4], [-1.2, -0.35], [-0.9, 0], [-1.6, 0]]) {
+      const r = down(foot, -3, sea);
+      expect(r.moves, `${foot} ${sea}`).toContain("climb");
+      expect([r.w.pose.move, r.w.p[2] < 3], `${foot} ${sea}`).toEqual(["swim", true]);
+    }
+    // Where it ends high over everything he holds on, until he lets go himself.
+    const r = down(2, 0);
+    expect([r.w.pose.move, r.w.p[1] > 1.8]).toEqual(["climb", true]);
+  });
 });
 
 describe("the gaps a route is built by", () => {

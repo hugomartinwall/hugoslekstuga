@@ -201,7 +201,9 @@ board (`size.lies` and `size.leans` in `content/boards.ts`).
 that alone: half way he gets off it only on to a floor that it stands close to,
 never on to what it stands on or on to the top of a wall beside it, and with the
 last rung in his hands or a roof over his head he takes whatever his hands can
-reach (`climbStep` in `sim/walk/climb.ts`). What a ladder asks of a district is
+reach (`climbStep` in `sim/walk/climb.ts`). Down it is the same: who pushes on at
+its foot is off it, on to the ground a step further down or into the water, and
+only where there is neither does he hold on. What a ladder asks of a district is
 room for him all the way up, and a floor within his arm's length of its last rung.
 `test/dyning/ladders.test.ts` climbs every one of them on the packed island: a
 porch or a rail that is moved can shut one off, and it looks no different for that.

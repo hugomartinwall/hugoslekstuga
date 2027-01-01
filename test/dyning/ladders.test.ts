@@ -47,8 +47,8 @@ function feet(l: Line): V3[] {
   return out;
 }
 
-/** He goes to it from there and pushes the way one climbs it. Does he stand where it ends? */
-function climbs(l: Line, from: V3): boolean {
+/** He goes to it from there and pushes the way one climbs it. Does he stand where it ends? Or, if he turns `back` two or three rungs up and pushes the way he came: is he off it again? */
+function climbs(l: Line, from: V3, back = false): boolean {
   const [foot, head] = ends(l);
   const yaw = l.yaw ?? 0;
   walker.place([from[0], from[1] + 0.03, from[2]], yaw);
@@ -59,9 +59,12 @@ function climbs(l: Line, from: V3): boolean {
     const far = Math.hypot(dx, dz);
     on ||= walker.pose.move === "climb" || far < 0.45;
     walker.step({ ...STILL, x: on ? Math.sin(yaw) : dx / far, z: on ? Math.cos(yaw) : dz / far }, DT, []);
-    if (walker.pose.move === "ground" && walker.p[1] > head[1] - 0.9) return true;
+    if (back && walker.pose.move === "climb" && walker.p[1] > Math.min(foot[1] + 1, head[1] - 1.6)) break;
+    if (walker.pose.move === "ground" && walker.p[1] > head[1] - 0.9) return !back;
   }
-  return false;
+  if (!back || walker.pose.move !== "climb") return false;
+  for (let i = 0; i < 120 * 6; i++) walker.step({ ...STILL, x: -Math.sin(yaw), z: -Math.cos(yaw) }, DT, []);
+  return walker.pose.move !== "climb";
 }
 
 describe("every ladder on the island", () => {
@@ -70,6 +73,10 @@ describe("every ladder on the island", () => {
     expect(ladders.length).toBeGreaterThan(70);
     const not = ladders.filter((l) => !feet(l).some((p) => climbs(l, p)));
     expect(not.map((l) => `from ${ends(l)[0].join(" ")} to ${ends(l)[1].join(" ")}`).join("; "), "nobody gets up these").toBe("");
+  }, 120_000);
+  it("and lets him off at its foot when he goes back down it, on to the ground or into the water", () => {
+    const held = land.lines.filter((l) => l.k === "ladder" && !feet(l).some((p) => climbs(l, p, true)));
+    expect(held.map((l) => `from ${ends(l)[0].join(" ")} to ${ends(l)[1].join(" ")}`).join("; "), "nobody gets off these").toBe("");
   }, 120_000);
   it("and the twelve houses out on the water each have one by their back door, out of the sea", () => {
     // From the sea on to somebody's floor: fifteen seconds at the most, and nobody swims there for nothing.
