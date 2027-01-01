@@ -298,6 +298,25 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
     off = 0;
   };
 
+  /** What his hand said on his way down a ladder, and by which view. */
+  const said = { down: false, x: 0, y: 0, view: 0 };
+  /**
+   * The view his hand is read by: the picture's own. Only on his way down a ladder that comes round behind him, and the key
+   * that took him over the edge would mean "along it" half way, and "up" a little further down. As long as his hand stays as
+   * it is, it goes on saying what it said.
+   */
+  function readBy(hands: Steps): number {
+    if (!man || !solid || man.pose.move !== "climb" || man.line < 0 || solid.land.lines[man.line].k !== "ladder") said.down = false;
+    else if (!said.down || Math.hypot(hands.x - said.x, hands.y - said.y) > 0.3) {
+      said.x = hands.x;
+      said.y = hands.y;
+      said.view = view;
+      const d = view - man.yaw;
+      said.down = Math.cos(d) * hands.y + Math.sin(d) * hands.x < -0.25;
+    }
+    return said.down ? said.view : view;
+  }
+
   /** Under his right arm, its nose forward and its deck to his side. */
   function underArm(): void {
     const s = Math.sin(yaw);
@@ -902,8 +921,9 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
         lost(out);
         return null;
       }
-      const s = Math.sin(view);
-      const c = Math.cos(view);
+      const by = readBy(hands);
+      const s = Math.sin(by);
+      const c = Math.cos(by);
       let x = can ? s * hands.y - c * hands.x : 0;
       let z = can ? c * hands.y + s * hands.x : 0;
       const l = Math.hypot(x, z);
