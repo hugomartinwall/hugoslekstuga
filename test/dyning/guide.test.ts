@@ -7,7 +7,8 @@ import { unpackLand } from "../../lib/dyning/land/format";
 import { createSolid, groundFabric, type Solid } from "../../lib/dyning/land/solid";
 import { surveyOf } from "../../lib/dyning/land/survey";
 import { unpackWorld } from "../../lib/dyning/sea/field";
-import { createSea, type Sea } from "../../lib/dyning/sea/sea";
+import { createSea, makeWater, type Sea } from "../../lib/dyning/sea/sea";
+import { putRider } from "../../lib/dyning/sim/rider";
 import { sit, standIn, type Opening, type Shown, type Visit } from "./page";
 
 /**
@@ -326,6 +327,53 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
       w.play(3, undefined, { steer: 0.8 });
       expect(w.play(20, () => w.s.hud().ride !== null)).toBe(true);
       expect(w.play(4, () => line(w).length > 0, { steer: 0.12 + 0.3 })).toBe(true);
+    });
+
+    it("he is told of a wave that is coming only where it will lift him, in time to read it, and it does when he does as he is told", () => {
+      const coming = (v: Visit): boolean => says(v.hint(), HINTS.catch.keys);
+      const w = makeWater();
+      let told = 0;
+      for (const at of ["plask", "langdans", "strupen", "mormor"] as const) {
+        for (const [time, out, lean] of [[88, 3, 0], [131, 4, -1], [214, 5, 0], [305, 3, -1], [412, 4, 0], [467, 5, -1]]) {
+          const v = visit({ at, time });
+          v.s.learn("steer");
+          // He turns out to sea and pushes, lets the first one go by, and lies there. Or sits on the back of his board and holds his place.
+          for (let i = 0; i < 60 * out; i++) {
+            const { f } = v.s.rider;
+            v.step({ steer: Math.abs(Math.atan2(f[0], f[2])) > 0.2 ? 0.6 * Math.sign(f[0]) : 0, lean: 0.6 });
+          }
+          if (!v.play(50, () => coming(v), { lean })) continue;
+          const where = `${at}, ${time}: told at ${v.s.simTime.toFixed(1)}`;
+          told++;
+          expect(v.s.hud().incoming!.seconds, where).toBeGreaterThan(4);
+          // One reads it in a second, and one in three. Whoever is quick about it is a little ahead of the wave, and it has to come up with him.
+          v.play(told % 2 ? 1 : 2.6, undefined, { lean });
+          let lifted = false;
+          for (let i = 0; i < 60 * 15 && !lifted; i++) {
+            const { f, a, b } = v.s.rider;
+            sea.state(a, b, v.s.simTime, w);
+            const off = f[0] * w.nz - f[2] * w.nx;
+            v.step({ steer: Math.abs(off) < 0.2 && f[0] * w.nx + f[2] * w.nz > 0 ? 0 : Math.sign(off), lean: 1 });
+            lifted = v.s.hud().ride !== null;
+          }
+          expect(lifted, where).toBe(true);
+        }
+      }
+      expect(told).toBeGreaterThan(5);
+    });
+
+    it("off the beach below the town no wave lifts anybody: there he is not told to wait for one, but how he gets to where they do", () => {
+      for (const [x, z] of [[-57, 47], [-50, 58], [-59, 82], [-51, 66]]) {
+        const v = visit();
+        v.s.learn("steer");
+        v.s.learn("go");
+        v.play(0.5);
+        putRider(v.s.rider, sea, x, z, v.s.simTime, 0, 1, 0);
+        // He holds his place there, sitting on the back of the board.
+        v.play(50, () => says(v.hint(), HINTS.back.keys), { lean: -1 });
+        expect(v.read("hint").filter((h) => says(h.words, HINTS.catch.keys)), `${x} ${z}`).toEqual([]);
+        expect(says(v.hint(), HINTS.back.keys), `${x} ${z}`).toBe(true);
+      }
     });
 
     it("nothing new is said to him in a tube: its clock has the place there, and it would be a blink", () => {

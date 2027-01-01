@@ -424,6 +424,15 @@ and is the last line under the result of a ride: the card makes room for it (`li
 again: no hint in a tube or under a card that is leaving, and no old result in the last
 two seconds before a wave.
 
+**A wave is promised only when it will lift him.** The figure in the corner speaks of any
+wave that stands up somewhere round him (`nextWave` in `sim/world.ts`). The line that says
+what to do about it is another matter: it is put up when the rules have tried it out.
+`lifts()` takes a copy of him, lets it go on as it is while it reads, for a second and a
+half and again for three, and then point at the beach and push, on the same sea some
+seconds on. That is a tenth of a millisecond a step, only while a wave is on its way, and
+only until he has been lifted once. Where two have gone by and neither would have had him,
+he is told how he gets back out instead.
+
 **Where he is, is the smallest circle he stands in that has a name**, whether he knows it
 or not, and a larger one when he walks out into it: never one after the other on one
 spot. What he picked on the map is always told, when the light is back, before anything

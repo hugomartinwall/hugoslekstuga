@@ -42,7 +42,7 @@ import { fallLength, makeRider, stepRider, type Rider } from "./rider";
 import { createScorer, type Scorer } from "./score";
 import { cross, norm } from "./surface";
 import { createWalker } from "./walker";
-import { createWorldRules, finish, placeRider, type Incoming, type Search, type Start, type WorldRules } from "./world";
+import { createWorldRules, finish, placeRider, WORLD, type Incoming, type Search, type Start, type WorldRules } from "./world";
 
 export const STATE = {
   /** The most that is caught up in one go, s: a tab that was asleep does not surf on without anybody. */
@@ -75,6 +75,9 @@ export const STATE = {
   /** They want a quiet moment: so long after a ride, and no wave that is nearer than this, s. */
   quiet: 1.2,
   soon: 3.4,
+  /** A wave that will lift him is told of from so long before it, and until so long before it, s: two lines are to be read, and then to be done. */
+  liftFrom: 9,
+  liftTo: 4.5,
   /** What a place is called is said when it can be seen: so long after he was set down there, and after a door has opened on it, s. */
   light: 0.5,
   opens: 1.2,
@@ -339,12 +342,17 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
   let asked = -Infinity;
   const taught = new Set<string>(save.taught);
   /** How long each of these has been going on, s. */
-  const been = { afloat: 0, steering: 0, jetting: 0, still: 0, handsOn: 0, handsOff: 0, fast: 0, ride: 0, inside: 0 };
+  const been = { afloat: 0, steering: 0, jetting: 0, still: 0, handsOn: 0, handsOff: 0, fast: 0, ride: 0, inside: 0, passed: 0 };
   let turned = 0;
   let sprung = false;
   let ahead: Incoming | null = null;
   let lookAhead = 0;
   let missing = 0;
+  /** Would the wave that comes lift him (`rules.lifts`)? Asked again and again while it comes, for he moves; and of which wave it was so last, and when. */
+  let asks: ReturnType<WorldRules["lifts"]> | null = null;
+  const lifts = { k: NaN, at: -Infinity };
+  /** The wave he was waiting for a moment ago. */
+  let waited = NaN;
 
   function learn(key: string): void {
     // Whoever has had the map open knows his way home.
@@ -404,6 +412,33 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     );
   }
 
+  const willLift = (): boolean => ahead !== null && ahead.k === lifts.k && clock() - lifts.at < 1.5;
+
+  /** Only for somebody who has to be told how it is done: whoever has been lifted once knows what to look for. */
+  function foresee(c: Controls): void {
+    if (scorer.riding || rider.mode !== "ride" || taught.has("catch")) {
+      asks = null;
+      waited = NaN;
+      been.passed = 0;
+      return;
+    }
+    if (!ahead) return;
+    if (ahead.k !== waited) {
+      // One has gone by under somebody who lay there, and there was no saying that it would take him.
+      if (ahead.k > waited) been.passed = waited === lifts.k || Math.hypot(rider.v[0], rider.v[2]) > WORLD.brisk ? 0 : been.passed + 1;
+      waited = ahead.k;
+      asks = null;
+    }
+    if (ahead.seconds < STATE.liftTo || ahead.seconds > STATE.liftFrom + 1) return;
+    asks ??= rules.lifts(rider, clock(), ahead.seconds, c.lean);
+    const next = asks.next();
+    if (!next.done) return;
+    asks = null;
+    if (!next.value) return;
+    lifts.k = ahead.k;
+    lifts.at = clock();
+  }
+
   /** The things that can be taught now, the most pressing first. */
   function lesson(): string | null {
     const riding = scorer.riding && rider.mode === "ride";
@@ -426,9 +461,9 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     return (
       // In his first minute on the water: he may have been about in town for an hour before that.
       can("steer", sincePut > 1.2 && been.afloat < 60) ??
-      can("catch", ahead !== null && ahead.seconds > 2 && ahead.seconds < 9 && sincePut > 9) ??
+      can("catch", willLift() && ahead!.seconds > STATE.liftTo && ahead!.seconds < STATE.liftFrom && sincePut > 9) ??
       can("go", been.still > 4 && rider.onFace < 0.2) ??
-      can("back", been.inside > 5) ??
+      can("back", been.inside > 5 || been.passed > 1) ??
       invitation() ??
       can("spring", been.fast > 5)
     );
@@ -464,7 +499,8 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     if (r.barrelTime > 1.2) learn("stall");
     // Where he could go is no matter for somebody who is on his way, on a wave or through the dark. What a key does is none for somebody under water.
     // And one that has waited for its place is not put up for the last second before a wave.
-    const gone = hint !== null && INVITES.has(hint) ? scorer.riding || leaves() || (hintFor === 0 && waveNear()) : r.mode === "fall" || veil > 0.4;
+    const late = hint === "catch" && hintFor === 0 && (ahead?.seconds ?? 0) < STATE.soon;
+    const gone = hint !== null && INVITES.has(hint) ? scorer.riding || leaves() || (hintFor === 0 && waveNear()) : r.mode === "fall" || veil > 0.4 || late;
     show(dt, gone, lessonOver, lesson);
   }
 
@@ -493,7 +529,9 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
   function lessonOver(k: string): boolean {
     if (k === "line" && been.handsOff > 0) return true;
     if (k === "line" || k === "carve" || k === "stall" || k === "out") return !scorer.riding;
-    if (k === "catch" || k === "go" || k === "back") return scorer.riding;
+    // The wave it was said of has him, or has gone by.
+    if (k === "catch") return scorer.riding || ahead?.k !== lifts.k;
+    if (k === "go" || k === "back") return scorer.riding;
     return false;
   }
 
@@ -602,6 +640,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
         missing = 0;
       }
     }
+    foresee(c);
     teach(c, h, fresh);
     posing(h, fresh);
 
