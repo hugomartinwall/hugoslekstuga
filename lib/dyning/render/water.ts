@@ -222,13 +222,17 @@ const vec3 MILK = vec3(0.10, 0.42, 0.43);           // the same with air beaten 
 
 float lost(float tab[10], float lod) { float l = clamp(lod, 0.0, 8.99); int i = int(l); return mix(tab[i], tab[i + 1], l - float(i)); }
 float lodOf(vec2 uv) { vec2 a = dFdx(uv), b = dFdy(uv); return 0.5 * log2(max(dot(a, a), dot(b, b)) + 1e-12); }
+// The foam tile as soft noise, laid so many metres wide. How coarse a copy of it will do is worked out once, and said: the sea is
+// seen so much aslant that the card, left to choose, looks up to eight times for each of these, and there are a dozen of them in a face.
+float coarse;
+vec4 softly(vec2 at, float size) { return textureLod(uFoamTile, at, max(coarse - log2(size), 0.0)); }
 
 // How much of this spot is white, for a given amount of foam. The soft edge widens with distance so that lace becomes a haze, not a flicker.
 float lace(float v, float cover, float soft) { float th = mix(1.0 + soft, -soft, cover); return smoothstep(th - soft, th + soft, v); }
 
 void main() {
   vec3 toEye = uCam - vWorld; float dist = length(toEye); vec3 V = toEye / max(dist, 1e-4);
-  vec2 q = vRest.xy;
+  vec2 q = vRest.xy; coarse = lodOf(q) + log2(float(textureSize(uFoamTile, 0).x)) - 0.5;
   float sigma = vSig.x, B = vSig.y, K = vSig.z, on = vSig.w, H = vWave.x;
   vec2 n = normalize(vHs.zw); vec3 n3 = vec3(n.x, 0.0, n.y);
 
@@ -255,7 +259,7 @@ void main() {
   vec2 uvF = q / ${f(CHOP_TILES[0])}; vec2 uvN = q / ${f(CHOP_TILES[1])}; vec2 uvS = mat2(0.8, 0.6, -0.6, 0.8) * q / 2.63;
   vec4 cf = texture(uChopFar, uvF); vec4 cn = texture(uChopNear, uvN); vec4 cs = texture(uChopNear, uvS);
   // The wind comes in patches: here glass, there a dark ruffle.
-  float gust = texture(uFoamTile, q / 410.0 + vec2(uTime * 0.0011, -uTime * 0.0013)).g + 0.6 * texture(uFoamTile, q / 170.0 - vec2(uTime * 0.0021, 0.0)).g;
+  float gust = softly(q / 410.0 + vec2(uTime * 0.0011, -uTime * 0.0013), 410.0).g + 0.6 * softly(q / 170.0 - vec2(uTime * 0.0021, 0.0), 170.0).g;
   float ruffle = mix(0.55, 1.3, smoothstep(0.32, 0.75, gust)) * hush * (1.0 - 0.5 * face) * (1.0 - 0.45 * inTube);
   vec2 small = cs.xy * mat2(0.8, 0.6, -0.6, 0.8);
   vec2 slope = (cf.xy + cn.xy + small * 0.45) * ruffle;
@@ -303,14 +307,14 @@ void main() {
   float body3 = clamp(sheet * H, 0.0, 30.0);
   float toward = max(dot(-V, L), 0.0);
   float behind = dySm(0.45, -0.2, NL) * step(along, 0.25);
-  float grain = texture(uFoamTile, q / 13.0 + 0.4).g * 0.6 + texture(uFoamTile, q / 41.0 + 0.7).g * 0.9;
   // The face is water being drawn up it: everything in it is pulled into long streaks towards the lip.
-  float drawn = 0.0;
+  float grain = 0.65, drawn = 0.0;
   if (standing > 0.01) {
+    grain = softly(q / 13.0 + 0.4, 13.0).g * 0.6 + softly(q / 41.0 + 0.7, 41.0).g * 0.9;
     float fine = 0.0;
     for (int i = 0; i < 4; i++) {
-      drawn += texture(uFoamTile, (q + n * (float(i) * 3.3 - 5.0)) / 11.0 + 0.13).g;
-      fine += texture(uFoamTile, (q + n * (float(i) * 0.9 - 1.35)) / 3.1 + 0.57).g;
+      drawn += softly((q + n * (float(i) * 3.3 - 5.0)) / 11.0 + 0.13, 11.0).g;
+      if (dist < 26.0) fine += softly((q + n * (float(i) * 0.9 - 1.35)) / 3.1 + 0.57, 3.1).g;
     }
     drawn = clamp((drawn * 0.25 - 0.42) * 3.2 + 0.5 + (fine * 0.25 - 0.42) * 1.8 * dySm(26.0, 6.0, dist), 0.0, 1.0);
   }
@@ -334,7 +338,7 @@ void main() {
   float mouth = clamp((B - 0.3) / max(abs(vOut), 0.012), 0.0, 70.0);
   float wideOpen = atan(0.46 * H, mouth);
   float fromMouth = 1.0 - cos(wideOpen);
-  vec3 mouthSky = dySky(normalize(e3 + vec3(0.0, 0.22, 0.0) + n3 * 0.2), 0.9);
+  vec3 mouthSky = inTube > 0.0 ? dySky(normalize(e3 + vec3(0.0, 0.22, 0.0) + n3 * 0.2), 0.9) : vec3(0.0);
   vec3 roof = (uKey * max(-along, 0.12) * 0.34 + skyUp * 0.2) * tint * exp(-(EXT + 0.02) * H * 0.17);
   vec3 entering = mix(uKey * max(L.y, 0.0) * mix(0.3, 1.0, sunOn) + skyUp * 1.15, mouthSky * fromMouth * 1.1 + roof * 0.75, inTube);
   float milk = 0.0;
@@ -391,7 +395,7 @@ void main() {
       vec4 b2 = mix(texture(uFoamTile, (q - go * f0) / 19.0), texture(uFoamTile, (q - go * f1) / 19.0 + 0.71), abs(1.0 - 2.0 * f0));
       t1 = mix(t1, b1, boil); t2 = mix(t2, b2, boil);
       // Hollows the size of a room: from far off, and from behind, they are what tells it from a sandbank.
-      vec4 b3 = mix(texture(uFoamTile, (q - go * f0) / 67.0 + 0.19), texture(uFoamTile, (q - go * f1) / 67.0 + 0.55), abs(1.0 - 2.0 * f0));
+      vec4 b3 = mix(softly((q - go * f0) / 67.0 + 0.19, 67.0), softly((q - go * f1) / 67.0 + 0.55, 67.0), abs(1.0 - 2.0 * f0));
       room = mix(0.6, smoothstep(0.12, 0.7, b3.g), boil); lumpG = (b3.ba - 0.5) * 1.6 * boil;
       // On its back it has had time to thin, and the water shows through.
       cover *= 1.0 - boil * smoothstep(0.25, -0.95, sigma) * (0.62 - 0.5 * room);
@@ -496,10 +500,12 @@ void main() {
     vec3 mirror = dySky(normalize(Rs), clamp(rough * 2.2, 0.0, 1.0));
     vec3 seaBack = body * 2.0 + dySky(normalize(vec3(R.x, 0.04, R.z)), 1.0) * 0.25;
     mirror = mix(seaBack, mirror, smoothstep(-0.12, 0.06, up));
-    // Inside the barrel the wall mirrors the bright mouth, the lit roof, and the dark foot of the wave.
-    vec3 cave = mix(body * 1.4 + roof * 0.1, roof * 0.95, smoothstep(-0.25, 0.5, up));
-    cave = mix(cave, dySky(normalize(vec3(R.x, max(up, 0.03), R.z)), 0.5), smoothstep(cos(min(wideOpen * 1.35, 1.5)), cos(wideOpen * 0.55), dot(R, normalize(e3 + vec3(0.0, 0.1, 0.0)))));
-    mirror = mix(mirror, cave, inTube);
+    if (inTube > 0.0) {
+      // Inside the barrel the wall mirrors the bright mouth, the lit roof, and the dark foot of the wave.
+      vec3 cave = mix(body * 1.4 + roof * 0.1, roof * 0.95, smoothstep(-0.25, 0.5, up));
+      cave = mix(cave, dySky(normalize(vec3(R.x, max(up, 0.03), R.z)), 0.5), smoothstep(cos(min(wideOpen * 1.35, 1.5)), cos(wideOpen * 0.55), dot(R, normalize(e3 + vec3(0.0, 0.1, 0.0)))));
+      mirror = mix(mirror, cave, inTube);
+    }
     col = mix(water, mirror, fres);
 
     // ---------------- the sun on it ----------------
