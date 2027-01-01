@@ -965,10 +965,10 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     if (share < 0.75) gossip.cue("again", { wave: name, at: r.break });
   }
 
-  /** On his feet for the first time: and somebody wants the old glass, too. */
+  /** On his feet. Out of the sea for the first time, that is, and not only out of his door, they have something to say about it. And somebody wants the old glass, too. */
   function landfall(fresh: RideEvent[]): void {
-    if (purse.once("ashore")) {
-      learn("ashore");
+    learn("ashore");
+    if ((save.rides > 0 || been.afloat > 1) && purse.once("ashore")) {
       gossip.cue("ashore");
       purse.stir(STOKE.ashore, 0, fresh);
     }

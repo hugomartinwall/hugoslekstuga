@@ -80,7 +80,7 @@ export const CARRIES: readonly Carry[] = [
   {
     id: "wax", who: "barbro", voice: "Barbro", dye: dyeOf("barbro"), from: "prata-barbro", to: "prata-gun", after: 0,
     thing: "wax", count: 1, least: 1, tumble: 0, wet: 0,
-    call: "You, with the wet hair. Have you got a minute?",
+    call: "You, with the hair. Have you got a minute?",
     wish: "Gun has gone down to the beach without her wax. Again.",
     ask: ["Gun is on the beach without her wax. She says she does not need it. She does.", "She has used it up. She says she has not. Here."],
     where: "Down by the water. She will say she does not know what it is for.",

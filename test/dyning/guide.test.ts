@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ASHORE, HINTS } from "../../lib/dyning/content/copy";
+import { CARRIES } from "../../lib/dyning/content/errands";
+import { LINES } from "../../lib/dyning/content/feed";
 import { PAY } from "../../lib/dyning/content/shop";
 import { unpackLand } from "../../lib/dyning/land/format";
 import { createSolid, groundFabric, type Solid } from "../../lib/dyning/land/solid";
@@ -76,6 +78,21 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
       expect(v.s.life.money).toBe(PAY.place);
       expect(v.s.save.places).toEqual(["hemma"]);
       expect(v.s.save.taught).not.toContain("map");
+    });
+
+    it("is not greeted as somebody who has come out of the sea before he has been in it, and is when he has", () => {
+      const v = visit();
+      const greeted = (): boolean => v.s.feed.some((p) => LINES.some((l) => l.on === "ashore" && l.text === p.text));
+      v.s.begin("home");
+      expect(v.play(60, greeted)).toBe(false);
+      // He knows that there is a town: nobody at sea asks him to come and see it.
+      expect(v.s.save.taught).toContain("ashore");
+      carried(v, "plask");
+      v.play(2);
+      expect(v.sail(56, -30, 120)).toBe(true);
+      expect(v.play(60, greeted)).toBe(true);
+      // What anybody on the beach calls out to him is true for whoever comes down the street as well.
+      for (const c of CARRIES) expect(c.call).not.toMatch(/\bwet\b/);
     });
 
     it("comes to Långdans for the first time when he comes there", () => {
