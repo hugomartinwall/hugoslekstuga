@@ -78,6 +78,8 @@ export const STATE = {
   /** A wave that will lift him is told of from so long before it, and until so long before it, s: two lines are to be read, and then to be done. */
   liftFrom: 9,
   liftTo: 4.5,
+  /** Held for so long it was meant, s. */
+  crouched: 0.25,
   /** What a place is called is said when it can be seen: so long after he was set down there, and after a door has opened on it, s. */
   light: 0.5,
   opens: 1.2,
@@ -342,9 +344,8 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
   let asked = -Infinity;
   const taught = new Set<string>(save.taught);
   /** How long each of these has been going on, s. */
-  const been = { afloat: 0, steering: 0, jetting: 0, still: 0, handsOn: 0, handsOff: 0, fast: 0, ride: 0, inside: 0, passed: 0 };
+  const been = { afloat: 0, steering: 0, jetting: 0, still: 0, handsOn: 0, handsOff: 0, fast: 0, ride: 0, inside: 0, passed: 0, crouched: 0 };
   let turned = 0;
-  let sprung = false;
   let ahead: Incoming | null = null;
   let lookAhead = 0;
   let missing = 0;
@@ -452,7 +453,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
         can("line", been.ride > 0.4 && been.handsOn > 0.5 && been.handsOff === 0) ??
         can("carve", been.ride > 5 && turned === 0 && rider.barrel < 0.2) ??
         can("stall", taught.has("carve") && been.ride > 4 && w.K > 0.55 && w.H > 2.4 && w.B < -0.12 && w.B > -0.6 && rider.barrel < 0.1) ??
-        can("spring", taught.has("carve") && been.ride > 9 && been.fast > 1 && w.sigma < 1) ??
+        can("spring", (taught.has("carve") || turned > 0) && been.ride > 9 && been.fast > 1 && w.sigma < 1) ??
         can("out", been.ride > 14 && (w.B < -0.62 || w.H < 1.7 || been.ride > 34) && w.sigma > 0)
       );
     }
@@ -465,7 +466,8 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
       can("go", been.still > 4 && rider.onFace < 0.2) ??
       can("back", been.inside > 5 || been.passed > 1) ??
       invitation() ??
-      can("spring", been.fast > 5)
+      // The flat water between two waves is where one can try it. First things first: how one gets onto them.
+      can("spring", been.fast > 5 || (taught.has("catch") && been.still > 3 && !waveNear()))
     );
   }
 
@@ -486,7 +488,6 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     if (!scorer.riding) turned = 0;
     for (const e of fresh) {
       if (e.k === "trick" && /turn|snap|cutback/.test(e.name)) turned++;
-      if (e.k === "take-off") sprung = true;
       if (e.k === "wave-on" && sincePut > 12) learn("catch");
       if (e.k === "ride-over" && e.ride.made && e.ride.seconds > 8 && w.sigma < -0.5) learn("out");
     }
@@ -495,7 +496,9 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     // Never having had them on is not a thing that was learned: he has to have been told, or to have let go.
     if (been.handsOff > 2.5 && taught.has("steer")) learn("line");
     if (turned >= 3) learn("carve");
-    if (sprung) learn("spring");
+    // A board leaves the water by itself as well, over the lip. The key is known to whoever has held it for a moment, and let go.
+    if (r.pop === 1 && been.crouched > STATE.crouched) learn("spring");
+    been.crouched = c.crouch ? been.crouched + dt : 0;
     if (r.barrelTime > 1.2) learn("stall");
     // Where he could go is no matter for somebody who is on his way, on a wave or through the dark. What a key does is none for somebody under water.
     // And one that has waited for its place is not put up for the last second before a wave.

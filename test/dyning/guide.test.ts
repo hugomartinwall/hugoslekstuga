@@ -376,6 +376,28 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
       }
     });
 
+    it("a board that leaves the water by itself has taught him no key: he is told of the crouch between two waves, and knows it when he has held it and let go", () => {
+      for (const first of [7, 20, 41]) {
+        const v = visit();
+        // One thumb is all he uses: he turns a little, and looks what becomes of it.
+        let seed = first;
+        const dice = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+        const told = (): Shown | undefined => v.read("hint").find((h) => h.words.includes("let go to spring"));
+        while (v.s.simTime < 88 + 200 && !(told() && v.all("take-off").length > 0)) {
+          v.play(0.4 + dice() * 1.1, undefined, { steer: dice() < 0.5 ? -1 : 1 });
+          v.play(0.3 + dice() * 1.8);
+        }
+        expect(v.all("take-off").length, `${first}`).toBeGreaterThan(0);
+        expect(v.s.save.taught, `${first}`).not.toContain("spring");
+        expect(told(), `${first}`).toBeDefined();
+        // He has read it, tries it wherever his board lies now, and has done with it.
+        expect(v.play(20, () => v.s.rider.mode === "ride")).toBe(true);
+        v.play(0.5, undefined, { crouch: true });
+        v.play(0.1);
+        expect(v.s.save.taught, `${first}`).toContain("spring");
+      }
+    });
+
     it("nothing new is said to him in a tube: its clock has the place there, and it would be a blink", () => {
       const v = visit({ at: "strupen" });
       v.play(3, undefined, { steer: 0.8 });

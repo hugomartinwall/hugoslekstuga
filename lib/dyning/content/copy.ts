@@ -62,7 +62,7 @@ export type Hint = Readonly<Record<HintHands, string>>;
  *   catch   a good wave is on its way and nobody is on it
  *   line    on a face for the first time: let the board find its place
  *   carve   a few seconds into a ride with no turns in it
- *   spring  up to speed and never sprung
+ *   spring  up to speed and never sprung, or between two waves
  *   stall   on a hollow wave, ahead of the lip
  *   out     the end of a wave is near, or a long ride is running out
  *   back    after the first fall, or washed up inside
@@ -112,7 +112,7 @@ export const HINTS = {
   },
   spring: {
     keys: "Hold [Space] to crouch, let go to spring",
-    touch: "[hold] Hold to crouch, let go to spring",
+    touch: "[hold] Hold your right thumb down to crouch, let go to spring",
     pad: "Hold [A] to crouch, let go to spring",
   },
   stall: {
