@@ -56,8 +56,8 @@ export type IslandWorld = {
   greeted(id: string): boolean;
   /** Has he been here before? */
   known(id: string): boolean;
-  /** Is there room for the name of a place just now? */
-  room(): boolean;
+  /** Is there room for the name of a place just now? `comes`: he has just come here, and then there is, if it is light and he stays. */
+  room(comes: boolean): boolean;
   /** Something a hint was about has been done. */
   learn(key: string): void;
   /** This is the board he rides from now on. */
@@ -91,6 +91,8 @@ export type Island = {
   gone(out: RideEvent[]): void;
   /** He has been set down here, out of the dark: out of his own door, or by the map. What it is called he is told in a moment (`then`, s), whether he has been here or not. */
   arrived(p: V3, then: number): void;
+  /** That moment is not over: it is the first thing he is told here. */
+  readonly arrives: boolean;
   /** What he owns or has on was changed from somewhere else. */
   changed(): void;
   /** What lies about is there again. */
@@ -510,7 +512,8 @@ export function createIsland(w: IslandWorld): Island {
             near = d;
           }
         }
-        if (least && !inside.has(least.id) && (arrives || w.room())) {
+        if (!least) arrives = false;
+        else if (!inside.has(least.id) && w.room(arrives)) {
           arrives = false;
           const first = w.greeted(least.id);
           for (const n of names) {
@@ -528,7 +531,11 @@ export function createIsland(w: IslandWorld): Island {
       arrives = true;
       greet = then;
     },
+    get arrives() {
+      return arrives;
+    },
     gone(out) {
+      arrives = false;
       runs.stop(out);
       here.clear();
       ware = null;

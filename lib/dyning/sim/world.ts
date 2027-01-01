@@ -699,8 +699,9 @@ export function createWorldRules(sea: Sea, solids: readonly Solid[]): WorldRules
     lineOf: (id) => lines[id],
     moved(r, to = null, events = []) {
       for (const s of spots) {
-        if (Math.hypot(r.p[0] - s.x, r.p[2] - s.z) > s.r) inside.delete(s.id);
-        else if (s.id === to) name(s, events);
+        // The next good one may stand up at the very edge of what is called so, or a few metres outside of it.
+        if (s.id === to) name(s, events);
+        else if (Math.hypot(r.p[0] - s.x, r.p[2] - s.z) > s.r) inside.delete(s.id);
       }
       look = 0;
     },

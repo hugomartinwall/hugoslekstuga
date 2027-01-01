@@ -292,12 +292,11 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
   /** `lesson`: a hint waits for its place. */
   function lower(dt: number, s: HudState, riding: boolean, lesson: boolean): void {
     const dark = s.veil > 0.5;
-    // Once he stands on his feet the ride is an old story, and through the dark nothing of it comes along to the land.
+    // Once he stands on his feet the ride is an old story, and through the dark nothing comes along to the land: neither how
+    // it went nor what the place was called that he has left. On the next wave the last one is an old story as well.
     const stays = s.mode !== "foot" ? Infinity : dark ? 0 : STAY.read;
-    if (stays === 0) {
-      if (next?.kind === "result") next = null;
-      if (last?.kind === "result") last = null;
-    }
+    if (stays === 0 || (riding && next && NEWS.has(next.kind))) next = null;
+    if (stays === 0 || riding) last = null;
     if (card) {
       cardFor += dt;
       if (leaving > 0) {
@@ -317,7 +316,7 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
     }
     if (!next) return;
     nextFor += dt;
-    if (nextFor > STAY.wait) next = null;
+    if (nextFor > STAY.wait) next = last = null;
     else if (!card && (next.kind !== "name" || !riding)) {
       card = next;
       next = last;
@@ -407,8 +406,13 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
         fresh = e.ride.seconds >= 2 || e.ride.score >= 1 ? resultCard(e) : null;
         if (fresh) offer(fresh);
       } else if (e.k === "float") offer(floatCard(e.found, e.total, e.found === 1));
-      else if (e.k === "place") offer(nameCard(e.id, e.name, e.first, land));
-      else if (e.k === "route") {
+      else if (e.k === "place") {
+        // While something is up the rules say a name only when he has just come where he wanted to go. He reads that first, and
+        // after it the news he has had no time for.
+        if (card && leaving <= 0 && NEWS.has(card.kind) && cardFor < STAY.read) next = card;
+        leave();
+        offer(nameCard(e.id, e.name, e.first, land));
+      } else if (e.k === "route") {
         const r = afoot.route(e.id);
         if (e.did === "start") runs = life?.routes ?? {};
         else if (e.did === "end" && r) offer(bellCard(e, r, !(runs[e.id]?.runs ?? 0)));

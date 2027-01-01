@@ -838,6 +838,18 @@ describe("names of places", () => {
     back.go({ lean: -1 }, 1);
     expect(names(back.events)).toEqual([{ k: "place", id: "grytan", name: "Grytan", first: true }]);
   });
+
+  it("of the wave he has picked on the map is told wherever he is put down for it, also a few metres outside of what is called so, and once", () => {
+    const rules = createWorldRules(sea, SOLIDS);
+    const spot = BREAKS.find((b) => b.id === "strupen")!;
+    for (const [first, x] of [[true, spot.x + 60], [false, spot.x + 60]] as const) {
+      const o = out(rules, x, spot.z + spot.r, 0, -1, 0);
+      expect(Math.hypot(o.r.p[0] - spot.x, o.r.p[2] - spot.z)).toBeGreaterThan(spot.r);
+      rules.moved(o.r, "strupen", o.events);
+      o.go({ lean: -1 }, 4);
+      expect(o.events.filter((e) => e.k === "place")).toEqual([{ k: "place", id: "strupen", name: "Strupen", first }]);
+    }
+  });
 });
 
 describe("the next wave", () => {

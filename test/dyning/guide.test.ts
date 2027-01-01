@@ -375,14 +375,87 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
       expect(first.from - off).toBeLessThan(5);
     });
 
+    /** Was he on a wave just then? */
+    const rode = (v: Visit, t: number): boolean => v.all("wave-on").filter((e) => e.t <= t).length > v.all("ride-over").filter((e) => e.t <= t).length;
+
     it("who goes from one wave to another reads where he is before he reads how it went where he was", () => {
-      const { v, light } = leaves("strupen");
+      // The next one lets him wait for a while.
+      const v = visit();
+      expect(v.play(60, () => v.s.hud().ride !== null)).toBe(true);
+      v.play(5);
+      const light = carried(v, "strupen");
       v.play(8);
       const [first, second] = v.read("card", light);
       expect(first.words).toContain("Strupen");
       expect(long(first)).toBeGreaterThan(2.4);
       expect(second.kind).toBe("result");
-      expect(v.all("ride-over").length).toBe(2);
+      expect(rode(v, second.from)).toBe(false);
+      expect(v.all("ride-over").length).toBe(1);
+    });
+
+    it("but not when the next wave has him by then: nobody reads of the last ride on the next one", () => {
+      const { v, light } = leaves("strupen");
+      v.play(20);
+      const [first, ...more] = v.read("card", light);
+      expect(first.words).toContain("Strupen");
+      expect(long(first)).toBeGreaterThan(2.4);
+      expect(v.all("wave-on").some((e) => e.t > light && e.t < light + 3)).toBe(true);
+      for (const c of more) expect(rode(v, c.from), `${c.kind} at ${(c.from - light).toFixed(1)}`).toBe(false);
+      // And what he reads then is how the one went that he has just been on.
+      const overs = v.all("ride-over").filter((e) => e.t > light);
+      for (const c of more.filter((d) => d.kind === "result")) expect(c.words).toContain(overs.filter((e) => e.t <= c.from).at(-1)!.ride.score.toFixed(2));
+    });
+
+    it.each([["strupen", "Strupen", 0.2], ["mormor", "Mormor", 0.2], ["plask", "Plask", 1.5]] as const)("with a result he has hardly seen, to %s: it makes room for the name of the place at once", (to, name, after) => {
+      const v = visit();
+      expect(v.play(60, () => v.all("ride-over").length > 0)).toBe(true);
+      v.play(after);
+      expect(v.card()).not.toBe("");
+      v.s.learn("map");
+      const light = carried(v, to);
+      v.play(14);
+      const told = v.read("card", light).find((d) => d.kind === "name")!;
+      expect(told.words).toContain(name);
+      expect(told.from - light).toBeLessThan(0.8);
+      expect(long(told)).toBeGreaterThan(2.4);
+      // What he has not read of it he may read after that, unless the next wave has him by then.
+      for (const d of v.read("card", told.to)) expect(rode(v, d.from), `${d.kind} at ${d.from.toFixed(1)}`).toBe(false);
+    });
+
+    it.each([["plask", "Plask", 0, "strupen", "Strupen"], ["home", "Hemma", 0.1, "shop", "Brädgården"], ["home", "Hemma", 0.3, "plask", "Plask"], ["mormor", "Mormor", 0, "home", "Hemma"]] as const)(
+      "to %s, and on from there at once: nobody calls the next place %s",
+      (a, was, after, b, name) => {
+        const v = visit();
+        v.play(2);
+        v.s.learn("map");
+        const { cuts } = v.s;
+        v.s.goTo(a);
+        expect(v.play(2, () => v.s.cuts > cuts)).toBe(true);
+        v.play(after);
+        const light = carried(v, b);
+        v.play(14);
+        const cards = v.read("card", light + 0.2);
+        for (const c of cards) expect(c.words).not.toContain(was);
+        expect(cards[0].words).toContain(name);
+        expect(cards[0].from - light).toBeLessThan(0.8);
+        // Where nobody has told him that he was, he has not been.
+        const told = v.all("place").map((e) => e.name);
+        expect(v.all("money").map((e) => e.for)).toEqual(told.filter((n, i) => told.indexOf(n) === i));
+        if (a === "home") expect(told).not.toContain(was);
+      },
+    );
+
+    it("is not taught anything on land before he knows where he is, also when he has been on land before", () => {
+      const v = visit();
+      carried(v, "home");
+      v.play(7);
+      carried(v, "langdans");
+      v.play(3);
+      const light = carried(v, "shop");
+      v.play(8);
+      const name = v.read("card", light).find((d) => d.words.includes("Brädgården"))!;
+      const [hint] = v.read("hint", light - 0.6);
+      expect(hint.from).toBeGreaterThan(name.to);
     });
   });
 

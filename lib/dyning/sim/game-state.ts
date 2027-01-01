@@ -839,7 +839,10 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
       hush();
     }
     stood = sat && Math.hypot(roam.v[0], roam.v[2]) < 0.3 ? stood + h : 0;
-    show(h, veil > 0.4 || roam.dark > 0.4, (k) => lessons.over(k as never), () => {
+    const dark = veil > 0.4 || roam.dark > 0.4;
+    show(h, dark, (k) => lessons.over(k as never), () => {
+      // Where he is comes before what he could do there.
+      if (dark || island?.arrives) return null;
       const k = theirs && now < theirs.until ? can(theirs.key, true) : null;
       if (k || roam.busy || roam.seated) return k;
       return lessons.next(island?.runs.on ? (key, when) => can(key, when && ALONG.has(key)) : can);
@@ -982,7 +985,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
       day: () => day,
       greeted: (id) => !rules.seen.has(id) && (rules.seen.add(id), true),
       known: (id) => rules.seen.has(id),
-      room: () => page?.name !== false && carry === null,
+      room: (comes) => carry === null && roam.dark < 0.5 && (comes || page?.name !== false),
       learn,
       board: (id) => {
         rider.board = id;
