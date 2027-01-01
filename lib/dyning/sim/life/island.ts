@@ -558,7 +558,7 @@ export function createIsland(w: IslandWorld): Island {
         purse.change({
           routes: {
             ...purse.life.routes,
-            [id]: { best: done.best || !had ? done.seconds : had.best, medal: better(done.medal, had?.medal ?? null), runs: (had?.runs ?? 0) + 1 },
+            [id]: { best: !had || had.best === 0 ? done.seconds : Math.min(had.best, done.seconds), medal: better(done.medal, had?.medal ?? null), runs: (had?.runs ?? 0) + 1 },
           },
         });
         if (done.medal) {

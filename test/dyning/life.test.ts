@@ -340,6 +340,39 @@ describe("a whole little life", () => {
   });
 });
 
+describe("a record on a route", () => {
+  it("is one that can be read off the clock: what is better only by hundredths is kept, and nobody makes anything of it", () => {
+    const run = (was: number | null) => {
+      const g = play({ life: { done: ["ashore"], routes: was === null ? {} : { taken: { best: was, medal: "gold", runs: 3 } } } });
+      g.ashore();
+      g.walk(30, -44);
+      g.walk(36, -44);
+      // So that it does not end on the last hundredth of a tenth.
+      g.wait(0.05);
+      g.walk(40, -46);
+      g.walk(44, -49);
+      const end = g.all("route").at(-1)!;
+      expect(end.did).toBe("end");
+      return { end, kept: g.s.life.routes.taken! };
+    };
+    const { seconds } = run(null).end;
+    // The same legs on the same ground take the same time. What the clock showed the last time:
+    const tenth = Math.floor(seconds * 10 + 1e-6);
+    const same = (tenth * 10 + 9) / 100;
+    expect(same).toBeGreaterThan(seconds);
+    const quiet = run(same);
+    expect(quiet.end).toMatchObject({ seconds, best: false });
+    expect(quiet.kept).toMatchObject({ best: seconds, runs: 4 });
+    const loud = run((tenth + 1) / 10);
+    expect(loud.end).toMatchObject({ seconds, best: true });
+    expect(loud.kept.best).toBe(seconds);
+    // And no better is no better.
+    const none = run((tenth - 1) / 10);
+    expect(none.end.best).toBe(false);
+    expect(none.kept.best).toBe((tenth - 1) / 10);
+  });
+});
+
 // ---------------------------------------------------------------- once more
 
 describe("a route once more", () => {

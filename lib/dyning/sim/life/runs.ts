@@ -5,7 +5,7 @@
  * while, and then only once. Whoever wants it once more can have it, with
  * one key, for as long as he may still be thinking of it.
  */
-import { medalFor } from "../../content/routes";
+import { clocked, medalFor } from "../../content/routes";
 import type { Route } from "../../land/format";
 import type { HudState, Life, Medal, RideEvent, V3 } from "../../types";
 import type { Solid } from "./contract";
@@ -190,13 +190,15 @@ export function createRuns(solid: Solid, book: GhostBook, lay: (route: string) =
         }
       }
       if (gate >= r.gates.length) {
-        // Hundredths, as they are written down: a record is only a record when it can be read off the board.
+        // Hundredths, as they are written down. The clock shows tenths, and a record is only one when it can be read off it:
+        // what is better by less than that is kept without a word.
         seconds = Math.round(seconds * 100) / 100;
         const was = life.routes[r.id];
         const medal = medalFor(r, seconds);
-        const best = !was || was.best === 0 || seconds < was.best;
+        const sooner = !was || was.best === 0 || seconds < was.best;
+        const best = sooner && (!was || was.best === 0 || clocked(seconds) < clocked(was.best));
         tell("end", out, medal, best);
-        if (best && !rides) {
+        if (sooner && !rides) {
           track.push({ p: [p[0], p[1], p[2]], yaw, move, speed });
           book.write(r.id, packTrack(track));
         }

@@ -422,7 +422,8 @@ and is the last line under the result of a ride: the card makes room for it (`li
 `ui/hud.ts`). What is said in other words to somebody on land is in `ASHORE`, beside
 `HINTS`; it is one thing to learn. Nothing is put up that the next moment takes down
 again: no hint in a tube or under a card that is leaving, and no old result in the last
-two seconds before a wave.
+two seconds before a wave. And a thing is learned when he has done it, not when it has
+happened to him: a board that leaves the lip by itself has taught nobody to crouch and spring.
 
 **A wave is promised only when it will lift him.** The figure in the corner speaks of any
 wave that stands up somewhere round him (`nextWave` in `sim/world.ts`). The line that says
@@ -432,6 +433,13 @@ half and again for three, and then point at the beach and push, on the same sea 
 seconds on. That is a tenth of a millisecond a step, only while a wave is on its way, and
 only until he has been lifted once. Where two have gone by and neither would have had him,
 he is told how he gets back out instead.
+
+**A record is one that can be read.** What is kept is finer than what the card of a ride
+and the clock of a route show, and "new best" under the same figure as last time is not
+believed. So a best is one when the figure that is shown is better (`READ` in `save.ts`,
+`clocked` in `content/routes.ts`, where the medals count by the same tenth); what is better
+by less than that is kept without a word. Whoever shows a figure finer or coarser changes
+it there as well.
 
 **Where he is, is the smallest circle he stands in that has a name**, whether he knows it
 or not, and a larger one when he walks out into it: never one after the other on one
