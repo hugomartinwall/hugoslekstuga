@@ -142,12 +142,14 @@ them:
 | `land-<district>.v1.bin`, `props.v1.bin` | close up, in cells of 32 m, and the loose things: after play has begun, the nearest first |
 | `cut-{1024,2048}.v1.avif` | the picture that signs, leaves and nets are cut out of: loaded at the door, for without it a palm is nothing at all. `cut-1024.v1.webp` is the same for a browser that cannot read AVIF, and only that one asks for it |
 | `surfaces-{512,1024}.v3.bin` | the twenty-five surfaces: after the street he stands in. Until they are there a wall has its mean colour (`MEAN` in `render/surfaces.ts`) |
+| `lamplight.v1.bin` | how the lamps light the sand and the turf, one number a metre, with the shadow of whatever stands before them: the first thing after play has begun |
 
 After that `PILES=1 … coast.py` prints `content/piles.ts` (what stands in
 the water, for the board to run into), and
 `npx tsx scripts/dyning/pelle.ts` writes `content/pelle.ts`: Pelle, who races
 him, runs the robot's own laps, and a lap that no longer begins at its flag
-is left out by itself.
+is left out by itself. And `npx tsx scripts/dyning/lamplight.ts` writes
+`lamplight.v1.bin` out of the packed island.
 
 `npx tsx scripts/dyning/run-routes.ts` sends a robot over every route with
 the same legs he has. **A route is done when the robot gets to the bell**;
@@ -204,7 +206,11 @@ not free of all claims keeps its line there and in the game.
   floors and streets, and `LAW` in `render/lamps.ts` lights everything else by it, he
   and the sand first of all. How strong each lamp is (`power`) comes with the island.
   Where they part, he stands in a bright room as a shadow. Nobody's lamps belong in the
-  scene's own light: that falls on the whole island.
+  scene's own light: that falls on the whole island, and by night it is the sky and
+  nothing else. So a new thing that is not baked in Blender asks for the lamps itself
+  (`underLamps` in `render/lamps.ts`), or it is black in a lit street. Walls stand before
+  lamps in both halves too: for him a line is drawn to the nearest of them, for the ground
+  it is worked out beforehand (`land/lamplight.ts`).
 - How white water is lit: the shader in `render/water.ts`, and `sunAt`, `white` and
   `green` in `render/spray.ts`. Where they part, drops have another colour than the foam
   they leave.
@@ -241,6 +247,7 @@ not free of all claims keeps its line there and in the game.
   change there build both.
 
 **Things that have to be done after others.** A district again: `land-pack.ts`,
+`lamplight.ts` (or a lamp that has moved lights the sand where it used to hang),
 `pelle.ts`, `run-routes.ts`, and the medals if a route has changed. The mountain
 road (`ROAD` in `content/grading.ts`) or the race down it (`RACE` in
 `content/moped.ts`): the same, for the packer puts the race into the island.
