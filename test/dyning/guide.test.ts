@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { beginner, hunter, idle } from "../../lib/dyning/bots/bots";
 import { makeSight } from "../../lib/dyning/bots/see";
 import { ASHORE, HINTS } from "../../lib/dyning/content/copy";
-import { CARRIES } from "../../lib/dyning/content/errands";
+import { CARRIES, DENNIS } from "../../lib/dyning/content/errands";
 import { LINES } from "../../lib/dyning/content/feed";
 import { PAY } from "../../lib/dyning/content/shop";
 import { unpackLand } from "../../lib/dyning/land/format";
@@ -13,7 +13,7 @@ import { surveyOf } from "../../lib/dyning/land/survey";
 import { unpackWorld } from "../../lib/dyning/sea/field";
 import { createSea, makeWater, type Sea } from "../../lib/dyning/sea/sea";
 import { putRider } from "../../lib/dyning/sim/rider";
-import type { Controls } from "../../lib/dyning/types";
+import type { Controls, RideEvent } from "../../lib/dyning/types";
 import { Memory, sit, standIn, type Opening, type Shown, type Visit } from "./page";
 
 /**
@@ -535,6 +535,22 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
         v.play(3, () => v.card() !== "");
         expect(v.card(), where).toContain(`${clock.textContent} seconds inside`);
       }
+    });
+
+    it("and whoever waits with a camera for two seconds in there has counted them as the clock has", () => {
+      const v = visit({ at: "langdans", time: 966 });
+      const bot = hunter();
+      const sight = makeSight(v.s);
+      const clock = v.root.querySelector(".dy-tube-time")!;
+      const said: [string, RideEvent][] = [];
+      for (let i = 0; i < 60 * 60 && v.all("ride-over").length === 0; i++) {
+        v.step(bot.hands(sight.look()));
+        for (const e of v.s.events) if (e.k === "barrel-out") said.push([clock.textContent, e]);
+      }
+      const two = DENNIS.proofs.find((p) => p.id === "barrel")!;
+      expect(said.map(([shown, e]) => [shown, two.is(e)])).toEqual(said.map(([shown]) => [shown, Number(shown) >= 2]));
+      // Two and a tenth, and no more: a longer one had been enough for everybody.
+      expect(said.map(([shown]) => shown)).toContain("2.1");
     });
   });
 

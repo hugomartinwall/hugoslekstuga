@@ -472,11 +472,15 @@ export function createScorer(): Scorer {
     if (q.barrel > q.entered && r.barrelTime === 0) {
       const seconds = q.barrel - q.entered;
       q.entered = q.barrel;
+      // Some boards take a small lip on their back, and him with it.
+      const washed = r.doused > 0;
       if (seconds > q.longest) {
         q.longest = seconds;
-        // Some boards take a small lip on their back, and him with it.
-        q.washed = r.doused > 0;
+        q.washed = washed;
       }
+      // Whoever waits for him outside has counted what the clock in there shows, and it shows tenths.
+      const out = events.find((e) => e.k === "barrel-out");
+      if (out?.k === "barrel-out" && !washed) out.seconds = Math.max(out.seconds, Number(seconds.toFixed(1)));
     }
     // What he has done in there is his as soon as he is in the air, also if he comes down in there again.
     if (q.insideFor === 0) return;
