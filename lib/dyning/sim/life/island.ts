@@ -54,6 +54,8 @@ export type IslandWorld = {
   purse: Purse;
   roam: Roam;
   ghosts: GhostBook;
+  /** Which of his boards he has left in which rack at home, one after the other. */
+  racks: { read(): readonly (BoardId | null)[]; write(stand: readonly (BoardId | null)[]): void };
   /** How many people see him now. */
   seen(): number;
   /** Is there anybody at this spot to talk to? */
@@ -197,8 +199,11 @@ export function createIsland(w: IslandWorld): Island {
 
   // ---------------------------------------------------------------- his boards at home
 
-  /** Which of them stands in which rack. */
-  const stands: (BoardId | null)[] = home.map(() => null);
+  /** Which of them stands in which rack: to begin with as he has left them. */
+  const left = w.racks.read();
+  const stands: (BoardId | null)[] = home.map((_, i) => left[i] ?? null);
+  /** And what of that is written down. Null: nobody has looked yet. */
+  let noted: string | null = null;
   /** And in which of them the one he rides stands, when he has whistled it home. -1: in none. */
   function own(): number {
     const { plank } = roam;
@@ -220,6 +225,10 @@ export function createIsland(w: IslandWorld): Island {
     // A board that is sent for turns up where nothing else stands.
     const free = home[stands.indexOf(null)];
     roam.racks = free ? [...others, free] : others;
+    // Written down when he has moved one of them, and not for having been looked at.
+    const now = stands.join();
+    if (noted !== null && now !== noted) w.racks.write(stands);
+    noted = now;
   }
 
   /** Another one of his, in his arm from now on. */

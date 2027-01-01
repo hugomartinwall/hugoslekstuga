@@ -98,11 +98,12 @@ and run `npx tsx scripts/dyning-balance.ts --boards` (table and drills) and
 `test/dyning/boards.test.ts`: Gamla may not change by a bit, and each of
 the others has to stay the best at something.
 
-Keys: `hugoslekstuga:dyning:{save,life,errands,muted,music,motion,quality,hands}`,
+Keys: `hugoslekstuga:dyning:{save,life,errands,racks,muted,music,motion,quality,hands}`,
 `hugoslekstuga:dyning:photo:<wave>` and `hugoslekstuga:dyning:ghost:<route>`,
 all through `lib/dyning/save.ts`. `save` is the first version's record of
 rides and has kept its shape; money, boards, clothes and routes are in
-`life`, what people want from him in `errands`. The dev handle is
+`life`, what people want from him in `errands`, and which of the boards
+stands in which rack at home in `racks`. The dev handle is
 `window.__dyning`, development only; its `run(hands, n, photos, feet)` plays
 n sixtieths of a second without drawing (`photos`: with the photographer or
 without), which is what a machine without a graphics card needs.
@@ -349,11 +350,12 @@ while he is there, and 10 MB on the card.
 **The storage may be full, blocked, or somebody else's.** Only `save.ts` touches
 it. Two tabs meet in the better of each: the sea's record and the errands by the more
 of each (`better`, `meetBooks` in `sim/errands/book.ts`), money by what each has made
-and spent since (`meetLives`). When there is no room the photographs go first, never
-the money. And a page from yesterday may still be open while the new one is out: it writes only
-the fields it knows, and a record with another `v` is nothing to it, so it writes over it.
-What is new to keep therefore gets a key of its own, and nobody counts `v` up without
-changing the key too.
+and spent since (`meetLives`). Which board stands in which rack at home is no sum: there
+whoever has moved one last is right (`racks`). When there is no room the photographs go
+first, never the money. And a page from yesterday may still be open while the new one is
+out: it writes only the fields it knows, and a record with another `v` is nothing to it, so
+it writes over it. What is new to keep therefore gets a key of its own, and nobody counts
+`v` up without changing the key too.
 
 **A route with `wheels` is for the moped only.** Robots, Pelle and whatever else
 goes over `land.routes` on foot leave it out.

@@ -1009,6 +1009,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
       purse,
       roam,
       ghosts: { read: store.readGhost, write: store.writeGhost },
+      racks: { read: store.readRacks, write: store.writeRacks },
       seen,
       somebody: (id) => somebody(id),
       day: () => day,

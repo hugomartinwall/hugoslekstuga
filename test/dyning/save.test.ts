@@ -46,6 +46,7 @@ describe("the keys", () => {
       quality: "hugoslekstuga:dyning:quality",
       hands: "hugoslekstuga:dyning:hands",
       errands: "hugoslekstuga:dyning:errands",
+      racks: "hugoslekstuga:dyning:racks",
     });
   });
 
@@ -340,6 +341,22 @@ describe("his life on land", () => {
     expect(createStore(local).readGhost("bryggan")).toBeNull();
     expect([...local.map.keys()]).toEqual(["hugoslekstuga:dyning:ghost:taken"]);
   });
+
+  it("keeps which board stands in which rack at home, and of what is no board of his shop it makes an empty one", () => {
+    const local = new Memory();
+    const s = createStore(local);
+    expect(s.readRacks()).toEqual([]);
+    s.writeRacks(["sillen", null, "gamla"]);
+    expect(createStore(local).readRacks()).toEqual(["sillen", null, "gamla"]);
+    expect([...local.map.keys()]).toEqual([KEY.racks]);
+    const read = (text: string): unknown => {
+      local.setItem(KEY.racks, text);
+      return createStore(local).readRacks();
+    };
+    for (const text of ["", "{", "null", "7", "{}", '"sillen"']) expect(read(text), text).toEqual([]);
+    // One of them cannot stand in two racks.
+    expect(read('[1,"sillen",{},"planka","sillen",["gamla"],null,"gamla"]')).toEqual([null, "sillen", null, null, null, null, null, "gamla"]);
+  });
 });
 
 /** One with so much room in it, and no more. */
@@ -391,6 +408,8 @@ describe("a storage that says no", () => {
     expect(s.readErrands()).toBeNull();
     s.writeErrands('{"v":1}');
     expect(s.readErrands()).toBe('{"v":1}');
+    s.writeRacks([null, "gamla"]);
+    expect(s.readRacks()).toEqual([null, "gamla"]);
     const life = s.keepLife({ ...s.readLife(), money: 60, earned: 60 });
     expect(s.keepLife({ ...life, money: 20 })).toMatchObject({ money: 20, earned: 60 });
   });
@@ -427,6 +446,7 @@ describe("the settings", () => {
     expect([s.readMuted(), s.readMusic(), s.readMotion(), s.readQuality()]).toEqual([false, true, "auto", "auto"]);
     const plain = { latch: false, lefty: false, sense: 1, flip: false };
     expect(s.readHands()).toEqual(plain);
+    expect(s.readRacks()).toEqual([]);
     local.setItem(KEY.hands, '{"latch":"yes","sense":null,"flip":true}');
     expect(s.readHands()).toEqual({ ...plain, flip: true });
   });

@@ -37,7 +37,7 @@ import { makeRider } from "../../lib/dyning/sim/rider";
 import { ROAM, type Roam, type Seat } from "../../lib/dyning/sim/roam";
 import { placeRider } from "../../lib/dyning/sim/world";
 import { createWalker, type Walker } from "../../lib/dyning/sim/walker";
-import type { BreakId, Controls, Life, LooseBoard, RideEvent, RideResult, Steps, V3 } from "../../lib/dyning/types";
+import type { BoardId, BreakId, Controls, Life, LooseBoard, RideEvent, RideResult, Steps, V3 } from "../../lib/dyning/types";
 
 /**
  * Life on land: a robot lives a whole little one on a small island of boxes
@@ -1689,6 +1689,55 @@ describe("in the shop", () => {
     expect(s.ride("lagom")).toBe(true);
     g.step();
     expect(places()).toEqual({ bordet: before.bordet, gamla: before.sillen, potatisen: before.potatisen, sillen: before.lagom });
+  });
+
+  it("they stand where he left them when the page has been loaded again as well", () => {
+    const local = new Memory();
+    const first = play({ local, life: { done: ["ashore"], money: 60_000, earned: 60_000 } });
+    const places = (g: ReturnType<typeof play>): Record<string, number> => Object.fromEntries(g.s.racked.map((r) => [r.id, r.p[0]]));
+    first.ashore();
+    // Bought in another order than they hang in the shop: each of them comes home when he takes the next.
+    for (const [x, id] of [[16, "guldfisken"], [18.8, "sillen"], [18, "bordet"]] as const) {
+      first.walk(x, -51);
+      first.walk(x, -54.9, 0.25);
+      first.wait(0.4);
+      first.press("act", 3);
+      expect(first.s.board()).toMatchObject({ id, at: "arm" });
+    }
+    expect(first.s.ride("gamla")).toBe(true);
+    first.step();
+    const left = places(first);
+    expect(Object.keys(left).sort()).toEqual(["bordet", "guldfisken", "sillen"]);
+    expect(Object.keys(left)).not.toEqual(first.s.life.boards.filter((id) => id !== "gamla"));
+    first.s.keep();
+    const again = play({ local });
+    expect(places(again)).toEqual(left);
+    // And from there on as it always was: one for the other.
+    expect(again.s.ride("sillen")).toBe(true);
+    again.step();
+    const { sillen, ...rest } = left;
+    expect(places(again)).toEqual({ ...rest, gamla: sillen });
+    again.s.keep();
+    expect(places(play({ local }))).toEqual(places(again));
+  });
+
+  it("nothing is written down about that in an old game, or nonsense: then they stand in the order of the shop, each of his once", () => {
+    const boards: BoardId[] = ["gamla", "bordet", "sillen", "potatisen"];
+    const as = (text: string | null): (string | null)[] => {
+      const local = new Memory();
+      if (text !== null) local.setItem("hugoslekstuga:dyning:racks", text);
+      const g = play({ local, life: { boards } });
+      // To look is not to change anything.
+      expect(local.getItem("hugoslekstuga:dyning:racks")).toBe(text);
+      const at = homeRacks(toy.land.spots).home.map((s) => s.p[0]);
+      return at.map((x) => g.s.racked.find((r) => r.p[0] === x)?.id ?? null);
+    };
+    const old = ["bordet", "sillen", "potatisen", null, null, null];
+    for (const text of [null, "", "{", "null", "7", "{}", "[]", '"sillen"', "[1,2,{}]", '["mormors","nobody"]']) expect(as(text), String(text)).toEqual(old);
+    expect(as('[null,"potatisen",null,"bordet","sillen"]')).toEqual([null, "potatisen", null, "bordet", "sillen", null]);
+    // One of them is missing, one is not his, one is there twice, one is the one in his arm: they are all there, and once.
+    expect(as('["potatisen","mormors","potatisen","gamla","bordet"]')).toEqual(["potatisen", "sillen", null, null, "bordet", null]);
+    expect(as(JSON.stringify([null, null, null, null, null, null, null, null, "sillen", "bordet"]))).toEqual(["bordet", "sillen", "potatisen", null, null, null]);
   });
 
   it("from the phone: only what is his, never without trousers, and a haircut has its price", () => {
