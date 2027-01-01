@@ -669,7 +669,7 @@ describe("a route once more, on the page", () => {
       expect(lostCard(hands).stay).toBeGreaterThanOrEqual(4.5);
       expect(lostCard(hands).html).toContain(copy.ROUTE.lost);
     }
-    // The clock stops as well when he gets up on his board, and there the key is the way to the line-up.
+    // And where that key would do something else just now, nothing is said of it.
     expect(lostCard(null).html).toContain(copy.ROUTE.lost);
     expect(lostCard(null).html).not.toContain("once more");
     expect(lostCard(null).spoken).toBe(copy.ROUTE.lost);
@@ -716,7 +716,7 @@ describe("a route once more, on the page", () => {
     const afoot = createAfoot(home as unknown as HTMLElement, { calm: () => false, hands: () => "touch", room: () => ({ free: () => ({ from: 20, to: 370 }), along: (x, y) => ({ x, y }), rings: () => false }), act: () => {}, tell: () => {}, again: () => void pressed++ });
     const eye = { w: 390, h: 844, px: 700, see: () => ({ x: 0, y: 0, far: 9, ahead: true, inside: true }), rim: () => ({ x: 0, y: 0, turn: 0 }) } as unknown as Eye;
     const frame = { dt: 1 / 60, day: 0.5, events: [], man: { pos: [0, 0, 0], yaw: 0, pose: makeWalkPose() } } as unknown as Frame;
-    const show = (again: string | null): void => afoot.frame({ mode: "foot", prompt: null, ware: null, route: null, again, flow: 0, money: 0 } as unknown as HudState, frame, eye, false, null);
+    const show = (again: string | null, mode: "foot" | "surf" = "foot"): void => afoot.frame({ mode, prompt: null, ware: null, route: null, again, flow: 0, money: 0 } as unknown as HudState, frame, eye, false, null);
     const page = home.children[0];
     expect(page.innerHTML).toMatch(/<button type="button" class="dy-again"><svg/);
     const key = page.querySelector(".dy-again");
@@ -738,6 +738,11 @@ describe("a route once more, on the page", () => {
     expect(key.named.get("aria-label")).toBe(copy.ROUTE.againKey("Trapporna"));
     show(null);
     expect(key.dataset.at).toBe("out");
+    // He has fallen in with his board, and is on it: for a while it is there as well.
+    show("Trapporna", "surf");
+    expect(key.dataset.at).toBe("in");
+    show(null, "surf");
+    expect(key.dataset.at).toBe("out");
     // And when all of it is taken down, it listens to nobody any more.
     afoot.destroy();
     send("pointerdown", "touch");
@@ -754,6 +759,10 @@ describe("a route once more, on the page", () => {
     expect(own).toMatch(/display: none/);
     const shown = [...css.matchAll(/\n([^\n{}]*\.dy-again[^\n{} ]*) \{[^}]*display: (?!none)/g)].map((m) => m[1]);
     expect(shown).toEqual(['[data-hands="touch"] .dy-again']);
+    // At sea the next wave is written in that corner, and moves over for it. And the card names the key there only as long as it is there itself.
+    const over = Number(/\n\[data-hands="touch"\] \.dy-hud:not\(\[data-mode="foot"\]\):has\(\.dy-again\[data-at="in"\]\) \.dy-cue \{\s*left: (\d+)px;/.exec(css)?.[1]);
+    expect(over).toBeGreaterThanOrEqual(48 + 8);
+    expect(css).toMatch(/\n\.dy-hud:not\(\[data-mode="foot"\]\):not\(:has\(\.dy-again\[data-at="in"\]\)\) \.dy-once \{\s*visibility: hidden;/);
     // Nor is it under a price tag that hangs in its corner: a finger on that would be a journey to the flag.
     expect(css).toMatch(/\n\.dy-afoot:has\(> \.dy-tag\[data-fixed\]\[data-at="in"\]\) > \.dy-again \{\s*visibility: hidden;/);
   });

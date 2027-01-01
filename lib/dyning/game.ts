@@ -477,7 +477,7 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
     const hands = createControls(root, {
       onPause: () => handle.pause(),
       onMap: () => handle.openMap(),
-      onBack: () => handle.back(),
+      onBack: (way) => handle.back(way),
       onMute: () => handle.setMuted(!view.muted),
       playing: () => view.phase === "play",
       mode: () => state.mode,
@@ -613,9 +613,9 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
         audio.play({ k: "press" });
         entered = true;
       },
-      back() {
+      back(way) {
         // Only while it is played: from the pause and the map one goes somewhere by its name.
-        if (view.phase === "play" && state.back()) audio.play({ k: "press" });
+        if (view.phase === "play" && state.back(way)) audio.play({ k: "press" });
       },
       async begin(id) {
         // It is morning when somebody walks out of his own door. What happens to him there waits until this one has opened.

@@ -360,11 +360,14 @@ goes over `land.routes` on foot leave it out.
 
 **Once more is one key, and `hud().again` is when it is there**: the name of the route he
 can have again, while he runs it, for twenty seconds after, and as long as he stands by its
-bell (`sim/life/runs.ts`). R, the right stick and the key on the glass all ask that and
-nothing else. With no name there R does nothing on dry feet, and is the way back to the
-line-up while he swims; on the board it is always that. What the run was worth has been paid
-at its bell. Whoever is in it with him begins again as well: Pelle by the event
-(`did: "again"`), a moped by `again` of a guest.
+bell (`sim/life/runs.ts`). That holds on his board too: whoever falls in with it in his arm is
+on it a second later, and the clock has stopped. It is over as soon as a wave has him, and for
+what had its bell before he went to sea it is over at once. With no name there R does nothing
+on dry feet, and is the way back to the line-up on the board and while he swims. The key on the
+glass and the right stick pressed in at sea are only ever for the flag (`back("flag")`), and Y
+at sea is only for the line-up. What the run was worth has been paid at its bell. Whoever is in
+it with him begins again as well: Pelle by the event (`did: "again"`), a moped by `again` of a
+guest.
 
 **Who asks for something is offered under the island's own id for that spot**
 (`sim/life/here.ts`), only nearer: two offers with one id are one offer. While

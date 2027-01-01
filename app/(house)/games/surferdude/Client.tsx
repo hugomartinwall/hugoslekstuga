@@ -95,7 +95,7 @@ export default function Client() {
         swallowPresses();
         game.current?.openMap();
       },
-      onAgain: () => game.current?.back(),
+      onAgain: () => game.current?.back("flag"),
       at: () => game.current?.promptAt() ?? null,
     });
     hud.current = words;

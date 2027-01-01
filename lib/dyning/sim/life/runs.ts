@@ -43,6 +43,10 @@ export type Runs = {
   coin(): void;
   /** He is somewhere else now: it is over. */
   stop(out: RideEvent[]): void;
+  /** He is on his board: fallen in with it in his arm, or off to the waves. The clock has stopped, and he can have that one once more from out there. Of what had its bell before that he has gone away. */
+  afloat(out: RideEvent[]): void;
+  /** A step on the water. Once a wave has him he is at sea, and that key is the way back to the line-up. */
+  sea(dt: number, rides: boolean): void;
   hud(): HudState["route"];
   ghost(): Ghost | null;
   /** The route for his own legs whose post stands within `m` of p. */
@@ -220,6 +224,15 @@ export function createRuns(solid: Solid, book: GhostBook, lay: (route: string) =
     stop(out) {
       if (on) drop(out);
       at = last = waits = null;
+    },
+    afloat(out) {
+      if (on) drop(out);
+      else if (rang) last = null;
+      at = waits = null;
+    },
+    sea(dt, rides) {
+      over += dt;
+      if (rides || over > RUN.more) last = null;
     },
     hud() {
       if (!on) return null;

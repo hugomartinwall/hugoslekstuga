@@ -92,8 +92,10 @@ export type Island = {
   hands(act: boolean, dt: number, out: RideEvent[]): boolean;
   /** After it: `from` is where this step's events begin. */
   after(from: number, dt: number, out: RideEvent[]): void;
-  /** He is on the water, or was carried away. */
+  /** He was carried away. */
   gone(out: RideEvent[]): void;
+  /** He is on his board, from off the land. */
+  afloat(out: RideEvent[]): void;
   /** He stands at the flag of this route again, to run it once more. */
   back(r: Route, out: RideEvent[]): void;
   /** He has been set down here, out of the dark: out of his own door, or by the map. What it is called he is told in a moment (`then`, s), whether he has been here or not. */
@@ -608,6 +610,11 @@ export function createIsland(w: IslandWorld): Island {
     gone(out) {
       arrives = false;
       runs.stop(out);
+      leaves();
+    },
+    afloat(out) {
+      arrives = false;
+      runs.afloat(out);
       leaves();
     },
     back(r, out) {

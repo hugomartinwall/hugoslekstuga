@@ -33,6 +33,7 @@ import { sees } from "../../lib/dyning/sim/life/teach";
 import { createGhost, packTrack, unpackTrack, type Track } from "../../lib/dyning/sim/life/track";
 import { makeRider } from "../../lib/dyning/sim/rider";
 import { ROAM, type Roam, type Seat } from "../../lib/dyning/sim/roam";
+import { placeRider } from "../../lib/dyning/sim/world";
 import { createWalker, type Walker } from "../../lib/dyning/sim/walker";
 import type { BreakId, Controls, Life, LooseBoard, RideEvent, RideResult, Steps, V3 } from "../../lib/dyning/types";
 
@@ -519,6 +520,118 @@ describe("a route once more", () => {
     h.wait(1.5);
     expect(h.s.mode).toBe("foot");
     atTheFlag(h);
+  });
+
+  describe("into the water with the board in his arm", () => {
+    /** Off the end of the pier at a run: he is up on it before he knows. */
+    const overboard = (g: ReturnType<typeof play>): ReturnType<typeof play> => {
+      expect(g.s.board().at).toBe("arm");
+      g.lift([100, 1.3, 20]);
+      for (let i = 0; i < 6 * 60 && g.s.mode === "foot"; i++) g.step({}, { y: 1, run: true });
+      expect(g.s.mode).toBe("surf");
+      return g;
+    };
+    /** That key takes him out to where the waves begin, on his board. */
+    const toTheLineUp = (g: ReturnType<typeof play>, way?: "line-up"): void => {
+      const at = g.pos();
+      expect(g.s.back(way)).toBe(true);
+      g.wait(1.5);
+      expect(g.s.mode).toBe("surf");
+      expect(Math.hypot(g.pos()[0] - at[0], g.pos()[2] - at[2])).toBeGreaterThan(60);
+      expect(sea.depth(g.pos()[0], g.pos()[2])).toBeGreaterThan(1.5);
+      expect(g.s.hud().again).toBeNull();
+    };
+
+    it("the clock has stopped, and for twenty seconds once more is the flag: on his feet, with the board in his arm", () => {
+      const g = overboard(onTheWay());
+      expect(did(g).at(-1)).toBe("lost");
+      // The card comes with that very step, and names the key if there is one.
+      expect(g.s.hud().again).toBe("Taken");
+      g.wait(16);
+      expect(g.s.hud().again).toBe("Taken");
+      const n = did(g).length;
+      expect(g.s.back()).toBe(true);
+      g.wait(0.1);
+      expect(g.s.hud().again).toBeNull();
+      expect(g.s.back()).toBe(false);
+      g.wait(1.5);
+      expect(g.s.mode).toBe("foot");
+      atTheFlag(g);
+      expect(g.s.board()).toMatchObject({ at: "arm" });
+      expect(g.s.man().pose.carry).toBe(true);
+      // And from there it is a start like any other.
+      g.wait(3);
+      expect(g.s.hud().route).toBeNull();
+      g.walk(36, -44);
+      g.walk(40, -46);
+      g.walk(44, -49);
+      expect(did(g, n)).toEqual(["again", "start", "gate", "gate", "end"]);
+      adds(g, 0);
+    });
+
+    it("when they are over it is the way back to the line-up, as it always was", () => {
+      const g = overboard(onTheWay());
+      const from = g.s.simTime;
+      for (let i = 0; i < 40 * 60 && g.s.hud().again !== null; i++) g.step();
+      expect(g.s.simTime - from).toBeCloseTo(20, 0);
+      toTheLineUp(g);
+    });
+
+    it("and as soon as a wave has him", () => {
+      const g = overboard(onTheWay());
+      const from = g.s.simTime;
+      const n = g.all("wave-on").length;
+      // He has paddled out at once.
+      placeRider(g.s.rider, sea, g.s.rules.placeAt("plask", from), from);
+      for (let i = 0; i < 18 * 60 && g.all("wave-on").length === n; i++) {
+        expect(g.s.hud().again).toBe("Taken");
+        g.step();
+      }
+      expect(g.all("wave-on")).toHaveLength(n + 1);
+      expect(g.s.simTime - from).toBeLessThan(18);
+      g.step();
+      expect(g.s.hud().again).toBeNull();
+      const { cuts } = g.s;
+      expect(g.s.back()).toBe(true);
+      g.wait(1.5);
+      expect(g.s.mode).toBe("surf");
+      expect(g.s.cuts).toBe(cuts + 1);
+    });
+
+    it("what stopped with its bell was not stopped by the water: out there the key is the line-up's at once", () => {
+      const g = onTheWay();
+      g.walk(40, -46);
+      g.walk(44, -49);
+      expect(did(g).at(-1)).toBe("end");
+      expect(g.s.hud().again).toBe("Taken");
+      overboard(g);
+      expect(g.s.hud().again).toBeNull();
+      toTheLineUp(g);
+    });
+
+    it("whoever lets himself be carried somewhere else has had enough of it", () => {
+      for (const to of ["langdans", "home"] as const) {
+        const g = overboard(onTheWay());
+        g.s.goTo(to);
+        g.wait(1.5);
+        expect(g.s.mode).toBe(to === "home" ? "foot" : "surf");
+        expect(g.s.hud().again, to).toBeNull();
+      }
+    });
+
+    it("a key that means one of the two only does that and nothing else", () => {
+      const g = overboard(onTheWay());
+      toTheLineUp(g, "line-up");
+      // And the other one has nothing to do now, at sea as little as on dry feet.
+      const at = g.s.cuts;
+      expect(g.s.back("flag")).toBe(false);
+      g.wait(1.5);
+      expect(g.s.cuts).toBe(at);
+      const h = overboard(onTheWay());
+      expect(h.s.back("flag")).toBe(true);
+      h.wait(1.5);
+      atTheFlag(h);
+    });
   });
 
   it("when he has fallen so that he does not get up: it is the flag he wakes at, and nothing comes after him", () => {
