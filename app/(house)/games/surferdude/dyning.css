@@ -3390,8 +3390,13 @@ html.game-open:has(.dy) body {
  * scrolls, so a thumb, a wheel and a Tab key all know how.
  */
 .dy-map:not([data-shape="wide"]) .dy-map-panel {
+  display: flex;
+  flex-direction: column;
+  /* What lies on top of what in here is its own business: the phone comes over all of it. */
+  isolation: isolate;
   overflow: hidden auto;
   overscroll-behavior: contain;
+  scroll-padding-top: var(--dy-rim);
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
 }
@@ -3401,28 +3406,64 @@ html.game-open:has(.dy) body {
 }
 .dy-map:not([data-shape="wide"]) {
   --dy-goes: clamp(29px, 8.6vw, 46px);
+  /* How high the closing key may go with the page, and how much of the drawer's rim stays for it: the key is 48px. */
+  --dy-shut: max(10px, calc(env(safe-area-inset-top) + 4px));
+  --dy-rim: calc(var(--dy-shut) + 60px);
+}
+/* The key goes along no further than that, or whoever had set something far down would have no way back in sight. */
+.dy-map:not([data-shape="wide"]) .dy-map-close {
+  position: sticky;
+  z-index: 3;
+  top: var(--dy-shut);
+  order: -1;
+  flex: none;
+  align-self: flex-end;
+  /* Where it always hung, and it takes no room there. */
+  margin: calc(var(--dy-top) - 4px) 0 calc(-44px - var(--dy-top));
 }
 .dy-map:not([data-shape="wide"]) .dy-side {
   position: relative;
   inset: auto;
+  flex: none;
   width: auto;
   overflow: visible;
+}
+/* And the rim stays with it: what is pulled up goes out of sight under that, never under the key. */
+.dy-map:not([data-shape="wide"]) .dy-side::after {
+  content: "";
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  order: -1;
+  flex: none;
+  height: var(--dy-rim);
+  mask-image: linear-gradient(#000 calc(100% - 12px), transparent);
+}
+.dy-map:not([data-shape="wide"]) .dy-side > .dy-go {
+  z-index: 2;
 }
 .dy-map[data-shape="tall"] .dy-side {
   --dy-edge: max(22px, calc(env(safe-area-inset-left) + 14px));
   min-height: calc(100% - 42 * var(--dy-1vh));
   margin: clamp(206px, calc(42 * var(--dy-1vh)), 620px) 0 0;
   padding: 30px var(--dy-edge) max(18px, calc(env(safe-area-inset-bottom) + 8px));
+  /* Under a notch its rim is higher than what it shows of it down here. */
+  overflow: clip;
   border-radius: 22px 22px 0 0;
   background: linear-gradient(rgb(9 62 75 / 0.93), rgb(6 44 54 / 0.97) 320px);
   box-shadow:
     inset 0 1px 0 rgb(255 248 236 / 0.3),
     0 -14px 40px rgb(4 40 50 / 0.4);
 }
+.dy-map[data-shape="tall"] .dy-side::after {
+  margin: calc(46px - var(--dy-rim)) calc(-1 * var(--dy-edge)) -46px;
+  background: rgb(9 62 75);
+}
 /* What it is pulled up by. */
 .dy-map[data-shape="tall"] .dy-side::before {
   content: "";
   position: absolute;
+  z-index: 2;
   top: 10px;
   left: 50%;
   width: 40px;
@@ -3441,14 +3482,24 @@ html.game-open:has(.dy) body {
 }
 /* On its side: the chart on the left, the drawer on the right, from the top to the bottom. */
 .dy-map[data-shape="low"] .dy-side {
+  --dy-edge: max(22px, calc(env(safe-area-inset-right) + 14px));
   width: min(47vw, 440px);
   min-height: 100%;
   margin: 0 0 0 auto;
-  padding: calc(var(--dy-top) + 2px) max(22px, calc(env(safe-area-inset-right) + 14px)) max(14px, env(safe-area-inset-bottom)) 30px;
+  padding: calc(var(--dy-top) + 2px) var(--dy-edge) max(14px, env(safe-area-inset-bottom)) 30px;
   background: linear-gradient(90deg, rgb(8 58 70 / 0), rgb(8 56 68 / 0.9) 46px, rgb(7 49 60 / 0.95));
+}
+.dy-map[data-shape="low"] .dy-side::after {
+  margin: calc(-2px - var(--dy-top)) calc(-1 * var(--dy-edge)) -50px -30px;
+  background: linear-gradient(90deg, rgb(8 57 69 / 0), rgb(8 57 69 / 0.3) 10px, rgb(8 56 68 / 0.76) 20px, rgb(8 56 68) 30px, rgb(7 49 60));
 }
 .dy-map[data-shape="low"] {
   --dy-goes: 29px;
+  --dy-shut: calc(var(--dy-top) - 8px);
+}
+/* The key stands in the same row. */
+.dy-map[data-shape="low"] .dy-side > .dy-go {
+  margin-right: 46px;
 }
 .dy-map[data-shape="low"] .dy-mark {
   left: -17px;
@@ -3456,8 +3507,8 @@ html.game-open:has(.dy) body {
   height: 9px;
 }
 .dy-map[data-shape="low"] .dy-map-close {
-  top: calc(var(--dy-top) - 8px);
   right: max(12px, calc(env(safe-area-inset-right) + 4px));
+  margin: var(--dy-shut) 0 calc(-48px - var(--dy-shut));
 }
 .dy-map-row {
   display: grid;
@@ -4348,7 +4399,8 @@ html.game-open:has(.dy) body {
 
 /* Nothing to be looked through. */
 @media (prefers-reduced-transparency: reduce) {
-  .dy .dy-map .dy-side {
+  .dy .dy-map .dy-side,
+  .dy .dy-map .dy-side::after {
     background: #07333d;
   }
 }
