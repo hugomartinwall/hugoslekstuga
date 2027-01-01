@@ -199,6 +199,9 @@ not free of all claims keeps its line there and in the game.
   `render/land.ts`, `dyGround` in `render/skin.ts`, and `back` in `render/moped.ts` and
   `render/boards.ts`, with the same numbers. Where they part, whoever stands in a street
   is as blue as a ghost.
+- How white water is lit: the shader in `render/water.ts`, and `sunAt`, `white` and
+  `green` in `render/spray.ts`. Where they part, drops have another colour than the foam
+  they leave.
 - When his hand lets go of the board and takes it: the times of `put` and `pick`
   in `sim/roam.ts`, and the shares in `carry.update` (`render/gait/carry.ts`).
 - The twenty-five surfaces and their order: `LAYERS` in
@@ -281,6 +284,24 @@ made beside the game. What will need a stuff only later (the first glass, a
 board) keeps one invisible mesh with it in its group from the start, or goes
 through `attire`. A phone looks at sixteen pictures in one shader and the ground
 uses all of them; it has room for 224 rows of uniforms.
+
+**The camera at sea never loses him** (`createSeaRig` in `render/camera.ts`). It stands
+on the wave with him, towards the beach, and lets go of a wave that has gone on without
+him (`grip`). Then it follows the line from his chest to where it stands (`air`) and comes
+nearer until no water lies on it; on open water, and only there, it may rise and look over
+a ridge (`lookout`). It asks about the sheets of water over a spot (`sheetsAt`) and never
+about "the height": under a lip there are three. Last of all it turns towards him, as
+little as it takes to have him in the picture (`within`, `keep`), which on an upright
+phone is often. Each of these has been a flicker on the way here, so whoever changes one
+runs `test/dyning/camera.test.ts` (a thumb that knows nothing, on a wide page and a tall
+one) and then looks at a ride under the lip.
+
+**Spray is asked for by how big it is.** `burst(kind, pos, size, dir)` in
+`render/spray.ts`: a `splash` is 0 to 1, with a velocity (under 0.3 it is a foot or a
+hand), a `float` 0 to 1, and a `lip` or a `fall` as many metres as the wave is high. What
+the waves throw by themselves nobody asks for. The big drops on the lens are
+`render/post.ts`; `landing` keeps them off the place where he is, so whoever draws a
+picture says where that is (`him`).
 
 **What lies under no alpha may be gone.** Safari unpacks a picture onto a canvas, and
 a canvas holds colours times their alpha: under little of it slopes are lost, and in the
