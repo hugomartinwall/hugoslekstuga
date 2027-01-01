@@ -126,9 +126,9 @@ export const HINTS = {
     pad: "Had enough? Turn up and over the top.",
   },
   back: {
-    keys: "[R] takes you back out",
-    touch: "The map takes you back out",
-    pad: "[Y] takes you back out",
+    keys: "[R] takes you to the waves",
+    touch: "The map takes you to the waves",
+    pad: "[Y] takes you to the waves",
   },
   map: {
     keys: "[M] for the map. There are four waves out here, and a town.",
