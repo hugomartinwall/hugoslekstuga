@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { BOARDS, boardOf } from "../../lib/dyning/content/boards";
 import { breakAt } from "../../lib/dyning/content/breaks";
 import { clockText, promptWords } from "../../lib/dyning/content/copy";
+import { CARRIES, type Carry, type ErrandId } from "../../lib/dyning/content/errands";
 import { AWAY, CAST, CHATS, CUES, KNOCKS, LINES, personOf, SHORT, SOLD, SOLD_LAST, topicOf, TOPICS, type Cue, type Facts } from "../../lib/dyning/content/feed";
 import { FLOATS } from "../../lib/dyning/content/floats";
 import { NAMED } from "../../lib/dyning/content/people";
@@ -20,6 +21,7 @@ import { createStore, type StorageLike } from "../../lib/dyning/save";
 import { unpackWorld } from "../../lib/dyning/sea/field";
 import { createSea, type Sea } from "../../lib/dyning/sea/sea";
 import { makeWalkPose } from "../../lib/dyning/sim/afoot";
+import { createErrands, type Errands } from "../../lib/dyning/sim/errands";
 import { createGameState, type Guest, type Ways } from "../../lib/dyning/sim/game-state";
 import { createPlank, PLANK, standing } from "../../lib/dyning/sim/life/board";
 import { createChannels } from "../../lib/dyning/sim/life/channels";
@@ -1718,6 +1720,30 @@ describe("in the shop", () => {
 });
 
 describe("small things", () => {
+  it("what somebody says because he asked is heard out: for a second the key does nothing, and after that it is the next sentence", () => {
+    for (const between of [0.1, 0.35, 0.8]) {
+      const g = play({ life: { done: ["ashore"] } });
+      g.s.somebody = () => true;
+      g.ashore();
+      g.walk(0, -43);
+      g.walk(0, -46.6, 0.3);
+      g.wait(0.4);
+      const said = (): string[] => g.all("say").map((e) => e.text);
+      expect(said()).toEqual([]);
+      g.press("act", between);
+      const first = said();
+      expect(first.length).toBe(1);
+      // Two presses in a hurry are one. What the key is for is on it all the while.
+      expect(g.s.hud().prompt).toEqual({ key: "talk", name: "Glass-Göran" });
+      g.press("act", 0.1);
+      expect(said(), `${between}`).toEqual(first);
+      expect(g.s.hud().prompt).toEqual({ key: "talk", name: "Glass-Göran" });
+      g.wait(1);
+      g.press("act", 0.1);
+      expect(said().length, `${between}`).toBe(2);
+    }
+  });
+
   it("a hammock: dark, and it is evening; from there it is morning. The sea goes on, and what was news yesterday is news again, if there was a day between", () => {
     const g = play({ day: 0.5, life: { done: ["ashore"] } });
     g.ashore();
@@ -2531,6 +2557,112 @@ describe.runIf(existsSync(LAND))("the real island", () => {
     // Behind the boards is the street, behind those in the window the yard; the others stand about the room.
     const about = ["guldfisken", "flipflops", "sneakers", "solglasogon", "runda", "glasogon_sport"];
     for (const s of wares) if (!about.includes(s.note!)) expect(at(s.p[0] - Math.sin(s.yaw) * 0.95, s.p[2] - Math.cos(s.yaw) * 0.95, s.p), `${s.note}, from outside`).toBeNull();
+  });
+
+  describe("where somebody wants something of him", () => {
+    /** They are all where they always are, as the page has them. He has done for them before what `times` says. */
+    function visit(times: Partial<Record<ErrandId, number>> = {}) {
+      const local = new Memory();
+      createStore(local).writeErrands(JSON.stringify({ v: 1, day: 2, since: 0, times, last: {} }));
+      const g = play({ land: solid, local, day: 0.4, life: { done: ["ashore"] } });
+      const { s, store } = g;
+      s.somebody = () => true;
+      let errands: Errands | null = null;
+      s.invite((ways) => (errands = createErrands({ ...ways, somebody: () => true, mouth: () => null, him: () => s.rider.p, seen: () => 0, book: { read: store.readErrands, write: store.writeErrands } })));
+      s.goTo("home");
+      g.wait(2);
+      /** Before whoever is to be spoken to at this spot. */
+      const before = (id: string): void => {
+        const { p, yaw } = land.spots.find((q) => q.id === id)!;
+        s.put([p[0] + Math.sin(yaw) * 1.5, p[1] + 0.05, p[2] + Math.cos(yaw) * 1.5], yaw + Math.PI);
+        g.wait(2.5);
+      };
+      const said = (): string[] => g.all("say").map((e) => e.text);
+      return { ...g, before, said, errands: errands! as Errands };
+    }
+    /** What has to have been done before they think of him. */
+    const earlier = (e: Carry): Partial<Record<ErrandId, number>> => Object.fromEntries((["wax", "cones", "buns", "parcel"] as const).filter((id) => id !== e.id).slice(0, e.after).map((id) => [id, 1]));
+
+    it("the thanks stand, also when he has pressed twice: whoever has got what he brought is heard out", () => {
+      for (const e of CARRIES)
+        for (const between of [0.1, 0.25, 0.6]) {
+          const g = visit(earlier(e));
+          const name = `${e.id}, ${between}`;
+          g.before(e.from);
+          g.press("act", 1.2);
+          expect(g.errands.bag, name).not.toBeNull();
+          g.wait(14);
+          g.before(e.to);
+          expect(g.s.hud().prompt, name).toEqual({ key: "do", name: e.give });
+          const had = g.said().length;
+          const { money } = g.s.life;
+          g.press("act", between);
+          g.press("act", 0.9 - between);
+          const thanks = g.said().slice(had);
+          expect(thanks.length, `${name}: ${thanks.join(" / ")}`).toBe(1);
+          expect(e.thanks.map(([, text]) => text.replace(/\{left\}|\{count\}/g, ""))[0].slice(0, 5), name).toBe(thanks[0].slice(0, 5));
+          expect(g.s.life.money, name).toBeGreaterThan(money);
+          // And who wants to hear what else they have to say asks for it.
+          const paid = g.s.life.money;
+          g.wait(0.3);
+          g.press("act", 0.2);
+          expect(g.said().length, name).toBe(had + 2);
+          expect(g.s.life.money, name).toBe(paid);
+        }
+    });
+
+    it("whoever only hammers the key still has what he carries, in whatever time he does it", () => {
+      for (const every of [0.2, 0.5, 0.8, 0.9, 1, 1.1]) {
+        const g = visit({ wax: 1 });
+        g.before("prata-glass");
+        for (let t = 0; t < 14; t += every) g.press("act", every);
+        expect(g.errands.bag, `${every}`).toMatchObject({ thing: "cones" });
+      }
+    });
+
+    it("nothing is for sale while she speaks: the next press is her next sentence, and the price hangs there again when she is done or he has gone a step", () => {
+      for (const then of ["asks again", "waits", "goes a step"] as const) {
+        const g = visit();
+        // At the counter, with the sunglasses right before him.
+        g.s.put([16.6, 4.76, -87.3], Math.PI);
+        g.wait(1.5);
+        expect(g.s.hud().prompt).toEqual({ key: "talk", name: "Barbro" });
+        g.press("act", 0);
+        const at = g.told.length;
+        const wax = CARRIES[0];
+        expect(g.said()).toEqual([wax.ask[0]]);
+        const sale = (seconds: number): number => {
+          for (let i = 0; i < seconds * 60; i++) {
+            g.step();
+            if (g.s.hud().ware || g.s.hud().prompt?.key !== "talk") return i / 60;
+          }
+          return seconds;
+        };
+        if (then === "asks again") {
+          expect(sale(1.1)).toBe(1.1);
+          g.press("act", 0);
+          // Not what the glasses cost, but where Gun is.
+          expect(g.said()).toEqual([wax.ask[0], wax.where]);
+          expect(sale(2)).toBe(2);
+        } else if (then === "waits") {
+          // Both of her sentences, and then the glasses are there, without his having moved.
+          const long = sale(30);
+          const both = g.told.slice(0).filter(({ e }) => e.k === "say").reduce((sum, { e }) => sum + (e.k === "say" ? e.seconds : 0), 0);
+          expect(g.said()).toEqual([wax.ask[0], wax.where]);
+          expect(long).toBeGreaterThan(both - 0.1);
+          expect(long).toBeLessThan(both + 1.5);
+          expect(g.s.hud()).toMatchObject({ prompt: { key: "buy" }, ware: { id: "glasogon_sport" } });
+        } else {
+          // Along the counter, to the next pair.
+          g.wait(0.3);
+          g.walk(15.9, -87.7, 0.2);
+          g.wait(0.4);
+          expect(g.said()).toEqual([wax.ask[0]]);
+          expect(g.s.hud()).toMatchObject({ prompt: { key: "buy" }, ware: { kind: "wear" } });
+        }
+        expect(g.told.slice(at).filter(({ e }) => e.k === "bought")).toEqual([]);
+      }
+    });
   });
 
   it("every route can be had once more from where its flag is: he stands there, sees the way before him, and has only to go", () => {

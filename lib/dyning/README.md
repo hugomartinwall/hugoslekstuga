@@ -388,6 +388,13 @@ offered stands on the glass for a moment after it is gone (`here.ts`), so each `
 asks again whether there is still something to hand over: a thumb presses twice in less
 than that.
 
+**Whoever has answered him is heard out** (`hears` in `sim/life/island.ts`). When somebody
+says something in the step in which he has pressed the key, the key does nothing for a
+second, whatever it is for, and after that it is for their next sentence. Until they are
+done nothing is for sale where he stands, or until he has gone a step: at the counter the
+sunglasses lie right before him. It is enough to push a `say` in that step; what is said
+later, or by itself, holds up nothing.
+
 **Who has asked for something is there to take it.** At the bath house and at the
 hatch stand people without a name, who come and go as the crowd does. As long as he
 has something for them one of them waits (`errands.awaited`, handed to the people in

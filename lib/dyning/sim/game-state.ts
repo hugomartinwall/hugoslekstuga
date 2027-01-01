@@ -903,7 +903,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     // A new day, by the clock on the wall and not by his hammock.
     if (dayWas < STATE.dawn && day >= STATE.dawn && day - dayWas < 0.2) sunrise();
     dayWas = day;
-    island?.idle();
+    island?.idle(fresh);
     for (const e of fresh) gossip.hear(e);
     gossip.step(h);
     purse.keep();

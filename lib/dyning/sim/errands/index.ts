@@ -119,8 +119,8 @@ const HARD = {
   forgets: 240,
   /** How far off he may be and still be told the rest, m. */
   hears: 16,
-  /** He gives nothing back in the same breath: so long after the last press, s, the key begins to say so, and only when it has said so for so long does it do it. */
-  breath: 1.2,
+  /** He gives nothing back in the same breath: so long after the last press, s, the key begins to say so, and only when it has said so for so long does it do it. (For whoever hammers it, that is the last one that was heard: it does nothing for a second after each, ISLAND.rests.) */
+  breath: 2.2,
   sure: 0.45,
   /** Who has something for him has the first word when he comes as near as this, m, for so long, s. Then what lies before him is there as well. */
   before: 2.8,

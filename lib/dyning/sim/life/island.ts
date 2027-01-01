@@ -29,8 +29,11 @@ export const ISLAND = {
   /** And with no wall between: seen from over his feet, m, to so far before it, m. What it hangs on is no wall. */
   wareEyes: 1.5,
   wareBefore: 0.4,
-  /** What he has just paid for, or just given back, the key leaves alone for so long, s: two presses in a hurry are one. */
+  /** What he has just paid for, or just given back, the key leaves alone for so long, s: two presses in a hurry are one. When somebody has just answered him it does nothing at all. */
   rests: 1,
+  /** And nothing is for sale where he stands until they are done, and so long after, s: what else they have to say comes then. Or until he has gone a step, m. */
+  breath: 0.3,
+  step: 0.6,
   /** Racks this near his hammock are his own, m. */
   yard: 16,
   /** He sleeps until this hour: the evening when he lies down by day, the morning when he does not. */
@@ -106,8 +109,8 @@ export type Island = {
   changed(): void;
   /** What lies about is there again. */
   morning(): void;
-  /** Every step, wherever he is: what has to be found out about the island, a little at a time. */
-  idle(): void;
+  /** Every step, wherever he is, and after everybody else: who has answered him in it, and what has to be found out about the island, a little at a time. */
+  idle(out: readonly RideEvent[]): void;
 };
 
 /** A spot he can do something at. */
@@ -180,6 +183,10 @@ export function createIsland(w: IslandWorld): Island {
   let nights = 0;
   /** What the key leaves alone, and until when (`clock`). */
   const rests = { what: "", until: 0 };
+  /** What the key was used for in this step. Null: it was not. */
+  let asked: "ware" | "other" | null = null;
+  /** Who speaks to him because he has used it, and where he stood: until when it does nothing, and until when nothing is for sale there (`clock`). */
+  const heard = { who: "", key: 0, until: 0, x: 0, z: 0 };
   /** Where he was set down, until he has gone a few steps from it. */
   let step0: V3 | null = null;
   const inside = new Set<string>();
@@ -278,6 +285,23 @@ export function createIsland(w: IslandWorld): Island {
     rests.until = clock + ISLAND.rests;
   };
   const resting = (what: string | undefined): boolean => what === rests.what && clock < rests.until;
+  /** Who has an errand for him, or thanks him, is no more of the island than he is: they all say it into the same list. */
+  function hears(out: readonly RideEvent[]): void {
+    if (asked === null && clock >= heard.until) return;
+    for (const e of out) {
+      if (e.k !== "say") continue;
+      if (asked !== null) {
+        heard.key = clock + ISLAND.rests;
+        // That he has too little money is said about something that is for sale: it stays before him.
+        if (asked === "ware") continue;
+        heard.who = e.who;
+        heard.x = roam.p[0];
+        heard.z = roam.p[2];
+      } else if (e.who !== heard.who) continue;
+      heard.until = clock + e.seconds + ISLAND.breath;
+    }
+    asked = null;
+  }
 
   function wear(id: string): void {
     const g = garmentOf(id);
@@ -408,12 +432,13 @@ export function createIsland(w: IslandWorld): Island {
     if (roam.busy || roam.seated || roam.mode !== "foot") return NOBODY;
     const { p, plank } = roam;
     if (step0 && Math.hypot(p[0] - step0[0], p[2] - step0[2]) > ISLAND.arrived) step0 = null;
+    if (Math.hypot(p[0] - heard.x, p[2] - heard.z) > ISLAND.step) heard.until = 0;
     for (const s of used) {
       if (Math.abs(s.p[0] - p[0]) > ISLAND.round || Math.abs(s.p[2] - p[2]) > ISLAND.round) continue;
       // His own doorstep is a view as well, but the first thing he is told there is how one walks: a prompt would stand in its place.
       if (step0 && s.k === "photo") continue;
       if ((s.k === "talk" || s.k === "sell") && !w.somebody(s.id)) continue;
-      if ((s.k === "board" || s.k === "wear") && !cased.has(s) && walled(p[0], p[1], p[2], s)) continue;
+      if ((s.k === "board" || s.k === "wear") && (clock < heard.until || (!cased.has(s) && walled(p[0], p[1], p[2], s)))) continue;
       const how = USED[s.k]!;
       list.push({ id: s.id, key: keyOf(s), name: nameOf(s), at: s.p, reach: how.reach, wide: how.wide, spot: s, use: () => use(s) });
     }
@@ -453,6 +478,7 @@ export function createIsland(w: IslandWorld): Island {
   }
   /** What he stood before is somewhere else now. */
   function leaves(): void {
+    heard.key = heard.until = 0;
     here.clear();
     ware = null;
     flow = 0;
@@ -504,9 +530,10 @@ export function createIsland(w: IslandWorld): Island {
         look = 0;
         read();
       }
-      if (act && resting(here.now?.spot?.note)) return true;
+      if (act && (clock < heard.key || resting(here.now?.spot?.note))) return true;
       if (!act || !here.now?.key || roam.busy) return false;
       const paid = here.now.key === "buy";
+      asked = ware ? "ware" : "other";
       here.now.use();
       // It is his now, and he is putting his money away: what stood there about the price is no longer so.
       if (paid && here.now?.spot && wareOf(here.now.spot)?.owned) here.clear();
@@ -626,7 +653,10 @@ export function createIsland(w: IslandWorld): Island {
       read();
     },
     morning,
-    idle: coins.look,
+    idle(out) {
+      hears(out);
+      coins.look();
+    },
   };
 }
 
