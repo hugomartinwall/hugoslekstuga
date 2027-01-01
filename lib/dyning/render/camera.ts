@@ -139,6 +139,8 @@ function createSeaRig(): Rig {
   let fresh = true;
   let arriving = 0;
   let arrived = 0;
+  /** How far round from the way he looks the island lies, rad. Counted on: he may turn his back to it on the way in. */
+  let round = 0;
   let beat = 0;
   /** How much of its distance it has: less than all of it after water has come between them. */
   let arm = 1;
@@ -329,6 +331,7 @@ function createSeaRig(): Rig {
       fresh = true;
       arriving = seconds;
       arrived = 0;
+      round = 0;
     },
     update({ rider: r, p, sea, time: t, dt, aspect, calm, rumble }) {
       const snap = fresh;
@@ -638,9 +641,8 @@ function createSeaRig(): Rig {
         const hy = 26 * far * far + 4 * far + 0.9 * H * (far / 0.2) * Math.exp(1 - far / 0.2);
         // The first thing one sees is the island with him in front of it. From there it swings round to the way he looks.
         const ahead = Math.atan2(hz, hx);
-        let turn = Math.atan2(ISLAND[1] - p[2], ISLAND[0] - p[0]) - ahead;
-        turn = Math.atan2(Math.sin(turn), Math.cos(turn));
-        const to = ahead + turn * (1 - x * x * (3 - 2 * x));
+        round += wrap(Math.atan2(ISLAND[1] - p[2], ISLAND[0] - p[0]) - ahead - round);
+        const to = ahead + round * (1 - x * x * (3 - 2 * x));
         const vx = Math.cos(to);
         const vz = Math.sin(to);
         pos[0] = mix(pos[0], p[0] - vx * 62 - vz * 14, far);

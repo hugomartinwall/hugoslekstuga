@@ -191,6 +191,32 @@ describe("the camera", () => {
     }
   });
 
+  it("swings in to where he looks and never leaps, when he turns his back to the island on the way", () => {
+    for (const key of [-1, 1]) {
+      for (const from of [0, 0.8, 1.6]) {
+        for (const hold of [1.2, 2]) {
+          const state = createGameState(sea, SOLIDS, createStore(null));
+          const rig = createRig();
+          rig.arrive(4.2);
+          let was: number[] | null = null;
+          for (let i = 0; i < 4.4 * 60; i++) {
+            const t = i / 60;
+            state.step({ steer: t >= from && t < from + hold ? key : 0, lean: 0, crouch: false }, 1 / 60);
+            if (state.rider.mode === "fall") break;
+            rig.update({ rider: state.rider, p: state.look().pos, sea, time: state.time, dt: 1 / 60, aspect: 16 / 9, calm: false, rumble: 0 });
+            const now: number[] = [...rig.pos, ...rig.forward];
+            if (was) {
+              const said = `key ${key} from ${from} s for ${hold} s, at ${t.toFixed(2)} s`;
+              expect(Math.hypot(now[0] - was[0], now[1] - was[1], now[2] - was[2]), `m a picture, ${said}`).toBeLessThan(3);
+              expect(Math.acos(Math.min(1, now[3] * was[3] + now[4] * was[4] + now[5] * was[5])) / DEG, `degrees a picture, ${said}`).toBeLessThan(6);
+            }
+            was = now;
+          }
+        }
+      }
+    }
+  });
+
   it("forgets the flight it was on when he is carried somewhere else", () => {
     const state = createGameState(sea, SOLIDS, createStore(null), { time: STATE.opening, at: "plask" });
     const rig = createRig();
