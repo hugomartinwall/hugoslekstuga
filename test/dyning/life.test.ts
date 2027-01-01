@@ -684,18 +684,28 @@ describe("his board when he is not on it", () => {
     expect(g.all("board").map((e) => e.did)).toEqual(["off", "put", "pick"]);
   });
 
-  it("on a wooden floor it lies, and never in a wall", () => {
+  it("on a wooden floor it lies, and with a wall before him he leans it on that", () => {
     const g = play();
+    const { lies, tail } = boardOf("gamla").size;
     g.ashore();
     g.walk(19, -50);
     g.walk(19, -56.3, 0.3);
     g.press("board");
     const b = g.s.board();
     expect(b.at).toBe("ground");
-    expect(Math.abs(b.forward[1])).toBeLessThan(0.2);
-    expect(b.pos[1]).toBeCloseTo(FLOOR + PLANK.fins, 1);
-    // From end to end on this side of the wall behind the shelf.
-    for (const k of [-0.8, 0, 0.8]) expect(b.pos[2] + b.forward[2] * k).toBeGreaterThan(-57);
+    expect(b.forward[1]).toBeGreaterThan(0.95);
+    expect(b.pos[1] + b.forward[1] * tail).toBeCloseTo(FLOOR, 1);
+    // On this side of the wall behind the shelf (its nose bends away from that), and its deck to him.
+    for (const k of [tail, 0, 0.4]) expect(b.pos[2] + b.forward[2] * k).toBeGreaterThan(-57);
+    expect(b.up[2]).toBeGreaterThan(0.9);
+    g.press("board");
+    expect(g.s.board().at).toBe("arm");
+    // The other way round there is only the floor.
+    g.walk(19, -54.4, 0.3);
+    g.press("board");
+    expect(g.s.board().at).toBe("ground");
+    expect(Math.abs(g.s.board().forward[1])).toBeLessThan(0.2);
+    expect(g.s.board().pos[1]).toBeCloseTo(FLOOR + lies[0], 2);
   });
 
   it("is up on it when he wades out, standing, at a walk as well", () => {
@@ -951,7 +961,7 @@ describe("his board when he is not on it", () => {
     expect(seen).toBe(false);
     for (const k of [-0.8, 0, 0.8]) {
       expect(Math.abs(b.pos[0] + b.forward[0] * k - 100)).toBeLessThan(1.5);
-      expect(b.pos[1] + b.forward[1] * k).toBeCloseTo(1.3 + PLANK.fins, 1);
+      expect(Math.abs(b.pos[1] + b.forward[1] * k - 1.3)).toBeLessThan(0.12);
     }
   });
 
@@ -2515,13 +2525,18 @@ describe.runIf(existsSync(LAND))("the real island", () => {
       const [x, y, z] = b.pos;
       expect(y, `${where}: dry`).toBeGreaterThan(0.35);
       const stands = b.forward[1] > 0.5;
-      for (const k of stands ? [1] : [1, -1]) expect(solid.ray([x, y + (took > 3 ? 0.3 : 0.1), z], [b.forward[0] * k, b.forward[1] * k, b.forward[2] * k], 0.85, hit), `${where}: in something`).toBe(false);
+      // On its fins and its belly its nose goes down a little: this is the line that it rests on.
+      const [up, dips] = stands ? [0, 0] : boardOf(b.id).size.lies;
+      // One that leans on a wall has that at its back: before its deck there is nothing.
+      const from: V3 = stands ? [x + b.up[0] * 0.14, y + b.up[1] * 0.14, z + b.up[2] * 0.14] : [x, y + (took > 3 ? 0.3 : 0.1), z];
+      for (const k of stands ? [1] : [1, -1]) expect(solid.ray(from, [b.forward[0] * k, (b.forward[1] + dips) * k, b.forward[2] * k], stands ? 0.7 : 0.85, hit), `${where}: in something`).toBe(false);
       if (took > 3) return;
       for (const k of stands ? [0] : [-0.75, -0.35, 0, 0.35, 0.75]) {
         const q = [0, 1, 2].map((i) => b.pos[i] + b.forward[i] * k);
+        q[1] += dips * k - up;
         const under = Math.max(solid.ground(q[0], q[2]), solid.floor(q[0], q[1] + 0.4, q[2], 1.6, hit) ? hit.p[1] : -99);
-        expect(q[1] - under, `${where}: something comes up through it`).toBeGreaterThan(0.02);
-        expect(q[1] - under, `${where}: it lies on nothing`).toBeLessThan(stands ? 1.1 : 0.35);
+        expect(q[1] - under, `${where}: something comes up through it`).toBeGreaterThan(-0.05);
+        expect(q[1] - under, `${where}: it lies on nothing`).toBeLessThan(stands ? 1.1 : 0.25);
       }
     }
 

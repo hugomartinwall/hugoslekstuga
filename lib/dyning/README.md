@@ -186,6 +186,14 @@ fall, and the second time within half a minute on the beach. Whoever leans on a
 wall, turns on the spot or plays with the stick is left alone. It is a net and
 no more: a corner that somebody finds wants mending all the same.
 
+**A board lies where he puts it** (`sim/life/setdown.ts`). He leans it on the
+wall before him, stands it in the sand, or lays it down on its fins and its
+belly over the two highest things under it: a kerb, a step, the keel of a boat.
+Nothing comes up through it, none of its ends is in a wall, and where there is
+no room for it he keeps it. Whoever drops it, whistles for it or comes home with
+it asks there. How it lies and how it leans is worked out from the shape of each
+board (`size.lies` and `size.leans` in `content/boards.ts`).
+
 **His moves are recordings of people** (`public/dyning/moves.v1.bin`,
 written by `scripts/dyning/moves.py`): the data used in this project was
 obtained from mocap.cs.cmu.edu. The database was created with funding from

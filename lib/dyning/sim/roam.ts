@@ -10,6 +10,7 @@
  * "on foot", and moves by a curve of its own that no wall and no wave can
  * break off.
  */
+import { boardOf } from "../content/boards";
 import { LEGS } from "../content/legs";
 import type { Solid as Round } from "../content/places";
 import type { Spot } from "../land/format";
@@ -20,6 +21,7 @@ import { createPlank, PLANK, standing, type Plank, type Whistler } from "./life/
 import { createChannels } from "./life/channels";
 import { makeTouch, type MakeWalker, type Solid, type WalkHands, type Walker } from "./life/contract";
 import { createFetch, type Fetch } from "./life/fetch";
+import { setdown } from "./life/setdown";
 import type { Rider } from "./rider";
 import { createStuck } from "./walk/stuck";
 
@@ -127,7 +129,7 @@ export type Seat = {
 export type Off = { p: V3; yaw: number; v?: V3; hard?: number };
 
 type Then = (out: RideEvent[]) => void;
-type Doing = { name: Gesture; time: number; total: number; at: number; then: Then | null; must: boolean };
+type Doing = { name: Gesture; time: number; total: number; at: number; then: Then | null; must: boolean; up: boolean };
 
 export type Roam = {
   readonly mode: Mode;
@@ -637,7 +639,7 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
 
   function gesture(name: Gesture, seconds: number, at = 0, then?: Then, must = false): void {
     stopDoing();
-    doing = { name, time: 0, total: seconds, at, then: then ?? null, must };
+    doing = { name, time: 0, total: seconds, at, then: then ?? null, must, up: false };
   }
   function stopDoing(): void {
     if (doing?.then && doing.must) late.push(doing.then);
@@ -671,7 +673,7 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
     const { move } = man.pose;
     if (plank.at === "arm") {
       if (!STANDS.has(move)) return null;
-      const how = plank.place(solid, p, yaw, t);
+      const how = setdown(solid, plank.id, p, yaw);
       if (!how) {
         gesture("shake", 0.6);
         return "no-room";
@@ -682,6 +684,7 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
         if (man) man.carry = false;
         o.push({ k: "board", did: "put" });
       });
+      doing!.up = how.stands;
       return "put";
     }
     if (close()) {
@@ -841,7 +844,7 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
     },
     land(s) {
       solid = s;
-      fetch = createFetch({ solid: s, sees, stands: (q) => stands(q), place: (q, facing) => plank.place(s, q, facing, now), rack: (r) => racked(plank.id, r) });
+      fetch = createFetch({ solid: s, sees, stands: (q) => stands(q), place: (q, facing) => setdown(s, plank.id, q, facing), ends: () => [boardOf(plank.id).size.tail, boardOf(plank.id).size.nose], rack: (r) => racked(plank.id, r) });
       const had = man;
       man = make({ solid: s, water: level });
       if (had) man.place([...had.p], had.yaw, [...had.v]);
@@ -1032,7 +1035,7 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
     },
     look(k) {
       const from = going || seat ? pose : (man?.pose ?? pose);
-      const shows = doing ? { name: doing.name, k: Math.min(1, doing.time / doing.total) } : from.gesture;
+      const shows = doing ? { name: doing.name, k: Math.min(1, doing.time / doing.total), up: doing.up } : from.gesture;
       const shown: WalkPose = { ...from, carry: plank.at === "arm", gesture: shows };
       seat?.look?.(k, shown);
       return {

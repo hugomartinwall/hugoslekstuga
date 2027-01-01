@@ -661,12 +661,8 @@ export function createWalk(rig: Rig, moves: Moves, opts: { calm: () => boolean; 
     const k = busy.to(want, want ? 22 : 14, dt);
     if (g) lastGesture = g.name === "put" ? "pick" : g.name;
     if (g && (g.name === "put" || g.name === "pick")) {
-      // Before he has let go of it, it is the sand that says whether it will stand.
-      let up = board ? Math.abs(board.forward[1]) > 0.6 : false;
-      if (g.name === "put" && board?.at === "arm") {
-        const ground = opts.ground();
-        up = !!ground && ground(origin.x, origin.y + 0.3, origin.z, 1, seen) && seen.fabric === "sand";
-      }
+      // Before he has let go of it, he is the one who knows whether it will stand.
+      const up = g.name === "put" && board?.at === "arm" ? g.up === true : board ? Math.abs(board.forward[1]) > 0.6 : false;
       if (k < 0.05) deep.x = up ? STANDS : 1;
       else if (board?.at !== "arm" || g.name === "put") deep.to(up ? STANDS : 1, 9, dt);
     } else if (g || k < 0.004) deep.x = 1;

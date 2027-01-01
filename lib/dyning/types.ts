@@ -164,7 +164,8 @@ export type WalkPose = {
   puff: number;
   /** What he looks at, in the world. */
   look: V3 | null;
-  gesture: { name: Gesture; k: number } | null;
+  /** What his hands are at. `up`: what he puts down will stand on its end. */
+  gesture: { name: Gesture; k: number; up?: boolean } | null;
 };
 
 export type BoardId = "gamla" | "bordet" | "sillen" | "potatisen" | "lagom" | "tvillingarna" | "blixten" | "mormors" | "guldfisken";

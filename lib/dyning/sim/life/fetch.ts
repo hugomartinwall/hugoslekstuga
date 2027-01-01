@@ -27,9 +27,9 @@ export const FETCH = {
   deck: 3.2,
   /** Lower over the sea than this it is in it, m. */
   dry: 0.35,
-  /** What it is put on is as high as where he stood, m: no table, no wall. And all of it lies on that: so much air under it, m, at the least and at the most. */
+  /** What it is put on is as high as where he stood, m: no table, no wall. And later on no further up or down than this: a step of the stairs, and no other roof. */
   flat: 0.35,
-  air: [0.05, 0.3],
+  step: 0.5,
   /** His way to here was no steeper than this, rise over run: what stands at the head of a ladder is not near him. */
   steep: 0.8,
   /** When there has been no such place for so long, s, one below will do, where he climbed up or beside the house, no deeper than this, m; or a step of the stairs. And after so long, s, it lies no better than he could lay it himself. */
@@ -49,8 +49,8 @@ export const FETCH = {
   patience: 6,
 } as const;
 
-/** How it is put down somewhere (`place` in board.ts). */
-type Put = { p: V3; f: V3; n: V3; y: number };
+/** How it is put down somewhere (`Down` in setdown.ts). */
+type Put = { p: V3; f: V3; n: V3; y: number; even: boolean };
 export type Found = { p: V3; f: V3; n: V3; at: "ground" | "rack" };
 
 export type Fetch = {
@@ -68,6 +68,8 @@ export type FetchWays = {
   solid: Solid;
   /** As if he put it down himself, standing at q. */
   place(q: V3, yaw: number): Put | null;
+  /** Where its tail and its nose are, m from the middle of it. */
+  ends(): readonly [tail: number, nose: number];
   rack(s: Spot): { p: V3; f: V3; n: V3 };
   /** Would he see it there? */
   sees(q: V3): boolean;
@@ -78,7 +80,7 @@ export type FetchWays = {
 type Step = { p: V3; yaw: number; leg: number };
 const SKY: V3 = [0, 1, 0];
 
-export function createFetch({ solid, place, rack, sees, stands }: FetchWays): Fetch {
+export function createFetch({ solid, place, ends, rack, sees, stands }: FetchWays): Fetch {
   const trail: Step[] = Array.from({ length: FETCH.steps }, () => ({ p: [0, 0, 0], yaw: 0, leg: 0 }));
   /** So many of them are true, and the last one is there. */
   let known = 0;
@@ -116,27 +118,6 @@ export function createFetch({ solid, place, rack, sees, stands }: FetchWays): Fe
     return q[1] < (ground < 0.2 ? FETCH.deck : ground + FETCH.roof);
   };
 
-  /** From end to end it lies on what it is put on: no edge of that comes up through it, and nothing low lies in its way. One that stands in the sand has nothing but its tail in it. */
-  const lies = ({ p, f }: Put): boolean => {
-    if (f[1] > 0.5) return true;
-    for (const k of [-1, 1]) {
-      for (let i = 0; i < 3; i++) {
-        from[i] = p[i];
-        dir[i] = f[i] * k;
-      }
-      from[1] += 0.06;
-      if (solid.ray(from, dir, 1, wall)) return false;
-    }
-    for (const k of [-0.75, -0.35, 0, 0.35, 0.75]) {
-      const x = p[0] + f[0] * k;
-      const z = p[2] + f[2] * k;
-      const y = p[1] + f[1] * k;
-      const air = y - Math.max(solid.ground(x, z), solid.floor(x, y + 0.4, z, 0.8, hit) ? hit.p[1] : -Infinity);
-      if (air < FETCH.air[0] || air > FETCH.air[1]) return false;
-    }
-    return true;
-  };
-
   /** It can be put down by whoever stands at q, and nobody sees any of it, from end to end. */
   function put(q: V3, yaw: number, waited: number): Found | null {
     at[0] = q[0];
@@ -144,8 +125,9 @@ export function createFetch({ solid, place, rack, sees, stands }: FetchWays): Fe
     at[2] = q[2];
     if (sees(at)) return null;
     const how = place(q, yaw);
-    if (!how || how.y < FETCH.dry || (waited < FETCH.enough && Math.abs(how.y - q[1]) > FETCH.flat) || (waited < FETCH.well && !lies(how))) return null;
-    for (const k of [0, 0.9, -0.9]) {
+    if (!how || how.y < FETCH.dry || Math.abs(how.y - q[1]) > (waited < FETCH.enough ? FETCH.flat : FETCH.step) || (waited < FETCH.well && !how.even)) return null;
+    const [tail, nose] = ends();
+    for (const k of [0, nose * 0.95, tail * 0.95]) {
       for (let i = 0; i < 3; i++) at[i] = how.p[i] + how.f[i] * k;
       if (sees(at) || stands(at)) return null;
     }
