@@ -142,6 +142,8 @@ function createSeaRig(): Rig {
   let beat = 0;
   /** How much of its distance it has: less than all of it after water has come between them. */
   let arm = 1;
+  /** Where it is while he is under water. */
+  const there: V3 = [0, 0, 0];
   const chest: V3 = [0, 0, 0];
   const full: V3 = [0, 0, 0];
   const column: Sheet[] = [];
@@ -185,11 +187,11 @@ function createSeaRig(): Rig {
   }
 
   /** Up or down into the air, with a little room on both sides; and which sheet is under it then. */
-  function dry(sea: Sea, t: number): number {
+  function dry(sea: Sea, t: number, waits = false): number {
     let below = sheetUnder(sea, t);
     // Under the lip with him, when he is there and there is room for it: once it had come out on top it would stay there, with
-    // the whole wave between them.
-    if (sheets.length > 2 && below > 0 && over(sea, 0, t) > 1) below = 0;
+    // the whole wave between them. Only to wait for him up there is the place.
+    if (!waits && sheets.length > 2 && below > 0 && over(sea, 0, t) > 1) below = 0;
     else if (below < 0 || (below % 2 === 1 && sheets.length > below + 1)) {
       // In the lip, or under the face: it belongs to the air on the nearer side of it.
       const s = below < 0 ? 0 : sheets[below + 1].y - pos[1] < pos[1] - sheets[below].y ? below + 1 : below;
@@ -203,6 +205,18 @@ function createSeaRig(): Rig {
     const land = -sea.depth(pos[0], pos[2]);
     if (land > -0.5) pos[1] = Math.max(pos[1], land + 1.3);
     return below;
+  }
+
+  /** How high it has to be there to float over the wave that comes, and to be on its way up before it does: what is further off counts for less. */
+  function afloat(sea: Sea, x: number, z: number, t: number): number {
+    const { nx, nz, H } = sea.state(x, z, t, g.w);
+    let high = -Infinity;
+    for (let i = 0; i < 14; i++) {
+      const d = ((3 * H + 8) * i) / 13 - H / 2;
+      const q = sea.at(x - nx * d, z - nz * d, t, g.w);
+      high = Math.max(high, q.y - 0.7 * Math.max(0, (x - q.x) * nx + (z - q.z) * nz - 3));
+    }
+    return high + 0.9;
   }
 
   /** How many sheets of water lie over the point so much of the way from him to the camera. Odd: it is in the water. */
@@ -491,11 +505,16 @@ function createSeaRig(): Rig {
         look[2] = mix(look[2], p[2] + hz * 6, fly);
       }
       if (sink > 0) {
-        // Down with him, and up again. With calm motion it waits on the surface.
-        const d = calm ? 7 : 3.9;
-        want[0] = mix(want[0], p[0] - hx * d, sink);
-        want[1] = mix(want[1], calm ? 2.6 : p[1] + 0.35, sink);
-        want[2] = mix(want[2], p[2] - hz * d, sink);
+        // Down with him, and up again. With calm motion it waits on the surface, and the further off the higher the wave takes it.
+        let d = 3.9;
+        there[1] = p[1] + 0.35;
+        if (calm) {
+          d = Math.max(7, 1.4 * (afloat(sea, p[0] - hx * 7, p[2] - hz * 7, t) - p[1]));
+          there[1] = Math.max(2.6, afloat(sea, p[0] - hx * d, p[2] - hz * d, t));
+        }
+        there[0] = p[0] - hx * d;
+        there[2] = p[2] - hz * d;
+        for (let i = 0; i < 3; i++) want[i] = mix(want[i], there[i], sink);
         look[0] = mix(look[0], p[0], sink);
         look[1] = mix(look[1], p[1] + 0.5, sink);
         look[2] = mix(look[2], p[2], sink);
@@ -520,14 +539,26 @@ function createSeaRig(): Rig {
       let wet = false;
       let below = -1;
       if (!swim) {
+        const waits = r.mode === "fall";
         const height = pos[1];
-        below = dry(sea, t);
+        below = dry(sea, t, waits);
         const deep = Math.abs(pos[1] - height) > DEEP && !snap;
+        if (deep && waits) {
+          // Out of a tube there may be no way up there but through the water: then it is there at once.
+          for (let i = 0; i < 3; i++) {
+            pos[i] = there[i];
+            look[i] = p[i];
+          }
+          look[1] += 0.5;
+          below = dry(sea, t, true);
+          leapt = true;
+          sunk = 1;
+        }
         // Straight up is no way out of a steep face: back to him then.
-        if (deep) pos[1] = height;
+        else if (deep) pos[1] = height;
         // And no water between them. On open water it looks over what is there; where a lip hangs it comes as near as it takes, at
         // once, and goes back when it may.
-        if (r.mode !== "fall" && (deep || steep > -0.7 || arm < 0.99)) {
+        if (!waits && (deep || steep > -0.7 || arm < 0.99)) {
           const high = deep ? Infinity : lookout(sea, t);
           if (high - pos[1] < LIFT) pos[1] = high;
           else {

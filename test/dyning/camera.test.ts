@@ -336,6 +336,49 @@ describe("the camera", () => {
     }
   });
 
+  it("waits for him on the water when he falls and calm motion is on, and is never in it", () => {
+    const sheets: Sheet[] = [];
+    const n = { falls: 0, seen: 0, wet: 0, leaps: 0 };
+    // He goes straight on, and so long after the wave has him he turns to the side where it is shut.
+    for (const [place, time, steer, late] of [
+      ["langdans", 156.7, 1, 1],
+      ["langdans", 198.6, 1, 0.5],
+      ["strupen", 240.5, 1, 0.5],
+      ["strupen", 156.7, 1, 1],
+      ["strupen", 198.6, 1, 1],
+      ["mormor", 72.9, -1, 1],
+      ["mormor", 114.8, -1, 0.5],
+      ["mormor", 198.6, -1, 1],
+    ] as const) {
+      const state = createGameState(sea, SOLIDS, createStore(null), { time, at: place });
+      const rig = createRig();
+      let since = -1;
+      let was: V3 | null = null;
+      let fell = false;
+      for (let i = 0; i < 14 * 60; i++) {
+        for (let j = 0; j < TUNE.hz / 60; j++) {
+          state.step({ steer: since >= late && since < late + 2 ? steer : 0, lean: 1, crouch: false }, 1 / TUNE.hz);
+          if (since >= 0) since += 1 / TUNE.hz;
+          else if (state.rider.onFace > 0.5) since = 0;
+        }
+        rig.update({ rider: state.rider, p: state.look().pos, sea, time: state.time, dt: 1 / 60, aspect: 16 / 9, calm: true, rumble: 0 });
+        if (state.rider.mode === "fall") {
+          if (!fell) n.falls++;
+          fell = true;
+          n.seen++;
+          sheetsAt(sea, rig.pos[0], rig.pos[2], state.time, sheets);
+          if (sheets.filter((s) => s.y > rig.pos[1]).length % 2) n.wet++;
+          if (was && Math.hypot(rig.pos[0] - was[0], rig.pos[1] - was[1], rig.pos[2] - was[2]) > 1) n.leaps++;
+        } else if (fell) break;
+        was = [...rig.pos];
+      }
+    }
+    expect(n.falls).toBeGreaterThan(6);
+    expect(n.wet, told(n)).toBe(0);
+    // Out of a tube that shuts there is no other way up. It was ten before it knew one.
+    expect(n.leaps, told(n)).toBeLessThan(5);
+  });
+
   it("sees as much of the wave on a phone held upright as on a wide screen", () => {
     expect(fovFor(60, 16 / 9)).toBeCloseTo(60, 6);
     expect(fovFor(60, 390 / 844)).toBeGreaterThan(80);
