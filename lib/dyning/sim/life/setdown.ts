@@ -41,8 +41,9 @@ const DOWN = {
   under: 0.65,
   /** More air than this under any part of it, m, and it does not lie even. */
   air: 0.18,
-  /** The rails, as parts of its width; the heights over what it lies on at which something would be in it or right over it; and so far apart it is looked across it, from its middle and out to past both rails, m. */
+  /** The rails, as parts of its width; and where it is looked along it between them, the far ones first: a post is not as broad as his hand. The heights over what it lies on at which something would be in it or right over it; and so far apart it is looked across it, from its middle and out to past both rails, m. */
   rail: 0.44,
+  along: [0, -1, 1, -0.5, 0.5, -0.17, 0.17, -0.34, 0.34, -0.67, 0.67, -0.84, 0.84],
   in: [0.05, 0.16],
   across: 0.16,
   wall: {
@@ -121,7 +122,12 @@ function free(solid: Solid, id: BoardId, { p, f, n }: { p: V3; f: V3; n: V3 }, b
     for (let i = 0; i < 3; i++) from[i] = p[i] + f[i] * (tail + begins + l) + side[i] * r + n[i] * lift;
     return from;
   };
-  for (const r of [0, -rail, rail]) if (solid.ray(start(0, r), f, long, hit)) return false;
+  // A look that begins in the hill meets nothing of it. (Where its middle is under the ground as well there is a room, and no hill.)
+  const open = solid.ground(p[0], p[2]) <= p[1];
+  for (const r of DOWN.along) {
+    start(0, rail * r);
+    if ((open && solid.ground(from[0], from[2]) > from[1]) || solid.ray(from, f, long, hit)) return false;
+  }
   // Along it nobody sees a step that one of its rails is in from one end to the other.
   for (let l = 0; l <= long; l += DOWN.across) {
     start(l, 0);
