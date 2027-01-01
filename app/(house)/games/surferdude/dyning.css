@@ -981,7 +981,7 @@ html.game-open:has(.dy) body {
 @media (max-aspect-ratio: 1/1) {
   .dy-hud {
     /* What the words and the thumbs leave of the height, what the corner leaves of the width, and never wider than looks well. */
-    --dy-print: clamp(118px, calc((100 * var(--dy-1vh) - 400px) * 1.2), min(100vw - var(--dy-left) - var(--dy-mini-right) - var(--dy-mini) - 26px, 440px));
+    --dy-print: clamp(118px, calc((100 * var(--dy-1vh) - 412px) * 1.2), min(100vw - var(--dy-left) - var(--dy-mini-right) - var(--dy-mini) - 26px, 440px));
   }
   .dy-print {
     top: calc(var(--dy-top) + 4px);
@@ -2326,6 +2326,17 @@ html.game-open:has(.dy) body {
     font-size: 15px;
   }
 }
+@media (max-height: 640px) and (max-aspect-ratio: 1/1) {
+  .dy-result-line {
+    font-size: 18px;
+  }
+  .dy-facts {
+    margin-top: 8px;
+  }
+  .dy-hud > .dy-hint[data-beside] {
+    line-height: 1.36;
+  }
+}
 @media (max-aspect-ratio: 1/1) {
   [data-hands="touch"] .dy-shade[data-of="hint"] {
     bottom: 0;
@@ -2336,12 +2347,8 @@ html.game-open:has(.dy) body {
     bottom: var(--dy-bottom);
   }
   /* The ring has the corner. */
-  [data-hands="touch"] :is(.dy-facts, .dy-result-line),
-  [data-hands="touch"] .dy-hud > .dy-hint[data-beside] {
+  [data-hands="touch"] :is(.dy-facts, .dy-result-line) {
     max-width: calc(100vw - var(--dy-left) - max(26px, calc(env(safe-area-inset-right) + 18px)) - 136px);
-  }
-  [data-hands="touch"] .dy-hud > .dy-hint[data-beside] {
-    bottom: var(--dy-bottom);
   }
   .dy-facts {
     gap: 2px 18px;
@@ -2355,6 +2362,10 @@ html.game-open:has(.dy) body {
     max-width: 44vw;
     font-size: 17px;
     line-height: 1.4;
+  }
+  [data-hands="touch"] .dy-hud > .dy-hint[data-beside] {
+    bottom: var(--dy-bottom);
+    max-width: calc(100vw - var(--dy-left) - max(26px, calc(env(safe-area-inset-right) + 18px)) - 136px);
   }
   [data-hands="touch"] .dy-shade[data-of="hint"] {
     bottom: -14vh;
