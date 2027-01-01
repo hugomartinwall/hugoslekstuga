@@ -2814,6 +2814,10 @@ html.game-open:has(.dy) body {
     animation: none;
     transition: opacity 0.16s ease;
   }
+  /* And so has the key for once more: a picture hangs under that. */
+  [data-hands="touch"] .dy-hud:has(.dy-again[data-at="in"]) > .dy-print {
+    top: calc(var(--dy-top) + 58px);
+  }
 }
 
 /* ------------------------------------------------------------ the page behind it: the chart, and what can be set */
