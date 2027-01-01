@@ -310,6 +310,26 @@ describe("a price tag beside its board", () => {
   });
 });
 
+describe("the picture he has just had taken", () => {
+  const css = readFileSync(join(__dirname, "..", "..", "app", "(house)", "games", "surferdude", "dyning.css"), "utf8");
+
+  it("lies clear of the thumb's key on a phone that lies, with the hole for a camera on that side as well", () => {
+    // The key that takes another one is there for as long as he stands there, and this one hangs nowhere afterwards: behind the key nobody would ever see it.
+    const own = /\[data-hands="touch"\] \.dy-print \{\s*right: max\(calc\(var\(--dy-right\) \+ (\d+)px\), calc\(max\(18px, calc\(env\(safe-area-inset-right\) \+ 12px\)\) \+ (\d+)px\)\);/.exec(css);
+    const [corner, key] = own ? [Number(own[1]), Number(own[2])] : [116, 0];
+    const on: string[] = [];
+    for (const [w, h, notch] of [[740, 390, 0], [844, 390, 0], [844, 390, 47], [852, 393, 59], [874, 402, 62], [896, 414, 48], [915, 412, 0], [932, 430, 59], [956, 440, 62]]) {
+      // The edge of the page as the style sheet has it, and where the thumb's keys begin (input/thumbs.css).
+      const edge = Math.max(20, Math.min(0.055 * w, 96), notch + 12);
+      const thumb = Math.max(18, notch + 12);
+      const print = box(0, 18, w - Math.max(edge + corner, thumb + key) + 4, h / 2 + 24);
+      // As wide as the page makes them.
+      for (const [word, wide] of [["Picture", 126], ["Put it on", 133], ["Climb up", 138]] as const) if (meets(print, box(w - thumb - wide, print.h - 40, w - thumb, print.h + 18))) on.push(`${w} by ${h} with ${notch} px for the camera: "${word}"`);
+    }
+    expect(on).toEqual([]);
+  });
+});
+
 describe("the mark of the next gate", () => {
   // A phone held upright, a minute into a route: the clock, a name of two words under it, the small map, his money and the hands, and the thumb's keys.
   const upright = [box(21, 14, 137, 79), box(21, 106, 262, 196), box(21, 206, 240, 226), box(284, 14, 376, 106), box(298, 114, 362, 132), box(284, 138, 376, 156), box(296, 700, 372, 776)];

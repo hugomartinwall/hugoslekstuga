@@ -1017,6 +1017,10 @@ html.game-open:has(.dy) body {
     right: calc(var(--dy-right) + 116px);
     bottom: auto;
   }
+  /* And clear of the thumb's key under it, which comes in further than the corner does where a hole for a camera is on that side. */
+  [data-hands="touch"] .dy-print {
+    right: max(calc(var(--dy-right) + 116px), calc(max(18px, calc(env(safe-area-inset-right) + 12px)) + 150px));
+  }
   .dy-hud[data-print] .dy-low {
     right: var(--dy-right);
   }
