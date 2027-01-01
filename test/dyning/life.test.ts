@@ -1123,6 +1123,52 @@ describe("when it goes wrong on land", () => {
     expect(s.life.money).toBe(90 + g.all("money").reduce((n, e) => n + e.sum, 0) + g.all("coin").reduce((n, e) => n + e.worth, 0));
   });
 
+  it("stuck where he cannot get out again: it is dark for a moment, and he stands where he last stood well, with what he had under his arm", () => {
+    // A flat roof, the wall of the next house behind it, and between the two a shaft that is not a metre wide.
+    const [x, z, y] = [-4, -56, survey.groundAt(-4, -56) - 1];
+    const house: Box[] = [
+      { at: [x - 2.45, y, z], size: [4, 7, 8] },
+      { at: [x + 2.45, y, z], size: [4, 12, 8] },
+      { at: [x, y, z - 2.2], size: [0.9, 7, 3.6] },
+      { at: [x, y, z + 2.2], size: [0.9, 7, 3.6] },
+    ];
+    const roof = y + 7;
+    const g = play({ life: { money: 90, earned: 90 }, land: createSolid(toyLand(survey.groundAt, house), survey.groundAt, groundFabric(survey)) });
+    g.ashore();
+    const { s } = g;
+    expect(s.board().at).toBe("arm");
+    /** Over the roof, into the hole, and then every key in turn, and a jump now and then. */
+    const caught = (): { after: number; dark: number } => {
+      g.lift([x - 3.4, roof, z]);
+      const cuts = s.cuts;
+      let [after, dark] = [0, 0];
+      for (let i = 0; i < 30 * 60 && s.cuts === cuts; i++) {
+        const down = g.pos()[1] < roof - 2;
+        if (down) after += 1 / 60;
+        g.step({}, down ? { y: 1, run: true, jump: after % 1.3 > 1 } : { y: 1 }, down ? Math.floor(after / 0.7) * (Math.PI / 2) : Math.PI / 2);
+        dark = Math.max(dark, s.hud().veil);
+      }
+      expect(s.cuts).toBe(cuts + 1);
+      g.wait(1.5);
+      expect(s.hud().veil).toBe(0);
+      expect(s.man().pose.move).toBe("ground");
+      return { after, dark };
+    };
+    const { after, dark } = caught();
+    expect(after).toBeGreaterThan(5);
+    expect(after).toBeLessThan(12);
+    expect(dark).toBeGreaterThan(0.99);
+    expect(g.pos()[1]).toBeCloseTo(roof, 1);
+    expect(g.pos()[0]).toBeLessThan(x - 1);
+    expect(s.board().at).toBe("arm");
+    // At once again, from the same place: then it is the beach.
+    caught();
+    expect(Math.abs(g.pos()[1] - toy.ground(g.pos()[0], g.pos()[2]))).toBeLessThan(0.3);
+    expect(Math.hypot(g.pos()[0] - x, g.pos()[2] - z)).toBeGreaterThan(6);
+    expect(s.board().at).toBe("arm");
+    expect(s.life.money).toBe(90 + g.all("money").reduce((n, e) => n + e.sum, 0) + g.all("coin").reduce((n, e) => n + e.worth, 0));
+  });
+
   it("carried to a wave from land he is on his board there, and that is the one he had", () => {
     const g = play({ life: { boards: ["gamla", "lagom"], board: "lagom" } });
     g.ashore();

@@ -21,6 +21,7 @@ import { createChannels } from "./life/channels";
 import { makeTouch, type MakeWalker, type Solid, type WalkHands, type Walker } from "./life/contract";
 import { createFetch, type Fetch } from "./life/fetch";
 import type { Rider } from "./rider";
+import { createStuck } from "./walk/stuck";
 
 export const ROAM = {
   /** Slower than this he can step off whenever he wants to, m/s. */
@@ -234,6 +235,7 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
   let lies = 0;
   let under = 0;
   let fell = -99;
+  const stuck = createStuck();
   let view = 0;
   const w = makeWater();
   const hit = makeTouch();
@@ -759,11 +761,10 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
     void out;
   }
 
-  function bring(out: RideEvent[]): void {
+  /** He stands there again, unless it has just gone wrong from there: twice from the same place is once too often. */
+  function again(q: V3 | null, out: RideEvent[]): void {
     if (!man || !solid) return;
-    const q = man.safe;
-    // The last good place, unless he has just fallen from there: twice from the same edge is once too often.
-    const good = Number.isFinite(q[0] + q[1] + q[2]) && now - fell > 25 && solid.floor(q[0], q[1] + 0.6, q[2], 1.4, hit) && level(q[0], q[2]) < q[1] + 0.9;
+    const good = q && Number.isFinite(q[0] + q[1] + q[2]) && now - fell > 25 && solid.floor(q[0], q[1] + 0.6, q[2], 1.4, hit) && level(q[0], q[2]) < q[1] + 0.9;
     fell = now;
     if (good) place([q[0], q[1], q[2]], yaw);
     else toBeach(out);
@@ -771,6 +772,10 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
     hold();
     cut();
   }
+  /** After a fall: the last good place he stood on. */
+  const bring = (out: RideEvent[]): void => again(man && man.safe, out);
+  /** Out of a corner: the last good place he came away from. Where he stood last may well be the corner itself. */
+  const free = (out: RideEvent[]): void => again(man && stuck.back(man.p), out);
 
   /** It should not be possible. If it is, the beach is still there. */
   function lost(out: RideEvent[]): void {
@@ -955,6 +960,7 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
       }
       under = move === "under" ? under + dt : 0;
       if (under > ROAM.breath) darken(bring);
+      if (stuck.step(man, h, dt)) darken(free);
       lost(out);
       return null;
     },

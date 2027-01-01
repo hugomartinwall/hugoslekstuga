@@ -178,6 +178,14 @@ out (`stage.ready`), 2.5 seconds at the most. A phone fetches a district
 only when he comes near it. Until then his feet do nothing, whatever is held
 (`STANDS` in `game.ts`): a route's clock goes with his first step.
 
+**Nobody gets stuck.** On an island with this many corners there is always one
+he gets into and not out of again. `sim/walk/stuck.ts` watches for it: whoever
+has pushed for five seconds (ten, if he has not jumped) and found every way
+round shut is put back where he last stood well, in the dark that also follows a
+fall, and the second time within half a minute on the beach. Whoever leans on a
+wall, turns on the spot or plays with the stick is left alone. It is a net and
+no more: a corner that somebody finds wants mending all the same.
+
 **His moves are recordings of people** (`public/dyning/moves.v1.bin`,
 written by `scripts/dyning/moves.py`): the data used in this project was
 obtained from mocap.cs.cmu.edu. The database was created with funding from
