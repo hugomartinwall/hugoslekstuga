@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { AGAIN_PAYS, ALL, CAP, CARRIES, CAT, DENNIS, ERRANDS, NOON, NOTE, ORANGES, PELLE, TWINS, type Carry, type ErrandId } from "../../lib/dyning/content/errands";
 import { CAST, CHATS, personOf } from "../../lib/dyning/content/feed";
 import { LAPS } from "../../lib/dyning/content/pelle";
@@ -10,6 +10,7 @@ import { createSolid, groundFabric, makeTouch, type Solid } from "../../lib/dyni
 import { surveyOf } from "../../lib/dyning/land/survey";
 import { createStore, type StorageLike } from "../../lib/dyning/save";
 import { unpackWorld } from "../../lib/dyning/sea/field";
+import { makeWalkPose } from "../../lib/dyning/sim/afoot";
 import { newBook, parseBook, writeBook } from "../../lib/dyning/sim/errands/book";
 import { createErrands, type Errands, type ErrandWorld } from "../../lib/dyning/sim/errands";
 import { createOranges } from "../../lib/dyning/sim/errands/oranges";
@@ -17,7 +18,9 @@ import { createPelle, slowed } from "../../lib/dyning/sim/errands/pelle";
 import { createPurse } from "../../lib/dyning/sim/life/purse";
 import { TICK, unpackTrack } from "../../lib/dyning/sim/life/track";
 import { createPeople } from "../../lib/dyning/sim/people";
-import type { Mode, Move, RideEvent, V3 } from "../../lib/dyning/types";
+import type { Frame, HudState, Mode, Move, RideEvent, V3 } from "../../lib/dyning/types";
+import { createAfoot, type AfootHooks } from "../../lib/dyning/ui/afoot";
+import type { Eye } from "../../lib/dyning/ui/place";
 
 /**
  * People who want something: every one of them asked, carried, paid and
@@ -477,6 +480,7 @@ const tower = createSolid(
 );
 
 describe("no, after all", () => {
+  afterEach(() => vi.unstubAllGlobals());
   const hour = (id: string): number => (id === "noon" ? NOON.asks + 0.004 : 0.4);
   /** What stands on the key at the one who gave it, when it is one of theirs. */
   const key = (v: Visit, from: string): { key: string | null; name: string } | null => {
@@ -676,6 +680,29 @@ describe("no, after all", () => {
       expect(g.no.key).toMatch(/ back$|^Tell (him|her) not today$/);
     }
     expect(new Set(GIVERS.map((g) => g.no.said)).size).toBe(GIVERS.length);
+  });
+
+  it("is told to whoever hears the page, though it only takes the place of talk on a key that is there already", () => {
+    /** As much of a page as the key asks for: every part of it is there as soon as somebody asks. */
+    const part = (inside = 0): unknown => ({
+      dataset: {}, style: {}, children: Array.from({ length: inside }, () => part()),
+      querySelector: () => part(4), append() {}, remove() {}, toggleAttribute() {}, setAttribute() {}, addEventListener() {},
+    });
+    vi.stubGlobal("document", { createElement: () => part() });
+    const told: string[] = [];
+    const afoot = createAfoot(part() as HTMLElement, { calm: () => true, hands: () => "keys", act() {}, tell: (words: string) => void told.push(words) } as unknown as AfootHooks);
+    const frame = { dt: 1 / 60, day: 0.4, man: { pos: [0, 0, 0], yaw: 0, pose: makeWalkPose() } } as unknown as Frame;
+    const shown = (key: string, name: string): string[] => {
+      afoot.frame({ mode: "foot", prompt: { key, name }, ware: null, route: null, again: null, flow: 0, money: 0 } as unknown as HudState, frame, {} as Eye, false, null);
+      return told.splice(0);
+    };
+    const back = carry("wax").no.key;
+    expect(shown("talk", "Barbro")).toEqual(["E: Talk to Barbro."]);
+    expect(shown("do", back)).toEqual([`E: ${back}.`]);
+    expect(shown("do", back)).toEqual([]);
+    // And when it is only talk again that is no news: what she says about it is what is heard.
+    expect(shown("talk", "Barbro")).toEqual([]);
+    afoot.destroy();
   });
 });
 
