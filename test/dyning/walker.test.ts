@@ -332,6 +332,19 @@ describe("who climbs a ladder and pushes on", () => {
     // One that he can all but step on to is another thing.
     expect(up(new Yard().box(-1, 1, 0, 2, 5.05, 8).box(-2, 2, 4.8, 5, 6.5, 9).line("ladder", [0, 0, 4.9], [0, 5, 4.9], 0), [0, 0, 3], 4).w.p[1]).toBeCloseTo(2, 1);
   });
+  it("nor over the side: the top of a wall beside it is no place to get off at, as long as it goes on", () => {
+    // As at the stern of the wreck, where her rail comes round close by the ladder to the boat deck, and the sea is behind it.
+    for (const way of [-1, 1]) {
+      const stern = new Yard().box(-3, 3, -1, 0, 0, 5.4).box(-0.36, 0.36, 0, 2.4, 5.06, 5.12).box(way * 0.5 - 0.7, way * 0.5 + 0.7, 0, 1, 5.35, 5.45, "metal", 0, way * 0.8).box(-3, 3, 2.3, 2.45, 5, 9).line("ladder", [0, 0, 4.9], [0, 2.45, 4.9], 0);
+      for (const x of [-0.3, 0, 0.3]) expect(up(stern, [x, 0, 3], 5).w.p[1], `${way} ${x}`).toBeCloseTo(2.45, 1);
+    }
+  });
+  it("and is not held at its foot by a rail beside it: that is no roof", () => {
+    // As at the nest in the forest: his hip against the rail, and the rail's upper edge at his elbow.
+    for (const x of [0.13, 0.17, -0.23, -0.27]) expect(up(new Yard().box(-3, 3, -1, 0, 0, 5).box(x, x + 0.1, 0, 1, 3.4, 5).box(-3, 3, 3.9, 4.1, 5, 9).line("ladder", [0, 0, 4.9], [0, 4.1, 4.9], 0), [0, 0, 3], 7).w.p[1], `${x}`).toBeCloseTo(4.1, 1);
+    // A roof is one.
+    expect(up(new Yard().box(-3, 3, -1, 0, 0, 5).box(-3, 3, 2.9, 3.1, 0, 9).line("ladder", [0, 0, 4.9], [0, 4.1, 4.9], 0), [0, 0, 3], 7).w.p[1]).toBeLessThan(1.2);
+  });
 });
 
 describe("the gaps a route is built by", () => {

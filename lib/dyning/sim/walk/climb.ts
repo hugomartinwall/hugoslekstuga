@@ -15,6 +15,8 @@ const rim = makeEdge();
 const wall = makeWall();
 const axis = { x: 0, z: 0, low: 0, high: 0, r: 0 };
 
+/** What is lower than this over his feet is beside him, and no roof, m: a rail has its upper edge at his elbow. */
+const OVER = 1.25;
 /** How far his chest is from what he climbs. */
 const GAP = { ladder: 0.36, pole: 0.3, trunk: 0.24, holds: 0.36 } as const;
 
@@ -123,10 +125,11 @@ export function climbStep(b: Body): void {
     const ladder = b.climbs === "ladder";
     const arm = !ladder ? 1.28 : y > high - 0.5 ? 0.98 : 0.6;
     const least = ladder ? Math.max(0.12, axis.low + 0.4 - p[1]) : 0.12;
+    const roof = near.roof(p[0], p[1], p[2], 0.18, 2, OVER);
     near.self.tree = b.climbs === "trunk" ? b.tree : -1;
-    let off = near.edge(p[0], p[1], p[2], fx, fz, least, 1.32, arm, 1, rim, 0.45);
+    let off = getsOff(b, fx, fz, least, 1.32, arm);
     // With the last rung in his hands, or a roof over his head: whatever his hands can reach from there.
-    if (!off && ladder && (y >= high - 0.02 || near.roof(p[0], p[1], p[2], 0.18, 2) < 1.85)) off = near.edge(p[0], p[1], p[2], fx, fz, least, 2.1, arm, 1, rim, 0.45);
+    if (!off && ladder && (y >= high - 0.02 || roof < 1.85)) off = getsOff(b, fx, fz, least, 2.1, arm);
     if (!off && y >= high - 0.02) off = near.edge(p[0], p[1], p[2], -fz, fx, 0.02, 1.5, arm, 1, rim, 0.3) || near.edge(p[0], p[1], p[2], fz, -fx, 0.02, 1.5, arm, 1, rim, 0.3) || near.edge(p[0], p[1], p[2], -fx, -fz, 0.02, 1.5, 1.05, 1, rim, 0.3);
     near.self.tree = -1;
     if (off) {
@@ -138,7 +141,7 @@ export function climbStep(b: Body): void {
       y = Math.max(high, Math.min(y, p[1] - b.slip[1]));
       b.pace2 = Math.min(0, b.pace2);
     }
-    if (near.roof(p[0], p[1], p[2], 0.18, 2) < 1.8) {
+    if (roof < 1.8) {
       y = Math.min(y, p[1] - b.slip[1]);
       b.pace2 = Math.min(0, b.pace2);
     }
@@ -171,6 +174,15 @@ export function climbStep(b: Body): void {
   b.from = p[1];
   b.top = p[1];
   hand(b, b.pace2 * dt);
+}
+
+/** A rim before him to get off at. Where a ladder goes on, only one that he can stand behind: the top of a wall, or of a rail, is a place to fall off. */
+function getsOff(b: Body, fx: number, fz: number, from: number, to: number, arm: number): boolean {
+  const { near, p } = b;
+  for (let lo = from; near.edge(p[0], p[1], p[2], fx, fz, lo, to, arm, 1, rim, 0.45); lo = rim.p[1] - p[1] + 0.05) {
+    if (b.climbs !== "ladder" || rim.p[1] > axis.high - 0.5 || Math.hypot(rim.at[0] - rim.p[0], rim.at[2] - rim.p[2]) > 0.3) return true;
+  }
+  return false;
 }
 
 /** Off the top of it and on, the way he was looking. */
