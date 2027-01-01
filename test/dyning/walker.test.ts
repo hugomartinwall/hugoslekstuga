@@ -267,6 +267,33 @@ describe("on his feet", () => {
     expect(r.w.p[2]).toBeGreaterThan(12);
     expect(heard(r, "slide")).toHaveLength(1);
   });
+  it("on a bed under a low roof he stands, and can go: there is no room there to bounce in", () => {
+    // The one at home: 1.25 m from the mattress to the roof over it, a wall behind it.
+    const bed = new Yard().box(-1, 1, 0.3, 0.5, 2, 3.2, "cloth", FACE.bounce).box(-3, 3, 1.75, 2, 2.1, 4, "wood").box(-3, 3, 0, 2, 3.3, 3.5, "wood").solid();
+    let on = 0;
+    for (let n = 0; n < 60; n++) {
+      const roll = some(n + 1);
+      const at = 0.05 + roll() * 0.4;
+      const side = (roll() - 0.5) * 0.8;
+      const r = run(bed, [(roll() - 0.5) * 1.2, 0, 0.6 + roll() * 0.9], 5, (t) => (t < at + 0.55 ? { z: 1, x: side, run: n % 2 === 0, jump: t > at && t < at + 0.12 } : t < 3 ? {} : { z: -1 }));
+      if (!r.moves.includes("air")) continue;
+      const late = heard(r, "bounce").filter((e) => e.t > 2);
+      on++;
+      expect(late.length, `hop ${n}, bounces in three seconds`).toBeLessThan(6);
+      expect(r.p[2], `hop ${n}, after two seconds of pushing away from it`).toBeLessThan(1.5);
+    }
+    expect(on).toBeGreaterThan(20);
+  });
+  it("up and down on one spot is no row of moves, from one awning to the next is", () => {
+    const sheet = new Yard().box(-2, 2, 0.6, 0.7, 1, 4, "cloth", FACE.bounce).box(-2, 2, 0.6, 0.7, 7, 10, "cloth", FACE.bounce).solid();
+    const on = { v: [0, -4, 0] as V3 };
+    const still = run(sheet, [0, 2, 2.5], 30, () => ({}), on);
+    expect(heard(still, "bounce").length).toBeGreaterThan(15);
+    expect(heard(still, "flow")).toEqual([]);
+    const over = run(sheet, [0, 2, 2.5], 4, () => running, on);
+    expect(heard(over, "bounce").length).toBeGreaterThan(1);
+    expect(heard(over, "flow").length).toBeGreaterThan(0);
+  });
   it("gets down from a box again that he sits on under an awning", () => {
     // A stall on the square: a table, a box of oranges on it, and the cloth no higher over that than he is on his knees.
     const stall = new Yard().box(-1.2, 1.2, 0, 0.86, -0.5, 0.5).box(-0.3, 0.3, 0.86, 1.18, -0.3, 0.1).box(-1.3, 1.3, 2.28, 2.36, -0.8, 0.8).solid();
@@ -274,6 +301,16 @@ describe("on his feet", () => {
       const [x, z] = [Math.sin((way / 8) * 2 * Math.PI), Math.cos((way / 8) * 2 * Math.PI)];
       const r = run(stall, [0, 1.18, -0.1], 2.5, (t) => (t < 0.3 ? {} : { x, z, run: true }));
       expect(r.w.p[1], `way ${way}`).toBeCloseTo(0, 2);
+    }
+  });
+  it("and from a bunk of any height, whichever way he leaves it", () => {
+    // As high as he may come down in one step is more than he can step up: the rim behind him is no ceiling either.
+    for (let high = 0.3; high < 0.9; high += 0.01) {
+      const bunk = new Yard().box(-1, 1, high - 0.2, high, 2, 3.2, "cloth").box(-3, 3, high + 1.25, high + 1.5, 2.1, 4, "wood").box(-3, 3, 0, high + 1.25, 3.3, 3.5, "wood").solid();
+      for (let way = -3; way <= 3; way++) {
+        const r = run(bunk, [way * 0.15, high, 2.9], 3.5, () => ({ x: Math.sin(way * 0.4), z: -Math.cos(way * 0.4) }));
+        expect(r.w.p[2], `${high.toFixed(2)} m, way ${way}`).toBeLessThan(1.5);
+      }
     }
   });
 });

@@ -615,6 +615,7 @@ export const LEGEND: Readonly<Record<HintHands, { title: string; rows: readonly 
       { on: "land", keys: ["look"], does: "Right thumb: look around" },
       { on: "land", keys: ["jump"], does: "Jump, and hold on" },
       { on: "land", keys: ["duck"], does: "Down: slide, let go, dive" },
+      { on: "land", keys: ["act"], does: "The thing in front of you" },
       { on: "land", keys: ["board"], does: "The board: down, up, or whistle" },
       { on: "land", keys: ["walk"], does: "On a moped: ahead is gas, back is brake" },
       { on: "land", keys: ["act"], does: "On a moped: get off" },
