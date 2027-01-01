@@ -267,6 +267,15 @@ describe("on his feet", () => {
     expect(r.w.p[2]).toBeGreaterThan(12);
     expect(heard(r, "slide")).toHaveLength(1);
   });
+  it("gets down from a box again that he sits on under an awning", () => {
+    // A stall on the square: a table, a box of oranges on it, and the cloth no higher over that than he is on his knees.
+    const stall = new Yard().box(-1.2, 1.2, 0, 0.86, -0.5, 0.5).box(-0.3, 0.3, 0.86, 1.18, -0.3, 0.1).box(-1.3, 1.3, 2.28, 2.36, -0.8, 0.8).solid();
+    for (let way = 0; way < 8; way++) {
+      const [x, z] = [Math.sin((way / 8) * 2 * Math.PI), Math.cos((way / 8) * 2 * Math.PI)];
+      const r = run(stall, [0, 1.18, -0.1], 2.5, (t) => (t < 0.3 ? {} : { x, z, run: true }));
+      expect(r.w.p[1], `way ${way}`).toBeCloseTo(0, 2);
+    }
+  });
 });
 
 describe("the gaps a route is built by", () => {
