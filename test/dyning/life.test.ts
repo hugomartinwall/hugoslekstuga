@@ -690,7 +690,7 @@ describe("a route once more", () => {
       toTheLineUp(g);
     });
 
-    it("whoever falls in before the first gate has it for as long; but of one he has only walked past, and that has stopped on land without a word, nothing is left out there", () => {
+    it("whoever has only walked past its post and never come to a gate has not run: on his board that key is the line-up's as ever, whether the clock stopped out there or before", () => {
       const past = (): ReturnType<typeof play> => {
         const g = play({ life: { done: ["ashore"] } });
         g.ashore();
@@ -700,7 +700,8 @@ describe("a route once more", () => {
       };
       const g = overboard(past());
       expect(g.all("route").at(-1)).toMatchObject({ did: "lost", gate: 0 });
-      expect(g.s.hud().again).toBe("Taken");
+      expect(g.s.hud().again).toBeNull();
+      toTheLineUp(g);
 
       const h = past();
       h.walk(0, -44, 1, { run: true });

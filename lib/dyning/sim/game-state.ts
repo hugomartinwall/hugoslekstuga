@@ -480,7 +480,8 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
       can("steer", sincePut > 1.2 && been.afloat < 60) ??
       can("catch", willLift() && ahead!.seconds > STATE.liftTo && ahead!.seconds < STATE.liftFrom && sincePut > 9) ??
       can("go", been.still > 4 && rider.onFace < 0.2) ??
-      can("back", been.inside > 5 || been.passed > 1) ??
+      // For as long as that key is the flag's, nobody is told that it takes him back out.
+      can("back", !island?.runs.again && (been.inside > 5 || been.passed > 1)) ??
       invitation() ??
       // The flat water between two waves is where one can try it. First things first: how one gets onto them. Who has been on a
       // few has found that out, whether he waited for them or was put down before them.
@@ -638,8 +639,6 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     scorer.step(r, w, h, at, fresh);
     let told = book(fresh, 0);
     island?.runs.sea(h, scorer.riding);
-    // For as long as that key is the flag's, nobody is told that it takes him back out.
-    if (island?.runs.again) been.inside = been.passed = 0;
 
     // ---------- carried ----------
     const nowhere = r.mode === "ride" && !scorer.riding && w.depth + r.p[1] < STATE.shoal && Math.hypot(r.p[0] - strandedAt[0], r.p[2] - strandedAt[1]) < STATE.astray;
