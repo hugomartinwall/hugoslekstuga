@@ -24,6 +24,7 @@ import { createSea, type Sea } from "@/lib/dyning/sea/sea";
 import { createErrands, type Errands } from "@/lib/dyning/sim/errands";
 import { newBook, writeBook } from "@/lib/dyning/sim/errands/book";
 import { createGameState, type GameState } from "@/lib/dyning/sim/game-state";
+import { wayside } from "@/lib/dyning/sim/life/board";
 import { createMopeds, type Mopeds } from "@/lib/dyning/sim/moped/yard";
 import { createPeople } from "@/lib/dyning/sim/people";
 import type { Controls, RideEvent, Steps, V3 } from "@/lib/dyning/types";
@@ -79,10 +80,11 @@ function table(w: Isle, disk: StorageLike | null) {
   people.most = 40;
   let mopeds: Mopeds | null = null;
   let errands: Errands | null = null;
-  // As game.ts puts them together: whoever is out walking goes round a moped he has left, who races him is not at his place, and who waits for him is.
+  // As game.ts puts them together: whoever is out walking goes round a moped he has left and round his board, who races him is not at his place, and who waits for him is.
+  const plank = wayside(state.board());
   state.invite((ways) => {
     mopeds = createMopeds(ways);
-    people.round = mopeds.all;
+    people.round = [plank, ...mopeds.all];
     return mopeds;
   });
   state.invite((ways) => {
@@ -117,6 +119,7 @@ function table(w: Isle, disk: StorageLike | null) {
       const { pos, vel, yaw } = man;
       Object.assign(folk, { day: this.day, time: state.time, mode: state.mode, man: pos, speed: Math.hypot(vel[0], vel[2]), yaw, events: state.events, stoke: state.stoke, party: state.party });
       folk.camera = { p: [pos[0] - Math.sin(view) * 4, pos[1] + 2, pos[2] - Math.cos(view) * 4], dir: [Math.sin(view), 0, Math.cos(view)] };
+      wayside(state.board(), plank);
       people.step(dt, folk);
 
       const said = rotten({ man, look: state.look(), board: state.board(), hud: state.hud(), wave: state.frameWave(), events: state.events }, "it")

@@ -2,12 +2,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { LINEUP, LOOKS, NAMED, PEOPLE, wayOf } from "../../lib/dyning/content/people";
+import { boardOf } from "../../lib/dyning/content/boards";
 import { CHATS } from "../../lib/dyning/content/feed";
 import { joinLand, unpackLand, type DistrictFile, type Land, type Spot, type SpotKind } from "../../lib/dyning/land/format";
 import { createSolid, groundFabric, makeTouch, type Solid } from "../../lib/dyning/land/solid";
 import { surveyOf } from "../../lib/dyning/land/survey";
 import { readPlane, unpackWorld } from "../../lib/dyning/sea/field";
 import { createSea } from "../../lib/dyning/sea/sea";
+import { standing, wayside } from "../../lib/dyning/sim/life/board";
 import { createPeople, type Now, type People, type Person } from "../../lib/dyning/sim/people";
 import { waitAt } from "../../lib/dyning/sim/people/lineup";
 import { laneBy, lanesOf } from "../../lib/dyning/sim/people/places";
@@ -327,7 +329,7 @@ describe("dyning: the people, on a square of boxes", () => {
     expect(near.length / 3000).toBeLessThan(0.02);
   });
 
-  it("whoever is out walking goes round a moped that somebody left on his way, and back to his line", () => {
+  describe("whoever is out walking goes round what somebody left on his way, and back to his line:", () => {
     /** Sixteen seconds of everybody who walks, from the same beginning. */
     const go = (seed: number, round: People["round"]): Map<string, V3[]> => {
       const p = make(seed);
@@ -339,29 +341,48 @@ describe("dyning: the people, on a square of boxes", () => {
       }
       return ways;
     };
-    /** From him to the line of it, m. */
-    const from = (q: V3, o: V3, yaw: number): number => {
+    /** From him to the line of it, from so far behind its place to so far before it, m. */
+    const from = (q: V3, o: V3, yaw: number, back: number, fore: number): number => {
       const [dx, dz] = [q[0] - o[0], q[2] - o[2]];
-      const l = Math.max(-0.88, Math.min(0.88, dx * Math.sin(yaw) + dz * Math.cos(yaw)));
+      const l = Math.max(back, Math.min(fore, dx * Math.sin(yaw) + dz * Math.cos(yaw)));
       return Math.hypot(dx - Math.sin(yaw) * l, dz - Math.cos(yaw) * l);
     };
-    let many = 0;
-    for (let seed = 1; seed < 20 && many < 3; seed++) for (const [id, way] of go(seed, [])) {
-      const at = way[30 * 7];
-      // Somebody who is on his way all the time.
-      if (way.length < 30 * 16 || way.some((q, i) => i > 90 && i < 360 && flat(q, way[i - 15]) < 0.35)) continue;
-      many++;
-      for (const yaw of [0, 0.8, 1.6]) {
-        const now = go(seed, [{ p: at, yaw, runs: false }]).get(id)!;
-        const least = Math.min(...now.slice(60).map((q) => from(q, at, yaw)));
-        expect(least, `${id}, it stands at ${yaw}`).toBeGreaterThan(0.42);
-        expect(flat(now[30 * 15], way[30 * 15]), `${id}, afterwards`).toBeLessThan(0.3);
-        // No leaps on the way round it.
-        expect(Math.max(...now.slice(1).map((q, i) => flat(q, now[i])))).toBeLessThan(0.09);
+    /** Puts something in the way of three of them, turned three ways. */
+    const put = (left: (at: V3, yaw: number) => People["round"][number], back: number, fore: number): void => {
+      let many = 0;
+      for (let seed = 1; seed < 20 && many < 3; seed++) for (const [id, way] of go(seed, [])) {
+        const at = way[30 * 7];
+        // Somebody who is on his way all the time.
+        if (way.length < 30 * 16 || way.some((q, i) => i > 90 && i < 360 && flat(q, way[i - 15]) < 0.35)) continue;
+        many++;
+        for (const yaw of [0, 0.8, 1.6]) {
+          const now = go(seed, [left(at, yaw)]).get(id)!;
+          const least = Math.min(...now.slice(60).map((q) => from(q, at, yaw, back, fore)));
+          expect(least, `${id}, it lies at ${yaw}`).toBeGreaterThan(0.42);
+          expect(flat(now[30 * 15], way[30 * 15]), `${id}, afterwards`).toBeLessThan(0.3);
+          // No leaps on the way round it.
+          expect(Math.max(...now.slice(1).map((q, i) => flat(q, now[i])))).toBeLessThan(0.09);
+        }
+        if (many >= 3) break;
       }
-      if (many >= 3) break;
-    }
-    expect(many).toBeGreaterThan(1);
+      expect(many).toBeGreaterThan(1);
+    };
+
+    it("a moped", () => put((p, yaw) => ({ p, yaw, runs: false }), -0.88, 0.88));
+
+    for (const id of ["potatisen", "mormors"] as const) it(`his board, ${id}, where it lies`, () => {
+      const { tail, nose } = boardOf(id).size;
+      put((pos, yaw) => wayside({ id, at: "ground", pos, forward: [Math.sin(yaw), 0, Math.cos(yaw)], up: [0, -1, 0] }), tail, nose);
+    });
+
+    it("his board, where it stands in the sand", () => put((at, yaw) => {
+      const how = standing("gamla", at[0], at[1], at[2], yaw, 0.17);
+      return wayside({ id: "gamla", at: "ground", pos: how.p, forward: how.f, up: how.n });
+    }, 0, 0));
+
+    it("and not one that is under his arm", () => {
+      for (const at of ["feet", "arm", "water", "rack"] as const) expect(wayside({ id: "gamla", at, pos: [0, FLOOR, 0], forward: [0, 0, 1], up: [0, 1, 0] }).runs, at).toBe(true);
+    });
   });
 
   it("says where one of them is, so that a board he has whistled for does not turn up in somebody's feet", () => {

@@ -105,7 +105,7 @@ export type People = {
   elsewhere: ReadonlySet<string>;
   /** The spot where somebody waits for what he is bringing (the last one, if there are more): he is there, whatever the hour, and no others come for it. */
   awaited: ReadonlySet<string>;
-  /** Long things that somebody left standing about (a moped): whoever is out walking goes round them. One that runs is his, and they make way for him anyway. */
+  /** Long things that somebody left about (a moped, his board): whoever is out walking goes round them. One that runs is his, and they make way for him anyway. */
   round: readonly Left[];
   step(dt: number, now: Now): void;
   at(spotId: string): boolean;
@@ -121,7 +121,15 @@ export type People = {
 };
 
 /** Where its middle is, which way it is long, and whether somebody sits on it. */
-export type Left = { readonly p: V3; readonly yaw: number; readonly runs: boolean };
+export type Left = {
+  readonly p: V3;
+  readonly yaw: number;
+  /** It is on its way somewhere, or not there at all just now: nobody has to go round it. */
+  readonly runs: boolean;
+  /** Half its length and half its breadth, m. Without them it is a moped. */
+  readonly half?: number;
+  readonly thick?: number;
+};
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
 
@@ -752,10 +760,12 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
     for (const o of round) {
       const dx = o.p[0] - b.p[0];
       const dz = o.p[2] - b.p[2];
-      if (o.runs || dx * dx + dz * dz > 12 || Math.abs(o.p[1] - b.p[1]) > 1) continue;
+      if (o.runs || dx * dx + dz * dz > 14 || Math.abs(o.p[1] - b.p[1]) > 1) continue;
       const long = Math.abs(Math.cos(o.yaw - b.yaw));
       const wide = Math.abs(Math.sin(o.yaw - b.yaw));
-      const { half, thick, seen } = LEFT;
+      const { seen } = LEFT;
+      const half = (o.half ?? LEFT.half) + LEFT.shoulder;
+      const thick = (o.thick ?? LEFT.thick) + LEFT.shoulder;
       const ahead = dx * fx + dz * fz;
       const reach = half * long + thick * wide;
       if (ahead < -reach || ahead > reach + seen) continue;
@@ -1374,8 +1384,8 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
 
 const HEIGHTS = [1.5, 0.8] as const;
 const SIDES = [1, -1] as const;
-/** What somebody left on their way: half its length and half its breadth, with room for a shoulder, and from how far off they begin to go round it, m. */
-const LEFT = { half: 1.35, thick: 0.75, seen: 1.8 } as const;
+/** What somebody left on their way: half the length and half the breadth of a moped, the room a shoulder takes, and from how far off they begin to go round it, m. */
+const LEFT = { half: 0.9, thick: 0.3, shoulder: 0.45, seen: 1.8 } as const;
 /** What everybody begins with. */
 const BLANK = {
   who: null, wears: null, seat: 0, feet: 0.42, desk: 0, deskAt: 0, back: 0, slope: 0, speed: 0, stride: 0, heed: 0, at: null, mood: null, k: 0, speaks: 0, since: 0, busy: null,

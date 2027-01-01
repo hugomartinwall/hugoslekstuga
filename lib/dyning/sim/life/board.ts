@@ -14,6 +14,7 @@ import { boardOf } from "../../content/boards";
 import { LEGS } from "../../content/legs";
 import type { Sea } from "../../sea/sea";
 import type { BoardId, LooseBoard, RideEvent, V3 } from "../../types";
+import type { Left } from "../people";
 import { groundAt, makeGround, norm, sheetsAt, type Sheet } from "../surface";
 import type { Channels, Way } from "./channels";
 import { makeTouch, type Solid } from "./contract";
@@ -68,6 +69,21 @@ export function standing(id: BoardId, x: number, y: number, z: number, yaw: numb
   const dz = Math.cos(yaw);
   const f: V3 = [-dx * s, c, -dz * s];
   return { p: [x + f[0] * tail, y - dug + f[1] * tail, z + f[2] * tail], f, n: [dx * c, s, dz * c] };
+}
+
+/** What it is to whoever is out walking (`round` in sim/people): a long thing where it lies, a short one where it stands on its tail, and nothing at all when he has it, or a rack, or the sea. */
+export function wayside(b: LooseBoard, into: Partial<Left> = {}): Left {
+  const { nose, tail, long, wide } = boardOf(b.id).size;
+  const lies = Math.hypot(b.forward[0], b.forward[2]) > 0.5;
+  // From the model's own origin to the middle of it, or down to where it stands.
+  const to = lies ? (nose + tail) / 2 : tail;
+  return Object.assign(into, {
+    p: [b.pos[0] + b.forward[0] * to, b.pos[1] + b.forward[1] * to, b.pos[2] + b.forward[2] * to] as V3,
+    yaw: Math.atan2(b.forward[0], b.forward[2]),
+    runs: b.at !== "ground",
+    half: (lies ? long : wide) / 2,
+    thick: wide / 2,
+  });
 }
 
 export type Plank = {
