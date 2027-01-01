@@ -1023,6 +1023,15 @@ describe("what the page is made of", () => {
   it("saves a picture under the name of the game", () => {
     expect(copy.PICTURE.file("strupen", 8.9)).toBe("surferdude-strupen-8.90.jpg");
   });
+
+  it("stays where it is when a browser brings a key into view", () => {
+    const sheet = readFileSync(join(HERE, "app", "(house)", "games", "surferdude", "dyning.css"), "utf8");
+    // What is only hidden can be scrolled all the same, by everybody but the player, and then every word stands beside its place.
+    for (const box of [".dy", ".dy-hud", ".dy-door"]) {
+      const cut = [...sheet.matchAll(new RegExp(`\\n\\${box} \\{([^}]*)\\}`, "g"))].flatMap((m) => [...m[1].matchAll(/\n {2}overflow: ([^;]+);/g)].map((o) => o[1]));
+      expect(cut, box).toEqual(["clip"]);
+    }
+  });
 });
 
 describe("what can be bought", () => {

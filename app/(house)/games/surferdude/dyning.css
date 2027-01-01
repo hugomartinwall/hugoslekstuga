@@ -43,7 +43,8 @@
   position: fixed;
   inset: 0;
   z-index: 50;
-  overflow: hidden;
+  /* Cut off, and not only hidden: what is hidden can still be scrolled, and a browser that brings a key into view does that. */
+  overflow: clip;
   background: var(--dy-night);
   color: var(--dy-foam);
   cursor: default;
@@ -185,7 +186,7 @@ html.game-open:has(.dy) body {
 .dy-door {
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  overflow: clip;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -464,7 +465,7 @@ html.game-open:has(.dy) body {
   position: absolute;
   inset: 0;
   z-index: 2;
-  overflow: hidden;
+  overflow: clip;
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.45s ease;
