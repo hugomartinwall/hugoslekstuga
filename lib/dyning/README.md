@@ -361,6 +361,22 @@ phone is often. Each of these has been a flicker on the way here, so whoever cha
 runs `test/dyning/camera.test.ts` (a thumb that knows nothing, on a wide page and a tall
 one) and then looks at a ride under the lip.
 
+**And it goes round him on the side of the beach.** When he turns, the short way is half
+the time the one over the wave: a climb, a look down on his head, and a whirl. So with a
+wave at his back (`rear`) it goes the other way, however far that is, no faster than
+`ROUND_HIM` and not at once (`SET_OFF`). Before the wall it keeps its distance and looks at
+him; where he goes over the crest it goes over with him, and so does the view (`gone`).
+To which side he is going to ride is a guess until the wave has him, and another guess is
+another walk round him: it stays with the first until his nose has said something else for
+a while (`PATIENCE`). Nobody holds a thumb quite still, so a nose a little to the other side
+of the way to the beach is no turn yet, on a wave either (`strays`): it has to stay there
+twice as long. With calm motion it does not go down with him when he falls. It waits
+on the water, the further off the higher the wave takes it (`afloat`), and where the way
+up there is through water it is there at once. The same tests hold all this in numbers, on
+a wide page and on three phones: how far down it looks, how steeply it stands over him, how
+fast it turns, and how long half of him is cut off. Whoever moves a limit there looks at
+the ride first, upright too.
+
 **Spray is asked for by how big it is.** `burst(kind, pos, size, dir)` in
 `render/spray.ts`: a `splash` is 0 to 1, with a velocity (under 0.3 it is a foot or a
 hand), a `float` 0 to 1, and a `lip` or a `fall` as many metres as the wave is high. What
