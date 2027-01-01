@@ -328,27 +328,34 @@ function Plank({ id }: { id: BoardId }) {
   return <i aria-hidden="true" dangerouslySetInnerHTML={html} />;
 }
 
+/** So much of what is coming is on the page, s: eight waves, as a rule. */
+const SPAN = 104;
+/** What a wave is drawn with behind its crest and before it, px. */
+const BACK = 5;
+const FRONT = 15;
+/** Where one that comes in so many seconds is drawn: the first and the last of them are on the page from their backs to their feet. */
+const along = (seconds: number, w: number): number => BACK + (seconds / SPAN) * (w - BACK - FRONT);
+
 /** The train, seen from the side: each line of it where it is in time, and as high as it is. */
 function train(waves: readonly { seconds: number; height: number }[], tall: number, w: number, h: number): string {
-  const span = 104;
   let d = `M0 ${h}`;
   for (const v of waves) {
-    const x = (v.seconds / span) * w;
+    if (v.seconds > SPAN) continue;
+    const x = along(v.seconds, w);
     const y = h - (v.height / tall) * (h - 4);
     // Up the back of it slowly and down the front in a hurry: they come from the right.
-    d += `L${(x - 5).toFixed(1)} ${h}C${(x - 3).toFixed(1)} ${h - 1} ${(x - 2.6).toFixed(1)} ${y.toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)}C${(x + 3).toFixed(1)} ${y.toFixed(1)} ${(x + 6).toFixed(1)} ${h - 2} ${(x + 15).toFixed(1)} ${h}`;
+    d += `L${(x - BACK).toFixed(1)} ${h}C${(x - 3).toFixed(1)} ${h - 1} ${(x - 2.6).toFixed(1)} ${y.toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)}C${(x + 3).toFixed(1)} ${y.toFixed(1)} ${(x + 6).toFixed(1)} ${h - 2} ${(x + FRONT).toFixed(1)} ${h}`;
   }
   return `${d}L${w} ${h}`;
 }
 
-function Sea({ coming }: { coming: readonly Coming[] | null }) {
+export function Sea({ coming }: { coming: readonly Coming[] | null }) {
   if (!coming) return <p className="dy-phone-quiet">{PHONE.quiet}</p>;
   return (
     <>
       <ul className="dy-coming">
         {coming.map((c) => {
           const tall = Math.max(...c.waves.map((w) => w.height), c.big.height);
-          const bigX = (c.big.seconds / 104) * 300;
           return (
             <li key={c.id}>
               <p>
@@ -359,7 +366,7 @@ function Sea({ coming }: { coming: readonly Coming[] | null }) {
               </p>
               <svg viewBox="0 0 300 44" preserveAspectRatio="none" aria-hidden="true">
                 <path d={train(c.waves, tall, 300, 43)} />
-                {bigX < 300 && <circle cx={bigX} cy="3.5" r="3" />}
+                {c.big.seconds <= SPAN && <circle cx={along(c.big.seconds, 300)} cy="3.5" r="3" />}
               </svg>
             </li>
           );
