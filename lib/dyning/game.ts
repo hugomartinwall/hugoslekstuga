@@ -10,6 +10,7 @@
  */
 import { createAudio } from "./audio/audio";
 import { createControls } from "./input/controls";
+import { noSteps } from "./input/hands";
 import { groundFabric, solidWork } from "./land/solid";
 import { inPieces } from "./land/noise";
 import { surveyWork } from "./land/survey";
@@ -54,6 +55,8 @@ const WAKES_AT = 0.36;
 const DAY = 1320;
 /** What stands where he is put down gets so long to be laid out before he sees it, s. */
 const LAYING = 2.5;
+/** And so long his feet do nothing, whatever is held: he would run where he cannot see, and a route's clock goes with his first step. */
+const STANDS = noSteps();
 
 /** The good light lingers and the dark hurries: how long an hour lasts, against the mean. */
 function linger(day: number): number {
@@ -532,7 +535,7 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
       turned.x += did.foot.lookX;
       turned.y += did.foot.lookY;
       state.day = day;
-      state.step(did, rig.yaw, dt);
+      state.step(laying > 0 ? { surf: did.surf, foot: STANDS } : did, rig.yaw, dt);
       // He has slept in a hammock. It is dark just then.
       if (state.slept !== null) day = state.slept;
       frame.wave = state.frameWave();

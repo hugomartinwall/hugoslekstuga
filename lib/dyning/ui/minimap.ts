@@ -111,6 +111,16 @@ export function onRim(d: Dish, r: number, x: number, y: number): [number, number
   return [ux * t, uy * t + d.mid];
 }
 
+/**
+ * His board when it lies at his heels: under his own mark nobody would see it, and that is where it is when he has whistled.
+ * So it is drawn at the end of that mark, the way it lies. Only the one he stands on is where he is.
+ */
+export function atHeels(d: Dish, x: number, y: number): [number, number] {
+  const least = d.size < 130 ? 13 : 17;
+  const len = Math.hypot(x, y - d.mid);
+  return len < 0.01 || len >= least ? [x, y] : [(x / len) * least, ((y - d.mid) / len) * least + d.mid];
+}
+
 const LOOK = `#version 300 es
 precision highp float;precision highp int;precision highp sampler2D;
 uniform sampler2D uGround,uSoft,uT,uH,uB,uF;
@@ -544,6 +554,7 @@ export function createMiniMap(button: HTMLElement, calm: () => boolean): MiniMap
       const here = inside(q, 5);
       if (!here && !fromAfar(m.kind, foot)) continue;
       if (!here) q = onRim(d, d.map - 5, q[0], q[1]);
+      if (m.kind === "board") q = atHeels(d, q[0], q[1]);
       g.save();
       g.translate(q[0], q[1]);
       SHAPE[m.kind](g, small ? 0.78 : 0.98);

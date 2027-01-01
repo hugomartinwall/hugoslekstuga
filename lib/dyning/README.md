@@ -173,7 +173,8 @@ put its times into `content/routes.ts`: gold is 1.12 of the robot's, silver
 
 **After a journey the picture stays dark** until what stands there is laid
 out (`stage.ready`), 2.5 seconds at the most. A phone fetches a district
-only when he comes near it.
+only when he comes near it. Until then his feet do nothing, whatever is held
+(`STANDS` in `game.ts`): a route's clock goes with his first step.
 
 **His moves are recordings of people** (`public/dyning/moves.v1.bin`,
 written by `scripts/dyning/moves.py`): the data used in this project was
