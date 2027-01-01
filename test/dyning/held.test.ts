@@ -14,12 +14,14 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CAP, CAT, ORANGES } from "../../lib/dyning/content/errands";
+import { WALLS } from "../../lib/dyning/content/prints";
 import { unpackLand } from "../../lib/dyning/land/format";
 import { createSolid, groundFabric, type Solid } from "../../lib/dyning/land/solid";
 import { surveyOf } from "../../lib/dyning/land/survey";
 import { createErrandsView, type ErrandsSeen } from "../../lib/dyning/render/errands";
 import { LAMPS_ON, NEAREST, ROUND, lampLight, lampSet, type LampLight, type LampSet } from "../../lib/dyning/render/lamps";
 import { createPeopleView } from "../../lib/dyning/render/people";
+import { createPrints } from "../../lib/dyning/render/prints";
 import { unpackWorld } from "../../lib/dyning/sea/field";
 import { makeWalkPose } from "../../lib/dyning/sim/afoot";
 import { createOranges } from "../../lib/dyning/sim/errands/oranges";
@@ -366,5 +368,27 @@ describe("what lies or sits somewhere by itself", () => {
     v.update(1 / 60, { ...nothing, bag: { thing: "cat", left: 1 } }, frame, his);
     for (const name of ["sack", "cat_head", "cat_bag"]) expect(gets(shown(v, name)), name).toEqual(from(NEAREST, placeOf(shown(v, name)).toArray() as unknown as V3));
     v.dispose();
+  });
+});
+
+describe("a photograph of his on a wall", () => {
+  it("has the light of that wall, from wherever one looks, also once it is known what stands between", () => {
+    const open = lampLight([{ p: [WALLS[0].p[0], WALLS[0].p[1] + 1, WALLS[0].p[2] + 1], colour: [1, 0.8, 0.5], power: 1 } as never]);
+    let lamps: LampLight = open;
+    const prints = createPrints(WALLS, (p, set) => lamps.near(p, set));
+    const pieces = (i: number): THREE.Mesh[] => prints.group.children[i].children as THREE.Mesh[];
+    // One lamp over his bed, and none anywhere else.
+    for (const m of pieces(0)) expect(bright(gets(m))).toBeGreaterThan(0.1);
+    for (const m of [...pieces(1), ...pieces(2)]) expect(bright(gets(m))).toBeLessThan(1e-3);
+    lamps = island;
+    prints.light();
+    WALLS.forEach(({ p, yaw }, i) => {
+      const before = lampSet();
+      island.near([p[0] + Math.sin(yaw) * 0.6, p[1] + 0.35, p[2] + Math.cos(yaw) * 0.6], before);
+      const wall = bright(from(before, p));
+      expect(wall, `the lamps before wall ${i}`).toBeGreaterThan(0.05);
+      for (const m of pieces(i)) expect(bright(gets(m)) / wall, `wall ${i}`).toBeCloseTo(1, 1);
+    });
+    prints.dispose();
   });
 });

@@ -294,7 +294,7 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
   const gold = createGoldTrail();
   done.push(gold.dispose);
   scene.add(gold.object);
-  const prints = createPrints(WALLS);
+  const prints = createPrints(WALLS, land.lampsNear);
   done.push(prints.dispose);
   scene.add(prints.group);
   const tokens = createTokens();
@@ -598,6 +598,7 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
       // From now on a wall keeps the light of a lamp off whoever is behind it.
       land.lampsBehind(solid);
       lightShop();
+      prints.light();
       racked = null;
       // The trees that were there before the houses, and then the ones that are left when somebody has cleared the ground.
       solid.trunks(island.plants.trunks);

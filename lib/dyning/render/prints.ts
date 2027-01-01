@@ -9,7 +9,7 @@
 import * as THREE from "three";
 import type { Wall } from "../content/prints";
 import type { BreakId, Photos, V3 } from "../types";
-import { underLamps } from "./lamps";
+import { lampSet, underLamps, type LampSet } from "./lamps";
 import { dress } from "./light";
 import { receives } from "./shade";
 
@@ -34,6 +34,8 @@ export type Prints = {
   readonly group: THREE.Group;
   /** What there is to hang. Cheap when it is the same as before. */
   hang(photos: Photos): void;
+  /** Looks for the lamps of each wall once more: it is known by now what stands between. */
+  light(): void;
   update(eye: V3): void;
   dispose(): void;
 };
@@ -70,15 +72,17 @@ function moulding(): THREE.BufferGeometry {
   return g;
 }
 
-export function createPrints(walls: readonly Wall[]): Prints {
+/** `lampsNear`: puts the lamps of a place into a set (land.ts). A picture is seen from further off than those nearest to him reach, so each wall has its own. */
+export function createPrints(walls: readonly Wall[], lampsNear: (p: V3, set: LampSet) => void): Prints {
   const group = new THREE.Group();
   group.name = "prints";
   const wood = moulding();
   const paper = new THREE.PlaneGeometry(PRINT.wide, PRINT.high).translate(0, 0, PRINT.sunk);
   const done: (() => void)[] = [() => wood.dispose(), () => paper.dispose()];
   const spots = walls.map(({ p, yaw, sky }) => {
-    const birch = receives(underLamps(dress(new THREE.MeshStandardMaterial({ color: new THREE.Color("#c49a62").multiplyScalar(sky), roughness: 0.55 }))));
-    const ink = receives(underLamps(dress(new THREE.MeshStandardMaterial({ color: new THREE.Color(sky, sky, sky), roughness: 0.42 }))));
+    const lamps = lampSet();
+    const birch = receives(underLamps(dress(new THREE.MeshStandardMaterial({ color: new THREE.Color("#c49a62").multiplyScalar(sky), roughness: 0.55 })), lamps));
+    const ink = receives(underLamps(dress(new THREE.MeshStandardMaterial({ color: new THREE.Color(sky, sky, sky), roughness: 0.42 })), lamps));
     const one = new THREE.Group();
     one.position.set(p[0], p[1], p[2]);
     one.rotation.y = yaw;
@@ -90,8 +94,11 @@ export function createPrints(walls: readonly Wall[]): Prints {
       ink.dispose();
       birch.dispose();
     });
-    return { one, ink, url: "", up: false };
+    return { one, ink, lamps, url: "", up: false };
   });
+  /** What falls on the wall is asked for a step before it, where nothing but a wall that is really between is between. */
+  const light = (): void => spots.forEach(({ lamps }, i) => lampsNear([walls[i].p[0] + Math.sin(walls[i].yaw) * 0.6, walls[i].p[1] + 0.35, walls[i].p[2] + Math.cos(walls[i].yaw) * 0.6], lamps));
+  light();
   let gone = false;
 
   async function put(to: (typeof spots)[number], url: string): Promise<void> {
@@ -141,6 +148,7 @@ export function createPrints(walls: readonly Wall[]): Prints {
         else s.up = false;
       });
     },
+    light,
     update(eye) {
       for (const { one, up } of spots) one.visible = up && one.position.distanceToSquared(EYE.set(eye[0], eye[1], eye[2])) < PRINT.far ** 2;
     },
