@@ -2412,16 +2412,20 @@ html.game-open:has(.dy) body {
   bottom: max(158px, calc(env(safe-area-inset-bottom) + 154px));
 }
 @media (max-aspect-ratio: 1/1) {
+  /* As low as it can be beside the ring: he stands right over it, and comes lowest when he goes in. */
   [data-hands="touch"] .dy-tube {
-    bottom: calc(22 * var(--dy-1vh));
+    bottom: calc(max(30px, calc(env(safe-area-inset-bottom) + 22px)) + 80px);
   }
   /* Under his feet, which are at seven tenths of the height when he is at his lowest. */
   [data-hands="touch"] .dy-hint {
     bottom: clamp(150px, calc(25 * var(--dy-1vh)), 300px);
   }
 }
-/* Where a page is narrow the ring is close under them as well: the lesson has what is between the two. */
+/* Where a page is narrow the ring is close under them as well: the lesson has what is between the two, and the clock is no larger than there is height for. */
 @media (max-width: 720px) and (max-aspect-ratio: 1/1) {
+  [data-hands="touch"] .dy-tube-time {
+    font-size: clamp(76px, calc(11.5 * var(--dy-1vh)), 96px);
+  }
   [data-hands="touch"] .dy-hint {
     bottom: calc(max(30px, calc(env(safe-area-inset-bottom) + 22px)) + 124px);
   }
@@ -2437,6 +2441,12 @@ html.game-open:has(.dy) body {
   .dy-tube-time {
     font-size: 76px;
   }
+  .dy-tube-word {
+    font-size: 15px;
+  }
+}
+/* On the narrowest the ring is right beside the word. */
+@media (max-width: 380px) and (max-aspect-ratio: 1/1) {
   .dy-tube-word {
     font-size: 15px;
   }
