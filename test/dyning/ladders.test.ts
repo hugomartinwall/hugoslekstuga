@@ -79,9 +79,10 @@ function climbs(l: Line, from: V3, back = false): boolean {
 /**
  * Up it, and then out over its top with one key held, the real picture behind him, sixty of them a second: `key` says whether
  * it is pressed, by how long he has been on it. Until he is off it again and it has been held for so long `after` that, or he
- * has been on it for so long, s. `up`: how far up the same one that has taken him again, m.
+ * has been on it for so long, s. `up`: how far up the same one that has taken him again, m. `turns`: how he turns the picture
+ * himself, by how long he has been off it, radians a second; and `astray`: for how long he then goes another way than it looks, s.
  */
-function overTheTop(l: Line, key: (on: number) => number, most = 12, after = 0): { on: number; move: string; y: number; up: number } {
+function overTheTop(l: Line, key: (on: number) => number, most = 12, after = 0, turns: (off: number) => number = () => 0): { on: number; move: string; y: number; up: number; astray: number } {
   const state = createGameState(sea, SOLIDS, createStore(null), solid, { time: 88, at: "plask" });
   const { pos, pose } = state.man();
   const back = (l.yaw ?? 0) + Math.PI;
@@ -90,13 +91,19 @@ function overTheTop(l: Line, key: (on: number) => number, most = 12, after = 0):
   let off = 0;
   let low = -Infinity;
   let up = 0;
-  if (!feet(l).some((p) => climbs(l, p))) return { on, move: pose.move, y: pos[1], up };
+  let astray = 0;
+  let was: V3 = [0, 0, 0];
+  if (!feet(l).some((p) => climbs(l, p))) return { on, move: pose.move, y: pos[1], up, astray };
   state.put([...walker.p], back);
   picture.start({ yaw: back, pitch: -0.1 });
   for (let t = 0; t < 3 + most + after && on < most; t += 1 / 60) {
-    state.step({ surf: { steer: 0, lean: 0, crouch: false }, foot: { x: 0, y: key(on), lookX: 0, lookY: 0, run: false, jump: false, down: false, act: false, board: false } }, picture.yaw, 1 / 60);
-    picture.update({ man: state.man(), solid, look: { x: 0, y: 0 }, sea, time: state.time, dt: 1 / 60, aspect: 16 / 9, calm: false, rumble: 0 });
+    const look = { x: off ? turns(off) / 60 : 0, y: 0 };
+    state.step({ surf: { steer: 0, lean: 0, crouch: false }, foot: { x: 0, y: key(on), lookX: look.x, lookY: 0, run: false, jump: false, down: false, act: false, board: false } }, picture.yaw, 1 / 60);
+    picture.update({ man: state.man(), solid, look, sea, time: state.time, dt: 1 / 60, aspect: 16 / 9, calm: false, rumble: 0 });
     const [{ move }, [x, y, z]] = [state.man().pose, state.man().pos];
+    const [dx, dz] = [x - was[0], z - was[2]];
+    if (off > 1 && Math.hypot(dx, dz) > 0.3 / 60 && Math.cos(Math.atan2(dx, dz) - picture.yaw) < 0.7) astray += 1 / 60;
+    was = [x, y, z];
     if (!off && move === "climb") on += 1 / 60;
     else if (on > 0) {
       if (!off) low = y;
@@ -105,7 +112,7 @@ function overTheTop(l: Line, key: (on: number) => number, most = 12, after = 0):
       if (move === "climb" && Math.hypot(x - ends(l)[0][0], z - ends(l)[0][2]) < 0.8) up = Math.max(up, y - low);
     }
   }
-  return { on, move: state.man().pose.move, y: state.man().pos[1], up };
+  return { on, move: state.man().pose.move, y: state.man().pos[1], up, astray };
 }
 
 describe("every ladder on the island", () => {
@@ -134,6 +141,10 @@ describe("every ladder on the island", () => {
     // At its foot he is off it, and the picture still looks at it: whoever has not let go by then goes away from it, and not up it again.
     const again = long.map((l) => overTheTop(l, () => 1, 12, 4)).filter(({ up }) => up > 1).length;
     expect(again, "so many of them have him going up and down for as long as he holds the key").toBe(0);
+    // But whoever turns the picture himself down there goes where it looks, also with the key held. (On the mountain a rock may lead him for a while.)
+    const quarter = (way: number) => (off: number): number => (off > 0.3 && off < 0.8 ? way * Math.PI : 0);
+    const astray = long.flatMap((l) => [1, -1].map((way) => overTheTop(l, () => 1, 12, 4, quarter(way)).astray)).filter((s) => s > 1.8);
+    expect(astray.map((s) => s.toFixed(1)).join(" "), "so long he goes another way than the picture looks, s").toBe("");
     // Let go and pressed anew it is the picture that says what it means: he looks at the ladder now, and into the picture is up.
     const longest = long.reduce((m, l) => (ends(l)[1][1] - ends(l)[0][1] > ends(m)[1][1] - ends(m)[0][1] ? l : m));
     const [before, after] = [3.7, 4.9].map((most) => overTheTop(longest, (on) => (on > 3.6 && on < 3.7 ? 0 : 1), most));

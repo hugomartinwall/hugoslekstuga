@@ -301,19 +301,23 @@ export function createRoam(sea: Sea, rounds: readonly Round[], id: BoardId, make
     off = 0;
   };
 
-  /** What his hand said on his way down a ladder, and by which view. */
-  const said = { down: false, x: 0, y: 0, view: 0 };
+  /** What his hand said on his way down a ladder, and by which view. `own`: how far he has turned the picture himself since then. */
+  const said = { down: false, x: 0, y: 0, view: 0, own: 0 };
   /**
    * The view his hand is read by: the picture's own. Only on his way down a ladder that comes round behind him, and the key
    * that took him over the edge would mean "along it" half way, and "up" a little further down. As long as his hand stays as
    * it is, it goes on saying what it said: also when he is off it at its foot, where the picture still looks at the ladder and
-   * the same key would take him up it again, until the picture has come round and says the same.
+   * the same key would take him up it again, until the picture has come round and says the same. Whoever turns it himself down
+   * there says where he wants to: then only as long as it still looks at the ladder.
    */
   function readBy(hands: Steps): number {
     const same = said.down && Math.hypot(hands.x - said.x, hands.y - said.y) < 0.3;
     if (!man || !solid) said.down = false;
-    else if (man.pose.move !== "climb" || man.line < 0 || solid.land.lines[man.line].k !== "ladder") said.down = same && Math.cos(view - said.view) < 0.7;
-    else if (!same) {
+    else if (man.pose.move !== "climb" || man.line < 0 || solid.land.lines[man.line].k !== "ladder") {
+      said.own += Math.abs(hands.lookX);
+      said.down = same && Math.cos(view - said.view) < (said.own > 0.2 ? -0.5 : 0.7);
+    } else if (!same) {
+      said.own = 0;
       said.x = hands.x;
       said.y = hands.y;
       said.view = view;

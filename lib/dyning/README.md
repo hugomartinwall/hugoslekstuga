@@ -213,7 +213,8 @@ only where there is neither does he hold on. The picture comes round behind him 
 the way, so the key that took him over the edge is read by the view it was pressed
 in for as long as it is held, and at its foot, where the picture still looks at the
 ladder, until it has come round and says the same (`readBy` in `sim/roam.ts`): or he
-would go up it again. What a ladder asks of a district is room for him all the way
+would go up it again. Whoever turns the picture himself down there goes where it
+looks as soon as that is no longer the ladder. What a ladder asks of a district is room for him all the way
 up, and a floor within his arm's length of its last rung.
 `test/dyning/ladders.test.ts` climbs every one of them on the packed island: a
 porch or a rail that is moved can shut one off, and it looks no different for that.
