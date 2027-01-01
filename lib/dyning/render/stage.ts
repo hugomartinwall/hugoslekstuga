@@ -523,7 +523,7 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
       prints.update(c.pos);
       rack();
       shop.visible = Math.hypot(mid.x - c.pos[0], mid.z - c.pos[2]) < 160;
-      wares?.update(c.pos);
+      wares?.update(c.pos, lit);
       surfer.group.visible = (shot.fade ?? 0) < 0.5;
       shade.update(light, at);
       if (glass && floatAt) glass.update(c.pos, light, frame.time, pixels, (i, out) => floatAt(i, frame.time, out), found ?? none);
@@ -599,7 +599,7 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
           if (!(await rehearse([group]))) return;
           shade.cast(group);
           scene.add(group);
-        });
+        }, land.lampAt);
         done.push(wares.dispose);
         await unpack(picturesFor(fine ? [...partsOf(wears), "skin_fine"] : partsOf(wears), gltf.scene));
         if (over) return;
