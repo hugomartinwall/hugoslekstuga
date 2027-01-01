@@ -152,6 +152,79 @@ describe("the camera", () => {
     expect(n.turns / n.falls).toBeLessThan(6);
   });
 
+  /** A thumb that knows nothing: left, right, forwards, back, for a moment each. It gets him into places no good surfer ever sees. */
+  function wild(seed: number): Bot {
+    let x = seed * 7919 + 13;
+    const roll = (): number => ((x = (x * 48271) % 2147483647) / 2147483647);
+    let left = 0;
+    let now = { steer: 0, lean: 0, crouch: false };
+    return {
+      name: "wild",
+      hands() {
+        left -= 1 / TUNE.hz;
+        if (left <= 0) {
+          left = 0.3 + roll() * 0.9;
+          const a = roll();
+          now = { steer: a < 0.35 ? 0 : (a < 0.67 ? -1 : 1) * (0.3 + 0.7 * roll()), lean: roll() < 0.5 ? 0 : roll() < 0.6 ? 1 : -1, crouch: roll() < 0.15 };
+        }
+        return now;
+      },
+    };
+  }
+
+  it.each([
+    ["mormor", 3],
+    ["mormor", 1],
+    ["langdans", 3],
+    ["strupen", 2],
+  ] as const)("has him in the picture, and no water before him, whatever he does: %s, %i", (place, seed) => {
+    const state = createGameState(sea, SOLIDS, createStore(null), { time: STATE.opening + seed * 37, at: place });
+    const bot = wild(seed + 1);
+    const sight = makeSight(state);
+    const eyes = [16 / 9, 390 / 844].map((aspect) => ({ aspect, rig: createRig(), out: 0, behind: 0 }));
+    const sheets: Sheet[] = [];
+    let cuts = state.cuts;
+    let n = 0;
+    for (let i = 0; i < 25 * 60; i++) {
+      for (let j = 0; j < TUNE.hz / 60; j++) state.step(bot.hands(sight.look()), 1 / TUNE.hz);
+      const cut = state.cuts !== cuts;
+      cuts = state.cuts;
+      const { pos: p, up } = state.look();
+      for (const e of eyes) {
+        const { rig, aspect } = e;
+        if (cut) rig.cut();
+        rig.update({ rider: state.rider, p, sea, time: state.time, dt: 1 / 60, aspect, calm: false, rumble: 0 });
+        if (state.rider.mode === "fall") continue;
+        n++;
+        // Somewhere between his knees and his head.
+        const f = rig.forward;
+        const flat = Math.hypot(f[0], f[2]);
+        const wide = Math.tan((rig.fov * Math.PI) / 360);
+        const seen = [0.5, 1, 1.5].some((h) => {
+          const d = [0, 1, 2].map((a) => p[a] + up[a] * h - rig.pos[a]);
+          const deep = d[0] * f[0] + d[1] * f[1] + d[2] * f[2];
+          const side = (d[2] * f[0] - d[0] * f[2]) / flat;
+          const high = (d[1] - deep * f[1]) / flat;
+          return deep > 0.2 && Math.abs(side) < deep * wide * aspect && Math.abs(high) < deep * wide;
+        });
+        if (!seen) e.out++;
+        if (i % 3) continue;
+        // How much water the way to his shoulders goes through.
+        const to = [0, 1, 2].map((a) => p[a] + up[a] * 1.4);
+        const far = Math.hypot(to[0] - rig.pos[0], to[1] - rig.pos[1], to[2] - rig.pos[2]);
+        let wet = 0;
+        for (let d = 0.2; d < far; d += 0.2) {
+          const q = [0, 1, 2].map((a) => rig.pos[a] + ((to[a] - rig.pos[a]) * d) / far);
+          if (sheetsAt(sea, q[0], q[2], state.time, sheets).filter((s) => s.y > q[1]).length % 2) wet += 0.2;
+        }
+        if (wet > 0.3) e.behind += 3;
+      }
+    }
+    expect(n).toBeGreaterThan(1000);
+    // The moment he goes up through the lip of the giant is the one that is left.
+    for (const e of eyes) expect([e.out, e.behind <= 12], `${e.aspect}: ${e.out} out, ${e.behind} behind`).toEqual([0, true]);
+  });
+
   it("sees as much of the wave on a phone held upright as on a wide screen", () => {
     expect(fovFor(60, 16 / 9)).toBeCloseTo(60, 6);
     expect(fovFor(60, 390 / 844)).toBeGreaterThan(80);

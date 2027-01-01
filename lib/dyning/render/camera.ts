@@ -19,7 +19,7 @@
 import type { Sea } from "../sea/sea";
 import { smooth01 } from "../sea/sea";
 import type { Rider } from "../sim/rider";
-import { groundAt, makeGround, norm, sheetsAt, type Ground, type Sheet } from "../sim/surface";
+import { dot, groundAt, makeGround, norm, sheetsAt, type Ground, type Sheet } from "../sim/surface";
 import type { Frame, Mode, V3 } from "../types";
 import { createFollow, ease, FOLLOW, Glide, waterAt, wrap, type FollowInput, type Sight } from "./follow";
 
@@ -67,6 +67,18 @@ export type Rig = {
 /** The middle of the island, where the first look goes: x east, z south, m. */
 const ISLAND = [-90, -330] as const;
 const mix = (a: number, b: number, k: number): number => a + (b - a) * k;
+/** So far apart it looks for water between him and the camera, m; and a ridge thinner than that is in nobody's way. */
+const STEP = 1.1;
+const RIPPLE = 0.3;
+/** So much air it wants behind it, m. */
+const ROOM = 0.4;
+/** With less room than that on his side of the water it does not press itself in there, m. */
+const CLOSE = 2.6;
+/** It is lifted so far to see over a ridge, and so far out of the water it is in, m. Further is no way up: then it comes nearer. */
+const LIFT = 3.5;
+const DEEP = 1;
+/** As fast as it goes round him, rad/s. */
+const ROUND_HIM = 3.4;
 
 /** A wide picture lies down, a phone stands up: keep enough of the wave in both. */
 export function fovFor(base: number, aspect: number): number {
@@ -95,6 +107,8 @@ function createSeaRig(): Rig {
   let line = 0;
   let side: 1 | -1 = 1;
   let face = 0;
+  /** How far it goes by the wave he is on: not at all once that has gone on without him. */
+  let grip = 0;
   let cover = 0;
   let sigma = 1;
   const back = new Glide(7);
@@ -117,6 +131,11 @@ function createSeaRig(): Rig {
   let arriving = 0;
   let arrived = 0;
   let beat = 0;
+  /** How much of its distance it has: less than all of it after water has come between them. */
+  let arm = 1;
+  const chest: V3 = [0, 0, 0];
+  const full: V3 = [0, 0, 0];
+  const column: Sheet[] = [];
 
   /** Slide (a, b) over the wave until it is as high on it as asked, and take so much of that way as `k` says. */
   const at: [number, number] = [0, 0];
@@ -135,6 +154,102 @@ function createSeaRig(): Rig {
     at[1] = mix(b, at[1], k);
   }
 
+  /** Not so far along the wave's own way that the wave takes it away from him: where one swell runs up on a ledge that can be thirty metres. */
+  function leash(r: Rider, nx: number, nz: number, far: number): void {
+    const d = (at[0] - r.a) * nx + (at[1] - r.b) * nz;
+    const free = far * 0.6;
+    const more = Math.abs(d) - free;
+    if (more <= 0) return;
+    const to = Math.sign(d) * (free + (far - free) * (1 - Math.exp(-more / (far - free))));
+    at[0] += nx * (to - d);
+    at[1] += nz * (to - d);
+  }
+
+  const away = (): number => Math.hypot(pos[0] - chest[0], pos[1] - chest[1], pos[2] - chest[2]);
+
+  /** The sheets of water over and under the camera: which is the one under it, -1 for none. */
+  function sheetUnder(sea: Sea, t: number): number {
+    sheetsAt(sea, pos[0], pos[2], t, sheets);
+    let below = -1;
+    for (let i = 0; i < sheets.length; i++) if (sheets[i].y < pos[1] + 0.05) below = i;
+    return below;
+  }
+
+  /** Up or down into the air, with a little room on both sides; and which sheet is under it then. */
+  function dry(sea: Sea, t: number): number {
+    let below = sheetUnder(sea, t);
+    // Under the lip with him, when he is there and there is room for it: once it had come out on top it would stay there, with
+    // the whole wave between them.
+    if (sheets.length > 2 && below > 0 && over(sea, 0, t) > 1) below = 0;
+    else if (below < 0 || (below % 2 === 1 && sheets.length > below + 1)) {
+      // In the lip, or under the face: it belongs to the air on the nearer side of it.
+      const s = below < 0 ? 0 : sheets[below + 1].y - pos[1] < pos[1] - sheets[below].y ? below + 1 : below;
+      below = s % 2 === 0 ? s : s - 1;
+    }
+    // And from there it is one rule: a tube that shuts has the middle of what is left, however it came in.
+    const roof = below + 1 < sheets.length ? sheets[below + 1].y : 1e3;
+    const floor = sheets[below].y;
+    const half = (roof - floor) / 2;
+    pos[1] = Math.min(roof - Math.min(0.45, half), Math.max(floor + Math.min(0.55, half), pos[1]));
+    const land = -sea.depth(pos[0], pos[2]);
+    if (land > -0.5) pos[1] = Math.max(pos[1], land + 1.3);
+    return below;
+  }
+
+  /** How many sheets of water lie over the point so much of the way from him to the camera. Odd: it is in the water. */
+  function over(sea: Sea, k: number, t: number): number {
+    const y = mix(chest[1], pos[1], k);
+    sheetsAt(sea, mix(chest[0], pos[0], k), mix(chest[2], pos[2], k), t, column);
+    let n = 0;
+    for (const s of column) if (s.y > y) n++;
+    return n;
+  }
+
+  /**
+   * How far there is air, from him towards the camera and a little past it, m. It goes in steps, and a lip thinner than a step is
+   * not stepped over: there is another number of sheets over the point behind it. Then it is looked at closely, for it may as well
+   * have gone out at the open end of the tube.
+   */
+  function air(sea: Sea, t: number): number {
+    const far = away();
+    const all = far + ROOM;
+    const n = Math.max(3, Math.ceil(all / STEP));
+    let was = over(sea, 0, t);
+    if (was % 2) return all;
+    for (let i = 1; i <= n; i++) {
+      let lo = ((i - 1) * all) / n;
+      let hi = (i * all) / n;
+      const end = over(sea, hi / far, t);
+      if (end === was) continue;
+      let there = end;
+      for (let j = 0; j < 6; j++) {
+        const mid = (lo + hi) / 2;
+        const c = over(sea, mid / far, t);
+        if (c === was) lo = mid;
+        else {
+          hi = mid;
+          there = c;
+        }
+      }
+      if (there % 2 && over(sea, (hi + RIPPLE) / far, t) !== was) return lo;
+      if (end % 2) return (i * all) / n;
+      was = end;
+    }
+    return all;
+  }
+
+  /** On open water it can look over what is in the way: how high it has to be for that. Where a lip hangs there is no such place. */
+  function lookout(sea: Sea, t: number): number {
+    const n = Math.max(3, Math.ceil(away() / STEP));
+    let high = sheets.length > 1 ? Infinity : pos[1];
+    for (let i = 1; i < n && high < Infinity; i++) {
+      over(sea, i / n, t);
+      if (column.length > 1) return Infinity;
+      high = Math.max(high, chest[1] + ((column[column.length - 1].y + RIPPLE - chest[1]) * n) / i);
+    }
+    return high;
+  }
+
   /** He is always in the picture: look down as far as it takes to have him no lower in it than so much of the way to its edge. */
   function keep(way: V3, p: V3, edge: number): void {
     const flat = Math.hypot(way[0], way[2]);
@@ -143,6 +258,35 @@ function createSeaRig(): Rig {
     way[0] *= Math.cos(low) / flat;
     way[2] *= Math.cos(low) / flat;
     way[1] = Math.sin(low);
+  }
+
+  /** And in it from side to side: turn towards him as little as it takes. An upright phone sees twenty degrees to each side, and he is often further off than that. */
+  const him: V3 = [0, 0, -1];
+  const turned: V3 = [0, 0, -1];
+  function within(way: V3, aspect: number, edge: number): void {
+    const y = edge * Math.tan((rig.fov * Math.PI) / 360);
+    const x = y * aspect;
+    for (let i = 0; i < 3; i++) him[i] = chest[i] - pos[i];
+    norm(him);
+    const sees = (k: number): boolean => {
+      for (let i = 0; i < 3; i++) turned[i] = mix(way[i], him[i], k);
+      norm(turned);
+      const flat = Math.hypot(turned[0], turned[2]) || 1;
+      const deep = dot(him, turned);
+      const side = (him[2] * turned[0] - him[0] * turned[2]) / flat;
+      const high = (him[1] - deep * turned[1]) / flat;
+      return deep > 0.05 && Math.abs(side) <= x * deep && Math.abs(high) <= y * deep;
+    };
+    if (sees(0)) return;
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 8; i++) {
+      const mid = (lo + hi) / 2;
+      if (sees(mid)) hi = mid;
+      else lo = mid;
+    }
+    sees(hi);
+    for (let i = 0; i < 3; i++) way[i] = turned[i];
   }
 
   const rig: Rig = {
@@ -167,14 +311,16 @@ function createSeaRig(): Rig {
       const snap = fresh;
       if (snap) dt = 10;
       const w = sea.state(r.a, r.b, t, g.w);
-      const ex = -w.nz;
-      const ez = w.nx;
+      const { nx, nz, W } = w;
+      const ex = -nz;
+      const ez = nx;
       const H = w.H;
       const K = w.K;
       const sigR = w.sigma;
       const steep = w.B;
       const riding = r.mode === "ride" ? r.onFace : r.mode === "air" ? face * 0.98 : 0;
       face = ease(face, riding, riding > face ? 2.6 : 1.5, dt);
+      grip = ease(grip, face * smooth01(-0.55, -0.1, sigR), 8, dt);
       cover = ease(cover, r.mode === "ride" ? r.barrel : 0, 3.2, dt);
 
       // ---------- which way is ahead ----------
@@ -186,7 +332,7 @@ function createSeaRig(): Rig {
       // With a wall coming up behind somebody who looks at the beach there is no place behind him any more, only water: from there
       // it would look out over his head, or down on it. So he is seen from the side then, as on any ride, and towards the open one.
       const rise = sea.at(r.a - ez * 5, r.b + ex * 5, t, g.w).y - p[1];
-      const wall = smooth01(0.6, 0.9, fx * ez - fz * ex) * smooth01(-0.75, -0.5, steep) * smooth01(0.25, 1.3, rise);
+      const wall = Math.max(smooth01(0.6, 0.9, fx * ez - fz * ex), smooth01(0.35, 0.7, hx * nx + hz * nz)) * smooth01(-0.75, -0.5, steep) * smooth01(0.25, 1.3, rise);
       const set = Math.max(face * smooth01(0.12, 0.5, Math.abs(line)), wall);
       if (Math.abs(line) > 0.12) side = line > 0 ? 1 : -1;
       else if (set < 0.02) {
@@ -207,7 +353,10 @@ function createSeaRig(): Rig {
         const now = Math.atan2(hz, hx);
         let d = Math.atan2(tz, tx) - now;
         d = Math.atan2(Math.sin(d), Math.cos(d));
-        const a = now + d * (1 - Math.exp(-mix(2.5, 2.1, face) * dt));
+        // When he turns right round on a wave it goes round him on the side of the beach: on the other one there is the wave.
+        if (Math.max(face, wall) > 0.3 && Math.abs(d) > 2.4 && Math.cos(now + d / 2) * nx + Math.sin(now + d / 2) * nz > 0) d -= Math.sign(d) * 2 * Math.PI;
+        const go = d * (1 - Math.exp(-mix(2.5, 2.1, face) * dt));
+        const a = now + (snap ? go : Math.max(-ROUND_HIM * dt, Math.min(ROUND_HIM * dt, go)));
         hx = Math.cos(a);
         hz = Math.sin(a);
       }
@@ -221,16 +370,21 @@ function createSeaRig(): Rig {
       const lead = mix(0.22, 0.07, cover);
       sigma = ease(sigma, mix(1, sigR, mix(0.62, 0.92, cover)) + lead, mix(3.2, 6, cover), dt);
 
+      // Where "behind him" is not along the wave but nearer the beach than he is, or further out, there it stands, and is not slid
+      // back to his own height: that would put it down over his head, looking away from him. Only not behind the crest.
+      const before = -(hx * nx + hz * nz) / W;
+      const high = (far: number): number => Math.max(Math.min(sigma, sigR, 0), sigma + before * far);
+      const loose = 5 + 0.45 * H;
       if (face > 0.03) {
         // Never so far back that the tube has shut there; and where it is open, low enough to stand in it.
         const room = K * smooth01(-0.1, 0.4, w.B);
         for (let i = 0; i < 6 && wantBack > 3.4; i++) {
-          onWave(sea, r.a - hx * wantBack, r.b - hz * wantBack, t, sigma, face);
+          onWave(sea, r.a - hx * wantBack, r.b - hz * wantBack, t, high(wantBack), grip);
           const B = sea.state(at[0], at[1], t, g.w).B;
           if (B < mix(2.6, 1.95, Math.max(room * cover, cover)) || room < 0.3) break;
           wantBack *= 0.82;
         }
-        onWave(sea, r.a - hx * wantBack, r.b - hz * wantBack, t, sigma, face);
+        onWave(sea, r.a - hx * wantBack, r.b - hz * wantBack, t, high(wantBack), grip);
         const c = sea.state(at[0], at[1], t, g.w);
         const shut = c.K * smooth01(0.3, 0.75, c.B) * smooth01(2.7, 2.2, c.B) * face;
         wantOut = mix(wantOut, Math.min(wantOut, Math.max(0.9, 0.235 * c.H)), shut);
@@ -245,13 +399,16 @@ function createSeaRig(): Rig {
 
       // From one way of following him to the next it goes over softly, and for a skip over the chop it does not go at all:
       // on a rough face the board leaves the water for a moment many times a ride.
-      flown = r.mode === "air" && r.modeTime > 0.12 ? (snap ? 1 : Math.min(1, flown + dt / 0.35)) : snap ? 0 : Math.max(0, flown - dt / 0.45);
+      // And a hop under the lip, or just over the face, is none either: what it would follow him through there is the wave.
+      const hop = r.mode === "air" && p[1] - sea.at(r.a, r.b, t, g.w).y < 1.3 && flown < 0.5;
+      flown = r.mode === "air" && r.modeTime > 0.12 && !hop ? (snap ? 1 : Math.min(1, flown + dt / 0.35)) : snap ? 0 : Math.max(0, flown - dt / 0.45);
       sunk = r.mode === "fall" ? (snap ? 1 : Math.min(1, sunk + dt / 0.3)) : snap ? 0 : Math.max(0, sunk - dt / 0.45);
       const fly = smooth01(0, 1, flown);
       const sink = smooth01(0, 1, sunk);
       drop = ease(drop, r.mode === "air" ? Math.max(-2.5, Math.min(1.2, r.v[1] * 0.12)) : 0, 6, dt);
       if (fly < 1 && sink < 1) {
-        onWave(sea, r.a - hx * back.x, r.b - hz * back.x, t, sigma, face);
+        onWave(sea, r.a - hx * back.x, r.b - hz * back.x, t, high(back.x), grip);
+        leash(r, nx, nz, loose);
         groundAt(sea, at[0], at[1], t, g);
         // Straight up on open water, square out from the wall on a wave.
         const k = face * 0.92;
@@ -260,7 +417,8 @@ function createSeaRig(): Rig {
         want[1] = g.p[1] + mix(1, norAt[1], k) * out.x;
         want[2] = g.p[2] + norAt[2] * out.x * k;
         const fwd = mix(15, 14, face);
-        onWave(sea, r.a + hx * fwd, r.b + hz * fwd, t, ahead, face);
+        onWave(sea, r.a + hx * fwd, r.b + hz * fwd, t, ahead, grip);
+        leash(r, nx, nz, loose * 1.3);
         groundAt(sea, at[0], at[1], t, g);
         for (let i = 0; i < 3; i++) norTo[i] = ease(norTo[i], g.n[i], 9, dt);
         const lh = 1.2;
@@ -287,6 +445,12 @@ function createSeaRig(): Rig {
         look[1] = mix(look[1], p[1] + 0.5, sink);
         look[2] = mix(look[2], p[2], sink);
       }
+      for (let i = 0; i < 3; i++) {
+        chest[i] = p[i] + r.n[i] * 0.95;
+        full[i] = want[i];
+      }
+      arm = snap ? 1 : ease(arm, 1, 1.8, dt);
+      for (let i = 0; i < 3; i++) want[i] = mix(chest[i], want[i], arm);
       const holds = mix(mix(15, 3.6, fly), 4.5, sink);
       hold = ease(hold, holds, holds < hold ? 12 : 2.5, dt);
       for (let i = 0; i < 3; i++) {
@@ -296,28 +460,52 @@ function createSeaRig(): Rig {
       }
 
       // ---------- keep it out of the water, unless he is in it ----------
-      sheetsAt(sea, pos[0], pos[2], t, sheets);
-      let below = -1;
-      for (let i = 0; i < sheets.length; i++) if (sheets[i].y < pos[1] + 0.05) below = i;
-      const wet = below < 0 || (below % 2 === 1 && sheets.length > below + 1);
       const swim = r.mode === "fall" && !calm;
+      let leapt = false;
+      let wet = false;
+      let below = -1;
       if (!swim) {
-        if (wet) {
-          // In the lip, or under the face: it belongs to the air on the nearer side of it.
-          const s = below < 0 ? 0 : sheets[below + 1].y - pos[1] < pos[1] - sheets[below].y ? below + 1 : below;
-          below = s % 2 === 0 ? s : s - 1;
+        const height = pos[1];
+        below = dry(sea, t);
+        const deep = Math.abs(pos[1] - height) > DEEP && !snap;
+        // Straight up is no way out of a steep face: back to him then.
+        if (deep) pos[1] = height;
+        // And no water between them. On open water it looks over what is there; where a lip hangs it comes as near as it takes, at
+        // once, and goes back when it may.
+        if (r.mode !== "fall" && (deep || steep > -0.7 || arm < 0.99)) {
+          const high = deep ? Infinity : lookout(sea, t);
+          if (high - pos[1] < LIFT) pos[1] = high;
+          else {
+            let far = away();
+            let room = air(sea, t) - ROOM;
+            if (room < CLOSE && room < far) {
+              // Hardly any room on his side of it: he has gone through the lip. Then it is over there with him, where it was going to stand.
+              for (let i = 0; i < 3; i++) {
+                turned[i] = pos[i];
+                pos[i] = full[i];
+              }
+              dry(sea, t);
+              const there = air(sea, t) - ROOM;
+              if (there > room) {
+                leapt = true;
+                room = there;
+                far = away();
+              } else for (let i = 0; i < 3; i++) pos[i] = turned[i];
+            }
+            if (room < far) {
+              const k = Math.max(1.2, room) / far;
+              for (let i = 0; i < 3; i++) pos[i] = mix(chest[i], pos[i], k);
+              arm = Math.min(1, (k * far) / Math.max(1, Math.hypot(full[0] - chest[0], full[1] - chest[1], full[2] - chest[2])));
+            }
+          }
+          below = dry(sea, t);
         }
-        // And from there it is one rule: a tube that shuts has the middle of what is left, however it came in.
-        const roof = below + 1 < sheets.length ? sheets[below + 1].y : 1e3;
-        const floor = sheets[below].y;
-        const half = (roof - floor) / 2;
-        pos[1] = Math.min(roof - Math.min(0.45, half), Math.max(floor + Math.min(0.55, half), pos[1]));
-        const land = -sea.depth(pos[0], pos[2]);
-        if (land > -0.5) pos[1] = Math.max(pos[1], land + 1.3);
         // Held there, and at rest: it does not lean on what holds it and leap when that goes.
-        if (Math.abs(pos[1] - p[1] - off[1].x) > 1e-6) off[1].set(pos[1] - p[1]);
+        for (let i = 0; i < 3; i++) if (Math.abs(pos[i] - p[i] - off[i].x) > 1e-6) off[i].set(pos[i] - p[i]);
         rig.under = 0;
       } else {
+        below = sheetUnder(sea, t);
+        wet = below < 0 || (below % 2 === 1 && sheets.length > below + 1);
         // A hollow wave has air under its lip. What counts is the nearest sheet of water, and on which side of it the eye is.
         const over = below + 1 < sheets.length ? sheets[below + 1].y - pos[1] : Infinity;
         const beneath = below < 0 ? Infinity : pos[1] - sheets[below].y;
@@ -335,12 +523,15 @@ function createSeaRig(): Rig {
       dir[2] = look[2] - pos[2];
       norm(dir);
       keep(dir, p, 0.86);
+      within(dir, aspect, 0.8);
       for (let i = 0; i < 3; i++) {
-        if (snap) aim[i].set(dir[i]);
+        if (snap || leapt) aim[i].set(dir[i]);
         else aim[i].to(dir[i], mix(14, 18, cover), dt);
         forward[i] = aim[i].x;
       }
       norm(forward);
+      // The view has weight and comes after: that may not cost him his place in it.
+      within(forward, aspect, 0.95);
 
       // ---------- arriving: from high over the water, down behind him ----------
       if (arrived < arriving) {
