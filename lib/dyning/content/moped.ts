@@ -144,7 +144,7 @@ export const WORDS: Readonly<Record<MopedId, MopedWords>> = {
     who: "goran",
     borrowed: "Somebody borrowed the moped. It smells of vanilla, he will be easy to follow.",
     back: "The moped is back on the quay. Some petrol is missing. No ice cream is.",
-    away: "No moped tonight. I am pushing eleven litres of pistachio up the hill by hand.",
+    away: "No moped. I am pushing eleven litres of pistachio up the hill by hand.",
   },
   grand: {
     who: "maja",
