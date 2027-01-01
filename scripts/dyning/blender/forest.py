@@ -83,7 +83,7 @@ class Dressed:
     F = {"f": ((1, -1, -1), (1, 1, -1), (1, 1, 1), (1, -1, 1)), "b": ((-1, 1, -1), (-1, -1, -1), (-1, -1, 1), (-1, 1, 1)), "l": ((-1, 1, -1), (-1, 1, 1), (1, 1, 1), (1, 1, -1)),
          "r": ((1, -1, -1), (1, -1, 1), (-1, -1, 1), (-1, -1, -1)), "t": ((-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)), "d": ((-1, 1, -1), (1, 1, -1), (1, -1, -1), (-1, -1, -1))}
 
-    def __init__(self, hand, layer="concrete", soft=0.30, gloss=0.0, moss=0.25, grain=False):
+    def __init__(self, hand, layer="hewn", soft=0.30, gloss=0.0, moss=0.25, grain=False):
         self.q = []; self.hand = hand; self.layer = layer; self.soft = soft; self.gloss = gloss; self.moss = moss; self.grain = grain   # grain: wood, which runs along the piece
 
     def put(self, c, u, l, h, w, col, skip="d", up=UP, l1=None, wob=0.0):
@@ -2188,7 +2188,7 @@ def shower():
         for i in range(ni):
             w = [q for q in rock_wants(float(cx[j, i]), float(cz[j, i]), float(G[j, i]), h) if q[1] > G[j, i] + 0.12 or q[2] in ("path", "wet") and q[1] > G[j, i] - 0.02]
             cell[(i, j)] = w
-    LOOK = {"top": ("moss", lin("#eef0dc"), 0.0), "path": ("concrete", lin("#b8ab98"), 0.0), "side": ("moss", lin("#dfe3cc"), 0.0), "wet": ("rock", lin("#f4efe4"), 0.85)}; tops = {k: [] for k in LOOK}; walls = {0: [], 1: [], 2: []}; hard = []; rims = []
+    LOOK = {"top": ("moss", lin("#eef0dc"), 0.0), "path": ("hewn", lin("#b8ab98"), 0.0), "side": ("moss", lin("#dfe3cc"), 0.0), "wet": ("rock", lin("#f4efe4"), 0.85)}; tops = {k: [] for k in LOOK}; walls = {0: [], 1: [], 2: []}; hard = []; rims = []
     DRY = [lin(q) for q in ("#fffdf8", "#efe8dc", "#fbf0de", "#dcd9d3", "#f4e4cc")]; DARK = [lin(q) for q in ("#fff6e6", "#efe6d8", "#fffaf0")]
     for j in range(1, nj - 1):
         for i in range(1, ni - 1):

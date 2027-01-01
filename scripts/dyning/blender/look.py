@@ -15,7 +15,7 @@ def _material(name, kit, folder, both=False):
     tint = nt.nodes.new("ShaderNodeVertexColor"); tint.layer_name = "tint"
     f = folder and os.path.join(folder, f"{name}.jpg")
     if f and os.path.exists(f):
-        uv = nt.nodes.new("ShaderNodeUVMap"); uv.uv_map = "metres"; tall = im.image.size[1] / max(1, im.image.size[0]); put = nt.nodes.new("ShaderNodeMapping"); put.inputs["Location"].default_value[1] = (tall - 1) / tall; put.inputs["Scale"].default_value[1] = 1 / tall; nt.links.new(uv.outputs[0], put.inputs[0]); mp = nt.nodes.new("ShaderNodeMapping"); s = 1 / kit.LAYERS[name][0]; mp.inputs["Scale"].default_value = (s, s, 1)
+        uv = nt.nodes.new("ShaderNodeUVMap"); uv.uv_map = "metres"; mp = nt.nodes.new("ShaderNodeMapping"); s = 1 / kit.LAYERS[name][0]; mp.inputs["Scale"].default_value = (s, s, 1)
         im = nt.nodes.new("ShaderNodeTexImage"); im.image = bpy.data.images.load(f, check_existing=True)
         mul = nt.nodes.new("ShaderNodeMix"); mul.data_type = "RGBA"; mul.blend_type = "MULTIPLY"; mul.inputs["Factor"].default_value = 1
         nt.links.new(uv.outputs[0], mp.inputs[0]); nt.links.new(mp.outputs[0], im.inputs[0])
@@ -41,12 +41,12 @@ def look(d, eye, at, path, size, samples, fov, sun, night, land, folder):
     sc = bpy.context.scene; g = d.gather()
     me = bpy.data.meshes.new("look"); me.from_pydata(g["p"].tolist(), [], g["t"].tolist())
     uv = me.uv_layers.new(name="metres"); corners = g["t"].ravel(); uv.data.foreach_set("uv", g["uv"][corners].ravel())
-    ca = me.color_attributes.new("tint", "FLOAT_COLOR", "POINT"); ca.data.foreach_set("color", np.concatenate([g["c"], np.ones((len(g["c"]), 1))], 1).ravel())
+    ca = me.color_attributes.new("tint", "FLOAT_COLOR", "POINT"); light = np.array([next((by for k, (_, by) in kit.LIGHTER.items() if kit.LAYER[k] == q["layer"]), 1.0) for q in d.parts])[g["of"]][:, None]; ca.data.foreach_set("color", np.concatenate([g["c"] * light, np.ones((len(g["c"]), 1))], 1).ravel())
     names = list(kit.LAYERS); used = sorted({(q["layer"], q["mat"], q["glow"] > 0) for q in d.parts}); slot = {}
     for u in used:
-        m = _material(names[u[0]], kit, folder)
+        m = _material(names[u[0] % 128], kit, folder)
         if u[1] == 1 and folder and os.path.exists(os.path.join(folder, "cut.png")):   # out of the cut-out picture: its uv is a place in it
-            nt = m.node_tree; b = nt.nodes["Principled BSDF"]; nt.nodes.clear(); b = nt.nodes.new("ShaderNodeBsdfPrincipled"); o = nt.nodes.new("ShaderNodeOutputMaterial"); im = nt.nodes.new("ShaderNodeTexImage"); im.image = bpy.data.images.load(os.path.join(folder, "cut.png"), check_existing=True); uv = nt.nodes.new("ShaderNodeUVMap"); uv.uv_map = "metres"
+            nt = m.node_tree; b = nt.nodes["Principled BSDF"]; nt.nodes.clear(); b = nt.nodes.new("ShaderNodeBsdfPrincipled"); o = nt.nodes.new("ShaderNodeOutputMaterial"); im = nt.nodes.new("ShaderNodeTexImage"); im.image = bpy.data.images.load(os.path.join(folder, "cut.png"), check_existing=True); uv = nt.nodes.new("ShaderNodeUVMap"); uv.uv_map = "metres"; tall = im.image.size[1] / max(1, im.image.size[0]); put = nt.nodes.new("ShaderNodeMapping"); put.inputs["Location"].default_value[1] = (tall - 1) / tall; put.inputs["Scale"].default_value[1] = 1 / tall; nt.links.new(uv.outputs[0], put.inputs[0])
             t = nt.nodes.new("ShaderNodeVertexColor"); t.layer_name = "tint"; mul = nt.nodes.new("ShaderNodeMix"); mul.data_type = "RGBA"; mul.blend_type = "MULTIPLY"; mul.inputs["Factor"].default_value = 1; hard = nt.nodes.new("ShaderNodeMath"); hard.operation = "GREATER_THAN"; hard.inputs[1].default_value = 0.5
             for x, y in ((put.outputs[0], im.inputs[0]), (im.outputs[0], mul.inputs["A"]), (t.outputs[0], mul.inputs["B"]), (mul.outputs["Result"], b.inputs["Base Color"]), (im.outputs[1], hard.inputs[0]), (hard.outputs[0], b.inputs["Alpha"]), (b.outputs[0], o.inputs[0])):
                 nt.links.new(x, y)

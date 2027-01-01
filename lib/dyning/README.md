@@ -206,7 +206,10 @@ not free of all claims keeps its line there and in the game.
   in `sim/roam.ts`, and the shares in `carry.update` (`render/gait/carry.ts`).
 - The twenty-five surfaces and their order: `LAYERS` in
   `scripts/dyning/blender/kit.py`, `SURFACES` in `land/mesh.ts`, `MEAN` in
-  `render/surfaces.ts`. A surface more is a new file name.
+  `render/surfaces.ts`. A surface more is a new file name. What is lighter than its
+  picture (dressed stone: the aqueduct, the temple, the steps in the forest) wears the
+  same surface with 128 on top of its number: `LIGHTER` there, `DRESSED` in
+  `land/mesh.ts`. A tint can only darken.
 - `man.v1.glb`, `wear.v1.glb` and `render/skin.ts`: what lies under his
   clothes is marked in the body by `man.py` and cut away by the wardrobe. He
   is never without: trousers cannot be taken off (`needed` in

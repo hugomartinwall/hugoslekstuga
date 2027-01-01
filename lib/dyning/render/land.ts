@@ -27,7 +27,7 @@
  */
 import * as THREE from "three";
 import type { Lamp } from "../land/format";
-import { CARD, CELL, LAMP_MOST, SURFACES, UV_STEP, ownOfPut, type Cards, type Look, type MeshCell, type MeshFile, type MeshPart, type Put, type When } from "../land/mesh";
+import { CARD, CELL, DRESSED, LAMP_MOST, SURFACES, UV_STEP, ownOfPut, type Cards, type Look, type MeshCell, type MeshFile, type MeshPart, type Put, type When } from "../land/mesh";
 import type { Light, QualityTier, V3 } from "../types";
 import { AIR_GLSL, air } from "./light";
 import { handOver } from "./pictures";
@@ -140,6 +140,7 @@ void main() {
     P.y += w * 0.045 * sin(uTime * 4.1 + ph * 1.3 + P.x * 2.0) * (0.4 + gust);
   }
   int what = int(layer.x * 255.0 + 0.5);
+  if (what >= ${DRESSED.mark}) { what -= ${DRESSED.mark}; paint.rgb *= ${DRESSED.light.toFixed(2)}; }
 #ifdef CUT
   vSt = vec2(uv.x, (uv.y + uTall - 1.0) / uTall);
 #elif defined(FAR)

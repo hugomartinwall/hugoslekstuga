@@ -12,7 +12,7 @@ import { MeshoptDecoder } from "meshoptimizer/decoder";
 import * as THREE from "three";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { unpackLand } from "@/lib/dyning/land/format";
-import { CARD, CELL, LAMP_MOST, SURFACES, UV_STEP, unpackMesh, type Decoder, type MeshFile, type MeshPart } from "@/lib/dyning/land/mesh";
+import { CARD, CELL, DRESSED, LAMP_MOST, SURFACES, UV_STEP, unpackMesh, type Decoder, type MeshFile, type MeshPart } from "@/lib/dyning/land/mesh";
 import { createLand } from "@/lib/dyning/render/land";
 import { setHour } from "@/lib/dyning/render/light";
 import { MEAN, readSurfaces } from "@/lib/dyning/render/surfaces";
@@ -318,6 +318,19 @@ describe("the surfaces are the same list everywhere", () => {
     expect(MEAN).toHaveLength(SURFACES.length);
   });
 
+  it("and what is lighter than its picture is told in kit.py as the page takes it", () => {
+    const told = [...kit.slice(kit.indexOf("LIGHTER = {"), kit.indexOf("LAYER.update(")).matchAll(/"\w+": \("(\w+)", ([\d.]+)\)/g)];
+    expect(told.length).toBeGreaterThan(0);
+    for (const [, of, light] of told) {
+      expect(SURFACES.map((s) => s[0] as string)).toContain(of);
+      expect(+light).toBe(DRESSED.light);
+    }
+    expect(kit).toContain(`LAYER.update({k: ${DRESSED.mark} + LAYER[of]`);
+    // The mark goes on top of every number there is, a card's as well, and stays within a byte.
+    expect(CARD).toBeLessThan(DRESSED.mark);
+    expect(DRESSED.mark + CARD).toBeLessThan(256);
+  });
+
   it("and what is cut out lies inside the picture", () => {
     const table = kit.slice(kit.indexOf("# CUT begins"), kit.indexOf("# CUT ends"));
     const listed = [...table.matchAll(/"(\w+)": \(([-\d., ]+)\)/g)].map((m) => m[2].split(",").map(Number));
@@ -370,4 +383,29 @@ describe("the surfaces are the same list everywhere", () => {
       head.layers.forEach((l, i) => l.mean.forEach((v, k) => expect(Math.abs(v - MEAN[i][k])).toBeLessThan(0.035)));
     });
   }
+});
+
+describe("the old aqueduct", () => {
+  /** How many corners wear what, between the top of the steps and the far end of the arches. */
+  const worn = async (name: string): Promise<Map<number, number>> => {
+    const file = await unpackMesh(open(join(root, "public", "dyning", name)), MeshoptDecoder as unknown as Decoder, inflate);
+    const of = new Map<number, number>();
+    for (const q of file.cells.flatMap((c) => c.parts).filter((p) => p.look !== 1))
+      for (let o = 0; o < q.place.length; o += 4) {
+        const [x, z] = [q.base[0] + q.step * q.place[o], q.base[2] + q.step * q.place[o + 2]];
+        if (x > 96 && x < 192 && z > -352 && z < -176) of.set(q.layer[o], (of.get(q.layer[o]) ?? 0) + 1);
+      }
+    return of;
+  };
+  const number = (name: string): number => SURFACES.findIndex((s) => s[0] === name);
+
+  // It wore cast concrete once, which has the marks of its boards: close up it was built of planks.
+  // (The file for afar has every district in it, and somebody has cast a few things up there.)
+  for (const [name, most, cast] of [["land-forest.v1.bin", 20_000, 0], ["land-far.v1.bin", 400, 60]] as const)
+    it(`is built of the island's rock in ${name}`, async () => {
+      const of = await worn(name);
+      expect(of.get(DRESSED.mark + number("rock")) ?? 0).toBeGreaterThan(most);
+      expect(of.get(number("concrete")) ?? 0).toBeLessThanOrEqual(cast);
+      for (const what of of.keys()) expect(what % DRESSED.mark).toBeLessThanOrEqual(CARD);
+    });
 });

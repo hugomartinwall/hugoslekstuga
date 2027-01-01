@@ -73,6 +73,9 @@ LAYERS = {
     "floor": (2.0, "wood", "varnished floor boards, honey, along v"),
 }
 LAYER = {k: i for i, k in enumerate(LAYERS)}
+# Lighter than its picture, which no tint can make it: 128 on top of the surface's number, and the page takes it this many times as light (DRESSED in lib/dyning/land/mesh.ts).
+LIGHTER = {"hewn": ("rock", 2.15)}   # dressed stone: a tint of #b8ab98 comes out as the old grey of a bridge
+LAYER.update({k: 128 + LAYER[of] for k, (of, _) in LIGHTER.items()})
 FABRICS = ["stone", "wood", "metal", "sand", "earth", "cloth", "leaf", "tile", "plaster", "glass"]
 SMOOTH, HOLDS, BOUNCE, THROUGH = 16, 32, 64, 128  # added to a face's fabric: see land/format.ts
 MATS = ["land", "cut", "glass"]  # plain surfaces; cut out of the leaf-and-sign picture (uv into it, see CUT); panes
@@ -289,7 +292,7 @@ class District:
     def add(self, what, layer, tint=None, *, along=None, uv="box", solid=False, fabric=None, hold=0, small=None, gloss=0.0, glow=0.0, sway=None, both=False, longest=1.6, mat="land", cast=True, group=0):
         """
         what:   a Geo, a Piece, a list of them, or a bpy object.
-        layer:  a name from LAYERS.
+        layer:  a name from LAYERS, or from LIGHTER.
         tint:   '#c9a562' or linear rgb; without it the colours the Geo already has.
         along:  which way the surface's grain runs (boards, straw, water off a roof), in the world.
         uv:     "box": laid on from the side it faces most. "own": the Geo's uv, in metres (for `cut`: a place in the picture, 0..1).
@@ -312,7 +315,7 @@ class District:
                 continue
             p, t = g.p, g.t; e = np.ptp(p, axis=0); lay = LAYER[layer]
             if solid:
-                self.solid(g, fabric or LAYERS[layer][1], hold, solid)
+                self.solid(g, fabric or LAYERS[LIGHTER.get(layer, (layer,))[0]][1], hold, solid)
             c = g.c if tint is None else np.broadcast_to(colour(tint), (len(p), 3))
             w = np.zeros(len(p)) if sway is None else np.broadcast_to(np.asarray(sway, float), (len(p),))
             if isinstance(uv, str) and uv == "own":
