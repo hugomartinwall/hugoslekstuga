@@ -799,7 +799,8 @@ export function createErrands(w: ErrandWorld): Errands {
     // What he has fetched is in his bag, and stays there.
     if (now && now.secs > HARD.forgets && !((now.id === "cap" || now.id === "cat") && now.step === 1)) {
       const e = CARRIES.find((c) => c.id === now.id);
-      const words = e ? e.forgot : now.id === "cap" ? CAP.forgot : now.id === "cat" ? CAT.forgot : null;
+      // Whoever came upon his mug without having been asked has promised him no cap. (She comes home by herself either way.)
+      const words = e ? e.forgot : now.id === "cap" && !now.found ? CAP.forgot : now.id === "cat" ? CAT.forgot : null;
       if (words) later(...words);
       book.now = null;
     }

@@ -871,6 +871,22 @@ describe("the captain's cap", () => {
     v.wait(1);
     expect(v.errands.finds).toEqual([]);
   });
+
+  it("whoever took his mug along without being asked for anything is not written about when he has forgotten it", () => {
+    const forgets = (asked: boolean): string[] => {
+      const v = visit({ local: known(2) });
+      if (asked) expect(v.talk("prata-kapten")).toBe(CAP.ask[0]);
+      aboard(v, 1);
+      v.use("find:mug");
+      v.wait(ERRANDS.rested + 10, [], true);
+      v.sleep();
+      expect(v.errands.line).toBeNull();
+      v.wait(ERRANDS.later + 5, [], true);
+      return v.wrote.map((w) => w.text);
+    };
+    expect(forgets(true)).toContain(CAP.forgot[1]);
+    expect(forgets(false)).not.toContain(CAP.forgot[1]);
+  });
 });
 
 describe("Skorpan", () => {
