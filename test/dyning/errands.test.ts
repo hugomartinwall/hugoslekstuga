@@ -4,7 +4,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { AGAIN_PAYS, ALL, CAP, CARRIES, CAT, DENNIS, ERRANDS, NOON, NOTE, ORANGES, PELLE, TWINS, type Carry, type ErrandId } from "../../lib/dyning/content/errands";
 import { CAST, CHATS, personOf } from "../../lib/dyning/content/feed";
 import { LAPS } from "../../lib/dyning/content/pelle";
-import { NAMED } from "../../lib/dyning/content/people";
+import { NAMED, wayOf } from "../../lib/dyning/content/people";
 import { DAY } from "../../lib/dyning/content/tune";
 import { joinLand, unpackLand, type Spot } from "../../lib/dyning/land/format";
 import { createSolid, groundFabric, makeTouch, type Solid } from "../../lib/dyning/land/solid";
@@ -925,6 +925,26 @@ describe("the captain's cap", () => {
     for (const f of CAP.finds.slice(1)) expect(v.said()).toContain(f.back);
   });
 
+  it("keeps the chair and the tub that his things lie in free of everybody, until they have been taken", () => {
+    const v = visit({ local: known(2) });
+    const free = (): string[] => CAP.finds.flatMap((f) => (f.seat && v.errands.elsewhere.has(f.seat) ? [f.id] : []));
+    v.wait(1);
+    expect(free()).toEqual(["log", "duck"]);
+    expect(v.talk("prata-kapten")).toBe(CAP.ask[0]);
+    v.wait(1);
+    expect(free()).toEqual(["log", "duck"]);
+    aboard(v, 2);
+    v.use("find:log");
+    v.wait(1);
+    expect(free()).toEqual(["duck"]);
+    aboard(v, 0);
+    v.use("find:cap");
+    v.go("prata-kapten");
+    v.use("give:cap");
+    v.wait(1);
+    expect(free()).toEqual([]);
+  });
+
   it("may be found by him whom nobody has asked", () => {
     const v = visit();
     aboard(v, 0);
@@ -1767,6 +1787,21 @@ describe.skipIf(!existsSync(LAND))("the island itself", () => {
       expect(d!, f.id).toBeGreaterThan(over[f.id][0]);
       expect(d!, f.id).toBeLessThan(over[f.id][1]);
     }
+  });
+
+  it("nobody else has his place where one of them lies, unless it is kept free for it", () => {
+    for (const f of CAP.finds) {
+      const there = solid.land.spots.filter((s) => wayOf(s.k, s.id, s.note) && Math.hypot(s.p[0] - f.p[0], s.p[1] - f.p[1], s.p[2] - f.p[2]) < 1).map((s) => s.id);
+      expect(there, f.id).toEqual(f.seat ? [f.seat] : []);
+    }
+    // And while it is, nobody is there at any hour.
+    const people = createPeople(solid.land, { ground, solid });
+    const hours = Array.from({ length: 48 }, (_, i) => i / 48);
+    const busy = (id: string): number => hours.filter((d) => people.due(id, d)).length;
+    const seats = CAP.finds.flatMap((f) => f.seat ?? []);
+    expect(seats.map(busy).every((n) => n > 0)).toBe(true);
+    people.elsewhere = new Set(seats);
+    expect(seats.map(busy)).toEqual([0, 0]);
   });
 
   it("Skorpan sits on something, wherever she sits", () => {

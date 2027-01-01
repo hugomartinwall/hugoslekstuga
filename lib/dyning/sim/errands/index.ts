@@ -91,7 +91,7 @@ export type Errands = Guest & {
   readonly racer: Racer | null;
   /** The crate, whether it has given up, and the oranges as they roll. */
   readonly fruit: { p: V3; yaw: number; spilt: boolean; list: readonly Orange[] } | null;
-  /** Names of those who are not at their place just now (sim/people). One set, the same all the time. */
+  /** Names of those who are not at their place just now, and the places (their ids) where something of the captain's lies (sim/people). One set, the same all the time. */
   readonly elsewhere: ReadonlySet<string>;
   /** And the spot where somebody waits for what he has in the bag, when it is somebody without a name: he has no hours of his own. */
   readonly awaited: ReadonlySet<string>;
@@ -958,6 +958,12 @@ export function createErrands(w: ErrandWorld): Errands {
       callOut();
       if (pelle.racer) elsewhere.add(PELLE.voice);
       else elsewhere.delete(PELLE.voice);
+      const aboard = capUp();
+      for (const f of finds) {
+        if (!f.seat) continue;
+        if (aboard && !book.finds.includes(f.id)) elsewhere.add(f.seat);
+        else elsewhere.delete(f.seat);
+      }
       line = told();
     }
     wish(dt);

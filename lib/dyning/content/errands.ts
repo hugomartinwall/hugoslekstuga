@@ -231,6 +231,8 @@ export type Find = {
   /** Where it hangs or stands, m, and which way it is turned: on the wheel, on the barrel, on the chair and in the last of the tubs (scripts/dyning/blender/coast.py). */
   p: V3;
   yaw: number;
+  /** The place (its id) where somebody else would sit or lie on it: as long as it is there, nobody does. */
+  seat?: string;
   /** And where he puts it when the captain has gone home: the cap over the corner of his bench, the rest at that end of the seat, for somebody may sit in the middle. */
   bench: { p: V3; yaw: number };
   take: string;
@@ -263,8 +265,8 @@ export const CAP: Wish & No & Left & { line: string; home: string; pay: number; 
   finds: [
     { id: "cap", model: "cap", p: [307.9, 7.2, 355.59], yaw: 2.06, bench: { p: [122.4, 5.45, -83.5], yaw: 0.35 }, take: "Take the captain's cap", said: "It hangs on the wheel. Of course it does.", back: "" },
     { id: "mug", model: "mug", p: [309.63, 6.86, 356.91], yaw: 0.7, bench: { p: [122.38, 5.11, -83.1], yaw: 0.9 }, take: "Take the tin mug", said: "A tin mug. It says SIGRID. There is still a ring in it.", back: "My mug. I left coffee in it. I see that somebody has had it." },
-    { id: "log", model: "log", p: [306.3, 5.71, 355.3], yaw: 1.46, bench: { p: [122.15, 5.11, -83.2], yaw: 1.4 }, take: "Take the log book", said: "The log. The last line says: Fog. Soup.", back: "The log. It was good soup." },
-    { id: "duck", model: "duck", p: [302.55, 5.17, 355.94], yaw: -0.4, bench: { p: [121.96, 5.11, -83.1], yaw: 0.3 }, take: "Take the rubber duck", said: "A rubber duck. The only one who stayed on board.", back: "And the duck. I always said that he would make it." },
+    { id: "log", model: "log", p: [306.3, 5.71, 355.3], yaw: 1.46, seat: "vrak-rorhytt", bench: { p: [122.15, 5.11, -83.2], yaw: 1.4 }, take: "Take the log book", said: "The log. The last line says: Fog. Soup.", back: "The log. It was good soup." },
+    { id: "duck", model: "duck", p: [302.55, 5.17, 355.94], yaw: -0.4, seat: "vrak-badkar", bench: { p: [121.96, 5.11, -83.1], yaw: 0.3 }, take: "Take the rubber duck", said: "A rubber duck. The only one who stayed on board.", back: "And the duck. I always said that he would make it." },
   ],
   later: ["blom", "I have a cap again. People have started asking me about the weather."],
   found: ["blom", "My cap hung on the bench. It fits. So it was not the cap that had shrunk."],

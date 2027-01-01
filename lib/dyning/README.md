@@ -418,7 +418,8 @@ by the event (`did: "again"`), a moped by `again` of a guest.
 **Who asks for something is offered under the island's own id for that spot**
 (`sim/life/here.ts`), only nearer: two offers with one id are one offer. While
 Pelle races, his place at the castle is empty (`errands.elsewhere`, handed to
-the people in `game.ts`).
+the people in `game.ts`), and so is a chair or a tub on the wreck as long as
+something of the captain's lies in it (`seat` of a find).
 
 **An errand has an end, and the end is told.** There are four of them, and whoever
 writes a fifth gives it its words too. It is handed over (`give`, `hat`, `brought` in

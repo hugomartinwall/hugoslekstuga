@@ -101,7 +101,7 @@ export type People = {
   readonly voices: readonly Voice[];
   /** At most so many at once. */
   most: number;
-  /** Names of those who are somewhere else just now (Pelle, when he races): their places stay empty. */
+  /** Names of those who are somewhere else just now (Pelle, when he races), and the ids of places where something lies: they stay empty. */
   elsewhere: ReadonlySet<string>;
   /** The spot where somebody waits for what he is bringing (the last one, if there are more): he is there, whatever the hour, and no others come for it. */
   awaited: ReadonlySet<string>;
@@ -299,6 +299,7 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
     const q = places[i];
     if (q.known && !q.ok) return false;
     if (i === waits) return true;
+    if (elsewhere.has(q.id)) return false;
     if (q.party) return party;
     if (q.who) return !elsewhere.has(q.who) && share(q.way.hours, day) > 0.5;
     if (party && q.way.busy === null && /^(dans-|elden)/.test(q.id)) return true;
