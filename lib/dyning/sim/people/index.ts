@@ -770,7 +770,8 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
       if (o.runs || dx * dx + dz * dz > 14 || Math.abs(o.p[1] - b.p[1]) > 1) continue;
       const long = Math.abs(Math.cos(o.yaw - b.yaw));
       const wide = Math.abs(Math.sin(o.yaw - b.yaw));
-      const { seen } = LEFT;
+      // Whoever stands still only minds what is at his feet.
+      const seen = b.halt > 0 ? 0 : LEFT.seen;
       const half = (o.half ?? LEFT.half) + LEFT.shoulder;
       const thick = (o.thick ?? LEFT.thick) + LEFT.shoulder;
       const ahead = dx * fx + dz * fz;
@@ -810,8 +811,8 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
     const foot = n.mode === "foot";
     const upright = b.does === "stand" || b.does === "walk" || b.does === "dance";
 
-    // ---- out of his way, in good time
-    if (b.away > 0) b.away -= dt;
+    // ---- out of his way, in good time. Whoever has gone round something and stops beside it stays there until he walks on
+    if (b.away > 0) b.away = Math.max(b.away - dt, b.easy && b.halt > 0 ? LEFT.stays : 0);
     if (foot && level && upright && d < Math.max(9, quick * 1.25) && q?.who !== "Kapten Blom") {
       const v = vx * vx + vz * vz;
       const t = v > 1.4 ? clamp((-dx * vx - dz * vz) / v, 0, PEOPLE.aside.ahead) : 0;
@@ -841,7 +842,7 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
         }
       }
     }
-    if (b.way && b.halt <= 0 && b.away <= 0.25 && round.length) past(b);
+    if (b.way && b.away <= (b.halt > 0 ? 0 : 0.25) && round.length) past(b);
     const back = b.away <= 0 && (d > 1.9 || !level);
     const gx = back ? 0 : b.tx;
     const gz = back ? 0 : b.tz;
@@ -1391,8 +1392,8 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
 
 const HEIGHTS = [1.5, 0.8] as const;
 const SIDES = [1, -1] as const;
-/** What somebody left on their way: half the length and half the breadth of a moped, the room a shoulder takes, and from how far off they begin to go round it, m. */
-const LEFT = { half: 0.9, thick: 0.3, shoulder: 0.45, seen: 1.8 } as const;
+/** What somebody left on their way: half the length and half the breadth of a moped, the room a shoulder takes, and from how far off they begin to go round it, m. And so much of a step aside, s, is always left to whoever stops beside it. */
+const LEFT = { half: 0.9, thick: 0.3, shoulder: 0.45, seen: 1.8, stays: 0.1 } as const;
 /** What everybody begins with. */
 const BLANK = {
   who: null, wears: null, seat: 0, feet: 0.42, desk: 0, deskAt: 0, back: 0, slope: 0, speed: 0, stride: 0, heed: 0, at: null, mood: null, k: 0, speaks: 0, since: 0, busy: null,

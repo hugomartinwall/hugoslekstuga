@@ -395,6 +395,25 @@ describe("dyning: the people, on a square of boxes", () => {
       expect(many).toBeGreaterThan(2);
     });
 
+    it("and whoever stops beside it stands beside it, and not on it, until he walks on", () => {
+      const { tail, nose, wide } = boardOf("lagom").size;
+      let many = 0;
+      for (let seed = 1; seed < 200 && many < 4; seed++) for (const [id, way] of go(seed, [])) {
+        // Here he has just come to a stop, and stands for three seconds and more.
+        const i = way.findIndex((q, k) => k > 90 && k + 90 < way.length && flat(q, way[k + 90]) < 0.05 && flat(q, way[k - 15]) > 0.15);
+        if (way.length < 30 * 16 || i < 0) continue;
+        many++;
+        for (const yaw of [0, 0.8, 1.6]) {
+          const now = go(seed, [wayside({ id: "lagom", at: "ground", pos: way[i], forward: [Math.sin(yaw), 0, Math.cos(yaw)], up: [0, 1, 0] })]).get(id)!;
+          expect(Math.min(...now.slice(60).map((q) => from(q, way[i], yaw, tail, nose))), `${id} of ${seed}, it lies at ${yaw}`).toBeGreaterThan(wide / 2 + 0.05);
+          // Nor does he shuffle about there.
+          expect(flat(now[i + 45], now[i + 85]), `${id} of ${seed}, it lies at ${yaw}`).toBeLessThan(0.05);
+        }
+        if (many >= 4) break;
+      }
+      expect(many).toBeGreaterThan(1);
+    });
+
     it("and not one that is under his arm", () => {
       for (const at of ["feet", "arm", "water", "rack"] as const) expect(wayside({ id: "gamla", at, pos: [0, FLOOR, 0], forward: [0, 0, 1], up: [0, 1, 0] }).runs, at).toBe(true);
     });
