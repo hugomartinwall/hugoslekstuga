@@ -284,6 +284,44 @@ describe("on his feet", () => {
     }
     expect(on).toBeGreaterThan(20);
   });
+  it("and at the head of it, closer to the board than he could have walked: away from it he may go, through it he may not", () => {
+    // The same bed seen from its side, and the board at its head: no higher than a step, and no room on top of it.
+    const bed = new Yard().box(-1, 1, 0.3, 0.5, 2, 3.2, "cloth", FACE.bounce).box(1, 1.18, 0, 0.92, 2, 3.2, "wood").box(-3, 3, 1.75, 2, 2.1, 4, "wood").box(-3, 3, 0, 2, 3.3, 3.5, "wood").solid();
+    let close = 0;
+    for (let n = 0; n < 40; n++) {
+      const roll = some(n + 1);
+      const at = 0.02 + roll() * 0.2;
+      const x = 0.6 + roll() * 0.38;
+      const hop = { z: 1, x: (roll() - 0.5) * 0.4 };
+      const on = (t: number): Partial<WalkHands> => (t < at + 0.6 ? { ...hop, jump: t > at && t < at + 0.12 } : {});
+      const lies = run(bed, [x, 0, 1.55], 1.5, on);
+      if (lies.p[1] < 0.45 || lies.p[0] > 1 || lies.p[0] < 0.8) continue;
+      close++;
+      for (const [name, way] of [["back the way he came", { z: -1 }], ["along the bed", { x: -1 }], ["both", { x: -0.7, z: -0.7 }]] as const) {
+        const r = run(bed, [x, 0, 1.55], 3, (t) => (t < 1.5 ? on(t) : way));
+        expect(Math.hypot(r.p[0] - lies.p[0], r.p[2] - lies.p[2]), `hop ${n}, ${name}`).toBeGreaterThan(0.5);
+      }
+      expect(run(bed, [x, 0, 1.55], 3.5, (t) => (t < 1.5 ? on(t) : { x: 1 })).p[0], `hop ${n}, at the board`).toBeLessThan(1);
+    }
+    expect(close).toBeGreaterThan(5);
+    // And where there is one on two sides of him he does not get into the corner by pushing at both.
+    let both = 0;
+    for (let n = 0; n < 40; n++) {
+      const roll = some(n + 1);
+      const deep = 2.5 + roll() * 0.3;
+      const box = new Yard().box(-1, 1, 0.3, 0.5, 2, deep, "cloth").box(1, 1.18, 0, 0.92, 2, deep + 0.18, "wood").box(-1, 1, 0, 0.92, deep, deep + 0.18, "wood").box(-3, 3, 1.75, 2, 2.1, 5, "wood").solid();
+      const x = 0.75 + roll() * 0.2;
+      const on = (t: number): Partial<WalkHands> => (t < 0.6 ? { z: 1, jump: t > 0.05 && t < 0.15 } : {});
+      const lies = run(box, [x, 0, 1.55], 1.5, on);
+      if (lies.p[1] > 0.6 || lies.p[1] < 0.45 || 1 - lies.p[0] > 0.19 || deep - lies.p[2] > 0.19) continue;
+      both++;
+      const into = run(box, [x, 0, 1.55], 6, (t) => (t < 1.5 ? on(t) : { x: 0.7 + 0.2 * Math.sin(t * 5), z: 0.7 - 0.2 * Math.sin(t * 5) }));
+      expect(Math.max(into.p[0] - 1, into.p[2] - deep), `corner ${n}`).toBeLessThan(0);
+      const back = run(box, [x, 0, 1.55], 3.5, (t) => (t < 1.5 ? on(t) : { x: -0.7, z: -0.7 }));
+      expect(Math.hypot(back.p[0] - lies.p[0], back.p[2] - lies.p[2]), `corner ${n}, and back`).toBeGreaterThan(0.5);
+    }
+    expect(both).toBeGreaterThan(5);
+  });
   it("up and down on one spot is no row of moves, from one awning to the next is", () => {
     const sheet = new Yard().box(-2, 2, 0.6, 0.7, 1, 4, "cloth", FACE.bounce).box(-2, 2, 0.6, 0.7, 7, 10, "cloth", FACE.bounce).solid();
     const on = { v: [0, -4, 0] as V3 };
