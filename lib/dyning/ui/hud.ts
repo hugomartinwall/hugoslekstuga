@@ -495,6 +495,8 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
       light(cue, cueGone < 0.6 && !riding);
 
       // ---------- the clock inside ----------
+      // He comes out by himself, or it falls on him. Whoever is carried out of there, by the map or back to where a wave comes, says neither.
+      if (s.veil > 0.5 || s.mode === "foot") inside = lingers = 0;
       if (inside) insideFor += dt;
       else lingers -= dt;
       const covered = (inside === 1 && insideFor > 0.3) || lingers > 0;

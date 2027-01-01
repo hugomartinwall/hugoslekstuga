@@ -386,6 +386,19 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
       expect(first.from - off).toBeLessThan(5);
     });
 
+    it.each([["home", "home"], ["to the next wave", "mormor"], ["back to where a wave comes", null]] as const)("and out of a tube, %s: its clock stays in there, and where he is now he is told what there is to know", (_, to) => {
+      const v = visit();
+      const clock = v.root.querySelector(".dy-tube")!;
+      expect(v.play(60, () => v.s.rider.barrelTime > 1)).toBe(true);
+      expect(clock.dataset.at).toBe("in");
+      const light = carried(v, to);
+      for (let i = 0; i < 9 * 60 && v.s.rider.barrelTime === 0; i++) {
+        expect(clock.dataset.at, `${(v.s.simTime - light).toFixed(1)} s after it`).toBe("out");
+        v.step();
+      }
+      if (to) expect(v.read("hint", light).length).toBeGreaterThan(0);
+    });
+
     /** Was he on a wave just then? */
     const rode = (v: Visit, t: number): boolean => v.all("wave-on").filter((e) => e.t <= t).length > v.all("ride-over").filter((e) => e.t <= t).length;
 
