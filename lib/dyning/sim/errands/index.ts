@@ -694,7 +694,8 @@ export function createErrands(w: ErrandWorld): Errands {
       const where = seenAt();
       if (now?.id === "cat") return now.step === 1 ? null : book.cat ? CAT.waits : where || null;
       if (!now && roofs.length > 0 && wants("cat", CAT.after)) {
-        const text = CAT.ask[again("cat")];
+        // Asked once more the same day, after he has let her out on the way: she is on no roof then.
+        const text = book.cat ? CAT.waits : CAT.ask[again("cat")];
         book.now = { id: "cat", step: 0, left: 1, secs: 0, hurt: 0 };
         then(CAT.voice, where, spots.get(CAT.from) ?? null, reads(text));
         change();

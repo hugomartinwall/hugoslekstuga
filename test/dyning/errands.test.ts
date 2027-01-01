@@ -672,6 +672,13 @@ describe("no, after all", () => {
     v.wait(0.5);
     expect(v.errands.line).toBeNull();
     expect(v.errands.cat!.p).toEqual([40, 0, 10]);
+    // Asked again the same day he is not told that she is on a roof: she is down here, and he knows where.
+    v.wait(ERRANDS.later, [], true);
+    const from = v.all.length;
+    expect(v.talk("prata-tvatt")).toBe(CAT.waits);
+    v.wait(14);
+    expect(v.said(from)).toEqual([]);
+    expect(v.errands.line).toMatchObject({ line: CAT.left, at: [40, 0, 10], told: CAT.waits });
   });
 
   it("the words fit on a thumb's key, and say that he will not", () => {
