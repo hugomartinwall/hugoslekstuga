@@ -194,10 +194,11 @@ finds wants mending all the same.
 **A board lies where he puts it** (`sim/life/setdown.ts`). He leans it on the
 wall before him, stands it in the sand, or lays it down on its fins and its
 belly over the two highest things under it: a kerb, a step, the keel of a boat.
-Nothing comes up through it, none of its ends is in a wall, and where there is
-no room for it he keeps it. Whoever drops it, whistles for it or comes home with
-it asks there. How it lies and how it leans is worked out from the shape of each
-board (`size.lies` and `size.leans` in `content/boards.ts`).
+Nothing comes up through it, none of its ends is in a wall or in the hill, it is
+not laid down under water, nor in whoever he talks to if there is another place,
+and where there is no room for it he keeps it. Whoever drops it, whistles for it
+or comes home with it asks there. How it lies and how it leans is worked out from
+the shape of each board (`size.lies` and `size.leans` in `content/boards.ts`).
 
 **A ladder brings him to where it ends.** Whoever pushes on is brought up by
 that alone: half way he gets off it only on to a floor that it stands close to,
