@@ -855,6 +855,19 @@ describe("his board when he is not on it", () => {
     g.press("act", 1);
     expect(s.board()).toMatchObject({ id: "sillen", at: "arm" });
     expect(places()).toEqual({ bordet, gamla: expect.closeTo(x, 5) });
+    // That one comes home as well when he whistles, to where it has stood. Whichever he then takes on the phone, no rack holds two.
+    g.walk(-30, -42);
+    g.press("board", 1);
+    g.walk(sillen + 1.7, -42.5, 0.4);
+    const own = whistles(g, 0).b;
+    expect(own).toMatchObject({ id: "sillen", at: "rack" });
+    for (const id of ["gamla", "bordet", "sillen"] as const) {
+      expect(s.ride(id)).toBe(true);
+      expect(s.board()).toMatchObject({ id, at: "rack", pos: own.pos });
+      const at = [own.pos[0], ...Object.values(places())].sort((a, b) => a - b);
+      expect(at).toHaveLength(3);
+      for (let i = 1; i < at.length; i++) expect(at[i] - at[i - 1], `${id}: ${at}`).toBeGreaterThan(0.5);
+    }
   });
 
   it("on a pier it lies on the boards of it, all of it", () => {

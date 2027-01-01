@@ -184,6 +184,11 @@ export function createIsland(w: IslandWorld): Island {
 
   /** Which of them stands in which rack. */
   const stands: (BoardId | null)[] = home.map(() => null);
+  /** And in which of them the one he rides stands, when he has whistled it home. -1: in none. */
+  function own(): number {
+    const { plank } = roam;
+    return plank.at === "rack" ? home.findIndex((s) => Math.hypot(s.p[0] - plank.p[0], s.p[2] - plank.p[2]) < 0.3) : -1;
+  }
 
   function fill(): void {
     const mine = purse.life.boards.filter((id) => id !== roam.plank.id);
@@ -191,8 +196,9 @@ export function createIsland(w: IslandWorld): Island {
       if (id && !mine.includes(id)) stands[i] = null;
     });
     // One that comes home takes the first place there is: where the one he has taken instead stood. The others stay where they are.
+    const his = own();
     for (const id of mine) {
-      const i = stands.includes(id) ? -1 : stands.indexOf(null);
+      const i = stands.includes(id) ? -1 : stands.findIndex((s, k) => s === null && k !== his);
       if (i >= 0) stands[i] = id;
     }
     racked = stands.flatMap((id, i) => (id ? [{ id, p: [...home[i].p], yaw: home[i].yaw }] : []));
@@ -206,7 +212,7 @@ export function createIsland(w: IslandWorld): Island {
     const { plank } = roam;
     const old = plank.id;
     // It has been whistled home and stands in a rack there already: that is its place.
-    const at = plank.at === "rack" ? home.findIndex((s) => Math.hypot(s.p[0] - plank.p[0], s.p[2] - plank.p[2]) < 0.3) : -1;
+    const at = own();
     if (at >= 0) stands[at] ??= old;
     purse.change({ board: id });
     roam.take(id);
