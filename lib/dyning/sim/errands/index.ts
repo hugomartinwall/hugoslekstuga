@@ -293,11 +293,18 @@ export function createErrands(w: ErrandWorld): Errands {
     if (text) say("", text);
   }
 
+  /** So much longer he has been on it, s, and so much of that he slept. */
+  function goes(dt: number, slept: number): void {
+    const now = book.now!;
+    now.secs += dt + slept;
+    if (slept > 0) now.slept = (now.slept ?? 0) + slept;
+  }
+
   /** `slept`: and so long, s, he has slept with it. */
   function carry(e: Carry, dt: number, slept: number, events: readonly RideEvent[]): void {
     const now = book.now!;
     const before = now.secs;
-    now.secs += dt + slept;
+    goes(dt, slept);
     if (e.melts) {
       const k = (s: number): number => (s < e.melts!.after ? 0 : 1 + Math.floor((s - e.melts!.after) / e.melts!.each));
       lose(e, k(now.secs) - k(before), slept > 0 ? e.lost?.slept : e.lost?.melt);
@@ -808,8 +815,9 @@ export function createErrands(w: ErrandWorld): Errands {
     snubbed = false;
     wishIn = ERRANDS.wish * 0.5;
     const { now } = book;
-    // What he has fetched is in his bag, and stays there.
-    if (now && now.secs > HARD.forgets && !((now.id === "cap" || now.id === "cat") && now.step === 1)) {
+    // What he has fetched is in his bag, and stays there. And nobody gives him up for the hours he has slept: by day the hammock
+    // only goes to the evening, and it takes two naps to get to the morning.
+    if (now && now.secs - (now.slept ?? 0) > HARD.forgets && !((now.id === "cap" || now.id === "cat") && now.step === 1)) {
       const e = CARRIES.find((c) => c.id === now.id);
       // Whoever came upon his mug without having been asked has promised him no cap. (She comes home by herself either way.)
       const words = e ? e.forgot : now.id === "cap" && !now.found ? CAP.forgot : now.id === "cat" ? CAT.forgot : null;
@@ -924,7 +932,7 @@ export function createErrands(w: ErrandWorld): Errands {
     }
     const e = book.now ? CARRIES.find((c) => c.id === book.now!.id) : undefined;
     if (e) carry(e, dt, slept, own);
-    else if (book.now) book.now.secs += dt + slept;
+    else if (book.now) goes(dt, slept);
     if (roofs.length > 0) mind(dt, own);
     pose(own);
     turn(dt);

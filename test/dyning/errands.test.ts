@@ -173,6 +173,8 @@ const known = (n: number, more: Record<string, unknown> = {}): Memory => {
 };
 const carry = (id: ErrandId): Carry => CARRIES.find((c) => c.id === id)!;
 const nearly = (sum: number): number => Math.round(sum / 5) * 5;
+/** So long with a thing, awake, and they have given up on him in the morning, s (sim/errands/index.ts). */
+const HARD_FORGETS = 240;
 
 // ---------------------------------------------------------------- the words
 
@@ -448,6 +450,26 @@ describe("something for the bag", () => {
     expect(v.errands.book.day).toBe(day + 1);
     expect(v.errands.bag).toEqual({ thing: "wax", left: 1 });
     expect(v.wrote.map((w) => w.text)).not.toContain(carry("wax").forgot[1]);
+    // By day the hammock only goes to the evening: he lies down twice. Or once, and opens the page again.
+    for (const [how, secs] of [["twice", 20], ["once, and again tomorrow", 20], ["twice, after a long walk with it", HARD_FORGETS + 5]] as const) {
+      const w = visit({ day: 0.46 - ERRANDS.rested / DAY });
+      w.wait(ERRANDS.rested, [], true);
+      const { day: today } = w.errands.book;
+      w.talk("prata-barbro");
+      w.wait(secs, [], true);
+      w.nap(0.745);
+      let x = w;
+      if (how.startsWith("twice")) w.nap(1.268);
+      else {
+        w.errands.keep();
+        x = visit({ local: w.local, day: 0.27 });
+      }
+      expect(x.errands.book.day, how).toBe(today + 1);
+      x.wait(ERRANDS.later + 5, [], true);
+      const forgot = secs > HARD_FORGETS;
+      expect(x.errands.bag, how).toEqual(forgot ? null : { thing: "wax", left: 1 });
+      expect([...w.wrote, ...x.wrote].some((q) => q.text === carry("wax").forgot[1]), how).toBe(forgot);
+    }
   });
 
   it("whoever has no name waits for it as long as he is on his way, and in the night for a while", () => {
