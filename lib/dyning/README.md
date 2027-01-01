@@ -350,9 +350,13 @@ while he is there, and 10 MB on the card.
 **The storage may be full, blocked, or somebody else's.** Only `save.ts` touches
 it. Two tabs meet in the better of each: the sea's record and the errands by the more
 of each (`better`, `meetBooks` in `sim/errands/book.ts`), money by what each has made
-and spent since (`meetLives`). Which board stands in which rack at home is no sum: there
-whoever has moved one last is right (`racks`). When there is no room the photographs go
-first, never the money. And a page from yesterday may still be open while the new one is
+and spent since (`meetLives`). What is his is read again just before anything is sold to him,
+and when the page is seen again after having been hidden (`meet`, from `sim/game-state.ts` down
+to the purse), and what he has bought is written down that moment: so nobody pays for a board
+twice, nor with money he has spent in the other tab. Whoever sells him something new asks
+`meet()` first. Which board stands in which rack at home is no sum: there whoever has moved one
+last is right (`racks`), and to have looked is not to have moved. When there is no room the
+photographs go first, never the money. And a page from yesterday may still be open while the new one is
 out: it writes only the fields it knows, and a record with another `v` is nothing to it, so
 it writes over it. What is new to keep therefore gets a key of its own, and nobody counts
 `v` up without changing the key too.

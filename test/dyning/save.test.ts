@@ -275,6 +275,35 @@ describe("his life on land", () => {
     expect(createStore(local).readLife().money).toBe(550);
   });
 
+  it("a tab that only looks again finds what the other has bought and paid, and writes nothing down for it; what it has made itself is not lost by that", () => {
+    const local = new Memory();
+    createStore(local).keepLife({ ...newLife(), money: 2500, earned: 2500 });
+    const here = createPurse(createStore(local));
+    const there = createPurse(createStore(local));
+    there.spend(1900);
+    there.change({ boards: ["gamla", "sillen"], board: "sillen" });
+    there.once("float:3");
+    there.keep(true);
+    const stood = local.getItem(KEY.life);
+    here.meet();
+    expect(here.life).toMatchObject({ money: 600, earned: 2500, boards: ["gamla", "sillen"], board: "gamla" });
+    expect(here.once("float:3")).toBe(false);
+    expect(local.getItem(KEY.life)).toBe(stood);
+    // And both go on. Each of them looks when it likes, and as often.
+    for (let i = 0; i < 3; i++) {
+      here.pocket(40);
+      there.pocket(25);
+      there.keep(true);
+      here.meet();
+      here.meet();
+      here.spend(10);
+      here.keep(true);
+      there.meet();
+    }
+    for (const p of [here, there]) expect(p.life).toMatchObject({ money: 600 + 3 * 55, earned: 2500 + 3 * 65 });
+    expect(parseLife(local.getItem(KEY.life))).toMatchObject({ money: 600 + 3 * 55, earned: 2500 + 3 * 65 });
+  });
+
   it("the best of each route is kept, whoever ran it, and every run counts once", () => {
     const was = rich({ routes: { taken: { best: 60, medal: "bronze", runs: 2 } } });
     const disk = rich({ routes: { taken: { best: 50, medal: "silver", runs: 3 }, bryggan: { best: 30, medal: null, runs: 1 } } });

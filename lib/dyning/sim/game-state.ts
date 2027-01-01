@@ -197,6 +197,8 @@ export type GameState = {
   camera: { p: V3; dir: V3 } | null;
   /** Write down what has not been yet: when the page is hidden, left or closed. */
   keep(): void;
+  /** And when it is seen again: what he has bought and paid in another tab meanwhile is so in this one as well. */
+  meet(): void;
   /** Frame["rider"], for this moment between two steps. */
   look(): Frame["rider"];
   pose(): RiderPose;
@@ -650,6 +652,8 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
     cuts++;
   });
   let island: Island | null = null;
+  /** What is his is read again: the game may be open in another tab as well. */
+  const meet = (): void => (island ? island.meet() : purse.meet());
   let there: Solid | null = null;
   const guests: Guest[] = [];
   roam.stands = (q) => guests.some((g) => g.stands?.(q) ?? false);
@@ -1164,8 +1168,14 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
         const g = garmentOf(id);
         if (g?.part !== part) return false;
         if (!purse.has(g)) {
-          if (part !== "hair" || !purse.spend(g.price)) return false;
+          if (part !== "hair") return false;
+          // In another tab he may have had it cut like that already.
+          meet();
+        }
+        if (!purse.has(g)) {
+          if (!purse.spend(g.price)) return false;
           purse.change({ owns: [...purse.life.owns, id] });
+          purse.keep(true);
           waits.push({ k: "bought", what: id, price: g.price });
         }
       }
@@ -1233,6 +1243,7 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
       roam.camera = c;
     },
     keep: () => purse.keep(true),
+    meet,
     look() {
       const k = between();
       const f = norm(mix3(was.f, rider.f, k));

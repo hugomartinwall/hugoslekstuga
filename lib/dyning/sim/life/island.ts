@@ -109,6 +109,8 @@ export type Island = {
   readonly arrives: boolean;
   /** What he owns or has on was changed from somewhere else. */
   changed(): void;
+  /** What is his is read again: he may have been to the shop in another tab. */
+  meet(): void;
   /** What lies about is there again. */
   morning(): void;
   /** Every step, wherever he is, and after everybody else: who has answered him in it, and what has to be found out about the island, a little at a time. */
@@ -202,15 +204,16 @@ export function createIsland(w: IslandWorld): Island {
   /** Which of them stands in which rack: to begin with as he has left them. */
   const left = w.racks.read();
   const stands: (BoardId | null)[] = home.map((_, i) => left[i] ?? null);
-  /** And what of that is written down. Null: nobody has looked yet. */
-  let noted: string | null = null;
+  /** And what of that is written down, or is so without anybody having moved one. */
+  let noted = "";
   /** And in which of them the one he rides stands, when he has whistled it home. -1: in none. */
   function own(): number {
     const { plank } = roam;
     return plank.at === "rack" ? home.findIndex((s) => Math.hypot(s.p[0] - plank.p[0], s.p[2] - plank.p[2]) < 0.3) : -1;
   }
 
-  function fill(): void {
+  /** `looks`: he has not moved any of them. */
+  function fill(looks = false): void {
     const mine = purse.life.boards.filter((id) => id !== roam.plank.id);
     stands.forEach((id, i) => {
       if (id && !mine.includes(id)) stands[i] = null;
@@ -227,8 +230,17 @@ export function createIsland(w: IslandWorld): Island {
     roam.racks = free ? [...others, free] : others;
     // Written down when he has moved one of them, and not for having been looked at.
     const now = stands.join();
-    if (noted !== null && now !== noted) w.racks.write(stands);
+    if (!looks && now !== noted) w.racks.write(stands);
     noted = now;
+  }
+
+  /**
+   * The game may be open twice, and he may have been to the shop in the other one. So what is his is read again just
+   * before anything is sold to him: he does not pay for it twice, nor with money he has spent there.
+   */
+  function meet(): void {
+    purse.meet();
+    fill(true);
   }
 
   /** Another one of his, in his arm from now on. */
@@ -277,6 +289,7 @@ export function createIsland(w: IslandWorld): Island {
     purse.stir(STOKE.bought, w.seen(), tell);
     // It is paid for: it is his from now on, and in his arm when he has put his money away.
     purse.change({ board: id });
+    purse.keep(true);
     roam.gesture(
       "pay",
       0.9,
@@ -315,10 +328,13 @@ export function createIsland(w: IslandWorld): Island {
   function wear(id: string): void {
     const g = garmentOf(id);
     if (!g) return;
+    const wants = !purse.has(g);
+    if (wants) meet();
     if (!purse.has(g)) {
       if (!purse.spend(g.price)) return short(g.price - purse.life.money);
       purse.change({ owns: [...purse.life.owns, id] });
       purse.wear(g.part, id);
+      purse.keep(true);
       rest(id);
       tell.push({ k: "bought", what: id, price: g.price }, { k: "wore", what: id });
       roam.gesture("pay", 0.9);
@@ -329,6 +345,8 @@ export function createIsland(w: IslandWorld): Island {
     const on = purse.life.wears[g.part] === id;
     if (on && needed(g.part)) return;
     purse.wear(g.part, on ? null : id);
+    // He wanted to pay for it, and it is his already: pressed twice in a hurry it stays on him, as if he had.
+    if (wants) rest(id);
     tell.push({ k: "wore", what: id });
   }
 
@@ -352,6 +370,7 @@ export function createIsland(w: IslandWorld): Island {
     };
     switch (s.k) {
       case "board": {
+        if (!wareOf(s)?.owned) meet();
         const it = wareOf(s);
         if (it?.kind !== "board" || it.using) return;
         if (it.owned) {
@@ -494,7 +513,7 @@ export function createIsland(w: IslandWorld): Island {
     read();
   }
 
-  fill();
+  fill(true);
   return {
     coins,
     runs,
@@ -659,6 +678,10 @@ export function createIsland(w: IslandWorld): Island {
     },
     changed() {
       fill();
+      read();
+    },
+    meet() {
+      meet();
       read();
     },
     morning,

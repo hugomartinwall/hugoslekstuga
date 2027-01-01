@@ -1740,6 +1740,139 @@ describe("in the shop", () => {
     expect(as(JSON.stringify([null, null, null, null, null, null, null, null, "sillen", "bordet"]))).toEqual(["bordet", "sillen", "potatisen", null, null, null]);
   });
 
+  describe("when the game is open in two tabs", () => {
+    /** Two pages over one storage, and he is in the shop in both of them with the same money. */
+    function tabs(money: number) {
+      const local = new Memory();
+      const open = (life?: Partial<Life>): ReturnType<typeof play> => {
+        const g = play({ local, life });
+        g.ashore();
+        g.walk(19, -50);
+        g.s.keep();
+        return g;
+      };
+      return { local, both: [open({ done: ["ashore"], money, earned: money }), open()] as const };
+    }
+    const before = (g: ReturnType<typeof play>, x: number, id: string): void => {
+      g.walk(x, -54.9, 0.3);
+      g.wait(0.4);
+      expect(g.s.hud().ware?.id).toBe(id);
+    };
+    /** What he has found in this one himself. */
+    const found = (g: ReturnType<typeof play>): number => g.told.reduce((n, { e }) => n + (e.k === "money" ? e.sum : e.k === "coin" ? e.worth : 0), 0);
+    const there = (local: Memory): Life => createStore(local).readLife();
+
+    it("what he has bought in the one is not sold to him again in the other: it is his there as well, and paid for once", () => {
+      for (const [x, id, price] of [[18.8, "sillen", boardOf("sillen").price], [22, "keps", garmentOf("keps")!.price]] as const)
+        for (const order of [[0, 1], [1, 0]] as const) {
+          const { local, both } = tabs(price + 600);
+          const [one, other] = order.map((i) => both[i]);
+          before(other, x, id);
+          before(one, x, id);
+          one.press("act", 3);
+          one.s.keep();
+          expect(one.all("bought").map((e) => e.what)).toEqual([id]);
+          // Nothing has told him yet, and he wants it here, too.
+          expect(other.s.hud().prompt?.key).toBe("buy");
+          other.press("act", 3);
+          other.s.keep();
+          expect(other.all("bought"), id).toEqual([]);
+          if (id === "keps") expect(other.s.life.wears.head).toBe(id);
+          else expect(other.s.board()).toMatchObject({ id, at: "arm" });
+          const left = 600 + found(one) + found(other);
+          expect(other.s.life.money, id).toBe(left);
+          one.s.keep();
+          expect(there(local).money, id).toBe(left);
+          expect([...there(local).boards, ...there(local).owns].filter((w) => w === id)).toEqual([id]);
+        }
+    });
+
+    it("and what he has paid in the one he does not have in the other: there is so much to go", () => {
+      const { price } = boardOf("bordet");
+      const { both: [one, other], local } = tabs(price + 50);
+      before(other, 18.8, "sillen");
+      before(one, 18, "bordet");
+      one.press("act", 3);
+      one.s.keep();
+      const left = there(local).money;
+      expect(left).toBeLessThan(boardOf("sillen").price);
+      other.press("act", 3);
+      expect(other.all("bought")).toEqual([]);
+      expect(other.s.life).toMatchObject({ money: left, boards: ["gamla", "bordet"] });
+      expect(other.all("say").at(-1)!.text).toContain(`${kr(boardOf("sillen").price - left)} kr`);
+    });
+
+    it("a haircut is paid for once", () => {
+      const { local, both: [one, other] } = tabs(600);
+      const had = there(local).money;
+      for (const g of [one, other]) {
+        expect(g.s.wear("hair", "buzz")).toBe(true);
+        g.step();
+        g.s.keep();
+        expect(there(local).money).toBe(had - garmentOf("buzz")!.price);
+      }
+      expect(one.all("bought").length + other.all("bought").length).toBe(1);
+      expect(other.s.life.wears.hair).toBe("buzz");
+    });
+
+    it("two windows beside each other, and nobody waits for the other: what is paid for is written down that moment", () => {
+      const { local, both: [one, other] } = tabs(boardOf("sillen").price + 600);
+      before(other, 18.8, "sillen");
+      before(one, 18.8, "sillen");
+      // Something has just been written down: whatever comes next could wait for two seconds.
+      one.s.ride("gamla");
+      one.s.keep();
+      one.press("act", 0);
+      other.press("act", 3);
+      expect(one.all("bought").length + other.all("bought").length).toBe(1);
+      expect(there(local).money).toBe(600 + found(one) + found(other));
+      // From the phone the page lies still, and no step comes after it.
+      const had = there(local).money;
+      for (const g of [one, other]) expect(g.s.wear("hair", "buzz")).toBe(true);
+      expect(there(local).money).toBe(had - garmentOf("buzz")!.price);
+      expect(one.s.life.wears.hair).toBe("buzz");
+      expect(other.s.life.wears.hair).toBe("buzz");
+    });
+
+    it("and pressed twice in a hurry, what is his already is not put on and taken off again", () => {
+      const { both: [one, other] } = tabs(garmentOf("keps")!.price + 200);
+      before(other, 22, "keps");
+      before(one, 22, "keps");
+      one.press("act", 0);
+      other.press("act", 0.1);
+      other.press("act", 2);
+      expect(other.all("bought")).toEqual([]);
+      expect(other.s.life.wears.head).toBe("keps");
+    });
+
+    it("the page that is seen again knows what has come and gone: the money, the prices, and a board in the rack at home. To look writes nothing down", () => {
+      const { local, both: [one, other] } = tabs(boardOf("sillen").price + 300);
+      before(one, 18.8, "sillen");
+      one.press("act", 3);
+      one.s.keep();
+      const stood = [...local.map];
+      expect(other.s.racked).toEqual([]);
+      other.s.meet();
+      expect(other.s.life).toMatchObject({ money: one.s.life.money, earned: one.s.life.earned, boards: ["gamla", "sillen"], board: "gamla" });
+      expect(other.s.racked.map((r) => r.id)).toEqual(["sillen"]);
+      expect([...local.map]).toEqual(stood);
+      before(other, 18.8, "sillen");
+      expect(other.s.hud()).toMatchObject({ prompt: { key: "ride" }, ware: { owned: true } });
+      // And whatever both of them find from now on adds up, as it always has.
+      const had = there(local).money;
+      for (const [g, x] of [[one, 30], [other, 52]] as const) {
+        const own = found(g);
+        g.walk(x, -44, 1);
+        g.s.keep();
+        expect(found(g), `${x}`).toBeGreaterThanOrEqual(own);
+      }
+      for (const g of [one, other]) g.s.meet();
+      expect(there(local).money).toBeGreaterThanOrEqual(had);
+      expect(one.s.life.money).toBe(there(local).money);
+      expect(other.s.life.money).toBe(there(local).money);
+    });
+  });
+
   it("from the phone: only what is his, never without trousers, and a haircut has its price", () => {
     const g = play({ life: { money: 200, earned: 200, owns: ["shorts", "linne", "keps"], boards: ["gamla", "lagom"] } });
     const { s } = g;

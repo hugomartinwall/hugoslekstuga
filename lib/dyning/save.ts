@@ -91,6 +91,8 @@ export type Store = {
    * from that. `board` and `wears` are left as they are given.
    */
   keepLife(life: Life): Life;
+  /** The same, and nothing is written: for a look at what another tab has done. Only for whoever has written down all of his own. */
+  meetLife(life: Life): Life;
   /** The way he went when he was quickest on a route, as sim/life/track.ts packs it. */
   readGhost(route: string): string | null;
   writeGhost(route: string, track: string): void;
@@ -386,6 +388,8 @@ export function createStore(local: StorageLike | null): Store {
     set(key, value);
   };
 
+  /** What stands there now, and on top of it what has come and gone here since this tab last looked. */
+  const met = (now: Life): Life => meetLives(parseLife(get(KEY.life)), life ?? newLife(), now);
   const copy = (s: DyningSave): DyningSave => better(s, s);
   const readSave = (): DyningSave => {
     // Another tab may have surfed since this one read it.
@@ -453,9 +457,12 @@ export function createStore(local: StorageLike | null): Store {
       return copyLife(life);
     },
     keepLife(now) {
-      const was = life ?? newLife();
-      life = meetLives(parseLife(get(KEY.life)), was, now);
+      life = met(now);
       keep(KEY.life, JSON.stringify({ v: 1, ...life }));
+      return copyLife(life);
+    },
+    meetLife(now) {
+      life = met(now);
       return copyLife(life);
     },
     readGhost(route) {

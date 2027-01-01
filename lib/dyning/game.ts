@@ -702,6 +702,8 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
         handle.pause();
         audio.sleep();
       } else {
+        state.meet();
+        tell({ life: state.life });
         redraw();
         wake();
       }
