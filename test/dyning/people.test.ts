@@ -679,6 +679,24 @@ describe.runIf(existsSync(LAND))("dyning: the people, on the real island", async
     expect(him()?.busy).toBe("hips");
   });
 
+  it.each([5, 7])("nobody who is out walking stands for ever before somebody he cannot get past: he turns round (%i)", (seed) => {
+    // The pier of the bath house is narrow, and they sit and stand on both sides of it.
+    const eye: V3 = [-92, 8, 14];
+    const p = createPeople(land, { ground: survey.groundAt, solid, seed });
+    p.most = 40;
+    const stood = new Map<string, { p: V3; since: number }>();
+    for (let i = 0; i < 30 * 75; i++) {
+      p.step(1 / 30, { ...still(0.45, eye, { time: 1000 + i / 30 }), man: [eye[0], 200, eye[2]] });
+      for (const q of p.list) {
+        if (!q.id.startsWith("walk-")) continue;
+        const s = stood.get(q.id);
+        if (!s || flat(s.p, q.p) > 0.3) stood.set(q.id, { p: [...q.p], since: i });
+        // Nobody halts for longer than twelve seconds of his own accord.
+        else expect((i - s.since) / 30, `${q.id} at ${q.p.map((v) => v.toFixed(1))}`).toBeLessThan(14);
+      }
+    }
+  });
+
   /** Where he is most: the square, the bar, the dance floor, the pier, the beach, the trees, the high town, the lighthouse's mast, the village. */
   const PLACES: Record<string, V3> = { square: [100, 4.65, -92], bar: [122, 2.92, -62], dance: [89, 2.92, -58], pier: [-92, 3.9, 6], beach: [10, 1.4, -44], trees: [-214, 15.3, -160], shop: [18, 4.7, -84], high: [66, 9.65, -118], radio: [-60, 127.5, -360], village: [470, 2.3, -90] };
   it.each(Object.keys(PLACES))("%s: on the floor, in nobody's way, nobody twice", (name) => {

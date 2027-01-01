@@ -180,6 +180,8 @@ type Body = Writable<Person> & {
   ask: number;
   count: number;
   over: number;
+  /** So long somebody has been in his way, s. */
+  held: number;
 };
 
 /** How long each of them takes, s. */
@@ -263,7 +265,7 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
     board: null, tilt: [0, 1, 0], ball: null, hit: 0, id: "", who: null, look: 0, wears: null, dye: 0, tall: 1, p: [0, 0, 0], yaw: 0, does: "stand", busy: null, seat: 0, feet: 0.42, desk: 0, deskAt: 0, back: 0, slope: 0, speed: 0, stride: 0,
     heed: 0, at: null, mood: null, k: 0, speaks: 0, since: 0, own: 0, far: 0,
     n: 0, soul: -1, place: null, way: null, live: false, aim: [0, 0, 0], s: 0, dir: 1, pace: 1, side: 0, sideTo: 0, halt: 0, cell: 0, ox: 0, oz: 0, tx: 0, tz: 0, away: 0, easy: false, home: [0, 0, 0], yaw0: 0,
-    from: [0, 0, 0], shift: 1, look1: 0, rest: 0, facing: 0, watch: 0, speech: 0, greeted: 0, next: null, nextIn: 0, nextVoice: null, t: 0, long: 1, seen: false, ask: 0, count: 0, over: 0,
+    from: [0, 0, 0], shift: 1, look1: 0, rest: 0, facing: 0, watch: 0, speech: 0, greeted: 0, next: null, nextIn: 0, nextVoice: null, t: 0, long: 1, seen: false, ask: 0, count: 0, over: 0, held: 0,
   });
   /** Chance that is his: each time he asks another number, and in every run the same ones. */
   const luck = (b: Body): number => roll(b.n, 1000 + b.count++);
@@ -567,6 +569,12 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
         if (ahead < 0.55 && Math.abs(right) < 0.4) go = 0;
       }
       b.sideTo += (clamp(want, -1.1, 1.1) - b.sideTo) * Math.min(1, 3 * dt);
+      // There is no getting past him: after a moment he turns round.
+      b.held = go > 0 ? 0 : b.held + dt;
+      if (b.held > HELD) {
+        b.held = 0;
+        turns(b);
+      }
     }
     // Nobody meets himself: he turns round first, or stands and has a look at something until the other one is gone.
     if (go > 0 && b.seen) {
@@ -1292,7 +1300,7 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
         continue;
       }
       if (b.s < b.way.long - 0.05) {
-        b.halt = 0;
+        b.halt = b.held = 0;
         b.dir = 1;
         continue;
       }
@@ -1392,13 +1400,15 @@ export function createPeople(land: Land, how: { ground: (x: number, z: number) =
 
 const HEIGHTS = [1.5, 0.8] as const;
 const SIDES = [1, -1] as const;
+/** So long somebody waits before one he cannot get past, s. */
+const HELD = 2;
 /** What somebody left on their way: half the length and half the breadth of a moped, the room a shoulder takes, and from how far off they begin to go round it, m. And so much of a step aside, s, is always left to whoever stops beside it. */
 const LEFT = { half: 0.9, thick: 0.3, shoulder: 0.45, seen: 1.8, stays: 0.1 } as const;
 /** What everybody begins with. */
 const BLANK = {
   who: null, wears: null, seat: 0, feet: 0.42, desk: 0, deskAt: 0, back: 0, slope: 0, speed: 0, stride: 0, heed: 0, at: null, mood: null, k: 0, speaks: 0, since: 0, busy: null,
   board: null, ball: null, hit: 0, place: null, way: null, s: 0, dir: 1, pace: 1, side: 0, sideTo: 0, halt: 0, cell: 0, ox: 0, oz: 0, tx: 0, tz: 0, away: 0, easy: false, shift: 1, look1: 0, rest: 0, facing: 0, watch: 0, speech: 0, greeted: -99,
-  next: null, nextIn: 0, nextVoice: null, t: 0, long: 1, seen: true, ask: 0, count: 0, over: 0,
+  next: null, nextIn: 0, nextVoice: null, t: 0, long: 1, seen: true, ask: 0, count: 0, over: 0, held: 0,
 } as const;
 
 type Shows = readonly (readonly [Mood, number, VoiceKind | null])[];
