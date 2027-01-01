@@ -347,7 +347,9 @@ its place in the stylesheet, and on a small page two of those can be the same on
 read in an order (`READ`), what somebody says before all the rest: what would lie on
 something that is read before it steps back (`data-back`) for as long as that stands, and
 its time stands still, for nobody has read it. Whatever else says with `data-at` that it is
-there never steps back, and a line goes round it.
+there never steps back, and a line goes round it. Look at a new one with left hands as well:
+on a phone that lies down their keys reach up to where the words are, and those stand on the
+other side of him then ("the other way round" in `dyning.css`).
 
 **What is measured on the page is measured again when the page takes another shape**, not
 only when it takes another size: the chart lies in three ways (`data-shape`), and in the

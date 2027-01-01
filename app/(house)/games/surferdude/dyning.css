@@ -1565,7 +1565,7 @@ html.game-open:has(.dy) body {
 
 /* A low page under two thumbs: the thumb's own key stands right under the five hands, so what is written there stands beside them. */
 @media (max-height: 520px) {
-  [data-hands="touch"] .dy-hud:not([data-print]) > .dy-pocket > :is(.dy-errand, .dy-gain) {
+  [data-hands="touch"]:not([data-lefty]) .dy-hud:not([data-print]) > .dy-pocket > :is(.dy-errand, .dy-gain) {
     position: absolute;
     top: 1px;
     right: calc(var(--dy-mini-right) + var(--dy-mini) + 4px);
@@ -1577,37 +1577,37 @@ html.game-open:has(.dy) body {
   [data-hands="touch"] .dy-pocket > .dy-gain {
     max-width: min(36vw, 320px);
   }
-  [data-hands="touch"] .dy-hud:not([data-print]) > .dy-pocket > .dy-gain {
+  [data-hands="touch"]:not([data-lefty]) .dy-hud:not([data-print]) > .dy-pocket > .dy-gain {
     top: auto;
     bottom: calc(100% + 8px);
   }
-  [data-hands="touch"] .dy-hud:not([data-print]) > .dy-pocket > :is(.dy-errand, .dy-gain)::before {
+  [data-hands="touch"]:not([data-lefty]) .dy-hud:not([data-print]) > .dy-pocket > :is(.dy-errand, .dy-gain)::before {
     content: "";
     position: absolute;
     z-index: -1;
     inset: -24px -40px;
     background: radial-gradient(closest-side, rgb(3 34 54 / 0.42), rgb(3 34 54 / 0.32) 44%, rgb(3 34 54 / 0.1) 76%, rgb(3 34 54 / 0));
   }
-  [data-hands="touch"] .dy-errand i {
+  [data-hands="touch"]:not([data-lefty]) .dy-errand i {
     margin: 1px 0 0 auto;
   }
 }
 /* Lower still, as in a browser that keeps its bars, that key would stand on the hands and on the sum as well: all of it stands
    beside the small map then. What came in has the place of what somebody waits for, for as long as it is read. */
 @media (max-height: 389px) {
-  [data-hands="touch"] .dy-pocket {
+  [data-hands="touch"]:not([data-lefty]) .dy-pocket {
     top: calc(var(--dy-mini-top) + 2px);
     right: calc(var(--dy-mini-right) + var(--dy-mini) + 12px);
   }
-  [data-hands="touch"] .dy-pocket > p {
+  [data-hands="touch"]:not([data-lefty]) .dy-pocket > p {
     min-width: 0;
     text-align: right;
   }
-  [data-hands="touch"] .dy-stoke {
+  [data-hands="touch"]:not([data-lefty]) .dy-stoke {
     justify-content: flex-end;
   }
-  [data-hands="touch"] .dy-hud > .dy-pocket > :is(.dy-errand, .dy-gain),
-  [data-hands="touch"] .dy-hud:not([data-print]) > .dy-pocket > :is(.dy-errand, .dy-gain) {
+  [data-hands="touch"]:not([data-lefty]) .dy-hud > .dy-pocket > :is(.dy-errand, .dy-gain),
+  [data-hands="touch"]:not([data-lefty]) .dy-hud:not([data-print]) > .dy-pocket > :is(.dy-errand, .dy-gain) {
     position: absolute;
     top: calc(100% + 2px);
     right: 0;
@@ -1616,15 +1616,15 @@ html.game-open:has(.dy) body {
     max-width: min(34vw, 236px);
     line-height: 1.22;
   }
-  [data-hands="touch"] .dy-pocket:has(> .dy-gain[data-at="in"]) > .dy-errand {
+  [data-hands="touch"]:not([data-lefty]) .dy-pocket:has(> .dy-gain[data-at="in"]) > .dy-errand {
     opacity: 0;
     animation: none;
   }
   /* The picture of a ride beside that, and a word about a key where all of this stood. */
-  [data-hands="touch"] .dy-print {
+  [data-hands="touch"]:not([data-lefty]) .dy-print {
     right: calc(var(--dy-right) + 200px);
   }
-  [data-hands="touch"] .dy-hud:has(> .dy-pocket:not([hidden])) > .dy-said {
+  [data-hands="touch"]:not([data-lefty]) .dy-hud:has(> .dy-pocket:not([hidden])) > .dy-said {
     top: calc(var(--dy-mini-top) + var(--dy-mini) + 12px);
   }
 }
@@ -2484,6 +2484,64 @@ html.game-open:has(.dy) body {
   }
   .dy-result {
     font-size: 100px;
+  }
+}
+
+/* ------------------------------------------------------------ the other way round */
+
+/*
+ * With the stick under his right thumb the keys have the lower left, and on a page that lies down they reach far up into what
+ * is written on that side. So that stands on the other side of him, close to the small map, and his money with all that comes
+ * in under the map, where no key is now. What is written at the foot of the page begins beside the keys.
+ */
+@media (max-height: 520px) and (min-aspect-ratio: 1/1) {
+  /* Whatever has them move over on the other side does not do so here. */
+  [data-hands="touch"][data-lefty] .dy-hud[data-mode="foot"] :is(.dy-low:not([data-kind="result"]), .dy-post) {
+    left: auto !important;
+    width: max-content;
+    max-width: calc(100vw - var(--dy-left) - var(--dy-mini-right) - var(--dy-mini) - 14px);
+  }
+  [data-hands="touch"][data-lefty] .dy-tag[data-fixed] {
+    left: auto;
+    right: calc(var(--dy-mini-right) + var(--dy-mini) + 14px);
+  }
+  [data-hands="touch"][data-lefty] .dy-hud[data-mode="foot"] > .dy-shade[data-of="low"]:not([data-for="result"]) {
+    left: auto;
+    right: 0;
+    scale: -1 1;
+  }
+  /* The clock of a route is not in its way there. */
+  [data-hands="touch"][data-lefty] .dy-hud[data-mode="foot"]:has(.dy-run[data-at="in"]) .dy-low:not([data-kind="result"]) {
+    top: var(--dy-top);
+  }
+  /* Right under that clock: the key of his board reaches up to where it stood. */
+  [data-hands="touch"][data-lefty] .dy-flow {
+    top: 25%;
+  }
+  [data-hands="touch"][data-lefty] .dy-pocket > .dy-gain {
+    max-width: var(--dy-mini);
+  }
+  [data-hands="touch"][data-lefty] .dy-pocket > .dy-gain > * {
+    display: block;
+    margin: 0;
+  }
+  /* The picture of a ride goes close to the map as well: what the ride came to begins further in, and what stands under that. */
+  [data-hands="touch"][data-lefty] .dy-print {
+    right: calc(var(--dy-mini-right) + var(--dy-mini) + 20px);
+  }
+  [data-hands="touch"][data-lefty] .dy-hud > :is(.dy-low, .dy-hint[data-beside]) {
+    left: calc(max(26px, calc(env(safe-area-inset-left) + 18px)) + 126px);
+  }
+}
+/* On land the keys are wider than the ring, and on a tablet they are larger and come in from the side. */
+@media (min-aspect-ratio: 1/1) {
+  [data-hands="touch"][data-lefty] .dy-hud[data-mode="foot"] > .dy-low[data-kind="result"] {
+    left: calc(max(18px, calc(env(safe-area-inset-left) + 12px)) + 176px);
+  }
+}
+@media (min-width: 900px) and (min-height: 700px) and (min-aspect-ratio: 1/1) {
+  [data-hands="touch"][data-lefty] .dy-hud[data-mode="foot"] > .dy-low[data-kind="result"] {
+    left: 226px;
   }
 }
 
