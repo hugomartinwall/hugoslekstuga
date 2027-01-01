@@ -99,11 +99,12 @@ and run `npx tsx scripts/dyning-balance.ts --boards` (table and drills) and
 `test/dyning/boards.test.ts`: Gamla may not change by a bit, and each of
 the others has to stay the best at something.
 
-Keys: `hugoslekstuga:dyning:{save,life,errands,muted,music,motion,quality,hands}`,
+Keys: `hugoslekstuga:dyning:{save,life,errands,racks,muted,music,motion,quality,hands}`,
 `hugoslekstuga:dyning:photo:<wave>` and `hugoslekstuga:dyning:ghost:<route>`,
 all through `lib/dyning/save.ts`. `save` is the first version's record of
 rides and has kept its shape; money, boards, clothes and routes are in
-`life`, what people want from him in `errands`. The dev handle is
+`life`, what people want from him in `errands`, and which of the boards
+stands in which rack at home in `racks`. The dev handle is
 `window.__dyning`, development only; its `run(hands, n, photos, feet)` plays
 n sixtieths of a second without drawing (`photos`: with the photographer or
 without), which is what a machine without a graphics card needs.
@@ -371,22 +372,30 @@ while he is there, and 10 MB on the card.
 **The storage may be full, blocked, or somebody else's.** Only `save.ts` touches
 it. Two tabs meet in the better of each: the sea's record and the errands by the more
 of each (`better`, `meetBooks` in `sim/errands/book.ts`), money by what each has made
-and spent since (`meetLives`). When there is no room the photographs go first, never
-the money. And a page from yesterday may still be open while the new one is out: it writes only
-the fields it knows, and a record with another `v` is nothing to it, so it writes over it.
-What is new to keep therefore gets a key of its own, and nobody counts `v` up without
-changing the key too.
+and spent since (`meetLives`). What is his is read again just before anything is sold to him,
+and when the page is seen again after having been hidden (`meet`, from `sim/game-state.ts` down
+to the purse), and what he has bought is written down that moment: so nobody pays for a board
+twice, nor with money he has spent in the other tab. Whoever sells him something new asks
+`meet()` first. Which board stands in which rack at home is no sum: there whoever has moved one
+last is right (`racks`), and to have looked is not to have moved. When there is no room the
+photographs go first, never the money. And a page from yesterday may still be open while the new one is
+out: it writes only the fields it knows, and a record with another `v` is nothing to it, so
+it writes over it. What is new to keep therefore gets a key of its own, and nobody counts
+`v` up without changing the key too.
 
 **A route with `wheels` is for the moped only.** Robots, Pelle and whatever else
 goes over `land.routes` on foot leave it out.
 
 **Once more is one key, and `hud().again` is when it is there**: the name of the route he
 can have again, while he runs it, for twenty seconds after, and as long as he stands by its
-bell (`sim/life/runs.ts`). R, the right stick and the key on the glass all ask that and
-nothing else. With no name there R does nothing on dry feet, and is the way back to the
-line-up while he swims; on the board it is always that. What the run was worth has been paid
-at its bell. Whoever is in it with him begins again as well: Pelle by the event
-(`did: "again"`), a moped by `again` of a guest.
+bell (`sim/life/runs.ts`). That holds on his board too: whoever falls in with it in his arm is
+on it a second later, and the clock has stopped. It is over as soon as a wave has him, and for
+what had its bell before he went to sea it is over at once. With no name there R does nothing
+on dry feet, and is the way back to the line-up on the board and while he swims. The key on the
+glass and the right stick pressed in at sea are only ever for the flag (`back("flag")`), and Y
+at sea is only for the line-up. What the run was worth has been paid at its bell. Whoever is in
+it with him begins again as well: Pelle by the event (`did: "again"`), a moped by `again` of a
+guest.
 
 **Who asks for something is offered under the island's own id for that spot**
 (`sim/life/here.ts`), only nearer: two offers with one id are one offer. While
@@ -406,6 +415,21 @@ it (`Ways.write`, its `done`), also when the page is closed in between. And what
 offered stands on the glass for a moment after it is gone (`here.ts`), so each `use()`
 asks again whether there is still something to hand over: a thumb presses twice in less
 than that.
+
+**What he has slept counts for what he carries.** A hammock moves the sun by hours in one
+step (`slept`). For a thing in his bag and for whoever waits for it those are hours like all
+others (`slept` in `step` of `sim/errands/index.ts`; `DAY` in `content/tune.ts` says how long
+they are): the cones melt in one go, and that is told once. Everything else goes by what he
+has played: when a day has been long enough to become another (`ERRANDS.rested`), what is
+forgotten at dawn, and when somebody writes what they have promised. And what is written
+about today is written today or never (`NOON.forgot`).
+
+**Whoever has answered him is heard out** (`hears` in `sim/life/island.ts`). When somebody
+says something in the step in which he has pressed the key, the key does nothing for a
+second, whatever it is for, and after that it is for their next sentence. Until they are
+done nothing is for sale where he stands, or until he has gone a step: at the counter the
+sunglasses lie right before him. It is enough to push a `say` in that step; what is said
+later, or by itself, holds up nothing.
 
 **Who has asked for something is there to take it.** At the bath house and at the
 hatch stand people without a name, who come and go as the crowd does. As long as he
@@ -527,7 +551,10 @@ and where that is a ring round the gate itself the ring goes pale on a word. Loo
 with left hands as well: on a phone that lies down their keys reach up to where the words are,
 and those stand on the other side of him then ("the other way round" in `dyning.css`). On the
 chart it is a name that makes way (`makeWay` in `ui/chart-plan.ts`), for him, for a door and
-for where somebody waits: a new mark goes in there too.
+for where somebody waits: a new mark goes in there too. The flags of the routes come last of
+all: each is drawn as near to its post as it can be told from the others with nothing written
+under it, at most `FLAG.aside` away. Where one of them finds no such place the chart has none,
+and his phone then says that it is the small map that shows them (`PHONE.moreRoutes`).
 
 **A thumb beside another thumb sends no click.** While one is on its stick a phone gives
 the other a `pointerdown` and a `pointerup`, and that is all. So a button on the glass has

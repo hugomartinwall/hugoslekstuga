@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { BOARDS, boardOf } from "../../lib/dyning/content/boards";
 import { breakAt } from "../../lib/dyning/content/breaks";
 import { clockText, promptWords } from "../../lib/dyning/content/copy";
+import { CARRIES, type Carry, type ErrandId } from "../../lib/dyning/content/errands";
 import { AWAY, CAST, CHATS, CUES, KNOCKS, LINES, personOf, SHORT, SOLD, SOLD_LAST, topicOf, TOPICS, type Cue, type Facts } from "../../lib/dyning/content/feed";
 import { FLOATS } from "../../lib/dyning/content/floats";
 import { NAMED } from "../../lib/dyning/content/people";
@@ -15,23 +16,28 @@ import { FIRST_LOOK } from "../../lib/dyning/content/wardrobe";
 import { FABRICS, joinLand, unpackLand, type DistrictFile, type Fabric, type Land, type Route, type Spot } from "../../lib/dyning/land/format";
 import { createSolid, groundFabric, makeTouch, type Solid } from "../../lib/dyning/land/solid";
 import { surveyOf, type Survey } from "../../lib/dyning/land/survey";
+import { createRig } from "../../lib/dyning/render/camera";
 import { createStore, type StorageLike } from "../../lib/dyning/save";
 import { unpackWorld } from "../../lib/dyning/sea/field";
 import { createSea, type Sea } from "../../lib/dyning/sea/sea";
+import { makeWalkPose } from "../../lib/dyning/sim/afoot";
+import { createErrands, type Errands } from "../../lib/dyning/sim/errands";
 import { createGameState, type Guest, type Ways } from "../../lib/dyning/sim/game-state";
 import { createPlank, PLANK, standing } from "../../lib/dyning/sim/life/board";
 import { createChannels } from "../../lib/dyning/sim/life/channels";
 import { createCoins, hidingPlaces } from "../../lib/dyning/sim/life/coins";
 import { createGossip, fill, took } from "../../lib/dyning/sim/life/gossip";
 import { createHere, type Offer } from "../../lib/dyning/sim/life/here";
-import { doorOf, MORNING, yardOf } from "../../lib/dyning/sim/life/doors";
+import { doorOf, MORNING, postOf, yardOf } from "../../lib/dyning/sim/life/doors";
 import { homeRacks, whose } from "../../lib/dyning/sim/life/island";
 import { createPurse } from "../../lib/dyning/sim/life/purse";
 import { createTeacher, sees } from "../../lib/dyning/sim/life/teach";
 import { createGhost, packTrack, unpackTrack, type Track } from "../../lib/dyning/sim/life/track";
+import { makeRider } from "../../lib/dyning/sim/rider";
 import { ROAM, type Roam, type Seat } from "../../lib/dyning/sim/roam";
+import { placeRider } from "../../lib/dyning/sim/world";
 import { createWalker, type Walker } from "../../lib/dyning/sim/walker";
-import type { BreakId, Controls, Life, LooseBoard, RideEvent, RideResult, Steps, V3 } from "../../lib/dyning/types";
+import type { BoardId, BreakId, Controls, Life, LooseBoard, RideEvent, RideResult, Steps, V3 } from "../../lib/dyning/types";
 
 /**
  * Life on land: a robot lives a whole little one on a small island of boxes
@@ -549,6 +555,118 @@ describe("a route once more", () => {
     h.wait(1.5);
     expect(h.s.mode).toBe("foot");
     atTheFlag(h);
+  });
+
+  describe("into the water with the board in his arm", () => {
+    /** Off the end of the pier at a run: he is up on it before he knows. */
+    const overboard = (g: ReturnType<typeof play>): ReturnType<typeof play> => {
+      expect(g.s.board().at).toBe("arm");
+      g.lift([100, 1.3, 20]);
+      for (let i = 0; i < 6 * 60 && g.s.mode === "foot"; i++) g.step({}, { y: 1, run: true });
+      expect(g.s.mode).toBe("surf");
+      return g;
+    };
+    /** That key takes him out to where the waves begin, on his board. */
+    const toTheLineUp = (g: ReturnType<typeof play>, way?: "line-up"): void => {
+      const at = g.pos();
+      expect(g.s.back(way)).toBe(true);
+      g.wait(1.5);
+      expect(g.s.mode).toBe("surf");
+      expect(Math.hypot(g.pos()[0] - at[0], g.pos()[2] - at[2])).toBeGreaterThan(60);
+      expect(sea.depth(g.pos()[0], g.pos()[2])).toBeGreaterThan(1.5);
+      expect(g.s.hud().again).toBeNull();
+    };
+
+    it("the clock has stopped, and for twenty seconds once more is the flag: on his feet, with the board in his arm", () => {
+      const g = overboard(onTheWay());
+      expect(did(g).at(-1)).toBe("lost");
+      // The card comes with that very step, and names the key if there is one.
+      expect(g.s.hud().again).toBe("Taken");
+      g.wait(16);
+      expect(g.s.hud().again).toBe("Taken");
+      const n = did(g).length;
+      expect(g.s.back()).toBe(true);
+      g.wait(0.1);
+      expect(g.s.hud().again).toBeNull();
+      expect(g.s.back()).toBe(false);
+      g.wait(1.5);
+      expect(g.s.mode).toBe("foot");
+      atTheFlag(g);
+      expect(g.s.board()).toMatchObject({ at: "arm" });
+      expect(g.s.man().pose.carry).toBe(true);
+      // And from there it is a start like any other.
+      g.wait(3);
+      expect(g.s.hud().route).toBeNull();
+      g.walk(36, -44);
+      g.walk(40, -46);
+      g.walk(44, -49);
+      expect(did(g, n)).toEqual(["again", "start", "gate", "gate", "end"]);
+      adds(g, 0);
+    });
+
+    it("when they are over it is the way back to the line-up, as it always was", () => {
+      const g = overboard(onTheWay());
+      const from = g.s.simTime;
+      for (let i = 0; i < 40 * 60 && g.s.hud().again !== null; i++) g.step();
+      expect(g.s.simTime - from).toBeCloseTo(20, 0);
+      toTheLineUp(g);
+    });
+
+    it("and as soon as a wave has him", () => {
+      const g = overboard(onTheWay());
+      const from = g.s.simTime;
+      const n = g.all("wave-on").length;
+      // He has paddled out at once.
+      placeRider(g.s.rider, sea, g.s.rules.placeAt("plask", from), from);
+      for (let i = 0; i < 18 * 60 && g.all("wave-on").length === n; i++) {
+        expect(g.s.hud().again).toBe("Taken");
+        g.step();
+      }
+      expect(g.all("wave-on")).toHaveLength(n + 1);
+      expect(g.s.simTime - from).toBeLessThan(18);
+      g.step();
+      expect(g.s.hud().again).toBeNull();
+      const { cuts } = g.s;
+      expect(g.s.back()).toBe(true);
+      g.wait(1.5);
+      expect(g.s.mode).toBe("surf");
+      expect(g.s.cuts).toBe(cuts + 1);
+    });
+
+    it("what stopped with its bell was not stopped by the water: out there the key is the line-up's at once", () => {
+      const g = onTheWay();
+      g.walk(40, -46);
+      g.walk(44, -49);
+      expect(did(g).at(-1)).toBe("end");
+      expect(g.s.hud().again).toBe("Taken");
+      overboard(g);
+      expect(g.s.hud().again).toBeNull();
+      toTheLineUp(g);
+    });
+
+    it("whoever lets himself be carried somewhere else has had enough of it", () => {
+      for (const to of ["langdans", "home"] as const) {
+        const g = overboard(onTheWay());
+        g.s.goTo(to);
+        g.wait(1.5);
+        expect(g.s.mode).toBe(to === "home" ? "foot" : "surf");
+        expect(g.s.hud().again, to).toBeNull();
+      }
+    });
+
+    it("a key that means one of the two only does that and nothing else", () => {
+      const g = overboard(onTheWay());
+      toTheLineUp(g, "line-up");
+      // And the other one has nothing to do now, at sea as little as on dry feet.
+      const at = g.s.cuts;
+      expect(g.s.back("flag")).toBe(false);
+      g.wait(1.5);
+      expect(g.s.cuts).toBe(at);
+      const h = overboard(onTheWay());
+      expect(h.s.back("flag")).toBe(true);
+      h.wait(1.5);
+      atTheFlag(h);
+    });
   });
 
   it("when he has fallen so that he does not get up: it is the flag he wakes at, and nothing comes after him", () => {
@@ -1629,6 +1747,188 @@ describe("in the shop", () => {
     expect(places()).toEqual({ bordet: before.bordet, gamla: before.sillen, potatisen: before.potatisen, sillen: before.lagom });
   });
 
+  it("they stand where he left them when the page has been loaded again as well", () => {
+    const local = new Memory();
+    const first = play({ local, life: { done: ["ashore"], money: 60_000, earned: 60_000 } });
+    const places = (g: ReturnType<typeof play>): Record<string, number> => Object.fromEntries(g.s.racked.map((r) => [r.id, r.p[0]]));
+    first.ashore();
+    // Bought in another order than they hang in the shop: each of them comes home when he takes the next.
+    for (const [x, id] of [[16, "guldfisken"], [18.8, "sillen"], [18, "bordet"]] as const) {
+      first.walk(x, -51);
+      first.walk(x, -54.9, 0.25);
+      first.wait(0.4);
+      first.press("act", 3);
+      expect(first.s.board()).toMatchObject({ id, at: "arm" });
+    }
+    expect(first.s.ride("gamla")).toBe(true);
+    first.step();
+    const left = places(first);
+    expect(Object.keys(left).sort()).toEqual(["bordet", "guldfisken", "sillen"]);
+    expect(Object.keys(left)).not.toEqual(first.s.life.boards.filter((id) => id !== "gamla"));
+    first.s.keep();
+    const again = play({ local });
+    expect(places(again)).toEqual(left);
+    // And from there on as it always was: one for the other.
+    expect(again.s.ride("sillen")).toBe(true);
+    again.step();
+    const { sillen, ...rest } = left;
+    expect(places(again)).toEqual({ ...rest, gamla: sillen });
+    again.s.keep();
+    expect(places(play({ local }))).toEqual(places(again));
+  });
+
+  it("nothing is written down about that in an old game, or nonsense: then they stand in the order of the shop, each of his once", () => {
+    const boards: BoardId[] = ["gamla", "bordet", "sillen", "potatisen"];
+    const as = (text: string | null): (string | null)[] => {
+      const local = new Memory();
+      if (text !== null) local.setItem("hugoslekstuga:dyning:racks", text);
+      const g = play({ local, life: { boards } });
+      // To look is not to change anything.
+      expect(local.getItem("hugoslekstuga:dyning:racks")).toBe(text);
+      const at = homeRacks(toy.land.spots).home.map((s) => s.p[0]);
+      return at.map((x) => g.s.racked.find((r) => r.p[0] === x)?.id ?? null);
+    };
+    const old = ["bordet", "sillen", "potatisen", null, null, null];
+    for (const text of [null, "", "{", "null", "7", "{}", "[]", '"sillen"', "[1,2,{}]", '["mormors","nobody"]']) expect(as(text), String(text)).toEqual(old);
+    expect(as('[null,"potatisen",null,"bordet","sillen"]')).toEqual([null, "potatisen", null, "bordet", "sillen", null]);
+    // One of them is missing, one is not his, one is there twice, one is the one in his arm: they are all there, and once.
+    expect(as('["potatisen","mormors","potatisen","gamla","bordet"]')).toEqual(["potatisen", "sillen", null, null, "bordet", null]);
+    expect(as(JSON.stringify([null, null, null, null, null, null, null, null, "sillen", "bordet"]))).toEqual(["bordet", "sillen", "potatisen", null, null, null]);
+  });
+
+  describe("when the game is open in two tabs", () => {
+    /** Two pages over one storage, and he is in the shop in both of them with the same money. */
+    function tabs(money: number) {
+      const local = new Memory();
+      const open = (life?: Partial<Life>): ReturnType<typeof play> => {
+        const g = play({ local, life });
+        g.ashore();
+        g.walk(19, -50);
+        g.s.keep();
+        return g;
+      };
+      return { local, both: [open({ done: ["ashore"], money, earned: money }), open()] as const };
+    }
+    const before = (g: ReturnType<typeof play>, x: number, id: string): void => {
+      g.walk(x, -54.9, 0.3);
+      g.wait(0.4);
+      expect(g.s.hud().ware?.id).toBe(id);
+    };
+    /** What he has found in this one himself. */
+    const found = (g: ReturnType<typeof play>): number => g.told.reduce((n, { e }) => n + (e.k === "money" ? e.sum : e.k === "coin" ? e.worth : 0), 0);
+    const there = (local: Memory): Life => createStore(local).readLife();
+
+    it("what he has bought in the one is not sold to him again in the other: it is his there as well, and paid for once", () => {
+      for (const [x, id, price] of [[18.8, "sillen", boardOf("sillen").price], [22, "keps", garmentOf("keps")!.price]] as const)
+        for (const order of [[0, 1], [1, 0]] as const) {
+          const { local, both } = tabs(price + 600);
+          const [one, other] = order.map((i) => both[i]);
+          before(other, x, id);
+          before(one, x, id);
+          one.press("act", 3);
+          one.s.keep();
+          expect(one.all("bought").map((e) => e.what)).toEqual([id]);
+          // Nothing has told him yet, and he wants it here, too.
+          expect(other.s.hud().prompt?.key).toBe("buy");
+          other.press("act", 3);
+          other.s.keep();
+          expect(other.all("bought"), id).toEqual([]);
+          if (id === "keps") expect(other.s.life.wears.head).toBe(id);
+          else expect(other.s.board()).toMatchObject({ id, at: "arm" });
+          const left = 600 + found(one) + found(other);
+          expect(other.s.life.money, id).toBe(left);
+          one.s.keep();
+          expect(there(local).money, id).toBe(left);
+          expect([...there(local).boards, ...there(local).owns].filter((w) => w === id)).toEqual([id]);
+        }
+    });
+
+    it("and what he has paid in the one he does not have in the other: there is so much to go", () => {
+      const { price } = boardOf("bordet");
+      const { both: [one, other], local } = tabs(price + 50);
+      before(other, 18.8, "sillen");
+      before(one, 18, "bordet");
+      one.press("act", 3);
+      one.s.keep();
+      const left = there(local).money;
+      expect(left).toBeLessThan(boardOf("sillen").price);
+      other.press("act", 3);
+      expect(other.all("bought")).toEqual([]);
+      expect(other.s.life).toMatchObject({ money: left, boards: ["gamla", "bordet"] });
+      expect(other.all("say").at(-1)!.text).toContain(kr(boardOf("sillen").price - left));
+    });
+
+    it("a haircut is paid for once", () => {
+      const { local, both: [one, other] } = tabs(600);
+      const had = there(local).money;
+      for (const g of [one, other]) {
+        expect(g.s.wear("hair", "buzz")).toBe(true);
+        g.step();
+        g.s.keep();
+        expect(there(local).money).toBe(had - garmentOf("buzz")!.price);
+      }
+      expect(one.all("bought").length + other.all("bought").length).toBe(1);
+      expect(other.s.life.wears.hair).toBe("buzz");
+    });
+
+    it("two windows beside each other, and nobody waits for the other: what is paid for is written down that moment", () => {
+      const { local, both: [one, other] } = tabs(boardOf("sillen").price + 600);
+      before(other, 18.8, "sillen");
+      before(one, 18.8, "sillen");
+      // Something has just been written down: whatever comes next could wait for two seconds.
+      one.s.ride("gamla");
+      one.s.keep();
+      one.press("act", 0);
+      other.press("act", 3);
+      expect(one.all("bought").length + other.all("bought").length).toBe(1);
+      expect(there(local).money).toBe(600 + found(one) + found(other));
+      // From the phone the page lies still, and no step comes after it.
+      const had = there(local).money;
+      for (const g of [one, other]) expect(g.s.wear("hair", "buzz")).toBe(true);
+      expect(there(local).money).toBe(had - garmentOf("buzz")!.price);
+      expect(one.s.life.wears.hair).toBe("buzz");
+      expect(other.s.life.wears.hair).toBe("buzz");
+    });
+
+    it("and pressed twice in a hurry, what is his already is not put on and taken off again", () => {
+      const { both: [one, other] } = tabs(garmentOf("keps")!.price + 200);
+      before(other, 22, "keps");
+      before(one, 22, "keps");
+      one.press("act", 0);
+      other.press("act", 0.1);
+      other.press("act", 2);
+      expect(other.all("bought")).toEqual([]);
+      expect(other.s.life.wears.head).toBe("keps");
+    });
+
+    it("the page that is seen again knows what has come and gone: the money, the prices, and a board in the rack at home. To look writes nothing down", () => {
+      const { local, both: [one, other] } = tabs(boardOf("sillen").price + 300);
+      before(one, 18.8, "sillen");
+      one.press("act", 3);
+      one.s.keep();
+      const stood = [...local.map];
+      expect(other.s.racked).toEqual([]);
+      other.s.meet();
+      expect(other.s.life).toMatchObject({ money: one.s.life.money, earned: one.s.life.earned, boards: ["gamla", "sillen"], board: "gamla" });
+      expect(other.s.racked.map((r) => r.id)).toEqual(["sillen"]);
+      expect([...local.map]).toEqual(stood);
+      before(other, 18.8, "sillen");
+      expect(other.s.hud()).toMatchObject({ prompt: { key: "ride" }, ware: { owned: true } });
+      // And whatever both of them find from now on adds up, as it always has.
+      const had = there(local).money;
+      for (const [g, x] of [[one, 30], [other, 52]] as const) {
+        const own = found(g);
+        g.walk(x, -44, 1);
+        g.s.keep();
+        expect(found(g), `${x}`).toBeGreaterThanOrEqual(own);
+      }
+      for (const g of [one, other]) g.s.meet();
+      expect(there(local).money).toBeGreaterThanOrEqual(had);
+      expect(one.s.life.money).toBe(there(local).money);
+      expect(other.s.life.money).toBe(there(local).money);
+    });
+  });
+
   it("from the phone: only what is his, never without trousers, and a haircut has its price", () => {
     const g = play({ life: { money: 200, earned: 200, owns: ["shorts", "linne", "keps"], boards: ["gamla", "lagom"] } });
     const { s } = g;
@@ -1658,6 +1958,30 @@ describe("in the shop", () => {
 });
 
 describe("small things", () => {
+  it("what somebody says because he asked is heard out: for a second the key does nothing, and after that it is the next sentence", () => {
+    for (const between of [0.1, 0.35, 0.8]) {
+      const g = play({ life: { done: ["ashore"] } });
+      g.s.somebody = () => true;
+      g.ashore();
+      g.walk(0, -43);
+      g.walk(0, -46.6, 0.3);
+      g.wait(0.4);
+      const said = (): string[] => g.all("say").map((e) => e.text);
+      expect(said()).toEqual([]);
+      g.press("act", between);
+      const first = said();
+      expect(first.length).toBe(1);
+      // Two presses in a hurry are one. What the key is for is on it all the while.
+      expect(g.s.hud().prompt).toEqual({ key: "talk", name: "Glass-Göran" });
+      g.press("act", 0.1);
+      expect(said(), `${between}`).toEqual(first);
+      expect(g.s.hud().prompt).toEqual({ key: "talk", name: "Glass-Göran" });
+      g.wait(1);
+      g.press("act", 0.1);
+      expect(said().length, `${between}`).toBe(2);
+    }
+  });
+
   it("a hammock: dark, and it is evening; from there it is morning. The sea goes on, and what was news yesterday is news again, if there was a day between", () => {
     const g = play({ day: 0.5, life: { done: ["ashore"] } });
     g.ashore();
@@ -2473,6 +2797,133 @@ describe.runIf(existsSync(LAND))("the real island", () => {
     for (const s of wares) if (!about.includes(s.note!)) expect(at(s.p[0] - Math.sin(s.yaw) * 0.95, s.p[2] - Math.cos(s.yaw) * 0.95, s.p), `${s.note}, from outside`).toBeNull();
   });
 
+  describe("where somebody wants something of him", () => {
+    /** They are all where they always are, as the page has them. He has done for them before what `times` says. */
+    function visit(times: Partial<Record<ErrandId, number>> = {}) {
+      const local = new Memory();
+      createStore(local).writeErrands(JSON.stringify({ v: 1, day: 2, since: 0, times, last: {} }));
+      const g = play({ land: solid, local, day: 0.4, life: { done: ["ashore"] } });
+      const { s, store } = g;
+      s.somebody = () => true;
+      let errands: Errands | null = null;
+      s.invite((ways) => (errands = createErrands({ ...ways, somebody: () => true, mouth: () => null, him: () => s.rider.p, seen: () => 0, book: { read: store.readErrands, write: store.writeErrands } })));
+      s.goTo("home");
+      g.wait(2);
+      /** Before whoever is to be spoken to at this spot. */
+      const before = (id: string): void => {
+        const { p, yaw } = land.spots.find((q) => q.id === id)!;
+        s.put([p[0] + Math.sin(yaw) * 1.5, p[1] + 0.05, p[2] + Math.cos(yaw) * 1.5], yaw + Math.PI);
+        g.wait(2.5);
+      };
+      const said = (): string[] => g.all("say").map((e) => e.text);
+      return { ...g, before, said, errands: errands! as Errands };
+    }
+    /** What has to have been done before they think of him. */
+    const earlier = (e: Carry): Partial<Record<ErrandId, number>> => Object.fromEntries((["wax", "cones", "buns", "parcel"] as const).filter((id) => id !== e.id).slice(0, e.after).map((id) => [id, 1]));
+
+    it("the thanks stand, also when he has pressed twice: whoever has got what he brought is heard out", () => {
+      for (const e of CARRIES)
+        for (const between of [0.1, 0.25, 0.6]) {
+          const g = visit(earlier(e));
+          const name = `${e.id}, ${between}`;
+          g.before(e.from);
+          g.press("act", 1.2);
+          expect(g.errands.bag, name).not.toBeNull();
+          g.wait(14);
+          g.before(e.to);
+          expect(g.s.hud().prompt, name).toEqual({ key: "do", name: e.give });
+          const had = g.said().length;
+          const { money } = g.s.life;
+          g.press("act", between);
+          g.press("act", 0.9 - between);
+          const thanks = g.said().slice(had);
+          expect(thanks.length, `${name}: ${thanks.join(" / ")}`).toBe(1);
+          expect(e.thanks.map(([, text]) => text.replace(/\{left\}|\{count\}/g, ""))[0].slice(0, 5), name).toBe(thanks[0].slice(0, 5));
+          expect(g.s.life.money, name).toBeGreaterThan(money);
+          // And who wants to hear what else they have to say asks for it.
+          const paid = g.s.life.money;
+          g.wait(0.3);
+          g.press("act", 0.2);
+          expect(g.said().length, name).toBe(had + 2);
+          expect(g.s.life.money, name).toBe(paid);
+        }
+    });
+
+    it("he lies down in his hammock with the cones on his back, and gets up with four sticks", () => {
+      const g = visit({ wax: 1 });
+      g.before("prata-glass");
+      g.press("act", 1.2);
+      expect(g.errands.bag).toEqual({ thing: "cones", left: 4 });
+      const { bed } = homeRacks(land.spots);
+      g.s.put([bed!.p[0] + 1.2, bed!.p[1] + 0.05, bed!.p[2]], -Math.PI / 2);
+      g.wait(1);
+      expect(g.s.hud().prompt?.key).toBe("sleep");
+      const had = g.said().length;
+      g.press("act", 0);
+      for (let i = 0; i < 240; i++) {
+        g.step();
+        // As the page does it.
+        if (g.s.slept !== null) g.s.day = g.s.slept;
+      }
+      expect(g.errands.bag).toEqual({ thing: "cones", left: 0 });
+      expect(g.errands.line).toMatchObject({ more: "four sticks", hurry: null });
+      expect(g.said().slice(had)).toEqual([CARRIES.find((e) => e.id === "cones")!.lost!.slept]);
+    });
+
+    it("whoever only hammers the key still has what he carries, in whatever time he does it", () => {
+      for (const every of [0.2, 0.5, 0.8, 0.9, 1, 1.1]) {
+        const g = visit({ wax: 1 });
+        g.before("prata-glass");
+        for (let t = 0; t < 14; t += every) g.press("act", every);
+        expect(g.errands.bag, `${every}`).toMatchObject({ thing: "cones" });
+      }
+    });
+
+    it("nothing is for sale while she speaks: the next press is her next sentence, and the price hangs there again when she is done or he has gone a step", () => {
+      for (const then of ["asks again", "waits", "goes a step"] as const) {
+        const g = visit();
+        // At the counter, with the sunglasses right before him.
+        g.s.put([16.6, 4.76, -87.3], Math.PI);
+        g.wait(1.5);
+        expect(g.s.hud().prompt).toEqual({ key: "talk", name: "Barbro" });
+        g.press("act", 0);
+        const at = g.told.length;
+        const wax = CARRIES[0];
+        expect(g.said()).toEqual([wax.ask[0]]);
+        const sale = (seconds: number): number => {
+          for (let i = 0; i < seconds * 60; i++) {
+            g.step();
+            if (g.s.hud().ware || g.s.hud().prompt?.key !== "talk") return i / 60;
+          }
+          return seconds;
+        };
+        if (then === "asks again") {
+          expect(sale(1.1)).toBe(1.1);
+          g.press("act", 0);
+          // Not what the glasses cost, but where Gun is.
+          expect(g.said()).toEqual([wax.ask[0], wax.where]);
+          expect(sale(2)).toBe(2);
+        } else if (then === "waits") {
+          // Both of her sentences, and then the glasses are there, without his having moved.
+          const long = sale(30);
+          const both = g.told.slice(0).filter(({ e }) => e.k === "say").reduce((sum, { e }) => sum + (e.k === "say" ? e.seconds : 0), 0);
+          expect(g.said()).toEqual([wax.ask[0], wax.where]);
+          expect(long).toBeGreaterThan(both - 0.1);
+          expect(long).toBeLessThan(both + 1.5);
+          expect(g.s.hud()).toMatchObject({ prompt: { key: "buy" }, ware: { id: "glasogon_sport" } });
+        } else {
+          // Along the counter, to the next pair.
+          g.wait(0.3);
+          g.walk(15.9, -87.7, 0.2);
+          g.wait(0.4);
+          expect(g.said()).toEqual([wax.ask[0]]);
+          expect(g.s.hud()).toMatchObject({ prompt: { key: "buy" }, ware: { kind: "wear" } });
+        }
+        expect(g.told.slice(at).filter(({ e }) => e.k === "bought")).toEqual([]);
+      }
+    });
+  });
+
   it("every route can be had once more from where its flag is: he stands there, sees the way before him, and has only to go", () => {
     for (const r of land.routes) {
       if (r.wheels) continue;
@@ -2502,6 +2953,41 @@ describe.runIf(existsSync(LAND))("the real island", () => {
       const view = g.s.man().yaw;
       for (let i = 0; i < 60 && g.all("route").at(-1)!.did === "again"; i++) g.step({}, { y: 1, run: true }, view);
       expect(g.all("route").at(-1), r.id).toMatchObject({ id: r.id, did: "start" });
+    }
+  });
+
+  it("by every flag he is set down on free ground as high as the flag's own: in no step and no stone, under none, on no edge, and one sees him from behind", () => {
+    const hit = makeTouch();
+    for (const r of land.routes) {
+      const { p, yaw } = postOf(solid, r);
+      const [x, y, z] = p;
+      // What one sees from above at that place is what he stands on, and so it is a hand's breadth from his heels and his toes.
+      expect(solid.floor(x, y + 1, z, 1.3, hit), r.id).toBe(true);
+      expect(Math.abs(hit.p[1] - y), `${r.id}: the floor over his feet`).toBeLessThan(0.08);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        expect(solid.floor(x + Math.sin(a) * 0.2, y + 0.5, z + Math.cos(a) * 0.2, 0.9, hit), `${r.id}: on an edge`).toBe(true);
+      }
+      expect(solid.floor(r.start[0], r.start[1] + 1, r.start[2], 1.6, hit), r.id).toBe(true);
+      expect(Math.abs(hit.p[1] - y), `${r.id}: as high as the flag`).toBeLessThan(0.3);
+      // All round him there is air: for his feet (the ground may rise beside them), and for the rest of him.
+      for (const [h, wide] of [[0.15, 0.12], [0.3, 0.25], [0.45, 0.25], [0.9, 0.25], [1.5, 0.25]]) {
+        for (let i = 0; i < 16; i++) {
+          const a = (i / 16) * Math.PI * 2;
+          expect(solid.ray([x, y + h, z], [Math.sin(a), 0, Math.cos(a)], wide, hit), `${r.id}: ${h} m up, in something`).toBe(false);
+        }
+      }
+      // And whoever looks over his shoulder has him before him down to his hips, on a wide page and on an upright one.
+      for (const aspect of [16 / 9, 390 / 844]) {
+        const rig = createRig();
+        rig.cut();
+        for (let i = 0; i < 150; i++) rig.update({ rider: makeRider(), p, sea, time: 60, dt: 1 / 60, aspect, calm: false, rumble: 0, mode: "foot", man: { pos: p, vel: [0, 0, 0], yaw, pose: makeWalkPose() }, solid });
+        for (const h of [0.95, 1.35, 1.65]) {
+          const to: V3 = [rig.pos[0] - x, rig.pos[1] - y - h, rig.pos[2] - z];
+          const l = Math.hypot(...to);
+          expect(solid.ray([x, y + h, z], [to[0] / l, to[1] / l, to[2] / l], l - 0.05, hit, true), `${r.id}: hidden ${h} m up at ${aspect.toFixed(2)}`).toBe(false);
+        }
+      }
     }
   });
 

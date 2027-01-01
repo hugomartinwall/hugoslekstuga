@@ -36,6 +36,12 @@ const POST = {
   /** Off the straight line, radians. A metre more room is worth so much of that. */
   turns: [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.2, -1.2, 1.5, -1.5],
   room: 0.45,
+  /** Nearer than this he would stand on the very place the clock starts at, m. On a stair, where there is no way back at all, it is better to stand beside it. */
+  off: 0.35,
+  beside: 1,
+  /** Where he is set down nothing is in him from here up, m, and there is ground so far round him: one walks past a step and along an edge, but one does not begin in the one or on the other. */
+  sole: 0.1,
+  edge: 0.25,
   /** He looks at a place so far on from the post, m. */
   on: 1.2,
 } as const;
@@ -163,7 +169,7 @@ export function yardOf(solid: Solid, racks: readonly Spot[], bed: Spot | null): 
   return null;
 }
 
-/** To run a route once more: some steps behind its post, the way it goes before him. On a roof or a ledge with less room, nearer. */
+/** To run a route once more: some steps behind its post, the way it goes before him. On a roof or a ledge with less room, nearer, and on a stair beside it. */
 export function postOf(solid: Solid, r: Route): Stand {
   const near = createNear(solid);
   const on = makeUnder();
@@ -171,6 +177,14 @@ export function postOf(solid: Solid, r: Route): Stand {
   const back = r.wheels ? POST.wheels : POST.back;
   const round = back + 1;
   near.look(x - round, y - 2.5, z - round, x + round, y + 4, z + round);
+  /** Is this a place to stand, and not only one to get past? */
+  const free = (a: number, h: number, b: number): boolean => {
+    for (let i = 0; i < 4; i++) {
+      const q = (i / 4) * Math.PI * 2;
+      if (near.height(a + Math.sin(q) * POST.edge, h, b + Math.cos(q) * POST.edge, 0.05, POST.high, POST.high) === -Infinity) return false;
+    }
+    return near.fits(a, h, b, LEGS.tall, POST.sole);
+  };
   let best: V3 = [x, y, z];
   let least = Infinity;
   for (const turn of POST.turns) {
@@ -181,8 +195,8 @@ export function postOf(solid: Solid, r: Route): Stand {
     for (let d = POST.step; d < back + 0.01; d += POST.step) {
       if (!near.under(x - s * d, h, z - c * d, 0.1, POST.high, POST.high, on) || on.steep > POST.steep || !near.fits(x - s * d, on.h, z - c * d, LEGS.tall)) break;
       h = on.h;
-      const cost = Math.abs(turn) + (back - d) * POST.room;
-      if (cost >= least - 1e-6) continue;
+      const cost = Math.abs(turn) + (back - d) * POST.room + (d < POST.off ? POST.beside : 0);
+      if (cost >= least - 1e-6 || !free(x - s * d, h, z - c * d)) continue;
       least = cost;
       best = [x - s * d, h, z - c * d];
     }

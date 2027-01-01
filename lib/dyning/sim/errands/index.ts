@@ -23,6 +23,7 @@
  */
 import { AGAIN_PAYS, CAP, CARRIES, CAT, DENNIS, ERRANDS, NOON, NOTE, ORANGES, PELLE, TWINS, type ByLeft, type Carry, type ErrandId, type Find, type Thing } from "../../content/errands";
 import { personOf, type Who } from "../../content/feed";
+import { DAY } from "../../content/tune";
 import type { Spot } from "../../land/format";
 import { makeTouch, type Solid } from "../../land/solid";
 import type { RideEvent, V3 } from "../../types";
@@ -117,10 +118,12 @@ const HARD = {
   out: 5,
   /** After so long, s, a thing that has not got there by the morning has been forgotten. */
   forgets: 240,
+  /** When the sun goes so far in one step, of a day, he has slept in between. */
+  sleeps: 0.001,
   /** How far off he may be and still be told the rest, m. */
   hears: 16,
-  /** He gives nothing back in the same breath: so long after the last press, s, the key begins to say so, and only when it has said so for so long does it do it. */
-  breath: 1.2,
+  /** He gives nothing back in the same breath: so long after the last press, s, the key begins to say so, and only when it has said so for so long does it do it. (For whoever hammers it, that is the last one that was heard: it does nothing for a second after each, ISLAND.rests.) */
+  breath: 2.2,
   sure: 0.45,
   /** Who has something for him has the first word when he comes as near as this, m, for so long, s. Then what lies before him is there as well. */
   before: 2.8,
@@ -153,6 +156,8 @@ export function createErrands(w: ErrandWorld): Errands {
   let running = false;
   let wet = false;
   let dayWas = w.day();
+  /** He has lain down in a hammock, and the sun has not moved yet. */
+  let naps = false;
   let wishIn: number = ERRANDS.wish;
   const wished = new Set<ErrandId>();
   let huff = 0;
@@ -222,6 +227,12 @@ export function createErrands(w: ErrandWorld): Errands {
     for (const q of book.later) {
       q.in = Math.max(0, q.in - dt);
       if (q.in > 0 || typing.has(q)) continue;
+      // That it was noon today is true until midnight. By then he may have slept twice, or opened the page again in the morning.
+      if (q.text === NOON.forgot[1] && hour() < NOON.shut) {
+        book.later = book.later.filter((x) => x !== q);
+        change();
+        continue;
+      }
       typing.add(q);
       w.write(q.who, q.text, () => {
         book.later = book.later.filter((x) => x !== q);
@@ -282,13 +293,14 @@ export function createErrands(w: ErrandWorld): Errands {
     if (text) say("", text);
   }
 
-  function carry(e: Carry, dt: number, events: readonly RideEvent[]): void {
+  /** `slept`: and so long, s, he has slept with it. */
+  function carry(e: Carry, dt: number, slept: number, events: readonly RideEvent[]): void {
     const now = book.now!;
     const before = now.secs;
-    now.secs += dt;
+    now.secs += dt + slept;
     if (e.melts) {
       const k = (s: number): number => (s < e.melts!.after ? 0 : 1 + Math.floor((s - e.melts!.after) / e.melts!.each));
-      if (k(now.secs) > k(before)) lose(e, 1, e.lost?.melt);
+      lose(e, k(now.secs) - k(before), slept > 0 ? e.lost?.slept : e.lost?.melt);
     }
     for (const v of events) {
       if (v.k === "tumble") {
@@ -891,6 +903,11 @@ export function createErrands(w: ErrandWorld): Errands {
     const dawn = went > 0 && went < 0.75 && (((DAWN - dayWas) % 1) + 1) % 1 < went;
     dayWas = d;
     if (dawn && book.since >= ERRANDS.rested) morning();
+    // Those hours were none for him: a day is as long as it was, and nothing he took before he went to bed is forgotten in the
+    // morning. But what he carries has lain there all the while, and whoever waits for it has waited.
+    const slept = naps && went > HARD.sleeps ? went * DAY : 0;
+    if (slept > 0) naps = false;
+    clock += slept;
     // Noon has been, and nobody rang. Somebody writes that it was, while it is still today.
     if (book.noon && (hour() < DAWN || hour() >= NOON.shut)) {
       book.noon = false;
@@ -902,11 +919,12 @@ export function createErrands(w: ErrandWorld): Errands {
     for (const e of own) {
       if (e.k === "route") running = e.did === "start" || e.did === "gate";
       else if (e.k === "use" && e.what === "bell") rang(e.id);
+      else if (e.k === "use" && e.what === "hammock") naps = true;
       else if (e.k === "say") quiet = Math.max(quiet, e.seconds);
     }
     const e = book.now ? CARRIES.find((c) => c.id === book.now!.id) : undefined;
-    if (e) carry(e, dt, own);
-    else if (book.now) book.now.secs += dt;
+    if (e) carry(e, dt, slept, own);
+    else if (book.now) book.now.secs += dt + slept;
     if (roofs.length > 0) mind(dt, own);
     pose(own);
     turn(dt);

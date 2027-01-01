@@ -94,3 +94,6 @@ export const TUNE = {
   sandKeeps: 0.3,
   sandMost: 2.4,
 } as const;
+
+/** A whole day on the island, s of play. By the sun some of its hours are longer than others (`linger` in game.ts). */
+export const DAY = 1320;

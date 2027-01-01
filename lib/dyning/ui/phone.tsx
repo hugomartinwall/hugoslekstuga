@@ -54,6 +54,8 @@ export type PhoneProps = PhoneActs & {
   stoke: number;
   coming: readonly Coming[] | null;
   land: Land | null;
+  /** The chart behind it shows where the posts with a flag are. Left out: it is the small map that shows them, and that is always true. */
+  flagged?: boolean;
   leaving: boolean;
   onClose(): void;
   /** The keys that close the whole page close it from here as well. */
@@ -158,7 +160,7 @@ export function Phone(p: PhoneProps) {
           )}
           {tab === "bag" && <Bag life={view.life} onWear={p.onWear} onRide={p.onRide} />}
           {tab === "sea" && <Sea coming={p.coming} />}
-          {tab === "me" && <Me view={view} stoke={p.stoke} land={p.land} />}
+          {tab === "me" && <Me view={view} stoke={p.stoke} land={p.land} flagged={p.flagged} />}
         </div>
         <div role="tablist" aria-label={PHONE.label} className="dy-phone-tabs" onKeyDown={walk}>
           {TABS.map((t) => (
@@ -373,7 +375,7 @@ export function Sea({ coming }: { coming: readonly Coming[] | null }) {
   );
 }
 
-export function Me({ view, stoke, land }: { view: DyningView; stoke: number; land: Land | null }) {
+export function Me({ view, stoke, land, flagged = false }: { view: DyningView; stoke: number; land: Land | null; flagged?: boolean }) {
   const { life, save } = view;
   const runs = Object.entries(life.routes).flatMap(([id, r]) => (r && r.runs > 0 ? [{ id, r }] : []));
   const nameOf = (id: string): string => land?.routes.find((r) => r.id === id)?.name ?? `${id[0]?.toUpperCase() ?? ""}${id.slice(1)}`;
@@ -420,7 +422,7 @@ export function Me({ view, stoke, land }: { view: DyningView; stoke: number; lan
         <p className="dy-phone-line">{PHONE.noRoutes}</p>
       )}
       {/* Whoever has rung one bell does not know how many there are. */}
-      {land && runs.length > 0 && <p className="dy-phone-small">{PHONE.moreRoutes(land.routes.filter((r) => !life.routes[r.id]?.runs).length)}</p>}
+      {land && runs.length > 0 && <p className="dy-phone-small">{PHONE.moreRoutes(land.routes.filter((r) => !life.routes[r.id]?.runs).length, flagged)}</p>}
       <h3>{PHONE.found}</h3>
       <ul className="dy-facts-list">
         <Row name={MAP.floats}>

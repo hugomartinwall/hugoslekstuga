@@ -16,7 +16,7 @@
  * "touch" or "pad"): the hints and the drawings follow it. The word on the
  * thumb's key for the thing here is read from the root's `data-act`.
  */
-import type { Controls, Hands, Mode, TouchPad } from "../types";
+import type { Back, Controls, Hands, Mode, TouchPad } from "../types";
 import { fold, foldSteps, noHands } from "./hands";
 import { createKeys } from "./keys";
 import { createMouse } from "./mouse";
@@ -28,8 +28,8 @@ export type HandsKind = "keys" | "touch" | "pad";
 export type ControlsHooks = {
   onPause(): void;
   onMap(): void;
-  /** Back out to the line-up, or on land to the flag of the route he is on. */
-  onBack(): void;
+  /** Back out to the line-up, or to the flag of the route he is on. `way`: a button that is only for one of the two. */
+  onBack(way?: Back): void;
   onMute(): void;
   playing(): boolean;
   /** On his board when nobody says. */
@@ -85,7 +85,7 @@ export function createControls(root: HTMLElement, hooks: ControlsHooks): Grip {
     mouse.free();
     hooks.onMap();
   };
-  const onBack = (): void => hooks.onBack();
+  const onBack = (way?: Back): void => hooks.onBack(way);
   const mouse = createMouse(root, { playing, onUse: by("keys"), onPause: () => hooks.onPause() });
   const keys = createKeys({ playing, onUse: by("keys"), onPause, onMap, onBack, onMute: () => hooks.onMute() });
   const pad = createPad({ onUse: by("pad"), onPause, onMap, onBack });

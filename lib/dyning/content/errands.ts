@@ -59,8 +59,8 @@ export type Carry = Wish & No & {
   quick?: { within: number; more: number };
   /** Never fewer than this, whatever he does. */
   least: number;
-  /** Said when some of it is gone: by a fall, by water, by itself. */
-  lost?: { fall: string; wet: string; melt?: string };
+  /** Said when some of it is gone: by a fall, by water, by itself, and by itself while he lay in a hammock. */
+  lost?: { fall: string; wet: string; melt?: string; slept?: string };
   /** Under the small map: what, and how it stands. */
   line: string;
   stands(left: number): string;
@@ -98,7 +98,7 @@ export const CARRIES: readonly Carry[] = [
     id: "cones", who: "goran", voice: "Glass-Göran", dye: dyeOf("goran"), from: "prata-glass", to: "kallbad-5", after: 1,
     thing: "cones", count: 4, least: 0, tumble: 1, wet: 4,
     melts: { after: 52, each: 14 },
-    lost: { fall: "One cone fewer. It landed the way they do.", wet: "There is sea in the cones now.", melt: "One of the cones has given up." },
+    lost: { fall: "One cone fewer. It landed the way they do.", wet: "There is sea in the cones now.", melt: "One of the cones has given up.", slept: "You slept. The cones did not." },
     call: "You look fast. Are you fast?",
     wish: "The bath house has rung about four cones. I sell ice cream, not legs. Is anybody going that way?",
     ask: ["Four cones for the bath house. They melt. That is the whole problem with ice cream.", "Four more. They say the last ones were nearly ice cream."],

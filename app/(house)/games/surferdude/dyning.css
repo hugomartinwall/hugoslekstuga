@@ -2016,9 +2016,14 @@ html.game-open:has(.dy) body {
 .dy-afoot:has(> .dy-tag[data-fixed][data-at="in"]) > .dy-again {
   visibility: hidden;
 }
-/* He is on his board again, and there the same key is the way back to the line-up. */
-.dy-hud:not([data-mode="foot"]) .dy-once {
-  display: none;
+/* He is on his board, and there the same key is the way back to the line-up, but for a while when he has fallen in with it: the card
+   names it for as long as it is the flag's. Its line keeps its place, so that what stands over it does not fall down a step. */
+.dy-hud:not([data-mode="foot"]):not(:has(.dy-again[data-at="in"])) .dy-once {
+  visibility: hidden;
+}
+/* Out there that corner is the next wave's. It moves over, as the clock of the run does. */
+[data-hands="touch"] .dy-hud:not([data-mode="foot"]):has(.dy-again[data-at="in"]) .dy-cue {
+  left: 60px;
 }
 /* On the lowest pages there is no line left for it under a medal, and the key itself is right above. */
 @media (max-height: 330px) and (min-aspect-ratio: 1/1) {

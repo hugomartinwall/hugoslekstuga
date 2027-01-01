@@ -421,6 +421,9 @@ export type DyningSave = {
   taught: string[];
 };
 
+/** The two things one key for "back" can mean. A gamepad has a button for each of them at sea. */
+export type Back = "flag" | "line-up";
+
 export type DyningHandle = {
   /** The sea it is played on, unpacked: the chart draws the same one. */
   readonly world: World;
@@ -429,8 +432,8 @@ export type DyningHandle = {
   openMap(): void;
   /** Carry him to a break's line-up, or to one of two places on land: before his own shack ("home"), before the door of the board shop ("shop"). With none: back to the water nearest by. */
   goTo(id: BreakId | "home" | "shop" | null): void;
-  /** What the key for "back" does where he is: on a route, or just after one, he is at its flag again (`HudState.again`); on the water and in it, at the line-up; on dry feet nothing. */
-  back(): void;
+  /** What the key for "back" does where he is: on a route, or just after one, he is at its flag again (`HudState.again`); on the water and in it, at the line-up; on dry feet nothing. `way`: only that one, or nothing. */
+  back(way?: Back): void;
   /** Before anybody has come in: let the visit begin there and not on the water. Done when he stands there and his street is up; `resume` then. */
   begin(id: "home"): Promise<void>;
   setMuted(on: boolean): void;
@@ -501,7 +504,7 @@ export type HudState = {
   errand?: { line: string; more: string; at: V3 | null; dye: string; hurry: number | null; who: string; told: string } | null;
   /** The route he is on. */
   route: { id: string; name: string; seconds: number; gate: number; gates: number; coins: number; of: number; next: V3 | null } | null;
-  /** What the route is called that one key gives him once more, from its flag: the one he is on, or has just been on. */
+  /** What the route is called that one key gives him once more, from its flag: the one he is on, or has just been on. Also on his board, when he has fallen in with it. */
   again: string | null;
   /** Moves that flowed into each other, now. */
   flow: number;

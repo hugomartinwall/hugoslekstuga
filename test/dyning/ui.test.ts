@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
@@ -11,7 +11,7 @@ import { CAST, HOME_AT, LINES } from "../../lib/dyning/content/feed";
 import { FLOATS } from "../../lib/dyning/content/floats";
 import { PLACES } from "../../lib/dyning/content/places";
 import { WARDROBE } from "../../lib/dyning/content/wardrobe";
-import { FABRICS, FACE, noLand, type Land, type Route, type Spot } from "../../lib/dyning/land/format";
+import { FABRICS, FACE, noLand, unpackLand, type Land, type Route, type Spot } from "../../lib/dyning/land/format";
 import { atOnce } from "../../lib/dyning/land/noise";
 import { createRig } from "../../lib/dyning/render/camera";
 import { noSave } from "../../lib/dyning/save";
@@ -22,7 +22,7 @@ import { fill } from "../../lib/dyning/sim/life/gossip";
 import type { DyningView, Frame, HudState, Medal, V3, Ware } from "../../lib/dyning/types";
 import { createAfoot } from "../../lib/dyning/ui/afoot";
 import { AFTER, TRIES, keep } from "../../lib/dyning/ui/again";
-import { REACH, makeWay, placeOf, planChart, shapeOf, toPage, type Box, type DoorSpot, type Plan } from "../../lib/dyning/ui/chart-plan";
+import { FLAG, REACH, makeWay, placeOf, planChart, shapeOf, toPage, type Box, type DoorSpot, type FlagSpot, type Plan } from "../../lib/dyning/ui/chart-plan";
 import { Door, stands, type Caller } from "../../lib/dyning/ui/door";
 import { comingTo } from "../../lib/dyning/ui/forecast";
 import { boardDrawing, spell } from "../../lib/dyning/ui/glyphs";
@@ -398,7 +398,7 @@ describe("the names of the waves on the chart", () => {
   const doors: DoorSpot[] = [{ id: "shop", x: 18.8, z: -86.6 }, { id: "home", x: HOME_AT[0], z: HOME_AT[1] }];
   const all = PLACES.map((p) => p.id);
   /** What the page's own words take of it, as chart.tsx measures them. */
-  async function chart(w: number, h: number): Promise<{ plan: Plan; keep: Box[] }> {
+  async function chart(w: number, h: number, flags: readonly FlagSpot[] = [], seen: readonly string[] = all): Promise<{ plan: Plan; keep: Box[] }> {
     const shape = shapeOf(w, h);
     const list = shape === "wide" ? 250 + 0.094 * w : shape === "low" ? Math.min(0.47 * w, 440) : h - Math.max(206, Math.min(0.42 * h, 620));
     const wall = shape === "wide" ? 136 + 0.103 * w : 0;
@@ -406,7 +406,7 @@ describe("the names of the waves on the chart", () => {
     // The closing key, how long 500 m are, and on a big one the picture of the wave that is meant and his phone.
     const keep = [side, { x: w - 96, y: 0, w: 96, h: 92 }, { x: w - 250, y: h - 86, w: 250, h: 86 }];
     if (shape === "wide") keep.push({ x: w - wall - 14, y: 78, w: wall, h: 400 }, { x: list - 6, y: h - 153, w: 242, h: 190 });
-    return { plan: planChart({ w, h, keep, list, wall, world: await world, seen: all, doors }), keep };
+    return { plan: planChart({ w, h, keep, list, wall, world: await world, seen, doors, flags }), keep };
   }
   /** How long each of them is in the page's own face, for letters of 1 px. */
   const LONG: Readonly<Record<string, number>> = { plask: 2.33, langdans: 4.19, strupen: 3.36, mormor: 3.46 };
@@ -507,6 +507,98 @@ describe("the names of the waves on the chart", () => {
           }
     }
     expect([...new Set(on)]).toEqual([]);
+  });
+
+  // ---------- and the posts with a flag ----------
+  const LAND = process.env.DYNING_LAND ?? join(HERE, "public", "dyning", "land.v1.bin");
+  describe.runIf(existsSync(LAND))("and the flags", () => {
+    const posts = async (): Promise<FlagSpot[]> => (await unpackLand(Uint8Array.from(readFileSync(LAND)).buffer)).routes.map((r) => ({ id: r.id, x: r.start[0], z: r.start[2] }));
+    /** The smallest telephone there is, with the browser's own bars, and every kind of page up to a large one. */
+    const ALL = [[320, 568], [375, 553], [360, 640], [390, 664], [844, 340], [667, 331], [820, 1180], [1024, 1366], [720, 450], [960, 540], [1024, 768], [1180, 820], [1240, 560], [1366, 650], [1920, 1080], ...SIZES] as const;
+    /** What is seen of it: the pole, and the cloth at the top of that. */
+    const bits = ([x, y]: readonly [number, number], k: number): Box[] => [{ x, y: y - FLAG.h * k, w: 1, h: FLAG.h * k }, { x, y: y - FLAG.h * k, w: FLAG.w * k, h: FLAG.h * k * 0.48 }];
+    const off = (of: readonly Box[], x: number, y: number): number => Math.min(...of.map((b) => Math.hypot(Math.max(b.x - x, 0, x - b.x - b.w), Math.max(b.y - y, 0, y - b.y - b.h))));
+    const clear = (of: readonly Box[], others: readonly Box[]): boolean => of.every((a) => others.every((b) => apart(a, b)));
+
+    it("are all there on every page, and are told from each other wherever he stands: on no name, on no door and not under him", async () => {
+      const flags = await posts();
+      const odd: string[] = [];
+      for (const [w, h] of ALL) {
+        for (const seen of [all, []]) {
+          const { plan, keep } = await chart(w, h, flags, seen);
+          const big = plan.shape === "wide";
+          const k = big ? 1 : FLAG.small;
+          expect(plan.flags.map((f) => f.id).sort(), `${w} by ${h}`).toEqual(flags.map((f) => f.id).sort());
+          for (const f of plan.flags) {
+            const spot = flags.find((q) => q.id === f.id)!;
+            expect(f.post).toEqual(toPage(plan.view, w, h, spot.x, spot.z));
+          }
+          const stands: [number, number][] = [
+            [-400, -400],
+            ...plan.flags.map((f) => f.post),
+            ...plan.doors.map((d) => d.at),
+            ...[-120, -60, 0, 60, 120].flatMap((x) => [-200, -140, -80, -20].map((z): [number, number] => toPage(plan.view, w, h, x, z))),
+            ...plan.breaks.flatMap((b) => [-30, 0, 30].map((x): [number, number] => [b.at[0] + x, b.at[1] - b.size / 3])),
+          ];
+          for (const [i, [x, y]] of stands.entries()) {
+            const wanted = stands[(i * 7 + 3) % stands.length];
+            const way = makeWay(plan, [[x, y, REACH.him * (big ? 1.2 : 1)], [...wanted, REACH.wanted]], keep);
+            const name = `${w} by ${h}, he at ${x.toFixed(0)} ${y.toFixed(0)}`;
+            if (way.flags.length !== flags.length) odd.push(`${name}: ${way.flags.length} flags`);
+            for (const [n, f] of way.flags.entries()) {
+              const b = bits(f.at, k);
+              const far = Math.hypot(f.at[0] - f.post[0], f.at[1] - f.post[1]);
+              // Beside its post; and where he stands or somebody waits or a name had to go, beside that.
+              const alone = Math.hypot(x - f.post[0], y - f.post[1]) > 60 && Math.hypot(wanted[0] - f.post[0], wanted[1] - f.post[1]) > 60 && plan.breaks.every((q) => way.by[q.id].every((v) => v === 0));
+              if (far > FLAG.aside * (alone ? 1 : 2)) odd.push(`${name}: ${f.id} is ${far.toFixed(0)} px from its post`);
+              if (off(b, x, y) < (big ? 16 : 14)) odd.push(`${name}: ${f.id} under him`);
+              if (off(b, ...wanted) < 8) odd.push(`${name}: ${f.id} under who waits`);
+              for (const g of way.flags.slice(n + 1)) if (!clear(b, bits(g.at, k))) odd.push(`${name}: ${f.id} on ${g.id}`);
+              for (const d of plan.doors) if (off(b, ...d.at) < 4) odd.push(`${name}: ${f.id} on ${d.id}`);
+              if (big) for (const d of plan.doors) if (!clear(b, [{ x: d.x - (d.text.length * 7.6) / 2, y: d.y - 11, w: d.text.length * 7.6, h: 14 }])) odd.push(`${name}: ${f.id} on the word for ${d.id}`);
+              for (const q of plan.breaks) if (b.some((o) => [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0.5]].some(([u, v]) => from(q, way.by[q.id], o.x + u * o.w, o.y + v * o.h) === 0))) odd.push(`${name}: ${f.id} on ${q.id}`);
+              if (b.some((o) => o.x < 0 || o.y < 0 || o.x + o.w > w || o.y + o.h > h) || !clear(b, keep)) odd.push(`${name}: ${f.id} under the page's own words`);
+            }
+          }
+        }
+      }
+      expect([...new Set(odd)]).toEqual([]);
+    });
+
+    it("or none of them is, where one finds no place: then it is the small map that has them", async () => {
+      const { plan, keep } = await chart(390, 664, await posts());
+      const over = (x: number, z: number, r: number): Box => (([px, py]) => ({ x: px - r, y: py - r, w: r * 2, h: r * 2 }))(toPage(plan.view, plan.w, plan.h, x, z));
+      const again = planChart({ w: 390, h: 664, keep: [...keep, over(-59, -367, 40)], list: 664 - 279, wall: 0, world: await world, seen: all, doors, flags: await posts() });
+      expect(again.flags).toEqual([]);
+      expect(makeWay(again, [[200, 100, REACH.him]], keep).flags).toEqual([]);
+    });
+
+    it("take no name and no place from the chart, and stay where they are for somebody who is somewhere else", async () => {
+      const flags = await posts();
+      for (const [w, h] of ALL) {
+        for (const seen of [all, []]) {
+          const { plan: bare } = await chart(w, h, [], seen);
+          const { plan, keep } = await chart(w, h, flags, seen);
+          const named = (p: Plan): string[] => p.places.map((q) => q.text).filter(Boolean).sort();
+          expect(named(plan), `${w} by ${h}`).toEqual(named(bare));
+          expect(plan.unknown, `${w} by ${h}`).toEqual(bare.unknown);
+          expect(makeWay(plan, [[-400, -400, REACH.him]], keep).flags).toEqual(plan.flags);
+        }
+      }
+    });
+
+    it("are where the phone says they are", () => {
+      for (const n of [13, 1]) {
+        expect(copy.PHONE.moreRoutes(n, true)).toMatch(/\. The map has (them|it)\.$/);
+        expect(copy.PHONE.moreRoutes(n, false)).toMatch(/\. The small map shows (one|it) when you are near\.$/);
+        for (const on of [true, false]) quiet(copy.PHONE.moreRoutes(n, on));
+      }
+      // And it is told by what is drawn, not by how large the page is.
+      const chart = readFileSync(join(HERE, "lib", "dyning", "ui", "chart.tsx"), "utf8");
+      expect(chart).toMatch(/const flags = \(way \?\? plan\)\?\.flags \?\? NO_FLAGS;/);
+      expect(chart).toMatch(/\{flags\.map\(/);
+      expect(chart).toMatch(/<Phone [^>]*flagged=\{flags\.length > 0\}/);
+    });
   });
 });
 
@@ -685,7 +777,7 @@ describe("a route once more, on the page", () => {
       expect(lostCard(hands).stay).toBeGreaterThanOrEqual(4.5);
       expect(lostCard(hands).html).toContain(copy.ROUTE.lost);
     }
-    // The clock stops as well when he gets up on his board, and there the key is the way to the line-up.
+    // And where that key would do something else just now, nothing is said of it.
     expect(lostCard(null).html).toContain(copy.ROUTE.lost);
     expect(lostCard(null).html).not.toContain("once more");
     expect(lostCard(null).spoken).toBe(copy.ROUTE.lost);
@@ -748,7 +840,7 @@ describe("a route once more, on the page", () => {
     const afoot = createAfoot(home as unknown as HTMLElement, { calm: () => false, hands: () => "touch", room: () => ({ free: () => ({ from: 20, to: 370 }), along: (x, y) => ({ x, y }), rings: () => false }), act: () => {}, tell: () => {}, again: () => void pressed++ });
     const eye = { w: 390, h: 844, px: 700, see: () => ({ x: 0, y: 0, far: 9, ahead: true, inside: true }), rim: () => ({ x: 0, y: 0, turn: 0 }) } as unknown as Eye;
     const frame = { dt: 1 / 60, day: 0.5, events: [], man: { pos: [0, 0, 0], yaw: 0, pose: makeWalkPose() } } as unknown as Frame;
-    const show = (again: string | null): void => afoot.frame({ mode: "foot", prompt: null, ware: null, route: null, again, flow: 0, money: 0 } as unknown as HudState, frame, eye, false, null);
+    const show = (again: string | null, mode: "foot" | "surf" = "foot"): void => afoot.frame({ mode, prompt: null, ware: null, route: null, again, flow: 0, money: 0 } as unknown as HudState, frame, eye, false, null);
     const page = home.children[0];
     expect(page.innerHTML).toMatch(/<button type="button" class="dy-again"><svg/);
     const key = page.querySelector(".dy-again");
@@ -770,6 +862,11 @@ describe("a route once more, on the page", () => {
     expect(key.named.get("aria-label")).toBe(copy.ROUTE.againKey("Trapporna"));
     show(null);
     expect(key.dataset.at).toBe("out");
+    // He has fallen in with his board, and is on it: for a while it is there as well.
+    show("Trapporna", "surf");
+    expect(key.dataset.at).toBe("in");
+    show(null, "surf");
+    expect(key.dataset.at).toBe("out");
     // And when all of it is taken down, it listens to nobody any more.
     afoot.destroy();
     send("pointerdown", "touch");
@@ -786,6 +883,10 @@ describe("a route once more, on the page", () => {
     expect(own).toMatch(/display: none/);
     const shown = [...css.matchAll(/\n([^\n{}]*\.dy-again[^\n{} ]*) \{[^}]*display: (?!none)/g)].map((m) => m[1]);
     expect(shown).toEqual(['[data-hands="touch"] .dy-again']);
+    // At sea the next wave is written in that corner, and moves over for it. And the card names the key there only as long as it is there itself.
+    const over = Number(/\n\[data-hands="touch"\] \.dy-hud:not\(\[data-mode="foot"\]\):has\(\.dy-again\[data-at="in"\]\) \.dy-cue \{\s*left: (\d+)px;/.exec(css)?.[1]);
+    expect(over).toBeGreaterThanOrEqual(48 + 8);
+    expect(css).toMatch(/\n\.dy-hud:not\(\[data-mode="foot"\]\):not\(:has\(\.dy-again\[data-at="in"\]\)\) \.dy-once \{\s*visibility: hidden;/);
     // Nor is it under a price tag that hangs in its corner: a finger on that would be a journey to the flag.
     expect(css).toMatch(/\n\.dy-afoot:has\(> \.dy-tag\[data-fixed\]\[data-at="in"\]\) > \.dy-again \{\s*visibility: hidden;/);
   });
@@ -857,8 +958,7 @@ describe("what the page is made of", () => {
 
   it("says on the phone how many bells are left", () => {
     for (const [n, words] of [[13, /^13 more posts /], [1, /^1 more post /], [0, /^Every bell/]] as const) {
-      expect(copy.PHONE.moreRoutes(n)).toMatch(words);
-      quiet(copy.PHONE.moreRoutes(n));
+      for (const on of [true, false]) expect(copy.PHONE.moreRoutes(n, on)).toMatch(words);
     }
   });
 
@@ -868,7 +968,7 @@ describe("what the page is made of", () => {
     const errand = { line: "Buns to the treetops", more: "31 of 40 left", at: null, dye: "#e08a5c", hurry: null, who: "Bagar-Lena", told: "Forty buns." };
     const heard = () => ({ station: "kvall", name: "Kvällsvågen", tune: "Wet feet" }) as const;
     const phone = (on: "kvall" | null): string =>
-      renderToString(createElement(Phone, { view, errand, radio: { on, tune: nothing, onAir: heard }, day: 0.5, stoke: 2, coming: null, land: null, leaving: false, onClose: nothing, onBack: nothing, onWear: nothing, onRide: nothing }));
+      renderToString(createElement(Phone, { view, errand, radio: { on, tune: nothing, onAir: heard }, day: 0.5, stoke: 2, coming: null, land: null, flagged: false, leaving: false, onClose: nothing, onBack: nothing, onWear: nothing, onRide: nothing }));
     const held = phone("kvall");
     expect(held).toContain("Buns to the treetops");
     expect(held.indexOf("Buns to the treetops")).toBeLessThan(held.indexOf("Kvällsvågen"));

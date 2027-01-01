@@ -5,6 +5,7 @@
  *   hugoslekstuga:dyning:save     { v: 1, breaks, floats, places, rides, taught }: the sea's half
  *   hugoslekstuga:dyning:life     { v: 1, money, earned, boards, board, owns, wears, routes, done }: the land's
  *   hugoslekstuga:dyning:errands  { v: 1, day, now, times, ... }: who wants what from him (sim/errands/book.ts)
+ *   hugoslekstuga:dyning:racks    ["sillen", null, ...]: which of his boards stands in which rack at home
  *   hugoslekstuga:dyning:muted    "1" or "0"
  *   hugoslekstuga:dyning:music    "1" or "0"
  *   hugoslekstuga:dyning:motion   "auto" (as the system says), "on" (all of it) or "off" (as little as will do)
@@ -44,6 +45,7 @@ export const KEY = {
   save: "hugoslekstuga:dyning:save",
   life: "hugoslekstuga:dyning:life",
   errands: "hugoslekstuga:dyning:errands",
+  racks: "hugoslekstuga:dyning:racks",
   muted: "hugoslekstuga:dyning:muted",
   music: "hugoslekstuga:dyning:music",
   motion: "hugoslekstuga:dyning:motion",
@@ -90,12 +92,17 @@ export type Store = {
    * from that. `board` and `wears` are left as they are given.
    */
   keepLife(life: Life): Life;
+  /** The same, and nothing is written: for a look at what another tab has done. Only for whoever has written down all of his own. */
+  meetLife(life: Life): Life;
   /** The way he went when he was quickest on a route, as sim/life/track.ts packs it. */
   readGhost(route: string): string | null;
   writeGhost(route: string, track: string): void;
   /** What people want from him, and how it stands, as sim/errands/book.ts writes it. */
   readErrands(): string | null;
   writeErrands(book: string): void;
+  /** Which of his boards he has left in which rack at home, one after the other, null for an empty one. None at all when nobody has written it down. */
+  readRacks(): (BoardId | null)[];
+  writeRacks(stand: readonly (BoardId | null)[]): void;
   readMuted(): boolean;
   writeMuted(muted: boolean): void;
   readMusic(): boolean;
@@ -309,6 +316,17 @@ export function meetLives(disk: Life, was: Life, now: Life): Life {
   };
 }
 
+/** Rack by rack: what is no board is an empty one, and so is the second one that the same board stands in. */
+function parseRacks(raw: string | null): (BoardId | null)[] {
+  if (raw === null) return [];
+  try {
+    const o: unknown = JSON.parse(raw);
+    return Array.isArray(o) ? o.slice(0, LONGEST).map((v: unknown, i) => (isBoard(v) && o.indexOf(v) === i ? v : null)) : [];
+  } catch {
+    return [];
+  }
+}
+
 /** How he likes his hands, field by field: what is not there is as it is for everybody. */
 function parseHands(raw: string | null): HandsPref {
   const out: HandsPref = { latch: false, lefty: false, sense: 1, flip: false };
@@ -373,6 +391,8 @@ export function createStore(local: StorageLike | null): Store {
     set(key, value);
   };
 
+  /** What stands there now, and on top of it what has come and gone here since this tab last looked. */
+  const met = (now: Life): Life => meetLives(parseLife(get(KEY.life)), life ?? newLife(), now);
   const copy = (s: DyningSave): DyningSave => better(s, s);
   const readSave = (): DyningSave => {
     // Another tab may have surfed since this one read it.
@@ -441,9 +461,12 @@ export function createStore(local: StorageLike | null): Store {
       return copyLife(life);
     },
     keepLife(now) {
-      const was = life ?? newLife();
-      life = meetLives(parseLife(get(KEY.life)), was, now);
+      life = met(now);
       keep(KEY.life, JSON.stringify({ v: 1, ...life }));
+      return copyLife(life);
+    },
+    meetLife(now) {
+      life = met(now);
       return copyLife(life);
     },
     readGhost(route) {
@@ -460,6 +483,12 @@ export function createStore(local: StorageLike | null): Store {
     writeErrands(book) {
       kept.set(KEY.errands, book);
       keep(KEY.errands, book);
+    },
+    readRacks: () => parseRacks(get(KEY.racks) ?? kept.get(KEY.racks) ?? null),
+    writeRacks(stand) {
+      const text = JSON.stringify(stand);
+      kept.set(KEY.racks, text);
+      set(KEY.racks, text);
     },
 
     readMuted: () => muted.read() === "1",

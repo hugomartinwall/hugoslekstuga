@@ -30,6 +30,7 @@ import { createMopeds, type Mopeds } from "./sim/moped/yard";
 import { wayside } from "./sim/life/board";
 import { createPeople } from "./sim/people";
 import { SOLIDS } from "./content/places";
+import { DAY } from "./content/tune";
 import type { BreakId, DyningHandle, DyningView, Frame, HudState, Look, Page, RideEvent, RideResult, Steps, V3 } from "./types";
 
 export type DyningOptions = {
@@ -52,8 +53,6 @@ export type DyningOptions = {
 const OPENS_AT = 0.69;
 /** And when it opens on his own porch. */
 const WAKES_AT = 0.36;
-/** A whole day, s of play. */
-const DAY = 1320;
 /** What stands where he is put down gets so long to be laid out before he sees it, s. */
 const LAYING = 2.5;
 /** And so long his feet do nothing, whatever is held: he would run where he cannot see, and a route's clock goes with his first step. */
@@ -481,7 +480,7 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
     const hands = createControls(root, {
       onPause: () => handle.pause(),
       onMap: () => handle.openMap(),
-      onBack: () => handle.back(),
+      onBack: (way) => handle.back(way),
       onMute: () => handle.setMuted(!view.muted),
       playing: () => view.phase === "play",
       mode: () => state.mode,
@@ -617,9 +616,9 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
         audio.play({ k: "press" });
         entered = true;
       },
-      back() {
+      back(way) {
         // Only while it is played: from the pause and the map one goes somewhere by its name.
-        if (view.phase === "play" && state.back()) audio.play({ k: "press" });
+        if (view.phase === "play" && state.back(way)) audio.play({ k: "press" });
       },
       async begin(id) {
         // It is morning when somebody walks out of his own door. What happens to him there waits until this one has opened.
@@ -707,6 +706,8 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
         handle.pause();
         audio.sleep();
       } else {
+        state.meet();
+        tell({ life: state.life });
         redraw();
         wake();
       }

@@ -18,7 +18,7 @@ describe("the chart, while the phone is being turned", () => {
     for (const [w, h] of SIZES)
       for (const list of [0, 160, w / 2, w - 40, w, h, w + 300])
         for (const wall of [0, 220]) {
-          const plan = planChart({ w, h, keep: [], list, wall, world: null, seen, doors });
+          const plan = planChart({ w, h, keep: [], list, wall, world: null, seen, doors, flags: [...doors, { id: "fyren", x: -500, z: 90 }] });
           const odd: string[] = [];
           const text = JSON.stringify(plan, (k, v: unknown) => {
             if (typeof v === "number" && !Number.isFinite(v)) odd.push(k);

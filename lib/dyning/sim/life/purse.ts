@@ -50,6 +50,8 @@ export type Purse = {
   morning(): void;
   /** Write down what has not been. `now`: at once, not when it has rested. */
   keep(now?: boolean): void;
+  /** What he has made, paid and bought in another tab meanwhile is so in this one as well. */
+  meet(): void;
 };
 
 export function createPurse(store: Store): Purse {
@@ -72,6 +74,15 @@ export function createPurse(store: Store): Purse {
     if (got > 0) set({ money: life.money + got, earned: life.earned + got });
     return got;
   };
+
+  function meet(): void {
+    // To look writes nothing down. But what has not been written yet has to be: the store takes what it has seen for written.
+    const met = stale ? store.keepLife(life) : store.meetLife(life);
+    for (const id of met.done) done.add(id);
+    life = { ...met, board: life.board, wears: life.wears };
+    if (stale) rest = 0;
+    stale = false;
+  }
 
   function settle(out: RideEvent[]): void {
     const at = Math.min(5, Math.floor(stoke));
@@ -154,14 +165,9 @@ export function createPurse(store: Store): Purse {
     },
     morning: () => today.clear(),
     keep(now = false) {
-      if (!stale || (!now && rest < REST)) return;
-      // Another tab may have been to the shop: what it has made and spent is in what comes back.
-      const met = store.keepLife(life);
-      for (const id of met.done) done.add(id);
-      life = { ...met, board: life.board, wears: life.wears };
-      stale = false;
-      rest = 0;
+      if (stale && (now || rest >= REST)) meet();
     },
+    meet,
   };
 }
 

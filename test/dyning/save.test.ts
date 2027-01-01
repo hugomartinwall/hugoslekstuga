@@ -47,6 +47,7 @@ describe("the keys", () => {
       quality: "hugoslekstuga:dyning:quality",
       hands: "hugoslekstuga:dyning:hands",
       errands: "hugoslekstuga:dyning:errands",
+      racks: "hugoslekstuga:dyning:racks",
     });
   });
 
@@ -324,6 +325,35 @@ describe("his life on land", () => {
     expect(createStore(local).readLife().money).toBe(550);
   });
 
+  it("a tab that only looks again finds what the other has bought and paid, and writes nothing down for it; what it has made itself is not lost by that", () => {
+    const local = new Memory();
+    createStore(local).keepLife({ ...newLife(), money: 2500, earned: 2500 });
+    const here = createPurse(createStore(local));
+    const there = createPurse(createStore(local));
+    there.spend(1900);
+    there.change({ boards: ["gamla", "sillen"], board: "sillen" });
+    there.once("float:3");
+    there.keep(true);
+    const stood = local.getItem(KEY.life);
+    here.meet();
+    expect(here.life).toMatchObject({ money: 600, earned: 2500, boards: ["gamla", "sillen"], board: "gamla" });
+    expect(here.once("float:3")).toBe(false);
+    expect(local.getItem(KEY.life)).toBe(stood);
+    // And both go on. Each of them looks when it likes, and as often.
+    for (let i = 0; i < 3; i++) {
+      here.pocket(40);
+      there.pocket(25);
+      there.keep(true);
+      here.meet();
+      here.meet();
+      here.spend(10);
+      here.keep(true);
+      there.meet();
+    }
+    for (const p of [here, there]) expect(p.life).toMatchObject({ money: 600 + 3 * 55, earned: 2500 + 3 * 65 });
+    expect(parseLife(local.getItem(KEY.life))).toMatchObject({ money: 600 + 3 * 55, earned: 2500 + 3 * 65 });
+  });
+
   it("the best of each route is kept, whoever ran it, and every run counts once", () => {
     const was = rich({ routes: { taken: { best: 60, medal: "bronze", runs: 2 } } });
     const disk = rich({ routes: { taken: { best: 50, medal: "silver", runs: 3 }, bryggan: { best: 30, medal: null, runs: 1 } } });
@@ -390,6 +420,22 @@ describe("his life on land", () => {
     expect(createStore(local).readGhost("bryggan")).toBeNull();
     expect([...local.map.keys()]).toEqual(["hugoslekstuga:dyning:ghost:taken"]);
   });
+
+  it("keeps which board stands in which rack at home, and of what is no board of his shop it makes an empty one", () => {
+    const local = new Memory();
+    const s = createStore(local);
+    expect(s.readRacks()).toEqual([]);
+    s.writeRacks(["sillen", null, "gamla"]);
+    expect(createStore(local).readRacks()).toEqual(["sillen", null, "gamla"]);
+    expect([...local.map.keys()]).toEqual([KEY.racks]);
+    const read = (text: string): unknown => {
+      local.setItem(KEY.racks, text);
+      return createStore(local).readRacks();
+    };
+    for (const text of ["", "{", "null", "7", "{}", '"sillen"']) expect(read(text), text).toEqual([]);
+    // One of them cannot stand in two racks.
+    expect(read('[1,"sillen",{},"planka","sillen",["gamla"],null,"gamla"]')).toEqual([null, "sillen", null, null, null, null, null, "gamla"]);
+  });
 });
 
 /** One with so much room in it, and no more. */
@@ -441,6 +487,8 @@ describe("a storage that says no", () => {
     expect(s.readErrands()).toBeNull();
     s.writeErrands('{"v":1}');
     expect(s.readErrands()).toBe('{"v":1}');
+    s.writeRacks([null, "gamla"]);
+    expect(s.readRacks()).toEqual([null, "gamla"]);
     const life = s.keepLife({ ...s.readLife(), money: 60, earned: 60 });
     expect(s.keepLife({ ...life, money: 20 })).toMatchObject({ money: 20, earned: 60 });
   });
@@ -477,6 +525,7 @@ describe("the settings", () => {
     expect([s.readMuted(), s.readMusic(), s.readMotion(), s.readQuality()]).toEqual([false, true, "auto", "auto"]);
     const plain = { latch: false, lefty: false, sense: 1, flip: false };
     expect(s.readHands()).toEqual(plain);
+    expect(s.readRacks()).toEqual([]);
     local.setItem(KEY.hands, '{"latch":"yes","sense":null,"flip":true}');
     expect(s.readHands()).toEqual({ ...plain, flip: true });
   });

@@ -509,7 +509,11 @@ export const PHONE = {
   routes: "Routes",
   /** Before the first bell. */
   noRoutes: "No bell has been rung. Look for a post with a flag.",
-  moreRoutes: (n: number): string => (n <= 0 ? "Every bell has been rung. They can be rung faster." : `${n} more ${n === 1 ? "post" : "posts"} with a flag. The map has them.`),
+  /** `large`: they are all on the big map. Where there is no room for one of them it has none, and the small one shows what is near him. */
+  moreRoutes: (n: number, large: boolean): string =>
+    n <= 0
+      ? "Every bell has been rung. They can be rung faster."
+      : `${n} more ${n === 1 ? "post" : "posts"} with a flag. ${large ? `The map has ${n === 1 ? "it" : "them"}.` : `The small map shows ${n === 1 ? "it" : "one"} when you are near.`}`,
   runs: (n: number): string => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`),
   found: "Found",
   places: (n: number): string => `${n} ${n === 1 ? "place" : "places"}`,
@@ -606,6 +610,7 @@ export const LEGEND: Readonly<Record<HintHands, { title: string; rows: readonly 
       { on: "sea", keys: ["Space"], does: "Hold to crouch, let go to spring" },
       { on: "sea", keys: ["E"], does: "Off the board, when it is slow" },
       { on: "sea", keys: ["R"], does: "Back to the line-up" },
+      { on: "sea", keys: ["R"], does: "Fallen in on a route: once more" },
       { on: "land", keys: ["W", "A", "S", "D"], does: "Walk" },
       { on: "land", keys: ["Shift"], does: "Run" },
       { on: "land", keys: ["Space"], does: "Jump, and hold on" },
@@ -627,6 +632,7 @@ export const LEGEND: Readonly<Record<HintHands, { title: string; rows: readonly 
       { on: "sea", keys: ["push"], does: "Up: jet" },
       { on: "sea", keys: ["pull"], does: "Down: slow down" },
       { on: "sea", keys: ["hold"], does: "Right thumb: hold to crouch, let go to spring" },
+      { on: "sea", keys: ["again"], does: "Fallen in on a route: once more" },
       { on: "land", keys: ["walk"], does: "Left thumb: walk. Past the rim: run." },
       { on: "land", keys: ["look"], does: "Right thumb: look around" },
       { on: "land", keys: ["jump"], does: "Jump, and hold on" },
@@ -656,6 +662,7 @@ export const LEGEND: Readonly<Record<HintHands, { title: string; rows: readonly 
       { on: "land", keys: ["X"], does: "On a moped: get off" },
       { on: "land", keys: ["R3"], does: "A route once more. Swimming: the line-up" },
       { on: "sea", keys: ["Y"], does: "Back to the line-up" },
+      { on: "sea", keys: ["R3"], does: "Fallen in on a route: once more" },
       { on: "both", keys: ["View"], does: "Map and pause" },
     ],
   },
