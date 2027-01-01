@@ -118,10 +118,15 @@ export function climbStep(b: Body): void {
 
   // Up: is there somewhere to get off? He reaches round what he is on.
   if (b.pace2 > 0.05 || (up > 0.3 && b.time > 0.1)) {
-    const arm = b.climbs === "ladder" ? 0.98 : 1.28;
-    near.self.tree = b.climbs === "trunk" ? b.tree : -1;
-    let off = near.edge(p[0], p[1], p[2], fx, fz, 0.12, 1.32, arm, 1, rim, 0.45);
     const high = axis.high - (b.climbs === "trunk" ? 1.7 : 1.3);
+    // Off a ladder half way up only on to what it stands close to, and never on to what it stands on: whoever climbs one wants to where it ends.
+    const ladder = b.climbs === "ladder";
+    const arm = !ladder ? 1.28 : y > high - 0.5 ? 0.98 : 0.6;
+    const least = ladder ? Math.max(0.12, axis.low + 0.4 - p[1]) : 0.12;
+    near.self.tree = b.climbs === "trunk" ? b.tree : -1;
+    let off = near.edge(p[0], p[1], p[2], fx, fz, least, 1.32, arm, 1, rim, 0.45);
+    // With the last rung in his hands, or a roof over his head: whatever his hands can reach from there.
+    if (!off && ladder && (y >= high - 0.02 || near.roof(p[0], p[1], p[2], 0.18, 2) < 1.85)) off = near.edge(p[0], p[1], p[2], fx, fz, least, 2.1, arm, 1, rim, 0.45);
     if (!off && y >= high - 0.02) off = near.edge(p[0], p[1], p[2], -fz, fx, 0.02, 1.5, arm, 1, rim, 0.3) || near.edge(p[0], p[1], p[2], fz, -fx, 0.02, 1.5, arm, 1, rim, 0.3) || near.edge(p[0], p[1], p[2], -fx, -fz, 0.02, 1.5, 1.05, 1, rim, 0.3);
     near.self.tree = -1;
     if (off) {

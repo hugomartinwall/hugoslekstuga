@@ -315,6 +315,25 @@ describe("on his feet", () => {
   });
 });
 
+describe("who climbs a ladder and pushes on", () => {
+  const up = (y: Yard, at: V3, seconds = 9): Track => run(y.solid(), at, seconds, (_, w) => (w.pose.move === "ground" && w.p[1] > 1.5 ? {} : ahead));
+  it("is up where it leads to, also where it ends under the rim: his hands reach that far from the last rung", () => {
+    for (const over of [0, 0.3, 0.6, 0.75]) expect(up(new Yard().box(-3, 3, 0, 5 + over, 5, 12).line("ladder", [0, 0, 4.9], [0, 5, 4.9], 0), [0, 0, 3]).w.p[1], `${over} m`).toBeCloseTo(5 + over, 1);
+  });
+  it("does not get off it behind it, on to the foot that it stands on", () => {
+    // As at the harbour light: a step round the tower, and the ladder an arm's length from the wall.
+    const light = new Yard().box(-1.4, 1.4, 0, 0.42, 4.4, 8).box(-1, 1, 0, 5, 5.45, 8).line("ladder", [0, 0.42, 4.9], [0, 5, 4.9], 0);
+    for (const x of [-0.25, 0, 0.25]) expect(up(light, [x, 0, 3]).w.p[1], `${x}`).toBeCloseTo(5, 1);
+  });
+  it("nor half way, on to a ledge that the ladder goes past", () => {
+    // As at the stern of the wreck: the hull goes in under the deck, and there is the rudder.
+    const stern = new Yard().box(-1, 1, 0, 2, 5.35, 8).box(-2, 2, 4.8, 5, 5.1, 9).line("ladder", [0, 0, 4.9], [0, 5, 4.9], 0);
+    expect(up(stern, [0, 0, 3]).w.p[1]).toBeCloseTo(5, 1);
+    // One that he can all but step on to is another thing.
+    expect(up(new Yard().box(-1, 1, 0, 2, 5.05, 8).box(-2, 2, 4.8, 5, 6.5, 9).line("ladder", [0, 0, 4.9], [0, 5, 4.9], 0), [0, 0, 3], 4).w.p[1]).toBeCloseTo(2, 1);
+  });
+});
+
 describe("the gaps a route is built by", () => {
   /** Two roofs so far apart. He jumps `early` metres before the edge. */
   const over = (gap: number, hands: Partial<WalkHands>, early: number, back = 14, drop = 0): boolean => {

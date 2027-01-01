@@ -194,6 +194,13 @@ no room for it he keeps it. Whoever drops it, whistles for it or comes home with
 it asks there. How it lies and how it leans is worked out from the shape of each
 board (`size.lies` and `size.leans` in `content/boards.ts`).
 
+**A ladder brings him to where it ends.** Whoever pushes on is brought up by
+that alone: half way he gets off it only on to what it stands close to, never on
+to what it stands on, and with the last rung in his hands or a roof over his head
+he takes whatever his hands can reach (`climbStep` in `sim/walk/climb.ts`). What
+a ladder asks of a district is room for him all the way up, and a floor within
+his arm's length of its last rung.
+
 **His moves are recordings of people** (`public/dyning/moves.v1.bin`,
 written by `scripts/dyning/moves.py`): the data used in this project was
 obtained from mocap.cs.cmu.edu. The database was created with funding from
