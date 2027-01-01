@@ -1677,11 +1677,11 @@ html.game-open:has(.dy) body {
   visibility: visible;
 }
 
-/* What the key does here. It is there at once, and it does not travel: it is read in the corner of an eye. */
+/* What the key does here. It is there at once, and it does not travel: it is read in the corner of an eye. Where the figures of a long ride go past there it stands over them, and beside a name that ends there (room.ts). */
 .dy-do {
   position: absolute;
-  left: 50%;
-  bottom: calc(var(--dy-bottom) + 1.4vh);
+  left: calc(50% + var(--dy-aside, 0px));
+  bottom: calc(var(--dy-bottom) + 1.4vh + var(--dy-above, 0px));
   width: max-content;
   max-width: min(88vw, 720px);
   translate: -50% 0;

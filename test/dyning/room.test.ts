@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Frame, HudState } from "../../lib/dyning/types";
 import type { Eye } from "../../lib/dyning/ui/place";
 import { createPocket } from "../../lib/dyning/ui/pocket";
-import { READ, along, arrange, beside, foot, meets, rings, sold, stretch, tie, tight, type Part, type Rect } from "../../lib/dyning/ui/room";
+import { READ, along, arrange, beside, clear, foot, meets, rings, sold, stretch, tie, tight, type Part, type Rect } from "../../lib/dyning/ui/room";
 
 const box = (x0: number, y0: number, x1: number, y1: number): Rect => ({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
 const part = (name: string, up: boolean, ...boxes: Rect[]): Part => ({ name, up, boxes, by: null });
@@ -307,6 +307,52 @@ describe("a price tag beside its board", () => {
       // And the tallest tag there is still has its place over it.
       expect(h - foot(w, h) - 330).toBeGreaterThanOrEqual(20);
     }
+  });
+});
+
+describe("what the key does, in the last line of the page", () => {
+  /** Rows so high from x to x, one beside the other. */
+  const row = (y: number, h: number, ...words: [number, number][]): Rect[] => words.map(([x, to]) => box(x, y, to, y + h));
+  const goes = (own: Rect, stands: readonly Rect[], page: number): { up: number; aside: number } => {
+    const by = clear(own, stands, page);
+    const there = { ...own, x: own.x + by.aside, y: own.y - by.up };
+    if (by.up + by.aside > 0) expect(stands.filter((r) => meets(there, r))).toEqual([]);
+    return by;
+  };
+
+  it("stands over the figures of a long ride where those go past there, and no higher", () => {
+    // 960 by 540: "31 seconds", "12 metre wave", "76 km/h", "1.4 seconds inside", "Cutback × 3", "Bottom turn × 2", and "Step off" in the middle of it.
+    const line = row(454, 26, [53, 341]);
+    const figures = row(492, 21, [53, 136], [162, 270], [296, 356], [382, 517], [542, 630], [656, 770]);
+    const step = box(430, 478, 530, 508);
+    expect(goes(step, [...line, ...figures], 960)).toEqual({ up: 17, aside: 0 });
+    // With no trick among them they end before it.
+    expect(goes(step, [...line, ...figures.slice(0, 3)], 960)).toEqual({ up: 0, aside: 0 });
+    // 720 by 450, and the line under the score goes as far as that.
+    expect(goes(box(310, 393, 410, 423), [box(40, 268, 250, 360), ...row(371, 26, [40, 328]), ...row(409, 18, [40, 112], [131, 226], [244, 298], [315, 434], [451, 529], [547, 647])], 720)).toEqual({ up: 53, aside: 0 });
+  });
+
+  it("stands over what a place has to say for itself, and over the hair between that and its name", () => {
+    expect(goes(box(430, 478, 530, 508), [box(48, 393, 391, 478), ...row(492, 21, [53, 442]), box(53, 476, 513, 477)], 960)).toEqual({ up: 33, aside: 0 });
+  });
+
+  it("stands beside a name that ends there, for over letters as large as a hand it would not be at the foot of the page", () => {
+    // Storholmen, when he comes back to it: 1280 by 720.
+    expect(goes(box(586, 645, 694, 677), [box(64, 577, 617, 668), box(70, 686, 530, 687)], 1280)).toEqual({ up: 0, aside: 53 });
+    // Långdans for the first time, 720 by 450.
+    expect(goes(box(310, 393, 410, 423), [box(36, 322, 303, 391), ...row(407, 21, [40, 426]), box(40, 391, 500, 392)], 720)).toEqual({ up: 0, aside: 138 });
+  });
+
+  it("stays where it is when there is no room for it anywhere", () => {
+    const figures = [...row(415, 18, [35, 108], [126, 221], [240, 293], [311, 429], [447, 525]), ...row(438, 18, [35, 135])];
+    expect(goes(box(270, 422, 370, 450), [box(35, 270, 290, 372), ...row(377, 26, [35, 323]), ...figures], 640)).toEqual({ up: 0, aside: 0 });
+  });
+
+  it("is placed by the style sheet so much higher and so much to the right", () => {
+    const css = readFileSync(join(__dirname, "..", "..", "app", "(house)", "games", "surferdude", "dyning.css"), "utf8");
+    const own = /\n\.dy-do \{[^}]*\}/.exec(css)![0];
+    expect(own).toContain("\n  left: calc(50% + var(--dy-aside, 0px));");
+    expect(own).toContain("\n  bottom: calc(var(--dy-bottom) + 1.4vh + var(--dy-above, 0px));");
   });
 });
 

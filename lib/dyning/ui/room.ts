@@ -57,6 +57,8 @@ const MARK = { side: 24, up: 22, down: 44 } as const;
 /** To leave its place for another one costs it so much of the way, and never more than so much, px: it does not go to and fro on the two sides of a word. */
 const LEAVES = 0.4;
 const LOATH = 24;
+/** The line that says what the key does goes up for somebody so much and no more, px: it is looked for at the foot of the page. */
+const LIFT = 60;
 /** Letters larger than this are taken as high as they are, with so much air over and under them, px. */
 const LARGE = 40;
 const LEAD = 4;
@@ -102,6 +104,20 @@ export function arrange(parts: readonly Part[]): void {
 export function sold<P extends Part>(parts: readonly P[]): P[] {
   const [card, tag] = ["low", "tag"].map((name) => parts.find((p) => p.name === name)!);
   return parts.filter((p) => p !== card).flatMap((p) => (p === tag ? [card, tag] : [p]));
+}
+
+/**
+ * Where a line goes that would lie on one of these: as far up as it has to, and if that is too far as far to the right,
+ * on a page so wide. If there is no room either it stays.
+ */
+export function clear(own: Rect, stands: readonly Rect[], page: number): { up: number; aside: number } {
+  const on = (up: number, aside: number): Rect[] => stands.filter((s) => meets({ ...own, x: own.x + aside, y: own.y - up }, s));
+  let up = 0;
+  for (let all = on(0, 0); all.length > 0 && up <= LIFT; all = on(up, 0)) up = Math.ceil(own.y + own.h - Math.min(...all.map((s) => s.y))) + 1;
+  if (up <= LIFT) return { up, aside: 0 };
+  let aside = 0;
+  for (let all = on(0, 0); all.length > 0; all = on(0, aside)) aside = Math.ceil(Math.max(...all.map((s) => s.x + s.w)) + NEAR + AIR - own.x);
+  return { up: 0, aside: own.x + aside + own.w > page - EDGE ? 0 : aside };
 }
 
 /** What is free from `y` down to `y + h`: between what stands there to the left of the page's middle and what stands to the right of it. */
@@ -239,6 +255,7 @@ export function createRoom(root: HTMLElement, home: HTMLElement): Room {
   const tag = part("tag");
   const low = part("low");
   const errand = part("errand");
+  const ask = home.querySelector<HTMLElement>(".dy-do")!;
   const known = new Set<Node>([root, home, ...parts.map((p) => p.el)]);
   /** What the thumb's own key does is not read, it is pressed: it is in the way of all of them but one, and stays. */
   const act: Part = { name: "act", stays: true, up: false, boxes: [], by: null };
@@ -339,6 +356,30 @@ export function createRoom(root: HTMLElement, home: HTMLElement): Room {
     const rest = low.boxes.filter((r) => r.y + r.h / 2 < y);
     return rest.length > 0 ? rest : low.boxes;
   }
+  /**
+   * With keys there is one line for what they do, in the middle at the foot of the page. At sea the figures of a long
+   * ride go past there, and the longest names end there: it stands over them or beside them, where nothing else is. And
+   * where it has come it stays until it goes, or until the next card that it would lie on.
+   */
+  let off = { up: 0, aside: 0 };
+  let asked = false;
+  function shift(): void {
+    const on = ask.dataset.at === "in";
+    const was = off;
+    if (on && !asked) off = { up: 0, aside: 0 };
+    asked = on;
+    // A card on its way out is still to be seen.
+    if (on && low.el.firstChild) {
+      const r = ask.getBoundingClientRect();
+      const own = { x: r.left - root.getBoundingClientRect().left - was.aside, y: placeOf(ask).y + was.up, w: r.width, h: r.height };
+      if (low.boxes.some((s) => meets({ ...own, x: own.x + off.aside, y: own.y - off.up }, s))) {
+        const rest = parts.filter((p) => p.up && p !== low && p !== tag && !p.el.hasAttribute("data-there"));
+        off = clear(own, [...low.boxes, ...rest.flatMap((p) => p.boxes)], w);
+      }
+    }
+    if (off.up !== was.up) ask.style.setProperty("--dy-above", `${off.up}px`);
+    if (off.aside !== was.aside) ask.style.setProperty("--dy-aside", `${off.aside}px`);
+  }
   function measure(): void {
     w = home.clientWidth || 1;
     for (const p of parts) {
@@ -347,6 +388,7 @@ export function createRoom(root: HTMLElement, home: HTMLElement): Room {
     }
     his = low.up && low.el.querySelector("[data-his]") !== null;
     low.cores = low.up ? [over(".dy-facts"), over(".dy-result-line, .dy-name-line")] : [];
+    shift();
     firm = [];
     act.up = false;
     for (const el of root.querySelectorAll<HTMLElement>(`${FIRM}, ${COMES}`)) {
