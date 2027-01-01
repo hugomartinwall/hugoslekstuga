@@ -148,6 +148,47 @@ export function createPace(first: QualityTier): Pace {
   };
 }
 
+export type Beat = {
+  /** Asked at every turn of the screen, with the time the browser gives for it, ms: is it time for another picture? */
+  due(now: number): boolean;
+};
+
+/** So many pictures a second are enough; more of them are only heat. */
+const ENOUGH = 52;
+/** It is after so many turns that it knows how quick the screen is. */
+const TURNS = 24;
+/** Until then: no two pictures closer than this, ms. */
+const APART = 9.5;
+
+/**
+ * How often to draw. Every MacBook Pro's screen asks for a hundred and twenty pictures a second, others for more, and a game that
+ * gives them keeps the card at full work for as long as it is open. Sixty move as well, for half of it. So every second turn of such
+ * a screen, or every third or fourth of a quicker one: always the same number, or it would stutter.
+ */
+export function createBeat(): Beat {
+  const gaps = new Float64Array(TURNS);
+  let n = 0;
+  let asked = 0;
+  let drawn = -Infinity;
+  let least = APART;
+  return {
+    due(now) {
+      const gap = now - asked;
+      asked = now;
+      if (gap > 0 && gap < HITCH) gaps[n++] = gap;
+      if (n === TURNS) {
+        n = 0;
+        const turn = middle(gaps, TURNS, 0.5);
+        // Half a turn to spare: no browser tells the time to the microsecond.
+        least = (Math.max(1, Math.floor(1000 / turn / ENOUGH)) - 0.5) * turn;
+      }
+      if (now - drawn < least) return false;
+      drawn = now;
+      return true;
+    },
+  };
+}
+
 /** A first guess from what the browser says about itself. */
 export function guessTier(gpu: string, coarse: boolean, cores: number): QualityTier {
   if (/swiftshader|llvmpipe|software|basic render/i.test(gpu)) return "low";

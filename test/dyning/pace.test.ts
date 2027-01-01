@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createPace, guessTier, pixelsFor } from "../../lib/dyning/pace";
+import { createBeat, createPace, guessTier, pixelsFor } from "../../lib/dyning/pace";
 import type { QualityTier } from "../../lib/dyning/types";
 
 /**
@@ -90,6 +90,69 @@ describe("a screen that asks for thirty", () => {
   it("still gets help where the work does not fit", () => {
     const end = play("medium", { perPixel: 90, besides: 3, screen: 1000 / 30, tells: true }, 60);
     expect(end.ms).toBeLessThan(34);
+  });
+});
+
+describe("how often it draws", () => {
+  /** A screen that asks `hz` times a second, and says when as this browser says it. Gives the ms between one picture and the next, after the first second. */
+  const between = (hz: number, said: (ms: number) => number = (ms) => ms, late: (i: number) => boolean = () => false): number[] => {
+    const beat = createBeat();
+    const at: number[] = [];
+    for (let i = 0; i < hz * 6; i++) {
+      const t = (i * 1000) / hz;
+      if (!late(i) && beat.due(said(t))) at.push(t);
+    }
+    return at.filter((t) => t > 1000).map((t, i, all) => t - (all[i - 1] ?? NaN)).slice(1);
+  };
+  const rate = (gaps: number[]): number => Math.round(1000 / (gaps.reduce((a, b) => a + b, 0) / gaps.length));
+
+  it("is sixty a second, or as near as the screen can: more than that is only heat", () => {
+    // A MacBook asks a hundred and twenty times.
+    for (const [hz, drawn] of [[120, 60], [240, 60], [144, 72], [165, 55], [180, 60]]) expect(rate(between(hz)), `${hz}`).toBe(drawn);
+  });
+
+  it("is every time the screen asks, where that is not too often", () => {
+    for (const hz of [30, 48, 50, 60, 75, 90, 100]) expect(rate(between(hz)), `${hz}`).toBe(hz);
+  });
+
+  it("is always the same number of turns of the screen, or it would stutter", () => {
+    for (const hz of [30, 50, 60, 75, 90, 100, 120, 144, 165, 240]) {
+      const gaps = between(hz);
+      expect(Math.max(...gaps) - Math.min(...gaps), `${hz}`).toBeLessThan(1e-6);
+      // Safari says the time in whole milliseconds, and another browser shakes a little.
+      for (const said of [Math.round, Math.floor, (t: number) => t + 0.4 * Math.sin(t * 7)]) {
+        const shaken = between(hz, said);
+        expect(Math.max(...shaken) - Math.min(...shaken), `${hz} ${said}`).toBeLessThan(1e-6);
+      }
+    }
+  });
+
+  it("makes up for a turn that was missed as soon as it can", () => {
+    // Every thirtieth is late: nobody waits for more than one turn longer than it takes.
+    const gaps = between(120, undefined, (i) => i % 30 === 7);
+    expect(Math.max(...gaps)).toBeLessThan(26);
+    expect(rate(gaps)).toBeGreaterThanOrEqual(56);
+  });
+
+  it("notices when the page is moved to another screen", () => {
+    const beat = createBeat();
+    let t = 0;
+    const play = (hz: number, seconds: number): number => {
+      let n = 0;
+      for (let i = 0; i < hz * seconds; i++) if (beat.due((t += 1000 / hz))) n++;
+      return n / seconds;
+    };
+    play(120, 2);
+    play(60, 1);
+    expect(play(60, 2)).toBe(60);
+    play(120, 1);
+    expect(play(120, 2)).toBe(60);
+  });
+
+  it("draws at once after a rest", () => {
+    const beat = createBeat();
+    for (let i = 0; i < 200; i++) beat.due((i * 1000) / 120);
+    expect(beat.due(9000)).toBe(true);
   });
 });
 

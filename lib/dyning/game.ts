@@ -15,7 +15,7 @@ import { groundFabric, solidWork } from "./land/solid";
 import { inPieces } from "./land/noise";
 import { surveyWork } from "./land/survey";
 import { districts, loadAssets, loadRest, type Assets } from "./load";
-import { createPace, guessTier, pixelsFor } from "./pace";
+import { createBeat, createPace, guessTier, pixelsFor } from "./pace";
 import { createRig } from "./render/camera";
 import { createPhotographer, frameFor, PRINT } from "./render/photo";
 import { probe } from "./render/pictures";
@@ -513,8 +513,10 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
     }
     undo.push(() => window.clearTimeout(asking));
 
+    const beat = createBeat();
     function tick(now: number): void {
       raf = requestAnimationFrame(tick);
+      if (!beat.due(now)) return;
       const ms = last > 0 ? now - last : 0;
       const playing = view.phase === "play";
       if (!playing) {
