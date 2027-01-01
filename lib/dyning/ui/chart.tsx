@@ -27,7 +27,7 @@ import type { HandsPrefs } from "../input/controls";
 import type { Land } from "../land/format";
 import { unpackWorld, type World } from "../sea/field";
 import type { BoardId, BreakId, DyningHandle, DyningView } from "../types";
-import { placeOf, planChart, shapeOf, toPage, type Box, type DoorId } from "./chart-plan";
+import { REACH, makeWay, placeOf, planChart, shapeOf, toPage, type Box, type DoorId, type Mark } from "./chart-plan";
 import { comingTo, type Coming } from "./forecast";
 import { ICON, boardDrawing } from "./glyphs";
 import { doorsOf } from "./hud";
@@ -82,8 +82,6 @@ async function worldOf(game: (DyningHandle & { readonly world?: World }) | null)
   return unpackWorld(await res.arrayBuffer());
 }
 
-/** From the middle of a name to the middle of his arrow, so that both can be seen, px. */
-const ROOM = 22;
 /** Four prints, hung by hand: each a little off in its own way, degrees. */
 const TILT: Readonly<Record<Goal, number>> = { plask: 1.3, langdans: -1.1, strupen: -1.9, mormor: 1.7, home: -1.4, shop: 1.2 };
 
@@ -191,6 +189,16 @@ export function Chart(p: ChartProps) {
   const doors = useMemo(() => (land ? doorsOf(land) : []), [land]);
   const plan = useMemo(() => (page && (world || plain) ? planChart({ ...page, world, seen, doors }) : null), [page, world, plain, seen, doors]);
 
+  const { here } = view;
+  const waits = p.errand?.at ?? null;
+  /** He may stand on one of the names, and so may a door or where somebody waits: then the name goes out of the way. */
+  const way = useMemo(() => {
+    if (!plan || !page) return null;
+    const marks: Mark[] = [[...toPage(plan.view, plan.w, plan.h, here.x, here.z), REACH.him * (plan.shape === "wide" ? 1.2 : 1)]];
+    if (waits) marks.push([...toPage(plan.view, plan.w, plan.h, waits[0], waits[2]), REACH.wanted]);
+    return makeWay(plan, marks, page.keep);
+  }, [plan, page, here, waits]);
+
   const { time } = p;
   useEffect(() => {
     const el = host.current;
@@ -255,7 +263,6 @@ export function Chart(p: ChartProps) {
     return r && r.rides > 0 ? MAP.best(r.score) : MAP.unridden;
   };
   const found = view.save.floats.length;
-  const { here } = view;
   const spot = BREAKS.find((b) => b.id === near)!;
   const far = Math.hypot(here.x - spot.x, here.z - spot.z) > spot.r * 1.2;
   /** On land no wave says where he is. */
@@ -293,13 +300,7 @@ export function Chart(p: ChartProps) {
   const radio: PhoneRadio = { on: p.tuned, tune: p.onTune, onAir: () => p.game()?.onAir() ?? null };
   const at = (x: number, z: number): [number, number] => (plan ? toPage(plan.view, plan.w, plan.h, x, z) : [0, 0]);
   const [hx, hy] = at(here.x, here.z);
-  const wanted = p.errand?.at ? at(p.errand.at[0], p.errand.at[2]) : null;
-  /** On a small chart he is as large as a name, and may stand on it: then the name moves out of his way, up or down, whichever is nearer. */
-  const aside = (x: number, y: number): string | undefined => {
-    const off = hy - y;
-    if (wide || Math.abs(hx - x) > 36 || Math.abs(off) > ROOM) return undefined;
-    return `translate(0 ${(off > 0 ? off - ROOM : off + ROOM).toFixed(1)})`;
-  };
+  const wanted = waits && at(waits[0], waits[2]);
 
   /** The four on their own water and the two doors or, where the chart is too small to be pressed, all six as a list. */
   const waves = (
@@ -307,6 +308,7 @@ export function Chart(p: ChartProps) {
       {BREAKS.map((b) => {
         // The box is where the name is printed.
         const box = wide ? plan?.breaks.find((q) => q.id === b.id)?.box : undefined;
+        const [dx, dy] = way?.by[b.id] ?? [0, 0];
         const r = view.save.breaks[b.id];
         const photo = view.photos[b.id];
         return (
@@ -315,7 +317,7 @@ export function Chart(p: ChartProps) {
               type="button"
               data-break={b.id}
               className={wide ? "dy-map-spot" : "dy-map-row"}
-              style={box && { left: box.x, top: box.y, width: box.w, height: box.h }}
+              style={box && { left: box.x + dx, top: box.y + dy, width: box.w, height: box.h }}
               aria-label={MAP.carry(b.name, b.gloss, b.line, best(b.id))}
               onClick={() => p.onGo(b.id)}
               {...mind(b.id)}
@@ -400,7 +402,7 @@ export function Chart(p: ChartProps) {
             ))}
           </defs>
           <g className="dy-map-depths">
-            {plan.depths.map((d, i) => (
+            {(way ?? plan).depths.map((d, i) => (
               <text key={i} x={d.x} y={d.y}>
                 {d.m}
               </text>
@@ -459,19 +461,21 @@ export function Chart(p: ChartProps) {
             <g key={b.id} className="dy-map-break" data-on={on === b.id || undefined} data-pale={b.pale || undefined}>
               {/* Whoever waits right there is mark enough. */}
               {Math.hypot(b.peak[0] - hx, b.peak[1] - hy) > 15 && <circle className="dy-map-peak" cx={b.peak[0]} cy={b.peak[1]} r={wide ? 6 : 4.5} />}
-              <text className="dy-map-name" fontSize={b.size} transform={aside(b.at[0], b.at[1] - b.size / 3)}>
-                <textPath href={`#${id}${b.id}`} startOffset="50%" textAnchor="middle">
-                  {b.spot.name}
-                </textPath>
-              </text>
-              {wide && (
-                <g transform={`translate(${b.at[0]} ${b.at[1]}) rotate(${((b.curve.angle * 180) / Math.PI).toFixed(2)})`} textAnchor="middle" className="dy-map-said">
-                  <text y={23}>{b.spot.gloss}</text>
-                  <text y={43} data-best={view.save.breaks[b.id]?.rides ? "1" : undefined}>
-                    {best(b.id)}
-                  </text>
-                </g>
-              )}
+              <g transform={way ? `translate(${way.by[b.id].map((v) => v.toFixed(1)).join(" ")})` : undefined}>
+                <text className="dy-map-name" fontSize={b.size}>
+                  <textPath href={`#${id}${b.id}`} startOffset="50%" textAnchor="middle">
+                    {b.spot.name}
+                  </textPath>
+                </text>
+                {wide && (
+                  <g transform={`translate(${b.at[0]} ${b.at[1]}) rotate(${((b.curve.angle * 180) / Math.PI).toFixed(2)})`} textAnchor="middle" className="dy-map-said">
+                    <text y={23}>{b.spot.gloss}</text>
+                    <text y={43} data-best={view.save.breaks[b.id]?.rides ? "1" : undefined}>
+                      {best(b.id)}
+                    </text>
+                  </g>
+                )}
+              </g>
             </g>
           ))}
           {wanted && (

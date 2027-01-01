@@ -349,7 +349,9 @@ something that is read before it steps back (`data-back`) for as long as that st
 its time stands still, for nobody has read it. Whatever else says with `data-at` that it is
 there never steps back, and a line goes round it. Look at a new one with left hands as well:
 on a phone that lies down their keys reach up to where the words are, and those stand on the
-other side of him then ("the other way round" in `dyning.css`).
+other side of him then ("the other way round" in `dyning.css`). On the chart it is a name
+that makes way (`makeWay` in `ui/chart-plan.ts`), for him, for a door and for where somebody
+waits: a new mark goes in there too.
 
 **What is measured on the page is measured again when the page takes another shape**, not
 only when it takes another size: the chart lies in three ways (`data-shape`), and in the

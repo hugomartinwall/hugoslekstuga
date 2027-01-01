@@ -323,3 +323,81 @@ export function planChart({ w, h, keep, list, wall, world, seen, doors: spots = 
   const metres = [1000, 500, 250, 200, 100].find((m) => m * view.scale < (big ? 190 : 110)) ?? 100;
   return { shape, w, h, view, frame, breaks, waters, places, doors, unknown, depths, scale: { metres, px: metres * view.scale } };
 }
+
+// ---------------------------------------------------------------- what stands on the names
+
+/** Something that is drawn over them: he himself, or where somebody waits. Its middle and how far it reaches from there, px. */
+export type Mark = readonly [x: number, y: number, r: number];
+/** How far his arrow reaches from its middle, whichever way he looks, and the dot where somebody waits, with a little air round them, px. */
+export const REACH = { him: 18, wanted: 10 } as const;
+type By = readonly [dx: number, dy: number];
+export type Way = { readonly by: Readonly<Record<BreakId, By>>; readonly depths: Plan["depths"] };
+
+/** Which way a name can go, degrees: up and down first, for it is longer than it is high. */
+const TURNS = [-90, 90, -60, -120, 60, 120, -30, -150, 30, 150, 0, 180] as const;
+/** A bit of a name this long is as good as straight, px. */
+const BIT = 14;
+
+/** A name lies aslant on its line, so it is taken bit by bit: boxes that lie straight, one after the other along the line. */
+function bitsOf({ size, curve }: Plan["breaks"][number]): Box[] {
+  const [x0, y0, hx, hy, x1, y1] = curve.d.match(/-?[\d.]+/g)!.map(Number);
+  const on = (t: number, a: number, b: number, c: number): number => (1 - t) * (1 - t) * a + 2 * t * (1 - t) * b + t * t * c;
+  const n = Math.ceil((x1 - x0) / BIT);
+  return Array.from({ length: n }, (_, i) => {
+    const [x, y, to, yy] = [on(i / n, x0, hx, x1), on(i / n, y0, hy, y1), on((i + 1) / n, x0, hx, x1), on((i + 1) / n, y0, hy, y1)];
+    // From the ring of an å down to the foot of a p.
+    return { x, y: Math.min(y, yy) - size * 0.8, w: to - x, h: Math.abs(yy - y) + size * 1.04 };
+  });
+}
+/** And on a big chart what it means and the best there stand under it. */
+const saidOf = ({ at: [x, y], curve }: Plan["breaks"][number]): Box[] => {
+  const [c, s] = [Math.cos(curve.angle), Math.sin(curve.angle)];
+  return [-44, 0, 44].map((u) => ({ x: x + u * c - 33 * s - 22, y: y + u * s + 33 * c - 24, w: 44, h: 46 }));
+};
+
+/**
+ * He is on the chart as well, and so are the two doors, and on a small one
+ * each of them is as large as a name. A name that would lie under one of
+ * them goes out of its way, as little as it can and to where nothing else
+ * is written: for each of the four how far, px. `keep` is what the page's
+ * own words take.
+ */
+export function makeWay(plan: Plan, marks: readonly Mark[], keep: readonly Box[] = []): Way {
+  const big = plan.shape === "wide";
+  const over: Mark[] = [...marks, ...plan.doors.map((d): Mark => [...d.at, 7])];
+  const clear = (own: readonly Box[], [dx, dy]: By, all: readonly Mark[]): boolean =>
+    all.every(([x, y, r]) => own.every((b) => Math.hypot(Math.max(b.x + dx - x, 0, x - b.x - dx - b.w), Math.max(b.y + dy - y, 0, y - b.y - dy - b.h)) >= r));
+
+  const names = plan.breaks.map((b) => {
+    const bits = bitsOf(b);
+    return { id: b.id, bits, all: big ? [...bits, ...saidOf(b)] : bits, by: [0, 0] as By };
+  });
+  const small = big ? 14 : 12;
+  const word = (text: string, x: number, y: number, size: number): Box => ({ x, y: y - size, w: wide(text, size), h: size * 1.3 });
+  const words: Box[] = [
+    ...plan.places.flatMap((p) => [{ x: p.dot[0] - 4, y: p.dot[1] - 4, w: 8, h: 8 }, word(p.text, p.x - (p.anchor === "start" ? 0 : wide(p.text, small) / (p.anchor === "end" ? 1 : 2)), p.y, small)]),
+    ...plan.unknown.map(([x, y]) => ({ x: x - 9, y: y - 10, w: 18, h: 20 })),
+    ...(big ? plan.doors.map((d) => word(d.text, d.x - wide(d.text, 15) / 2, d.y, 15)) : []),
+  ];
+  const peaks = plan.breaks.map((b): Mark => [...b.peak, 6]);
+
+  for (const n of names) {
+    if (clear(n.bits, n.by, over)) continue;
+    const others = names.flatMap((q) => (q === n ? [] : q.all.map((b) => ({ ...b, x: b.x + q.by[0], y: b.y + q.by[1] }))));
+    const goes = (taken: readonly Box[], free = n.all): By | null => {
+      for (let r = 2; r <= (big ? 150 : 60); r += 2)
+        for (const a of TURNS) {
+          const by: By = [r * Math.cos((a * Math.PI) / 180), r * Math.sin((a * Math.PI) / 180)];
+          if (!clear(free, by, over) || !clear(free, by, peaks)) continue;
+          if (n.all.every((b) => inside({ ...b, x: b.x + by[0], y: b.y + by[1] }, plan.frame) && !taken.some((t) => hits(t, { ...b, x: b.x + by[0], y: b.y + by[1] })))) return by;
+        }
+      return null;
+    };
+    // At a pinch on one of the small words; and if there is no room at all for what it means, he may stand on that.
+    n.by = goes([...others, ...keep, ...words]) ?? goes([...others, ...keep]) ?? goes([...others, ...keep], n.bits) ?? n.by;
+  }
+  // How deep it is under a name is not said, here as little as where they always stand.
+  const lain = names.flatMap((n) => n.all.map((b) => ({ ...b, x: b.x + n.by[0], y: b.y + n.by[1] })));
+  const depths = plan.depths.filter((d) => !lain.some((b) => hits(b, { x: d.x - 10, y: d.y - 11, w: 20, h: 15 })));
+  return { by: Object.fromEntries(names.map((n) => [n.id, n.by])) as Record<BreakId, By>, depths };
+}
