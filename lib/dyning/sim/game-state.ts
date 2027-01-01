@@ -423,6 +423,11 @@ export function createGameState(sea: Sea, solids: readonly Round[], store: Store
       been.passed = 0;
       return;
     }
+    // Put down somewhere else he waits for another wave. What went by before that went by where he was.
+    if (sincePut === 0) {
+      waited = NaN;
+      been.passed = 0;
+    }
     if (!ahead) return;
     if (ahead.k !== waited) {
       // One has gone by under somebody who lay there, and there was no saying that it would take him.

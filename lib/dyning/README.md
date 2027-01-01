@@ -435,7 +435,7 @@ it is the quick one who is missed most easily: more than seven seconds before a 
 holds him back yet (`waitFor`), and he runs away from it. That is a tenth of a millisecond
 a step, only while a wave is on its way, and only until one that he waited for has lifted
 him. Where two have gone by and neither would have had him, he is told how he gets back out
-instead.
+instead; what went by somewhere else does not count.
 
 **A record is one that can be read.** What is kept is finer than what the card of a ride
 and the clock of a route show, and "new best" under the same figure as last time is not

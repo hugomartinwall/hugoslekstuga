@@ -395,6 +395,18 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
       }
     });
 
+    it("whoever is carried to where the waves stand up is not told there how one gets to it: what went by under him before that, went by somewhere else", () => {
+      // Two have gone by under him, and neither would have had him. He opens the map before he has read how he gets back out.
+      const v = visit({ at: "langdans", time: 2741 });
+      putRider(v.s.rider, sea, -431.8, 147.8, v.s.simTime, 0.881, 0.473, 0.65);
+      const back = (words: string): boolean => says(words, HINTS.back.keys);
+      expect(v.play(40, () => back(v.hint()))).toBe(true);
+      v.play(0.5);
+      const light = carried(v, "langdans");
+      v.play(8);
+      expect(v.read("hint", light).filter((h) => back(h.words))).toEqual([]);
+    });
+
     it("a board that leaves the water by itself has taught him no key: he is told of the crouch between two waves, and knows it when he has held it and let go", () => {
       for (const first of [7, 20, 41]) {
         const v = visit();
