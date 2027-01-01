@@ -713,7 +713,7 @@ describe("a route once more, on the page", () => {
     vi.stubGlobal("document", { createElement: () => new Part() });
     const home = new Part();
     let pressed = 0;
-    const afoot = createAfoot(home as unknown as HTMLElement, { calm: () => false, hands: () => "touch", free: () => ({ from: 20, to: 370 }), act: () => {}, tell: () => {}, again: () => void pressed++ });
+    const afoot = createAfoot(home as unknown as HTMLElement, { calm: () => false, hands: () => "touch", room: () => ({ free: () => ({ from: 20, to: 370 }), along: (x, y) => ({ x, y }), rings: () => false }), act: () => {}, tell: () => {}, again: () => void pressed++ });
     const eye = { w: 390, h: 844, px: 700, see: () => ({ x: 0, y: 0, far: 9, ahead: true, inside: true }), rim: () => ({ x: 0, y: 0, turn: 0 }) } as unknown as Eye;
     const frame = { dt: 1 / 60, day: 0.5, events: [], man: { pos: [0, 0, 0], yaw: 0, pose: makeWalkPose() } } as unknown as Frame;
     const show = (again: string | null): void => afoot.frame({ mode: "foot", prompt: null, ware: null, route: null, again, flow: 0, money: 0 } as unknown as HudState, frame, eye, false, null);

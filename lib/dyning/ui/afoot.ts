@@ -38,7 +38,7 @@ export type AfootHooks = {
   /** The thumbs' key for a route once more was pressed. */
   again(): void;
   /** For somebody who hears the screen. */
-  tell(words: string): void;
+  tell(words: string, first?: boolean): void;
 };
 
 export type Afoot = {
@@ -480,7 +480,7 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
     lit.set(line, false);
     delete line.dataset.at;
     void line.offsetWidth;
-    hooks.tell(e.who ? `${e.who}: ${e.text}` : e.text);
+    hooks.tell(e.who ? `${e.who}: ${e.text}` : e.text, true);
   }
   function talking(f: Frame, eye: Eye, dt: number): void {
     if (lineFor > 0) lineFor -= dt;

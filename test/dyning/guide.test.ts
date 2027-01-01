@@ -535,6 +535,20 @@ describe.runIf(existsSync(join(FILES, "land.v1.bin")))("somebody new", { timeout
     });
   });
 
+  // ---------------------------------------------------------------- what is only heard
+
+  it("hears who thanks him and what he is paid for it, both, when it is one moment", () => {
+    const v = visit();
+    v.s.begin("home");
+    v.play(4);
+    v.step({}, {}, [{ k: "money", sum: 120, for: "The buns", have: 310 }, { k: "say", who: "Barbro", text: "Warm, too.", seconds: 3 }]);
+    expect(v.overheard()).toBe("Barbro: Warm, too. 120 kronor. The buns. You have 310.");
+    // And what comes a while later is said by itself.
+    v.play(1);
+    v.step({}, {}, [{ k: "money", sum: 20, for: "A place", have: 330 }]);
+    expect(v.overheard()).toBe("20 kronor. A place. You have 330.");
+  });
+
   // ---------------------------------------------------------------- what a place is called
 
   describe("the name of a place", () => {

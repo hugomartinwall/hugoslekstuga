@@ -243,8 +243,11 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
 
   // ---------- his life, and where in the picture it is ----------
   const heardBy = get('.dy-sr[data-of="life"]');
-  const tell = (words: string): void => {
-    heardBy.textContent = words;
+  /** All that has been told in this frame: thanks and pay come in one moment, and the second would wipe out the first before it was read. */
+  let told = "";
+  const tell = (words: string, first = false): void => {
+    told = (first ? [words, told] : [told, words]).filter(Boolean).join(" ");
+    heardBy.textContent = told;
   };
   const eye = createEye(root);
   const pocket = createPocket(home, { calm, tell });
@@ -406,6 +409,7 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
   let mode = "";
 
   function happen(events: RideEvent[], f: Frame, again: boolean): void {
+    told = "";
     // The list is a new one whenever something is in it, and is handed over again while nothing moves: each thing once.
     const from = events === list ? read : 0;
     list = events;

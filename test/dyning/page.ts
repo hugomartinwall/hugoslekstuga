@@ -230,13 +230,14 @@ export function sit({ sea, solid, local = new Memory(), life, at = "langdans", t
     }
   }
 
-  function step(surf: Partial<Controls> = {}, foot: Partial<Steps> = {}): void {
+  /** `also`: what else is so in this moment, which the rules did not say. */
+  function step(surf: Partial<Controls> = {}, foot: Partial<Steps> = {}, also: readonly RideEvent[] = []): void {
     s.step({ surf: { steer: 0, lean: 0, crouch: false, ...surf }, foot: { ...STILL, ...foot } }, yaw, 1 / 60);
     for (const e of s.events) told.push({ t: s.simTime, e });
     if (s.life !== had) hud.know(s.save, (had = s.life));
     const man = s.man();
     const f = {
-      time: s.time, dt: 1 / 60, day: 0.5, mode: s.mode, man, board: s.board(), rider: s.look(), wave: s.frameWave(), events: s.events,
+      time: s.time, dt: 1 / 60, day: 0.5, mode: s.mode, man, board: s.board(), rider: s.look(), wave: s.frameWave(), events: also.length > 0 ? [...s.events, ...also] : s.events,
       camera: { pos: [man.pos[0] - Math.sin(yaw) * 4, man.pos[1] + 2, man.pos[2] - Math.cos(yaw) * 4], forward: [Math.sin(yaw), 0, Math.cos(yaw)], up: [0, 1, 0], fov: 50, under: 0 },
     } as unknown as Frame;
     s.page = hud.frame(s.hud(), f);
@@ -282,6 +283,8 @@ export function sit({ sea, solid, local = new Memory(), life, at = "langdans", t
     read: (what: Shown["what"], since = -Infinity): Shown[] => diary.filter((d) => d.what === what && d.to >= since),
     /** What somebody hears who does not see it. */
     heard: () => root.querySelector('.dy-sr[role="status"]')!.textContent,
+    /** The same, of his life on land. */
+    overheard: () => root.querySelector('.dy-sr[data-of="life"]')!.textContent,
     all: <K extends RideEvent["k"]>(k: K): (Extract<RideEvent, { k: K }> & { t: number })[] => told.flatMap(({ t, e }) => (e.k === k ? [{ ...(e as Extract<RideEvent, { k: K }>), t }] : [])),
     pos: (): V3 => [...(s.mode === "foot" ? s.man().pos : s.rider.p)] as V3,
     set yaw(v: number) {
