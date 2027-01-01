@@ -172,6 +172,12 @@ export function lostCard(hands: Once): Low {
   return { kind: "note", html: `<p class="dy-name-line">${ROUTE.lost}</p>${hands ? `<p class="dy-name-line dy-once">${once(hands)}</p>` : ""}`, spoken: `${ROUTE.lost}${onceSpoken(hands)}`, stay: STAY.note };
 }
 
+/**
+ * Is it said that the clock has stopped? Whoever has only walked past a post and never come to a gate has not run, and is told
+ * nothing. But on his board the same key was the way to the line-up a moment ago: what it is now (`again`) he hears at any gate.
+ */
+export const tellsLost = (gate: number, again: boolean, mode: string): boolean => gate > 0 || (again && mode === "surf");
+
 /** A board has a name, and it is his now: that is a title. */
 function boughtCard(id: string): Low | null {
   const b = boardOf(id as BoardId);
@@ -445,7 +451,7 @@ export function createHud(root: HTMLElement, hooks: HudHooks): Hud {
         const r = afoot.route(e.id);
         if (e.did === "start") runs = life?.routes ?? {};
         else if (e.did === "end" && r) offer(bellCard(e, r, !(runs[e.id]?.runs ?? 0), again ? whose() : null));
-        else if (e.did === "lost" && e.gate > 0) offer(lostCard(again ? whose() : null));
+        else if (e.did === "lost" && tellsLost(e.gate, again, mode)) offer(lostCard(again ? whose() : null));
         else if (e.did === "again") {
           // He is at the flag, and what was written about the last time is about the last time.
           if (next && ROUTES.has(next.kind)) next = null;

@@ -611,6 +611,29 @@ describe("a route once more", () => {
       toTheLineUp(g);
     });
 
+    it("whoever falls in before the first gate has it for as long; but of one he has only walked past, and that has stopped on land without a word, nothing is left out there", () => {
+      const past = (): ReturnType<typeof play> => {
+        const g = play({ life: { done: ["ashore"] } });
+        g.ashore();
+        g.walk(30, -44);
+        expect(g.s.hud().route).toMatchObject({ gate: 0 });
+        return g;
+      };
+      const g = overboard(past());
+      expect(g.all("route").at(-1)).toMatchObject({ did: "lost", gate: 0 });
+      expect(g.s.hud().again).toBe("Taken");
+
+      const h = past();
+      h.walk(0, -44, 1, { run: true });
+      for (let i = 0; i < 30 * 60 && did(h).at(-1) !== "lost"; i++) h.step();
+      expect(h.all("route").at(-1)).toMatchObject({ did: "lost", gate: 0 });
+      // On land that key does nothing else, and it costs nobody anything to leave it.
+      expect(h.s.hud().again).toBe("Taken");
+      overboard(h);
+      expect(h.s.hud().again).toBeNull();
+      toTheLineUp(h);
+    });
+
     it("whoever lets himself be carried somewhere else has had enough of it", () => {
       for (const to of ["langdans", "home"] as const) {
         const g = overboard(onTheWay());

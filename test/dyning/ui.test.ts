@@ -23,7 +23,7 @@ import { FLAG, REACH, makeWay, placeOf, planChart, shapeOf, toPage, type Box, ty
 import { Door, stands, type Caller } from "../../lib/dyning/ui/door";
 import { comingTo } from "../../lib/dyning/ui/forecast";
 import { boardDrawing, spell } from "../../lib/dyning/ui/glyphs";
-import { bellCard, doorsOf, lostCard, marksOf } from "../../lib/dyning/ui/hud";
+import { bellCard, doorsOf, lostCard, marksOf, tellsLost } from "../../lib/dyning/ui/hud";
 import { MINI, atHeels, dishOf, fromAfar, lightAt, onRim, rangeAt, stepped, toGlass, turnTo } from "../../lib/dyning/ui/minimap";
 import { onward } from "../../lib/dyning/ui/pause";
 import { Phone, PhoneLying, Sea } from "../../lib/dyning/ui/phone";
@@ -765,6 +765,15 @@ describe("a route once more, on the page", () => {
     expect(lostCard(null).html).toContain(copy.ROUTE.lost);
     expect(lostCard(null).html).not.toContain("once more");
     expect(lostCard(null).spoken).toBe(copy.ROUTE.lost);
+  });
+
+  it("says that the clock has stopped to whoever has been at a gate, and on the board to everybody who can have it once more: nobody else tells him that the key is not the line-up's now", () => {
+    for (const again of [true, false]) {
+      for (const mode of ["foot", "surf"] as const) for (const gate of [1, 5]) expect(tellsLost(gate, again, mode)).toBe(true);
+      // He has walked past a post, and then somewhere else.
+      expect(tellsLost(0, again, "foot")).toBe(false);
+      expect(tellsLost(0, again, "surf")).toBe(again);
+    }
   });
 
   /** As much of a page as the words on land ask for: every part of it is there as soon as somebody asks for it. */
