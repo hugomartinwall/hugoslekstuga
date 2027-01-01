@@ -2437,7 +2437,7 @@ describe.runIf(existsSync(LAND))("the real island", () => {
       }
     });
 
-    it("waits beside the pier he stands on, where he sees it, and not under his feet", () => {
+    it("waits beside the pier he stands on, under the open sky, and not under his feet", () => {
       for (const [x, y, z] of [[-97.4, 2.4, 7.6], [-92, 3.9, 13], [-92, 3.9, 34], [-86.7, 3.9, 45], [474, 2.5, -90]] as V3[]) {
         const where = `${x} ${z}`;
         const g = play({ land: solid });
