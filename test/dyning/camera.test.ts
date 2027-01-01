@@ -327,6 +327,15 @@ describe("the camera", () => {
     }
   });
 
+  it("does not swing round him while he goes straight on", () => {
+    // The side to which the wave will take him is a guess until it has him.
+    for (const [i, [place, time]] of ([["plask", 20], ["plask", 59.9], ["plask", 113.1], ["langdans", 126.4], ["strupen", 99.8], ["mormor", 99.8]] as const).entries()) {
+      const s = ridden(place, time, 4, () => ({ steer: 0, lean: 1, crouch: false }), i);
+      calm(s, place);
+      expect(s.sway, `${place} ${time}: ${told(s)}`).toBeLessThan(70);
+    }
+  });
+
   it("sees as much of the wave on a phone held upright as on a wide screen", () => {
     expect(fovFor(60, 16 / 9)).toBeCloseTo(60, 6);
     expect(fovFor(60, 390 / 844)).toBeGreaterThan(80);

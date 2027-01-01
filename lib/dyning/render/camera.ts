@@ -80,6 +80,8 @@ const DEEP = 1;
 /** As fast as it goes round him, rad/s, and how soon it is that fast, rad/s². */
 const ROUND_HIM = 2.6;
 const SET_OFF = 11;
+/** His nose has pointed the other way for so long before a guess about the side is given up, s. */
+const PATIENCE = 0.8;
 
 /** A wide picture lies down, a phone stands up: keep enough of the wave in both. */
 export function fovFor(base: number, aspect: number): number {
@@ -107,6 +109,8 @@ function createSeaRig(): Rig {
   /** The side of the wave the ride goes to: eased, so a cutback does not turn the picture round. */
   let line = 0;
   let side: 1 | -1 = 1;
+  /** How long his nose has said something else than that, s. */
+  let doubt = 0;
   /** How fast it is going round him, rad/s. */
   let swing = 0;
   let face = 0;
@@ -340,16 +344,30 @@ function createSeaRig(): Rig {
       const near = smooth01(0.25, 1.3, sea.at(r.a - ez * 5, r.b + ex * 5, t, g.w).y - level) * smooth01(-0.75, -0.5, steep);
       const wall = near * Math.max(smooth01(0.6, 0.9, fx * ez - fz * ex), smooth01(0.35, 0.7, hx * nx + hz * nz));
       const rear = Math.max(face, near);
-      line = ease(line, r.onFace > 0.3 ? along : line * 0.6, r.onFace > 0.3 ? 1.5 : 0.6, dt);
+      // The line on one wave says nothing about the next.
+      line = r.onFace > 0.3 ? ease(line, along, 1.5, dt) : Math.max(face, wall) < 0.05 ? 0 : ease(line, line * 0.6, 0.6, dt);
       const set = Math.max(face * smooth01(0.12, 0.5, Math.abs(line)), wall);
-      if (Math.abs(line) > 0.12) side = line > 0 ? 1 : -1;
-      else if (set < 0.02) {
-        // The board's own rule (sim/rider.ts), asked where the wave will have him: that is the way it is going to take him.
-        const d = 7 + H;
-        const a = r.a + ez * 12;
-        const b = r.b - ex * 12;
-        const less = sea.state(a + ex * d, b + ez * d, t, g.w).B - sea.state(a - ex * d, b - ez * d, t, g.w).B;
-        side = (Math.abs(less) > 0.05 ? less < 0 : r.line >= 0) ? 1 : -1;
+      if (Math.abs(line) > 0.12) {
+        side = line > 0 ? 1 : -1;
+        doubt = 0;
+      } else {
+        // The board's own rule (sim/rider.ts): it takes him where his nose points, and when that is the beach to the side that is
+        // still open, asked where the wave will have him.
+        let way = along;
+        if (Math.abs(along) <= 0.25) {
+          const d = 7 + H;
+          const a = r.a + ez * 12;
+          const b = r.b - ex * 12;
+          const less = sea.state(a + ex * d, b + ez * d, t, g.w).B - sea.state(a - ex * d, b - ez * d, t, g.w).B;
+          way = r.onFace <= 0.05 && Math.abs(less) > 0.05 ? -less : r.line;
+        }
+        // It is a guess, and another one is a walk round him: with the wave at his back it stays with the first until the wave has
+        // him, or until he has had his nose the other way for a while.
+        doubt = way * side < 0 && Math.abs(along) > 0.5 ? doubt + dt : 0;
+        if (set < 0.02 || doubt > PATIENCE) {
+          side = way >= 0 ? 1 : -1;
+          doubt = 0;
+        }
       }
       let tx = mix(fx, ex * side, set);
       let tz = mix(fz, ez * side, set);
