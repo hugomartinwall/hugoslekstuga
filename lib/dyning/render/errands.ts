@@ -311,7 +311,7 @@ export function createErrandsView(gltf: Model, man: THREE.SkinnedMesh, islanders
   const tail = make("cat_tail", cat);
   const head = make("cat_head", cat);
 
-  // ---------- what is left on board
+  // ---------- what is left on board, and what lies on the captain's bench afterwards
   const left = new Map<string, THREE.Mesh>();
   const lean = new THREE.Quaternion().setFromUnitVectors(Y, new THREE.Vector3(...ABOARD_UP).normalize());
   for (const name of ["cap", "mug", "log", "duck"]) {
@@ -539,7 +539,9 @@ export function createErrandsView(gltf: Model, man: THREE.SkinnedMesh, islanders
         m.visible = f !== undefined && Math.hypot(f.at[0] - eye[0], f.at[1] - eye[1], f.at[2] - eye[2]) < LOOKS.finds;
         if (!f || !m.visible) continue;
         m.position.set(f.at[0], f.at[1], f.at[2]);
-        m.quaternion.copy(lean).multiply(new THREE.Quaternion().setFromAxisAngle(Y, f.yaw));
+        m.quaternion.setFromAxisAngle(Y, f.yaw);
+        // On board everything leans as she does.
+        if (!f.level) m.quaternion.premultiply(lean);
       }
     },
     meet,

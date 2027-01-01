@@ -172,8 +172,9 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
     state.invite((ways) => {
       const seen = (): number => Math.max(0, state.eyes(state.rider.p) || 0);
       errands = createErrands({ ...ways, somebody: (spot) => state.somebody(spot), mouth: people.where, him: () => state.rider.p, seen, book: { read: store.readErrands, write: store.writeErrands } });
-      // Whoever runs an errand with him is not at his usual place meanwhile.
+      // Whoever runs an errand with him is not at his usual place meanwhile; and who waits for what he brings is.
       people.elsewhere = errands.elsewhere;
+      people.awaited = errands.awaited;
       return errands;
     });
     /** Whatever has happened is written down before the page can go. */

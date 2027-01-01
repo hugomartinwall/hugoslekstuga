@@ -130,6 +130,8 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
   let asking = false;
   /** It is on the thumb's key, and nothing else speaks of it. */
   let quiet = false;
+  /** It was something that he does for somebody, and not talk. */
+  let deed = false;
 
   function prompt(s: HudState, day: number, dt: number): void {
     const p = s.prompt;
@@ -139,7 +141,9 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
       missing = 0;
       const hush = !!p.quiet;
       if (words.line !== asked || hands !== askedHands || hush !== quiet) {
-        const first = !asking || quiet || hands !== askedHands;
+        // Where he could only talk he can now give something back, say: whoever does not see the key hears of that as well.
+        const news = !asking || quiet || hands !== askedHands || (p.key === "do" && !deed);
+        deed = p.key === "do";
         quiet = hush;
         asked = words.line;
         askedHands = hands;
@@ -148,7 +152,7 @@ export function createAfoot(home: HTMLElement, hooks: AfootHooks): Afoot {
           ask.innerHTML = `<span>${spell(`${keyFor("act", hands)} ${words.line}`, hands === "pad")}</span>`;
           // What a sign says is read where its key stands, and the key steps back for as long (dyning.css).
           ask.toggleAttribute("data-read", p.key === "read");
-          if (first) hooks.tell(`${hands === "keys" ? "E" : hands === "pad" ? "X" : "The key"}: ${words.line}.`);
+          if (news) hooks.tell(`${hands === "keys" ? "E" : hands === "pad" ? "X" : "The key"}: ${words.line}.`);
         }
         hooks.act(words.short);
       }

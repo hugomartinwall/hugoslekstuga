@@ -6,7 +6,7 @@
  * into (`after`).
  */
 import { boardOf } from "../../content/boards";
-import { CHATS, HOME_AT, KEEPER, KNOCKS, personOf, SHORT, SOLD, SOLD_LAST, topicOf, TOPICS } from "../../content/feed";
+import { AWAY, CHATS, HOME_AT, KEEPER, KNOCKS, personOf, SHORT, SOLD, SOLD_LAST, topicOf, TOPICS } from "../../content/feed";
 import { NAMED } from "../../content/people";
 import { garmentOf, kr, needed, PAY, routePay, STOKE } from "../../content/shop";
 import { PLACES } from "../../content/places";
@@ -233,9 +233,14 @@ export function createIsland(w: IslandWorld): Island {
     return lines[n % lines.length];
   }
 
+  /** Where one talks to her who keeps it. When nobody is there, what she would say stands on a note. */
+  const counter = land.spots.filter((s) => (s.k === "talk" || s.k === "sell") && whose(s, land.spots) === KEEPER);
+  const keeps = (): boolean => counter.some((s) => w.somebody(s.id));
+
   function short(by: number): void {
     roam.gesture("shake", 0.7);
-    say(KEEPER, next("short", SHORT).replace("%", kr(by)));
+    if (keeps()) say(KEEPER, next("short", SHORT).replace("%", kr(by)));
+    else say("", next("short, a note", AWAY.short).replace("%", kr(by)));
   }
 
   function buyBoard(id: BoardId): void {
@@ -243,7 +248,8 @@ export function createIsland(w: IslandWorld): Island {
     if (!purse.spend(price)) return short(price - purse.life.money);
     purse.change({ boards: [...purse.life.boards, id] });
     tell.push({ k: "bought", what: id, price });
-    say(KEEPER, (id === "guldfisken" ? SOLD_LAST : next("sold", SOLD)).replace("%", name));
+    if (keeps()) say(KEEPER, (id === "guldfisken" ? SOLD_LAST : next("sold", SOLD)).replace("%", name));
+    else say("", (id === "guldfisken" ? AWAY.last : next("sold, a note", AWAY.sold)).replace("%", name));
     purse.stir(STOKE.bought, w.seen(), tell);
     // It is paid for: it is his from now on, and in his arm when he has put his money away.
     purse.change({ board: id });

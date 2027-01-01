@@ -326,6 +326,36 @@ at its bell. Whoever is in it with him begins again as well: Pelle by the event
 Pelle races, his place at the castle is empty (`errands.elsewhere`, handed to
 the people in `game.ts`).
 
+**An errand has an end, and the end is told.** There are four of them, and whoever
+writes a fifth gives it its words too. It is handed over (`give`, `hat`, `brought` in
+`sim/errands/index.ts`), also when nobody is there: each has a note for that, the same
+money, and thanks on the phone. It is given back (`refuse`): whoever gave it tells him
+once more where it goes, and only when that has been read does the key say that he
+gives it back; it says so for half a second before it does it, and an hour later he
+can have it again. It is forgotten at dawn (`morning`), which the cat and the cap are
+not once he has them. Or it is over by the clock, as noon is. The last two are written
+about: what somebody has promised to write stays in the book until the phone has taken
+it (`Ways.write`, its `done`), also when the page is closed in between. And what is
+offered stands on the glass for a moment after it is gone (`here.ts`), so each `use()`
+asks again whether there is still something to hand over: a thumb presses twice in less
+than that.
+
+**Who has asked for something is there to take it.** At the bath house and at the
+hatch stand people without a name, who come and go as the crowd does. As long as he
+has something for them one of them waits (`errands.awaited`, handed to the people in
+`game.ts` beside `elsewhere`), with no more people about than before: the first place
+that is given out is theirs (`sim/people/index.ts`).
+
+**Skorpan is in the bag or on a floor.** While she is in the bag, `book.cat` is the
+last dry place he stood on, and there she gets out when he goes to sea. A place that
+is read from a book is looked at once: under water, in the air or in a wall it is
+none, and she is on the roof of the day.
+
+**What is on a note nobody says.** A line without a name, with a `use` of the kind
+"sign" before it, is read: no mouth moves, and no voice is heard. At night the shop is
+open and Barbro is not there: then `counter` in `sim/life/island.ts` takes its words
+from `AWAY` (`content/feed.ts`) and not from her.
+
 **A prompt hides a hint** (`ui/hud.ts`). Whatever is offered where somebody is
 set down hides the first thing he ought to be told, so the photo spots keep
 quiet until he has gone three metres (`arrived` in `sim/life/island.ts`). A new

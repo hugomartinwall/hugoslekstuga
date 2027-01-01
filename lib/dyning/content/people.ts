@@ -189,6 +189,8 @@ const RULES: readonly { is: RegExp; k?: string; way: Partial<Way> }[] = [
   { is: /kikare/, way: { busy: "glass", looks: [P.dennis, P.blom, P.noor, P.rut] } },
   { is: /tidning\b/, way: { busy: "paper", hours: H.bench, looks: L.old } },
   { is: /books|library/, way: { busy: "book", looks: [P.rut, P.noor, P.blom] } },
+  // At the hatch where the bottles are read he has nobody to talk to: he waits.
+  { is: /^flaskpost-lucka/, way: { busy: "hips" } },
   { is: /draw/, way: { busy: "draw", looks: [P.noor, P.mei, P.rut] } },
   { is: /dusch/, way: { busy: "shower", hours: H.bath, looks: L.swim } },
   { is: /kund|kop\b|automat/, k: "stand", way: { busy: null, hours: H.market.map(([d, s]) => [d, s * 0.7] as const), looks: L.cafe } },
@@ -303,6 +305,8 @@ export const PEOPLE = {
   /** From where they are drawn at all; and how far off nobody sees somebody come or go. */
   reach: 96,
   hidden: 70,
+  /** Whoever waits for him stands there from so many times as far off: he must not turn up before his eyes when he comes at a run. */
+  waits: 1.7,
   /** Two of one look are never nearer than this. */
   apart: 12,
   /** How far everybody keeps from where a route runs. */
