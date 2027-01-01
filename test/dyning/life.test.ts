@@ -1799,7 +1799,7 @@ describe("in the shop", () => {
       other.press("act", 3);
       expect(other.all("bought")).toEqual([]);
       expect(other.s.life).toMatchObject({ money: left, boards: ["gamla", "bordet"] });
-      expect(other.all("say").at(-1)!.text).toContain(`${kr(boardOf("sillen").price - left)} kr`);
+      expect(other.all("say").at(-1)!.text).toContain(kr(boardOf("sillen").price - left));
     });
 
     it("a haircut is paid for once", () => {

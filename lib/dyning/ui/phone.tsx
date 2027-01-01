@@ -54,8 +54,8 @@ export type PhoneProps = PhoneActs & {
   stoke: number;
   coming: readonly Coming[] | null;
   land: Land | null;
-  /** The chart behind it shows where the posts with a flag are. */
-  flagged: boolean;
+  /** The chart behind it shows where the posts with a flag are. Left out: it is the small map that shows them, and that is always true. */
+  flagged?: boolean;
   leaving: boolean;
   onClose(): void;
   /** The keys that close the whole page close it from here as well. */
@@ -379,7 +379,7 @@ export function Sea({ coming }: { coming: readonly Coming[] | null }) {
   );
 }
 
-function Me({ view, stoke, land, flagged }: { view: DyningView; stoke: number; land: Land | null; flagged: boolean }) {
+function Me({ view, stoke, land, flagged = false }: { view: DyningView; stoke: number; land: Land | null; flagged?: boolean }) {
   const { life, save } = view;
   const runs = Object.entries(life.routes).flatMap(([id, r]) => (r && r.runs > 0 ? [{ id, r }] : []));
   const nameOf = (id: string): string => land?.routes.find((r) => r.id === id)?.name ?? `${id[0]?.toUpperCase() ?? ""}${id.slice(1)}`;
