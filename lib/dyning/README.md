@@ -66,7 +66,7 @@ swell to a lip that lands to white water.
 | `lib/dyning/game.ts` | the running game: `createDyning(root, canvas, opts)` gives a handle with `destroy()` |
 | `lib/dyning/load.ts` | what is fetched before one can play, and what comes after, the nearest first |
 | `lib/dyning/inflate.ts` | unpacks it: the browser's own way, and where a browser has none, the unpacker that comes with three, fetched only then |
-| `lib/dyning/pace.ts` | fewer pixels, then a plainer sea, when a machine drags |
+| `lib/dyning/pace.ts` | how many pictures a second and how many pixels are enough for anybody; fewer pixels, then a plainer sea, when a machine drags |
 
 **There is a photographer in the channel** (`render/photo.ts`). Once a
 frame it works out what the moment is worth; when it beats the best of
@@ -350,6 +350,27 @@ board) keeps one invisible mesh with it in its group from the start, or goes
 through `attire`. A phone looks at sixteen pictures in one shader and the ground
 uses all of them; it has room for 224 rows of uniforms.
 
+**A good computer gets hot before it gets slow.** A machine that drags says so, and gets
+fewer pixels. A good one gives what it is asked for until its fans run, and nothing in the
+game can hear them. So some limits hold for everybody. No more than about sixty pictures a
+second (`createBeat` in `pace.ts`, for the drawn sea behind the door as well): a MacBook's own
+screen asks for a hundred and twenty. No more pixels than an eye can use (`MOST`), though an
+ordinary screen gets every one of its dots. And nothing is painted only to be covered:
+`render/order.ts` says who goes before whom. A new thing says nothing and is painted with the
+houses; what is full of holes, like leaves, takes `TURN.plants`; what lies on the water goes
+into `laid` in `render/creatures.ts`, or the sea is painted over it as soon as he goes ashore,
+and wears `ON_WATER`, or it is painted on whoever sticks up out of the sea.
+At sea nineteen twentieths of a picture are the pixel shader in `render/water.ts`, and every
+line of it is paid for three million times. Slow noise is read there with `softly`, one look
+instead of up to sixteen aslant, and what is seen only close by or only in a barrel stands
+behind an `if`. What something costs can be measured without a graphics card: Chromium with
+`--use-angle=swiftshader` paints in the processor. Put up one moment, draw it with
+`draw(0)`, read one pixel back to wait for it, and compare with the same moment before the
+change, in time and pixel by pixel. Only remember what kind of stick it is: one look at a
+picture takes it as long as six hundred to two thousand sums, and a real card, which has
+workers of its own for that, perhaps sixty. So it says which of two ways of looking is the
+cheaper, and not whether a look is worth a sum.
+
 **The camera at sea never loses him** (`createSeaRig` in `render/camera.ts`). It stands
 on the wave with him, towards the beach, and lets go of a wave that has gone on without
 him (`grip`). Then it follows the line from his chest to where it stands (`air`) and comes
@@ -360,6 +381,22 @@ little as it takes to have him in the picture (`within`, `keep`), which on an up
 phone is often. Each of these has been a flicker on the way here, so whoever changes one
 runs `test/dyning/camera.test.ts` (a thumb that knows nothing, on a wide page and a tall
 one) and then looks at a ride under the lip.
+
+**And it goes round him on the side of the beach.** When he turns, the short way is half
+the time the one over the wave: a climb, a look down on his head, and a whirl. So with a
+wave at his back (`rear`) it goes the other way, however far that is, no faster than
+`ROUND_HIM` and not at once (`SET_OFF`). Before the wall it keeps its distance and looks at
+him; where he goes over the crest it goes over with him, and so does the view (`gone`).
+To which side he is going to ride is a guess until the wave has him, and another guess is
+another walk round him: it stays with the first until his nose has said something else for
+a while (`PATIENCE`). Nobody holds a thumb quite still, so a nose a little to the other side
+of the way to the beach is no turn yet, on a wave either (`strays`): it has to stay there
+twice as long. With calm motion it does not go down with him when he falls. It waits
+on the water, the further off the higher the wave takes it (`afloat`), and where the way
+up there is through water it is there at once. The same tests hold all this in numbers, on
+a wide page and on three phones: how far down it looks, how steeply it stands over him, how
+fast it turns, and how long half of him is cut off. Whoever moves a limit there looks at
+the ride first, upright too.
 
 **Spray is asked for by how big it is.** `burst(kind, pos, size, dir)` in
 `render/spray.ts`: a `splash` is 0 to 1, with a velocity (under 0.3 it is a foot or a

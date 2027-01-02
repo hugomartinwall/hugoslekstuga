@@ -41,6 +41,15 @@ export type Swells = {
 
 type Picture = { image: HTMLCanvasElement; x: number; y: number; w: number; h: number; base: number; em: number };
 
+/**
+ * Whether this browser can have the sea painted off the page's thread. WebKit on Linux (GNOME Web) cannot, whatever it says: its
+ * canvas lives on the graphics card there, and while the page draws a world of its own its process goes down with it, in every
+ * second visit (2.52: GrResourceCache::notifyARefCntReachedZero). Apple's WebKit draws its canvases with something else.
+ */
+export function bearsWorker(agent: string): boolean {
+  return !(/Linux/.test(agent) && /AppleWebKit/.test(agent) && !/Chrom/.test(agent));
+}
+
 /** The heading as the browser has set it, glyph by glyph: so the picture lies exactly over the words. */
 function photograph(heading: HTMLElement, host: HTMLElement, dpr: number): Picture | null {
   const style = getComputedStyle(heading);
@@ -124,7 +133,7 @@ export function createSwells(host: HTMLElement, opts: SwellsOptions = {}): Swell
     measure();
   };
 
-  if (typeof Worker === "function" && typeof OffscreenCanvas === "function" && typeof canvas.transferControlToOffscreen === "function") {
+  if (typeof Worker === "function" && typeof OffscreenCanvas === "function" && typeof canvas.transferControlToOffscreen === "function" && bearsWorker(navigator.userAgent)) {
     try {
       const w = new Worker(new URL("./swells.worker.ts", import.meta.url), { type: "module" });
       worker = w;

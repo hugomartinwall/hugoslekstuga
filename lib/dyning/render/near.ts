@@ -21,6 +21,7 @@ import type { World } from "../sea/field";
 import type { QualityTier, V3 } from "../types";
 import { LAMPLIGHT, LAMPLIGHT_GLSL, LAMPS_ON, NEAREST } from "./lamps";
 import { dress } from "./light";
+import { TURN } from "./order";
 import { SIGHT, SIGHT_GLSL, WIND, closeModels, type Close } from "./planting";
 import { SEABED_UNIFORMS } from "./seabed";
 import { CAST, CAST_GLSL, LAND, PATHS, SHADE, SHADE_GLSL, TRUNKS, UNDER_GLSL, ZONE, bareAt, grassAt, meadowAt, readWays, roadAt, type Ways } from "./terrain";
@@ -496,6 +497,7 @@ export function createNear(world: World, scene: THREE.Object3D, quality: Quality
     const mesh = new THREE.Mesh(ig, material);
     mesh.name = `near:${name}`;
     mesh.frustumCulled = false;
+    mesh.renderOrder = TURN.plants;
     mesh.matrixAutoUpdate = false;
     mesh.visible = false;
     group.add(mesh);

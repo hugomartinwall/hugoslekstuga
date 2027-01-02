@@ -25,6 +25,7 @@ import type { World } from "../sea/field";
 import type { QualityTier } from "../types";
 import { LAMPLIGHT, LAMPLIGHT_GLSL, LAMPS_GLSL, LAMPS_ON, NEAREST } from "./lamps";
 import { dress } from "./light";
+import { TURN } from "./order";
 import { SEABED_UNIFORMS, atOnce, dice, fbm, ramp, type Work } from "./seabed";
 import { castOf } from "./shade";
 import {
@@ -1684,6 +1685,7 @@ export function* plantingWork(world: World, flora: THREE.Object3D, quality: Qual
     const mesh = new THREE.Mesh(ig, clothFor(KINDS[kind].stuff, TIERS[quality].screen));
     mesh.name = `plants:${KINDS[kind].id}_lod${lod}`;
     mesh.frustumCulled = false;
+    mesh.renderOrder = TURN.plants;
     mesh.matrixAutoUpdate = false;
     mesh.visible = false;
     group.add(mesh);

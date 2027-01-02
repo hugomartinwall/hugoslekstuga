@@ -481,6 +481,8 @@ export function createPost(renderer: THREE.WebGLRenderer, quality: QualityTier):
     drop_();
     hdr = new THREE.WebGLRenderTarget(width, height, {
       type: deep, samples: Math.min(budget.samples, most), depthBuffer: true, resolveDepthBuffer: false,
+      // For the mark that the sea leaves (order.ts).
+      stencilBuffer: true,
     });
     for (let i = 0; i < budget.levels; i++) chain.push(small(width / (4 << i), height / (4 << i), deep));
     glass = small(width / 2, height / 2, THREE.UnsignedByteType);
@@ -614,8 +616,9 @@ export function createPost(renderer: THREE.WebGLRenderer, quality: QualityTier):
       renderer.setRenderTarget(was);
     },
     resize(w, h, dpr) {
-      const nw = Math.max(1, Math.round(w * dpr));
-      const nh = Math.max(1, Math.round(h * dpr));
+      // To the pixel what three.js makes of the canvas: one more, and every line of the picture would fall between two of them.
+      const nw = Math.max(1, Math.floor(w * dpr));
+      const nh = Math.max(1, Math.floor(h * dpr));
       if (nw === width && nh === height && hdr) return;
       width = nw;
       height = nh;

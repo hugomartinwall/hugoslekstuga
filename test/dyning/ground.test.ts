@@ -15,7 +15,8 @@ import { surveyOf, type Survey } from "../../lib/dyning/land/survey";
 import { makeReader, makeSower, NEAR_MODELS } from "../../lib/dyning/render/near";
 import { createPlanting, type Planting } from "../../lib/dyning/render/planting";
 import { setHour } from "../../lib/dyning/render/light";
-import { bareAt, createTerrain, grassAt, keenMap, MEADOWS, meadowAt, readWays, roadAt, ROAD_HALF, TIERS, waysOf, type Ways } from "../../lib/dyning/render/terrain";
+import { TURN } from "../../lib/dyning/render/order";
+import { bareAt, createTerrain, grassAt, keenMap, MEADOWS, meadowAt, readWays, roadAt, ROAD_HALF, TIERS, waysOf, type Terrain, type Ways } from "../../lib/dyning/render/terrain";
 import { unpackWorld, type World } from "../../lib/dyning/sea/field";
 import type { V3 } from "../../lib/dyning/types";
 
@@ -25,6 +26,7 @@ const bytes = (path: string): ArrayBuffer => Uint8Array.from(readFileSync(join(r
 let world: World;
 let s: Survey;
 let plants: Planting;
+let ground: Terrain;
 
 beforeAll(async () => {
   world = await unpackWorld(bytes("public/dyning/world.v1.bin"));
@@ -32,7 +34,7 @@ beforeAll(async () => {
   const flora = await new GLTFLoader().parseAsync(bytes("public/dyning/flora.v1.glb"), "");
   plants = createPlanting(world, flora.scene, "high");
   // What the ground is painted by, near.ts reads as well: it has to be there first, as in the game.
-  createTerrain(world, "high");
+  ground = createTerrain(world, "high");
 }, 120_000);
 
 /** Dice that always fall the same. */
@@ -171,6 +173,16 @@ describe("the ground", () => {
 });
 
 describe("the trees", () => {
+  it("are painted before the ground they stand on, and both after the houses", () => {
+    const seen = plants.group.children.filter((m) => /^plants:.*_lod\d$/.test(m.name));
+    expect(seen.length).toBeGreaterThan(10);
+    for (const m of seen) expect(m.renderOrder, m.name).toBe(TURN.plants);
+    expect(ground.mesh.renderOrder).toBe(TURN.ground);
+    // From the mountain's top the depth cannot tell the ground from the paving that lies on it, and whoever is painted last wins: that
+    // was the paving once. So the ground stands back by the least there is (and the sea with it: order.test.ts).
+    expect(ground.mesh.material).toMatchObject({ polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 1, depthFunc: THREE.LessEqualDepth });
+  });
+
   it("stand where nobody has cleared the ground, and not in the road", () => {
     const road = ROAD.map(([x, z]) => [x, z] as const);
     let n = 0;

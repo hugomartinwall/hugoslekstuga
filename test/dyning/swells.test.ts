@@ -4,6 +4,7 @@
  * many pictures have been.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { bearsWorker } from "../../lib/dyning/ui/swells";
 import { runSwells } from "../../lib/dyning/ui/swells-run";
 
 class Sheet {
@@ -79,6 +80,17 @@ describe("the drawn sea", () => {
     expect(sheet.pictures - had).toBe(20);
   });
 
+  it("is painted no more often than the game is, whatever the screen asks for: nobody's laptop is to be warm before he has come in", () => {
+    for (const [hz, most] of [[60, 60], [120, 60], [144, 72], [240, 60]]) {
+      const { sheet, runner, frame } = open();
+      runner.tell({ k: "size", w: 1280, h: 720, dpr: 2 });
+      for (let i = 0; i < hz; i++) frame(1000 / hz);
+      const had = sheet.pictures;
+      for (let i = 0; i < hz * 2; i++) frame(1000 / hz);
+      expect(Math.abs((sheet.pictures - had) / 2 - most), `${hz}`).toBeLessThan(1);
+    }
+  });
+
   it("is drawn coarser for a machine that cannot keep up, and not for one whose window is pulled at", () => {
     const { sheet, runner, frame } = open();
     runner.tell({ k: "size", w: 1280, h: 720, dpr: 2 });
@@ -108,6 +120,23 @@ describe("the drawn sea", () => {
       expect([sheet.painted, sheet.width, sheet.pictures - had]).toEqual([true, w, 1]);
     }
     expect(frames).toHaveLength(0);
+  });
+
+  it("is drawn by the page itself in the one browser that falls over when a worker draws it", () => {
+    const webkit = (on: string, rest: string): string => `Mozilla/5.0 (${on}) AppleWebKit/605.1.15 (KHTML, like Gecko) ${rest}`;
+    for (const agent of [webkit("X11; Ubuntu; Linux x86_64", "Version/60.5 Safari/605.1.15"), webkit("X11; Linux aarch64", "Version/26.0 Safari/605.1.15 Epiphany/605.1.15")]) {
+      expect(bearsWorker(agent), agent).toBe(false);
+    }
+    const chrome = (on: string, rest = "Safari/537.36"): string => `Mozilla/5.0 (${on}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 ${rest}`;
+    for (const agent of [
+      webkit("Macintosh; Intel Mac OS X 10_15_7", "Version/26.1 Safari/605.1.15"),
+      webkit("iPhone; CPU iPhone OS 18_7 like Mac OS X", "Version/26.1 Mobile/15E148 Safari/604.1"),
+      webkit("iPhone; CPU iPhone OS 18_7 like Mac OS X", "CriOS/143.0.0.0 Mobile/15E148 Safari/604.1"),
+      chrome("X11; Linux x86_64"),
+      chrome("Linux; Android 10; K", "Mobile Safari/537.36"),
+      chrome("Windows NT 10.0; Win64; x64"),
+      "Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0",
+    ]) expect(bearsWorker(agent), agent).toBe(true);
   });
 
   it("shows nothing before its first picture, and nothing new after it has gone", () => {

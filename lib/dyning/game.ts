@@ -15,7 +15,7 @@ import { groundFabric, solidWork } from "./land/solid";
 import { inPieces } from "./land/noise";
 import { surveyWork } from "./land/survey";
 import { districts, loadAssets, loadRest, type Assets } from "./load";
-import { createPace, guessTier, pixelsFor } from "./pace";
+import { createBeat, createPace, guessTier, pixelsFor } from "./pace";
 import { createRig } from "./render/camera";
 import { createPhotographer, frameFor, PRINT } from "./render/photo";
 import { probe } from "./render/pictures";
@@ -260,19 +260,28 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
     // ---------------------------------------------------------------- size
     let w = 1;
     let h = 1;
+    /** How many dots the screen had to each of the page's own when the size was last seen to. */
+    let dots = 1;
+    /** Something about the size has changed. It is seen to with the next picture and not before: a canvas that changes its size is black until it is drawn on. */
+    let other = false;
     /** Behind a panel the picture stands still and is not drawn, except up to here: something about it has changed. */
     let stale = 0;
     const redraw = (): void => {
       stale = performance.now() + 600;
     };
-    const fit = (): void => {
-      w = Math.max(1, root.clientWidth);
-      h = Math.max(1, root.clientHeight);
-      s.resize(w, h, pixelsFor(pace.tier, pace.scale, w, h, window.devicePixelRatio));
+    const resize = (): void => {
+      other = true;
       redraw();
     };
+    const fit = (): void => {
+      other = false;
+      w = Math.max(1, root.clientWidth);
+      h = Math.max(1, root.clientHeight);
+      dots = window.devicePixelRatio;
+      s.resize(w, h, pixelsFor(pace.tier, pace.scale, w, h, dots));
+    };
     fit();
-    const watch = new ResizeObserver(fit);
+    const watch = new ResizeObserver(resize);
     watch.observe(root);
     undo.push(() => watch.disconnect());
 
@@ -421,6 +430,8 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
     }
 
     function draw(dt: number): void {
+      // A window that is carried over to another screen keeps its size, and nobody tells of it.
+      if (other || window.devicePixelRatio !== dots) fit();
       look(dt);
       const hud = { ...state.hud(), errand: errands?.line ?? null };
       if (dt > 0) live(dt, hud.stoke);
@@ -513,8 +524,10 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
     }
     undo.push(() => window.clearTimeout(asking));
 
+    const beat = createBeat();
     function tick(now: number): void {
       raf = requestAnimationFrame(tick);
+      if (!beat.due(now)) return;
       const ms = last > 0 ? now - last : 0;
       const playing = view.phase === "play";
       if (!playing) {
@@ -526,7 +539,7 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
       if (pace.frame(ms, busy)) {
         s.setQuality(pace.tier);
         people.most = crowd();
-        fit();
+        resize();
       }
       if (!pace.curious) busy = undefined;
       const from = performance.now();
@@ -658,7 +671,7 @@ export async function createDyning(root: HTMLElement, first: HTMLCanvasElement, 
         pace.fix(q === "auto" ? null : q);
         s.setQuality(pace.tier);
         people.most = crowd();
-        fit();
+        resize();
         tell({ quality: q });
       },
       setDay(d) {

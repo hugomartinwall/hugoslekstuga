@@ -69,6 +69,19 @@ function held(x: string, above: string, top = false): boolean {
 }
 
 describe("the shaders", () => {
+  it("read a coarse copy of the foam for slow noise only, never for its slopes", () => {
+    // Where the sea is seen aslant `softly` takes a copy that is coarse to both sides. How high the foam lies can be told from it. How steep
+    // it is cannot: that is in the finest copies, and it is what makes white water rough from afar.
+    const sea = readFileSync(join(ROOT, "render/water.ts"), "utf8");
+    const calls = [...sea.matchAll(/(?<!vec4 )\bsoftly\(/g)];
+    expect(calls.length).toBeGreaterThan(3);
+    for (const m of calls) {
+      let end = m.index + m[0].length;
+      for (let deep = 1; deep > 0; end++) deep += sea[end] === "(" ? 1 : sea[end] === ")" ? -1 : 0;
+      expect(sea.slice(m.index, end + 2)).toMatch(/\)\.[rg]$/);
+    }
+  });
+
   it("ask no card for a power of what may lie below nought", () => {
     const open: string[] = [];
     let all = 0;
