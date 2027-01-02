@@ -2,11 +2,11 @@
 The pictures that hang, lie and stick in the workshop (modules/workshop.py).
 
 Everything is drawn here with Pillow and numpy: the blueprint, the "For fun."
-sign, the pinned papers and tin labels (one atlas), the night in the window,
-birch bark, knitting, lambskin, and the folding rule that edges the floor. There is no
-handwriting font on the bench, so the lettering is two small hands of its own:
-`write()` is a draughtsman's single-stroke capitals, `brush()` a sign painter's
-brush that swells on the way down.
+sign, the pinned papers and tin labels (one atlas), birch bark, and the folding
+rule that edges the floor. There is no handwriting font on the bench, so the
+lettering is two small hands of its own: `write()` is a draughtsman's
+single-stroke capitals, `brush()` a sign painter's brush that swells on the way
+down.
 
     python scripts/house/modules/workshop_art.py            # all of them
     python scripts/house/modules/workshop_art.py sign       # just this one
@@ -22,7 +22,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
-from textures import fbm, perlin, save as surface, smooth  # noqa: E402
+from textures import fbm, perlin, smooth  # noqa: E402
 
 OUT = os.path.join(HERE, "..", "..", "..", "public", "house", "tex")
 S = 3  # drawn this many times too large, then shrunk
@@ -266,24 +266,24 @@ FOR_FUN = [
 
 
 def sign():
+    """Cream letters on a sky, and a daisy in every corner."""
     w, h = 640, 384
-    im = noise_img(w * S, h * S, "#f3e6c6", 0.06, 21, 0.015)
+    im = noise_img(w * S, h * S, "#4d9fc4", 0.10, 21, 0.02)
     # brush marks in the ground coat, along the board
     m = perlin(512, 4, 120, 33)
-    im = multiply(im, Image.fromarray(((m * 0.5 + 0.5).clip(0, 1) * 70).astype(np.uint8), "L").resize(im.size, Image.BICUBIC), "#d8c49a")
-    brush(im, FOR_FUN, (72, 240), 72, "#a3301b", thick=0.29, thin=0.085)
-    # one long stroke under it, and a border put on by hand
-    brush(im, [[(0.2, -1.02), (1.6, -1.20), (3.0, -1.10), (4.6, -1.16), (6.0, -1.02), (6.9, -0.86)]], (72, 240), 72, "#5f8068", thick=0.13, thin=0.10, slant=0, seed=4)
+    im = multiply(im, Image.fromarray(((m * 0.5 + 0.5).clip(0, 1) * 110).astype(np.uint8), "L").resize(im.size, Image.BICUBIC), "#9cc6dc")
+    for dx, dy, ink in ((4, 4, "#2d6f92"), (0, 0, "#fff2d3")):  # each letter stands on its own shade
+        brush(im, FOR_FUN, (72 + dx, 240 + dy), 72, ink, thick=0.29, thin=0.085)
+    brush(im, [[(0.2, -1.02), (1.6, -1.20), (3.0, -1.10), (4.6, -1.16), (6.0, -1.02), (6.9, -0.86)]], (72, 240), 72, "#f3b62f", thick=0.13, thin=0.10, slant=0, seed=4)
     sh = Sheet(w, h, im, 8)
-    g = "#5f8068"
-    a = 22  # the border's distance from the edge
-    sh.line([(a + 26, a), (w - a - 26, a)], 4.2, g, 0.9)
-    sh.line([(a + 26, h - a), (w - a - 26, h - a)], 4.2, g, 0.9)
-    sh.line([(a, a + 26), (a, h - a - 26)], 4.2, g, 0.9)
-    sh.line([(w - a, a + 26), (w - a, h - a - 26)], 4.2, g, 0.9)
-    for cx, cy, a0 in ((a, a, 0), (w - a, a, 90), (w - a, h - a, 180), (a, h - a, 270)):
-        sh.circle(cx, cy, 26, a0=a0, a1=a0 + 90, w=4.2, ink=g, wob=0.5)
-        sh.circle(cx + (8 if cx < w / 2 else -8), cy + (8 if cy < h / 2 else -8), 2.5, w=5, ink="#a3301b", wob=0)
+    g, a = "#f3b62f", 22  # the border, and how far it is from the edge
+    for p, q in (((a + 30, a), (w - a - 30, a)), ((a + 30, h - a), (w - a - 30, h - a)), ((a, a + 30), (a, h - a - 30)), ((w - a, a + 30), (w - a, h - a - 30))):
+        sh.line([p, q], 4.2, g, 0.9)
+    for cx, cy, tw in ((a + 8, a + 8, 10), (w - a - 8, a + 8, 30), (w - a - 8, h - a - 8, 0), (a + 8, h - a - 8, 20)):
+        for i in range(11):
+            r = math.radians(tw + i * 360 / 11)
+            sh.line([(cx + 5 * math.cos(r), cy + 5 * math.sin(r)), (cx + 17 * math.cos(r), cy + 17 * math.sin(r))], 5.4, "#fffaf0", 0.2)
+        sh.circle(cx, cy, 2.6, w=6.5, ink="#f3b62f", wob=0)
     save(sh.done(), "sign", 92)
 
 
@@ -395,6 +395,16 @@ def blueprint():
     ln([(7.7, 15.0), (7.25, 14.1)], w=1.2)
     bx(6.5, 13.55, 7.3, 14.1, w=1.5)
 
+    # and what stood here before the house did, to scale like the rest
+    ln([(8.05, 0.05), (8.22, 3.4), (8.52, 6.6), (8.90, 10.0)], w=2.0, curve=True)
+    for x, y, a, far in ((8.05, 0.10, 152, 1.25), (8.06, 0.10, 34, 1.20), (8.12, 1.90, 140, 1.05), (8.27, 4.10, 42, 0.95)):  # its leaves
+        c, d = math.cos(math.radians(a)), math.sin(math.radians(a))
+        ln([(x + r * c - w * d, y + r * d + w * c) for r, w in ((0, 0), (far * 0.55, 0.20), (far, 0.0), (far * 0.60, -0.22), (0, 0))], w=1.2, curve=True)
+    for i in range(13):
+        a = 0.12 + i * 2 * math.pi / 13
+        ln([(8.95 + r * math.cos(a + d), 10.30 + 0.88 * r * math.sin(a + d)) for r, d in ((0.38, -0.16), (0.88, -0.20), (1.20, -0.09), (1.20, 0.09), (0.88, 0.20), (0.38, 0.16))], w=1.3, curve=True)
+    s.circle(X_(8.95), Y_(10.30), 0.34 * k, 0.30 * k, w=1.8, ink=ink)
+
     # the hand's remarks
     wr = lambda t, x, y, z=12, **q: s.write(t, x, y, z, q.pop("ink", ink), **q)
     wr("WAVE GOES HERE", X_(-2.75), Y_(6.05), 13)
@@ -409,6 +419,8 @@ def blueprint():
     wr("HOW", X_(-9.0), Y_(12.1), 11, ink=soft)
     wr("TOO MUCH?", X_(5.75), Y_(17.1), 11, ink=soft)
     wr("10 M", X_(-5.5), Y_(5.0), 12, ink=soft)
+    wr("MIND THE", X_(5.45), Y_(4.45), 12)
+    wr("DAISY", X_(5.45), Y_(3.90), 12)
     # red pencil: the decision
     red = "#ff7d62"
     s.circle(X_(-1.05), Y_(7.72), 50, 21, a0=-20, a1=352, w=2.6, ink=red, wob=1.4)
@@ -456,7 +468,11 @@ PAPER = {
     "wheels": (760, 736, 128, 64), "misc": (760, 808, 128, 56), "more": (896, 736, 128, 64), "nails": (896, 808, 128, 56),
     # book backs, read from the side
     "b0": (0, 836, 180, 36), "b1": (188, 836, 180, 36), "b2": (0, 880, 180, 36), "b3": (188, 880, 180, 36), "b4": (0, 924, 180, 36), "b5": (188, 924, 180, 36),
-    "wave": (376, 872, 240, 144), "plain": (624, 872, 120, 144), "kraft": (752, 872, 128, 144), "ruled": (888, 872, 136, 144),
+    "wave": (376, 872, 240, 144), "pressed": (624, 872, 120, 144), "kraft": (752, 872, 128, 144), "ruled": (888, 872, 136, 144),
+    # small ones, for jars and one small tin
+    "wasps": (656, 352, 116, 60), "t8": (0, 964, 116, 60), "wings": (124, 964, 116, 60), "string": (248, 964, 116, 60),
+    "here": (4, 304, 108, 44),  # the railway's only station
+    "part": (118, 304, 114, 44),  # of a daisy
 }
 
 
@@ -480,7 +496,7 @@ def papers():
         s.line([(8, 52 + i * 23), (224, 52 + i * 23)], 0.8, "#b9cbdc", 0.1)
     s.line([(34, 4), (34, 296)], 0.9, "#e0a59a", 0.1)
     s.write("TO DO", 46, 38, 21, blue)
-    for i, (t, done) in enumerate((("WAVE", 1), ("FEED CAT", 1), ("STAIRS", 1), ("FIX LEAK", 0), ("MORE ROOMS", 0), ("MOOSE", 0), ("SLEEP", 0))):
+    for i, (t, done) in enumerate((("WAVE", 1), ("FEED CAT", 1), ("SWIM", 1), ("FIX LEAK", 0), ("MORE ROOMS", 0), ("MOOSE", 0), ("SLEEP", 0))):
         y = 76 + i * 31
         s.rect(42, y - 13, 56, y + 1, w=1.5, ink=pencil)
         s.write(t, 68, y, 13.5, blue)
@@ -504,6 +520,11 @@ def papers():
     L([(236, 96), (236, 188)], w=1.1, ink=red)
     s.write("70", 244, 146, 12, red)
     s.write("WHY NOT A MOOSE?", 76, 28, 14, blue)
+    for x, y in ((136, 112), (152, 118), (168, 111)):  # flowers on the saddle
+        for k in range(6):
+            s.circle(x + 4.5 * math.cos(k * 1.047), y + 4.5 * math.sin(k * 1.047), 1.6, w=1.2, ink=red, wob=0.1)
+    s.write("BLUE!", 104, 76, 12, "#2f86b0")
+    s.line([(150, 78), (162, 84), (166, 92)], 1.6, "#2f86b0", 0.4, curve=True)
     s.write("ROCKS", 96, 214, 11, pencil)
     put("moose", s)
 
@@ -531,7 +552,12 @@ def papers():
     c([(60, 74), (108, 34), (158, 76)], "#8a5a33", 5)
     c([(96, 104), (108, 88), (122, 86), (128, 98), (118, 104)], "#35b0b8", 5, curve=True)
     c([(84, 158), (84, 132), (98, 132), (98, 158)], "#3a68a8", 4)
-    c([(6, 162), (80, 160), (160, 164), (234, 160)], "#58a05a", 6)
+    c([(6, 162), (80, 160), (160, 164), (234, 160)], "#9db53c", 6)
+    c([(36, 160), (33, 110), (38, 62)], "#9db53c", 5, curve=True)  # a flower, taller than the house
+    for i in range(9):
+        r = i * 0.698
+        c([(38 + 7 * math.cos(r), 48 + 7 * math.sin(r)), (38 + 20 * math.cos(r), 48 + 20 * math.sin(r))], "#7fb2dd", 6)
+    s.circle(38, 48, 3, w=8, ink="#f2b81f", wob=0.6)
     s.circle(206, 34, 14, w=6, ink="#f2b81f", wob=1)
     for a in range(0, 360, 45):
         r = math.radians(a)
@@ -543,10 +569,10 @@ def papers():
 
     # paint card
     s = paper("swatch", "#f8f2e4", 6)
-    for i, (col, t) in enumerate((("#a8361f", "FALU"), ("#e0a63e", "SUN"), ("#7e9480", "FOG"), ("#2fa9ad", "WAVE"), ("#24406e", "NIGHT"))):
+    for i, (col, t) in enumerate((("#a8361f", "FALU"), ("#efb534", "SUN"), ("#5aa7c9", "SKY"), ("#2fa9ad", "WAVE"), ("#d9808f", "CLOVER"))):
         y = 10 + i * 43
         s.fill([(10, y), (64, y + 1), (63, y + 34), (11, y + 33)], col)
-        s.write(t, 70, y + 22, 8.5, pencil)
+        s.write(t, 70, y + 22, 8.5 if len(t) < 6 else 6, pencil)
     put("swatch", s)
 
     s = paper("wrong", "#f7e27c", 7)
@@ -562,11 +588,11 @@ def papers():
     s.rect(8, 8, 232, 128, w=2.2, ink="#6a4c32")
     s.write("OPEN", 120, 46, 25, "#6a4c32", align="c", w=3.4)
     s.write("WHEN IT IS FUN", 120, 78, 14, "#6a4c32", align="c")
-    s.write("(MOSTLY NIGHTS)", 120, 106, 11, red, align="c")
+    s.write("(MOSTLY EVENINGS)", 120, 106, 11, red, align="c")
     put("hours", s)
 
     # yesterday's paper, under the paint
-    for name, head, sub in (("news", "THE DAILY PLANK", ("MORE", "SNOW")), ("news2", "WEATHER", ("STILL", "WINTER"))):
+    for name, head, sub in (("news", "THE DAILY PLANK", ("STILL", "LIGHT")), ("news2", "WEATHER", ("BARE", "FEET"))):
         _, _, w, h = PAPER[name]
         s = paper(name, "#ddd6c4", 10 + len(head), 0.06)
         g, k = "#6b675f", "#35322d"
@@ -577,7 +603,10 @@ def papers():
         s.write(sub[1], 14, 104 + z * 1.4, z, k, w=z * 0.16)
         s.fill([(188, 64), (w - 14, 64), (w - 14, 164), (188, 164)], "#a39d8e")
         s.fill([(188, 164), (188, 136), (220, 112), (250, 138), (270, 122), (w - 14, 150), (w - 14, 164)], "#ece6d6")
-        s.circle(278, 86, 8, w=6, ink="#ece6d6")
+        s.circle(252, 92, 10, w=8, ink="#f4efe2")
+        for i in range(16):  # tall grass in front of it
+            x = 192 + i * 7.3
+            s.line([(x, 164), (x + 2, 140 - 9 * math.sin(i * 1.9)), (x + 8 * math.sin(i * 2.3), 118 - 20 * math.sin(i * 1.3) ** 2)], 1.7, "#6f695c", 0.3, curve=True)
         for col in range(3):
             x = 14 + col * (w - 28) / 3
             y = 180
@@ -595,18 +624,20 @@ def papers():
     s.circle(92, 34, 9, w=12, ink="#fbe7b0")
     for i in range(5):
         s.line([(60 + i * 5, 80 + i * 5), (118 - i * 4, 80 + i * 5)], 1.6, "#f3d79a", 0.3)
+    s.fill([(128, 82), (128, 56), (144, 80)], "#fbf3e0")  # somebody is out sailing
+    s.fill([(122, 83), (148, 83), (143, 89), (126, 89)], "#8a4a30")
     put("card", s)
 
     s = paper("tiny", "#f0d6cf", 12)
     s.write("BUY", 14, 34, 14, blue)
     s.write("GLUE", 14, 60, 14, blue)
-    s.write("BUNS", 14, 86, 14, blue)
+    s.write("JAM", 14, 86, 14, blue)
     s.line([(12, 54), (62, 52)], 2.0, red)
     put("tiny", s)
 
     # tins: a colour, a name, a line of nonsense
-    for i, (col, t, sub) in enumerate((("#a8361f", "BARN", "RED"), ("#dca03a", "OCHRE", "OLD GOLD"), ("#2fa3a8", "WAVE", "NO. 7"), ("#7d9380", "FOG", "GREEN"),
-                                       ("#efe8d8", "SNOW", "WHITE"), ("#2a4674", "NIGHT", "5 PM"), ("#b9793c", "VARNISH", "SLOW"), ("#d98a86", "CHEEK", "PINK"))):
+    for i, (col, t, sub) in enumerate((("#5aa7c9", "SKY", "NOON"), ("#e6a935", "EVENING", "GOLD"), ("#2fa3a8", "WAVE", "NO. 7"), ("#8a9f4e", "MEADOW", "TALL"),
+                                       ("#efe8d8", "DAISY", "WHITE"), ("#2a4674", "NIGHT", "HARDLY ANY"), ("#b9793c", "VARNISH", "SLOW"), ("#d98a86", "CHEEK", "PINK"))):
         s = paper(f"t{i}", "#efe4c8", 20 + i)
         dark = "#3b332b"
         s.fill([(0, 0), (180, 0), (180, 22), (0, 22)], col)
@@ -615,6 +646,27 @@ def papers():
         s.write(sub, 90, 72, 9, dark, align="c")
         put(f"t{i}", s)
 
+    for name, t, u in (("t8", "BARN", "RED"), ("wasps", "WASPS", "ONLY"), ("wings", "WINGS", "SPARE"), ("string", "STRING", "TOO SHORT")):
+        s = paper(name, "#f1e7cd", 30 + len(t))
+        if name == "t8":
+            s.fill([(0, 0), (116, 0), (116, 13), (0, 13)], "#a8361f")
+            s.fill([(0, 51), (116, 51), (116, 60), (0, 60)], "#a8361f")
+        else:
+            s.rect(4, 4, 112, 56, w=1.5, ink="#7a5b3c")
+        s.write(t, 58, 35, 15, "#3b332b", align="c", w=2.4)
+        s.write(u, 58, 47, 7, "#3b332b", align="c")
+        put(name, s)
+
+    s = paper("here", "#2f6d92", 33, 0.06)
+    s.rect(4, 4, 104, 40, w=1.6, ink="#fdf6e4")
+    s.write("HERE", 58, 32, 21, "#fdf6e4", align="c", w=3.0)
+    put("here", s)
+
+    s = paper("part", "#a9cbd8", 37, 0.04)
+    s.write("DAISY", 57, 21, 16, "#2d3b45", align="c", w=2.6)
+    s.write("ACTUAL SIZE. 1 OF 4", 57, 37, 7, "#2d3b45", align="c", w=1.2)
+    put("part", s)
+
     for name, t, z in (("ideas", "IDEAS", 44), ("good", "GOOD ONES", 15), ("eyes", "EYES", 22), ("wheels", "WHEELS", 20), ("misc", "MISC", 22), ("more", "MORE MISC", 14), ("nails", "NAILS", 21)):
         s = paper(name, "#efe6cf", 40 + len(t))
         _, _, w, h = PAPER[name]
@@ -622,7 +674,7 @@ def papers():
         s.write(t, w / 2, h / 2 + z / 2, z, "#3b332b", align="c", w=z * 0.14)
         put(name, s)
 
-    for i, (col, t, ink) in enumerate((("#7c2f22", "HOW TO", "#e8c98a"), ("#2b4a53", "KNOTS", "#e6dcc0"), ("#c98f34", "WHY NOT", "#3a2a1c"), ("#46613f", "BIRDS", "#eadfc0"), ("#e4d7b6", "WHEELS II", "#6b2f22"), ("#3b3a55", "NIGHT SKY", "#e0cf9a"))):
+    for i, (col, t, ink) in enumerate((("#2f7f9e", "HOW TO", "#f3e4bd"), ("#e0b04a", "KNOTS", "#3a2a1c"), ("#d9776a", "WHY NOT", "#fdf0dc"), ("#77905a", "WEEDS", "#f6ecce"), ("#e4d7b6", "WHEELS II", "#2b5a78"), ("#3b3a55", "NIGHT SKY", "#e0cf9a"))):
         s = paper(f"b{i}", col, 60 + i, 0.08)
         s.line([(12, 4), (12, 32)], 2.0, ink, 0.1)
         s.line([(168, 4), (168, 32)], 2.0, ink, 0.1)
@@ -641,7 +693,25 @@ def papers():
     s.write("TALLER!", 22, 40, 14, "#b8321f")
     s.line([(92, 34), (150, 28)], 1.8, "#b8321f")
     put("wave", s)
-    put("plain", paper("plain", "#f3e9d2", 14))
+    # a flower in a press, stuck to a page with strips of paper
+    s = paper("pressed", "#f6eeda", 14)
+    g = "#7f8c4a"
+    s.line([(62, 122), (58, 92), (64, 62)], 2.6, g, 0.5, curve=True)
+    s.line([(59, 100), (40, 86), (30, 74)], 2.0, g, 0.4, curve=True)
+    for a0 in (-150, -60, 30, 130):  # four leaves, which is lucky
+        r = math.radians(a0)
+        x, y = 30 + 11 * math.cos(r), 68 + 11 * math.sin(r)
+        s.fill([(30, 68)] + [(x + 9 * math.cos(r + t), y + 9 * math.sin(r + t)) for t in np.linspace(-1.9, 1.9, 12)], "#93a257")
+        s.line([(31, 68), (x + 5 * math.cos(r), y + 5 * math.sin(r))], 1.0, "#c3cb8d", 0.2)
+    for i in range(34):
+        r, q = i * 2.4, 3.2 * math.sqrt(i)
+        x, y = 65 + q * math.cos(r), 44 + q * 0.95 * math.sin(r)
+        s.line([(x, y + 3), (x + 4 * math.cos(r), y - 6)], 2.6, ("#d7a3ae", "#c98998", "#e5c3c4")[i % 3], 0.2)
+    for x, y, t in ((60, 84, 8), (61, 112, -10)):
+        s.line([(x - 13, y + t / 4), (x + 13, y - t / 4)], 6.0, "#e9dcb6", 0.1)
+    s.write("TREE", 76, 128, 10, blue)
+    s.write("(SMALL)", 72, 139, 6.5, blue)
+    put("pressed", s)
     s = paper("kraft", "#b98d5c", 15, 0.10)  # the side of the crate he stands on
     for i, t in enumerate(("THIS", "SIDE", "UP")):
         s.write(t, 64, 44 + i * 30, 21, "#4a2f1a", align="c", w=3.6)
@@ -655,92 +725,6 @@ def papers():
         s.line([(10, 22 + i * 15), (10 + s.rng.uniform(60, 116), 22 + i * 15)], 1.7, pencil, 0.9)
     put("ruled", s)
     save(atlas, "papers", 90)
-
-
-# ---------------------------------------------------------------- the window
-
-
-def fern(d, rg, x, y, a, L, w, depth=0):
-    """A frond of frost: a stem, and leaves of the same kind down both sides."""
-    n = max(3, int(L / (30 if depth == 0 else 15)))
-    bend = rg.uniform(-0.5, 0.5) / n
-    px, py = x, y
-    for i in range(n):
-        t = (i + 1) / n
-        a += bend
-        nx, ny = px + math.cos(a) * L / n, py + math.sin(a) * L / n
-        d.line([(px, py), (nx, ny)], fill=int(255 * (0.95 - 0.35 * t)), width=max(1, round(w * (1 - t * 0.75))))
-        if depth < 2:
-            leaf = L * (0.30 if depth == 0 else 0.34) * (1 - t) ** 0.7 * rg.uniform(0.7, 1.15)
-            if leaf > 7:
-                for sg in (-1, 1):
-                    fern(d, rg, nx, ny, a + sg * rg.uniform(0.75, 1.0), leaf, w * 0.62, depth + 1)
-        px, py = nx, ny
-
-
-def night():
-    """Blue hour through six panes, frost creeping in from their corners."""
-    w, h = 512, 512
-    n = 1024
-    Y, X = np.mgrid[0:n, 0:n] / n
-    # sky: ink above, a last cold light low down
-    t = np.clip(Y / 0.72, 0, 1)[..., None]
-    top, mid, low = np.array([0.030, 0.085, 0.235]), np.array([0.085, 0.215, 0.450]), np.array([0.36, 0.50, 0.66])
-    rgb = np.where(t < 0.6, top + (mid - top) * (t / 0.6), mid + (low - mid) * np.clip((t - 0.6) / 0.4, 0, 1) ** 1.5)
-    rgb = rgb + np.array([0.46, 0.20, 0.02]) * (0.62 * np.exp(-(((Y - 0.70) / 0.085) ** 2)) * (0.55 + 0.45 * np.cos((X - 0.72) * 3.2)))[..., None]
-    rng = np.random.default_rng(5)
-    for _ in range(90):
-        x, y, a = rng.random(), rng.random() ** 1.4 * 0.55, rng.uniform(0.25, 1.0)
-        r = rng.uniform(0.0009, 0.0021)
-        rgb += (a * np.exp(-(((X - x) / r) ** 2 + ((Y - y) / r) ** 2)))[..., None]
-    # moonlit snow on the ground
-    hill = 0.735 + 0.03 * np.sin(X * 5 + 1) + 0.012 * np.sin(X * 13)
-    snow = smooth(0, 0.006, Y - hill)
-    sn = np.array([0.34, 0.47, 0.68]) * (0.85 + 0.35 * (Y - hill) / 0.3)[..., None]
-    rgb = rgb * (1 - snow[..., None]) + sn * snow[..., None]
-    im = Image.fromarray((np.clip(rgb, 0, 1) * 255).astype(np.uint8), "RGB")
-    d = ImageDraw.Draw(im)
-    rg = random.Random(9)
-    # far forest, then a few near spruces with snow on their arms
-    for i in range(70):
-        x, H = i / 69 * n + rg.uniform(-8, 8), rg.uniform(50, 120)
-        b = (0.742 + 0.03 * math.sin(x / n * 5 + 1)) * n
-        d.polygon([(x, b - H), (x - H * 0.19, b), (x + H * 0.19, b)], fill=(20, 44, 78))
-    for x, H, b in ((110, 430, 905), (905, 520, 930), (330, 210, 800), (765, 260, 830)):
-        for k in range(11):
-            f0, f1 = k / 11, (k + 1.6) / 11
-            y0, y1 = b - H * (1 - f0 * 0.96), b - H * (1 - min(f1, 1) * 0.96)
-            r = H * 0.26 * f1 * rg.uniform(0.85, 1.1)
-            d.polygon([(x, y0), (x - r, y1 + r * 0.16), (x - r * 0.4, y1 - 3), (x, y1 + 5), (x + r * 0.45, y1 - 3), (x + r * rg.uniform(0.9, 1.1), y1 + r * 0.16)], fill=(9, 25, 50))
-            d.line([(x - r, y1 + r * 0.15), (x - r * 0.42, y1 - r * 0.22)], fill=(120, 152, 200), width=4)
-            d.line([(x + r * 0.35, y1 - r * 0.24), (x + r * 0.9, y1 + r * 0.12)], fill=(92, 124, 176), width=3)
-    im = im.filter(ImageFilter.GaussianBlur(1.6))
-    # frost, pane by pane (2 across, 3 up): ferns that grow in from the corners
-    pw, ph, q = n // 2, n // 3, 3
-    haze = fbm(n, 8, 8, 5, 71)
-    for pj in range(3):
-        for pi in range(2):
-            m = Image.new("L", (pw * q, (ph + 1) * q), 0)
-            md = ImageDraw.Draw(m)
-            low = 1.35 if pj == 2 else 1.0
-            for cx, cy, a0 in ((0, 0, 45), (pw, 0, 135), (pw, ph, 225), (0, ph, 315)):
-                reach = rg.uniform(0.50, 0.92) * ph * (low if cy else 0.85)
-                for k in range(9):
-                    t = k / 8 - 0.5
-                    fern(md, rg, cx * q + rg.uniform(-8, 8), cy * q + rg.uniform(-8, 8), math.radians(a0 + t * 96 + rg.uniform(-5, 5)),
-                         reach * q * (0.58 + 0.75 * abs(t)) * rg.uniform(0.7, 1.05), 3.0 * q)
-            fr = np.asarray(m.resize((pw, ph + 1), Image.LANCZOS)).astype(float) / 255
-            v, u = np.mgrid[0 : ph + 1, 0:pw]
-            du, dv = np.minimum(u, pw - u) / ph, np.minimum(v, ph - v) / ph
-            wall = np.minimum(du * 1.0 + dv * 0.42, dv * 1.25 + du * 0.36) + haze[pj * ph : pj * ph + ph + 1, pi * pw : pi * pw + pw] * 0.10
-            mist = smooth(0.19 * low, 0.0, wall) * 0.72
-            f = np.clip(np.maximum(fr * 0.92, mist) + fr * mist * 0.3, 0, 0.97)[..., None]
-            box = (pi * pw, pj * ph)
-            tile = np.asarray(im.crop((*box, box[0] + pw, box[1] + ph + 1))).astype(float) / 255
-            ice = np.array([0.80, 0.91, 1.0]) * (0.86 + 0.14 * fr[..., None])
-            im.paste(Image.fromarray((np.clip(tile * (1 - f) + ice * f, 0, 1) * 255).astype(np.uint8), "RGB"), box)
-    im = im.resize((w, h), Image.LANCZOS)
-    save(im, "night", 90)
 
 
 # ---------------------------------------------------------------- stuffs that repeat
@@ -770,64 +754,6 @@ def birch():
     save(Image.fromarray((np.clip(v, 0, 1) * 255).astype(np.uint8), "RGB"), "birch", 86)
 
 
-def knit():
-    """Stocking stitch, eight by eight, grey-white so that a tint can dye it."""
-    n, c = 512, 8
-    Y, X = np.mgrid[0:n, 0:n] / n
-    U, V = X * c, Y * c
-    best = np.zeros((n, n))
-    for side in (-1, 1):
-        for oy in (-1, 0, 1):
-            u = U % 1 - 0.5
-            row = np.floor(V) + oy
-            v = V - row - 0.5
-            # each leg of the V leans in towards the bottom of the stitch
-            cx = side * (0.255 - 0.15 * v)
-            du = (u - cx) * 0.95
-            dv = v * 0.60
-            lean = side * 0.42
-            p, q = du * math.cos(lean) + dv * math.sin(lean), -du * math.sin(lean) + dv * math.cos(lean)
-            d = (p / 0.215) ** 2 + (q / 0.50) ** 2
-            ply = 0.5 + 0.5 * np.sin((q * 16 + p * side * 13) * 2)
-            hgt = np.sqrt(np.clip(1 - d, 0, 1)) * (0.86 + 0.14 * ply)
-            best = np.maximum(best, hgt)
-    fuzz = fbm(n, 64, 64, 2, 91)
-    v = 0.30 + 0.62 * np.clip(best, 0, 1) ** 0.75 + fuzz * 0.05
-    rgb = np.stack([v, v * 0.985, v * 0.96], -1)
-    save(Image.fromarray((np.clip(rgb, 0, 1) * 255).astype(np.uint8), "RGB").resize((256, 256), Image.LANCZOS), "knit", 88)
-
-
-def fleece():
-    """Lambskin, from above: a crowd of small curls, each wound its own way,
-    warm and dark where they meet. Colour and relief; one tile is 10 curls."""
-    n, c = 512, 10
-    rng = np.random.default_rng(44)
-    jit, turn, wind, size = rng.uniform(0.18, 0.82, (c, c, 2)), rng.uniform(0, 6.28, (c, c)), rng.choice((-1, 1), (c, c)), rng.uniform(0.85, 1.12, (c, c))
-    Y, X = np.mgrid[0:n, 0:n] / n * c
-    warp = 0.10
-    X, Y = X + fbm(n, 18, 18, 2, 45) * warp, Y + fbm(n, 18, 18, 2, 46) * warp
-    xi, yi = np.floor(X).astype(int), np.floor(Y).astype(int)
-    top, best = np.zeros((n, n)) - 9, np.zeros((n, n))
-    for oy in (-1, 0, 1):
-        for ox in (-1, 0, 1):
-            j, i = (yi + oy) % c, (xi + ox) % c
-            dx, dy = X - (xi + ox + jit[j, i, 0]), Y - (yi + oy + jit[j, i, 1])
-            r = np.hypot(dx, dy) / (0.92 * size[j, i])
-            a = np.arctan2(dy, dx) * wind[j, i]
-            dome = 1 - r * r
-            coil = 0.5 + 0.5 * np.sin(a + r * 13.0 + turn[j, i])  # one arm, wound twice
-            hair = 0.5 + 0.5 * np.sin(a * 5 + r * 62 + turn[j, i] * 5)
-            h = 0.70 * dome + 0.62 * coil**0.8 * np.clip(1.2 - r, 0, 0.8) + 0.12 * hair
-            best = np.where(dome > top, h, best)
-            top = np.maximum(top, dome)
-    h = np.clip(best, -0.2, 1.5)
-    v = smooth(0.05, 1.05, h)
-    lo, hi = np.array([0.80, 0.70, 0.54]), np.array([1.0, 0.975, 0.915])
-    rgb = lo + (hi - lo) * v[..., None] ** 0.7
-    rgb = rgb * (1 + 0.05 * fbm(n, 3, 3, 3, 47)[..., None])
-    surface("workshop_fleece", rgb, h, np.full((n, n), 0.97), 4.0, size=n, q=84)
-
-
 def rule():
     """One metre of folding rule: the workshop's floor is edged with it."""
     w, h = 1024, 256
@@ -852,7 +778,7 @@ def rule():
     save(im, "rule", 86)
 
 
-ALL = dict(sign=sign, blueprint=blueprint, papers=papers, night=night, birch=birch, knit=knit, fleece=fleece, rule=rule)
+ALL = dict(sign=sign, blueprint=blueprint, papers=papers, birch=birch, rule=rule)
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or ALL:
