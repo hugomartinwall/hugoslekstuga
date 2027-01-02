@@ -1,10 +1,14 @@
 """
 The four hinged front leaves of the house: what the visitor meets first.
 
-Closed, they are the front of a tall little house in the snow: a Falu red
-workshop with a blue-green door and a lamplit window, and on top of it an ochre
+Closed, they are the front of a tall little house on an evening in June: a Falu
+red workshop with a blue-green door and a window ajar, and on top of it an ochre
 storey where the sea stands behind a French door and leaks out over the balcony.
-Open, their insides are two more walls of the rooms.
+Open, their insides are two more walls of the rooms, and their windows look out
+into the grass.
+
+What people made is toy size here, and what grew is life size: one wild pansy
+fills a window box, and a blueberry is as big as a mouse's front door.
 
 Everything is modelled closed. There are two frames to work in, and in both of
 them x runs to the right as you look, y is the house's own height, and z is how
@@ -22,8 +26,9 @@ shut: see the end of the file.
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from kit import *
-
-
+import pegs
+import plants
+from plants import Plant, colour
 
 # Every material on a part is one more thing for the browser to draw, and most
 # of the kit's differ only in colour. So paints, woods and metals share one
@@ -39,32 +44,43 @@ SURFACE = {   # the mean colour of the shared surfaces, so that a colour survive
 
 
 class Bench(Module):
-    """The kit's bench with four habits of our own: it folds materials (see
+    """The kit's bench with five habits of our own: it folds materials (see
     above); it turns kit.tube's faces, which are wound inward (black in the
     bake, gone in the browser), unless the kit has been mended meanwhile; it
     stops tints at 1, because they leave Blender as bytes and a preview must
-    not promise more; and it gives the back of a two-sided leaf corners of its
-    own, a hair behind the front, because Blender keeps only one of two faces
-    on the same corners and the bake cannot tell two in one place apart."""
+    not promise more; it leaves the edges of the closed front sharp, because
+    nobody ever comes near enough to it to see them rounded; and it remembers
+    what is round. The kit takes every edge over 38 degrees for a sharp one, and
+    a mug with nine sides turns by 40 at each of them: see `build`."""
+
+    ring, soft = (0, False), {}
+
+    @contextlib.contextmanager
+    def going_round(self, n, ball=False):
+        """What is meshed in here is made of rings with n corners each. The
+        edges that run from ring to ring are not to show; on a ball none is."""
+        was, self.ring = self.ring, (n, ball or self.ring[1])
+        try:
+            yield
+        finally:
+            self.ring = was
 
     def mesh(self, v, f, mat, uvs=None, tint=None, **kw):
-        seen = set()
-        for i, q in enumerate(f):
-            key = tuple(sorted(q))
-            if key in seen:
-                a, b, c = (Vector(v[k]) for k in q[:3])
-                off = (b - a).cross(c - b).normalized() * 0.0008
-                n, v, f = len(v), list(v) + [tuple(Vector(v[k]) + off) for k in q], list(f)
-                f[i] = tuple(range(n, n + len(q)))
-                tint = tint + [tint[k] for k in q] if isinstance(tint, list) else tint
-            seen.add(key)
         k = (1.0, 1.0, 1.0)
         to = (FOLD_OUT if self._part.name.endswith("_out") else FOLD_IN).get(mat, mat)
         if to != mat:
             a, b = self.specs[mat], self.specs[to]
             k = [p * q / (r * t) for p, q, r, t in zip(srgb(a["color"]), SURFACE[a["c"]], srgb(b["color"]), SURFACE[b["c"]])]
+        n, ball = self.ring
+        if n > 4 or ball:
+            base = len(self._part.verts)
+            self.soft.setdefault(self._part.name, set()).update(
+                (base + min(a, b), base + max(a, b)) for q in f for a, b in zip(q, q[1:] + q[:1]) if ball or a % n == b % n)
         cap = lambda t: tuple(min(1.0, c * q) for c, q in zip(tint_of(t), k))
         super().mesh(v, f, to, uvs=uvs, tint=[cap(t) for t in tint] if isinstance(tint, list) else cap(tint), **kw)
+
+    def box(self, size, at, mat, rot=(0, 0, 0), bevel=0.004, **kw):
+        super().box(size, at, mat, rot=rot, bevel=0 if bevel < 0.01 and self._part.name.endswith("_out") else bevel, **kw)
 
     def tube(self, pts, r, mat, seg=8, **kw):
         put = self.mesh
@@ -78,9 +94,18 @@ class Bench(Module):
 
         self.mesh = mesh
         try:
-            super().tube(pts, r, mat, seg, **kw)
+            with self.going_round(seg):
+                super().tube(pts, r, mat, seg, **kw)
         finally:
             del self.mesh
+
+    def lathe(self, profile, at, mat, seg=28, arc=360, **kw):
+        with self.going_round(seg if arc >= 360 else seg + 1):
+            super().lathe(profile, at, mat, seg=seg, arc=arc, **kw)
+
+    def ball(self, *a, **kw):
+        with self.going_round(0, ball=True):
+            super().ball(*a, **kw)
 
 
 M = Bench("leaves")
@@ -100,14 +125,28 @@ LEAF = {
 }
 
 M.material("sea_glow", color="#0c2f30", emit="#59e0d0", gain=1.6)
-M.material("leaves_amber", color="#6b4018", emit="#ff9a3c", gain=0.95, wake=True)
 M.material("leaves_deep", color="#0a2526", emit="#0e6468", gain=0.55)       # what swims in it, seen through water
 M.material("leaves_metal", c="metal", n="metal", color="#ffffff", metal=True, rough=0.88)
-M.material("leaves_teal", c="gloss", n="gloss", color="#1f6066", rough=0.9)
+M.material("leaves_teal", c="gloss", n="gloss", color="#2a7480", rough=0.9)
 M.material("leaves_out", c="leaves_out", n="gloss", color="#ffffff", rough=0.6)
 M.material("leaves_in", c="leaves_in", n="plaster", color="#ffffff", rough=0.9)
-M.material("leaves_star", color="#5a1c0c", emit="#e0501c", gain=0.55, wake=True)
 M.material("leaves_check", c="leaves_check", n="weave", color="#ffffff", tile=(0.17, 0.17))
+M.material("leaves_view", c="leaves_view", n="plaster", color="#ffffff", rough=1.0)      # the garden through a pane
+
+
+@contextlib.contextmanager
+def fewer(k):
+    """What is small needs fewer sides: in here everything round gets k times
+    as many as it asks for."""
+    less = lambda n, lo: max(lo, round(n * k))
+    kept = {n: getattr(M, n) for n in ("lathe", "ball", "tube")}
+    M.lathe = lambda *a, seg=28, **kw: kept["lathe"](*a, seg=less(seg, 6), **kw)
+    M.ball = lambda *a, seg=24, rings=14, **kw: Bench.ball(M, *a, seg=less(seg, 6), rings=less(rings, 4), **kw)
+    M.tube = lambda *a, seg=8, **kw: kept["tube"](*a, seg=less(seg, 4), **kw)
+    try:
+        yield
+    finally:
+        del M.lathe, M.ball, M.tube
 
 
 @contextlib.contextmanager
@@ -277,68 +316,8 @@ def lapwall(x0, x1, y0, y1, holes, mat, tone, pitch=0.142, fine=(), lap=0.017):
                 M.mesh(v, f, mat, uvs=uv, tint=[tone(i + k, p[0], p[1]) for p in v])
 
 
-DEEP = [(0.0, 1.06), (0.34, 1.0), (0.64, 0.90), (0.84, 0.70), (0.97, 0.38), (1.0, 0.08), (0.96, -0.05)]
-THIN = [(0.0, 1.04), (0.52, 0.96), (0.88, 0.62), (1.0, 0.14), (0.95, -0.05)]
-LINE = [(0.0, 1.0), (0.66, 0.86), (1.0, 0.24), (0.95, -0.05)]
-
-
-def snow(x0, x1, z0, z1, y, h, step=0.075, over=0.012, seed=None, left=True, right=True, bite=(), prof=DEEP, lie=lambda x: 0.0, heap=0.0):
-    """Snow lying on a ledge: thick at the wall, rolled over the front edge,
-    rounded at the ends. bite: (x, width) where a piece has slid off. prof:
-    how it rolls over, fewer points for a narrow ledge. lie: how much higher
-    the ledge is at x, for a gable. heap: how much thicker it lies at x = 0."""
-    seed = R.random() * 50 if seed is None else seed
-    r = min(max(h * 1.25, 0.03), (x1 - x0) * 0.48)
-    turn = (0, 0.06, 0.24, 0.56, 1.0) if prof is DEEP else (0, 0.10, 0.42, 1.0)
-    a = [x0 + r * k for k in turn] if left else [x0]
-    b = [x1 - r * k for k in turn[::-1]] if right else [x1]
-    m = max(1, round((b[0] - a[-1]) / (step * 1.2)))
-    xs = a + [a[-1] + (b[0] - a[-1]) * i / m for i in range(1, m)] + b      # crowded where it rounds off
-    nu, v = len(xs) - 1, []
-    for x in xs:
-        d = min((x - x0) if left else 9, (x1 - x) if right else 9)
-        end = math.sqrt(max(0.0, 1 - (1 - min(1, d / r)) ** 2))
-        k = (0.86 + 0.24 * noise1(x * 2.2, seed)) * (0.12 + 0.88 * end) * (1 + heap * math.exp(-((x / 0.17) ** 2)))
-        for bx, bw in bite:
-            k *= 1 - 0.93 * math.exp(-(((x - bx) / bw) ** 4))
-        reach = (z1 + over * (0.6 + 0.7 * noise1(x * 3.1, seed + 9)) - z0) * (0.90 + 0.10 * end)
-        for a, b in prof:
-            v.append((x, y + lie(x) + h * b * k, z0 + reach * a))
-    c = len(prof)
-    f = [(i * c + j, i * c + j + 1, (i + 1) * c + j + 1, (i + 1) * c + j) for i in range(nu) for j in range(c - 1)]
-    M.mesh(v, f, "snow", smooth=True)
-
-
-def icicles(x0, x1, z, y, n, longest, shortest=0.03, r=0.011, seg=4):
-    for i in range(n):
-        x = x0 + (x1 - x0) * (i + R.uniform(0.15, 0.85)) / n
-        L = shortest + (longest - shortest) * R.random() ** 1.7
-        q = r * (0.55 + 0.6 * L / longest)
-        M.lathe([(0, -L), (q * 0.34, -L * 0.72), (q * 0.86, -L * 0.24), (q * 1.25, 0.004)], (x, y, z + R.uniform(-0.008, 0.008)),
-                "ice", seg=seg, rot=(R.uniform(-2, 2), R.uniform(0, 70), R.uniform(-2, 2)))
-
-
-def run_of_ice(x, y0, y1, w, z, seed=0.0):
-    """Water that froze on its way down a wall: a low bead that swells and
-    thins and ends in a drop. z(y): where the wall's face is at that height."""
-    n = max(4, round((y0 - y1) / 0.115))
-    v = []
-    for i in range(n + 1):
-        t = i / n
-        y = y0 + (y1 - y0) * t
-        k = w * (0.62 + 0.30 * noise1(y * 5.0, seed) + 0.25 * t)
-        if i == n:
-            k *= 0.12
-        elif i == n - 1:
-            k *= 1.35
-        c = x + 0.010 * noise1(y * 3.0, seed + 4)
-        for a, b in ((-1, 0), (-0.55, 0.62), (0.55, 0.62), (1, 0)):
-            v.append((c + a * k, y, z(y) + b * k))
-    M.mesh(v, [(i * 4 + j, (i + 1) * 4 + j, (i + 1) * 4 + j + 1, i * 4 + j + 1) for i in range(n) for j in range(3)], "ice", smooth=True)
-
-
 class Needles:
-    """Many thin spikes in one mesh: spruce, straw, bristles."""
+    """Many thin spikes in one mesh: straw, bristles, the needles of a cactus."""
 
     def __init__(self):
         self.v, self.f, self.t = [], [], []
@@ -355,22 +334,6 @@ class Needles:
         self.v += [p - w, p + n * r * 0.45, p + w, p + d * length]
         self.f += [(i, i + 1, i + 3), (i + 1, i + 2, i + 3)] + ([(i + 2, i, i + 3)] if round_ else [])
         self.t += [root, root, root, tip]
-
-    def twig(self, p, d, length, step=0.011, needle=0.032, frost=0.25, droop=0.25, r=0.0034):
-        """A spruce twig: needles raked forward round a bending stem."""
-        p, d = Vector(p), Vector(d).normalized()
-        n = max(4, int(length / step))
-        side = d.cross(Vector((0, 1, 0.3))).normalized()
-        for i in range(n):
-            k = i / n
-            for s in (-1, 1, 0):
-                lift = d.cross(side) * (-1 if d.cross(side).y < 0 else 1)
-                q = d * 0.8 + side * s * 0.75 + lift * (0.55 if s == 0 else 0.12) + Vector([R.uniform(-0.12, 0.12) for _ in range(3)])
-                white = R.random() < frost * (1.4 if s == 0 else 0.7)
-                g = mixc("#2f6b3c", "#1c4a30", R.random())
-                self.add(p, q, needle * (1.15 - 0.55 * k) * R.uniform(0.8, 1.15), r, shade(g, 0.55), "#e9f1f4" if white else shade(g, R.uniform(1.0, 1.6)))
-            p = p + d * (length / n)
-            d = (d + Vector((0, -droop * length / n * 6 * 0.25, 0))).normalized()
 
     def make(self, mat="cloth"):
         M.mesh(self.v, self.f, mat, tint=self.t)
@@ -406,9 +369,10 @@ def atlas(w, h, at, px, mat="leaves_out", rot=(0, 0, 0), size=1024.0):
                uvs=[((u0, v0), (u1, v0), (u1, v1), (u0, v1))])
 
 
-def curtain(left, right, y0, y1, z, mat, pleats=5, per=6, nv=6, amp=0.012, tint=None, width=None, wave=0.0):
+def curtain(left, right, y0, y1, z, mat, pleats=5, per=6, nv=6, amp=0.012, tint=None, width=None, wave=0.0, blow=None):
     """Hanging cloth facing the viewer. left(t) and right(t) are its edges at
-    t = 0 (hem) .. 1 (rod), so it can be drawn aside and tied."""
+    t = 0 (hem) .. 1 (rod), so it can be drawn aside and tied. blow(t): how far
+    the wind has lifted it, and how far it has carried it toward us."""
     nu = pleats * per
     ph = R.random() * 6
     W = width or abs(right(1) - left(1)) * 1.5
@@ -416,10 +380,22 @@ def curtain(left, right, y0, y1, z, mat, pleats=5, per=6, nv=6, amp=0.012, tint=
     def fn(s, t):
         a, b = left(t), right(t)
         fold = math.sin(2 * math.pi * pleats * s + ph) * amp * (1.15 - 0.4 * t) + math.sin(2 * math.pi * pleats * 0.5 * s + ph * 2) * amp * 0.35
-        return (a + (b - a) * s, y0 + (y1 - y0) * t + (math.sin(s * 9 + ph) * wave * (1 - t)), z + fold)
+        up, out = blow(t) if blow else (0, 0)
+        return (a + (b - a) * s, y0 + (y1 - y0) * t + up + (math.sin(s * 9 + ph) * wave * (1 - t)), z + fold + out)
 
     tu, tv = TILE.get(M.specs[mat].get("c"), (1, 1))
-    M.sheet(fn, nu, nv, mat, tint=tint, uv=lambda s, t: (s * W / tu, t * (y1 - y0) / tv))
+    with M.going_round(nu + 1):         # a fold is round too
+        M.sheet(fn, nu, nv, mat, tint=tint, uv=lambda s, t: (s * W / tu, t * (y1 - y0) / tv))
+
+
+def frame_around(w, h, at, profile, mat, tint=None, rot=(0, 0, 0)):
+    """A mitred frame round w by h. profile: (outward, z) from the inside edge."""
+    v = [(sx * (w / 2 + o), sy * (h / 2 + o), z) for o, z in profile for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    with M.at(at, rot):
+        for j in range(4):
+            f = [(4 * i + j, 4 * (i + 1) + j, 4 * (i + 1) + (j + 1) % 4, 4 * i + (j + 1) % 4) for i in range(len(profile) - 1)]
+            used = sorted({k for q in f for k in q})
+            M.mesh([v[k] for k in used], [tuple(used.index(k) for k in q) for q in f], mat, tint=tint, grain="x" if j % 2 == 0 else "y")
 
 
 def scallop(r, at, mat, ribs=9, spread=78, dome=0.035, rib=0.007, rot=(0, 0, 0), tint=None, per=4, nv=4):
@@ -435,22 +411,6 @@ def scallop(r, at, mat, ribs=9, spread=78, dome=0.035, rib=0.007, rot=(0, 0, 0),
     with M.at(at, rot):
         M.sheet(fn, nu, nv, mat, tint=tint)
         M.box((r * 0.5, r * 0.16, dome * 0.6), (0, 0.0, dome * 0.3), mat, bevel=0, tint=tint if not callable(tint) else None, skip="k")
-
-
-def ribbon_bow(at, size, tint, tails=(0.2, 0.26)):
-    """A tied ribbon: two puffed loops, a knot, two tails."""
-    with M.at(at, (0, 0, 0), size):
-        for sx in (-1, 1):
-            def loop(s, t, sx=sx):
-                q = s if sx > 0 else 1 - s
-                w = 0.16 + 0.62 * math.sin(math.pi * min(1, q * 0.93)) ** 0.8
-                return (sx * q * 0.95, (t - 0.5) * w * 0.85 + 0.20 * q - 0.12 * q * q, 0.10 + 0.26 * math.sin(math.pi * q) * (1 - (2 * t - 1) ** 2 * 0.6))
-            M.sheet(loop, 6, 3, "cloth", tint=lambda s, t: shade(tint, 0.75 + 0.45 * math.sin(math.pi * t)))
-        for sx, L in ((-1, tails[0] / 0.2), (1, tails[1] / 0.2)):
-            def tail(s, t, sx=sx, L=L):
-                return (sx * (0.05 + 0.42 * (1 - t) ** 0.8) + (s - 0.5) * 0.30, -L * (1 - t) + (0.14 * (1 - 2 * abs(s - 0.5)) if t == 0 else 0), 0.10 + 0.07 * math.sin(6 * t + sx))
-            M.sheet(tail, 2, 4, "cloth", tint=shade(tint, 0.92))
-        M.ball(0.135, (0, 0, 0.19), "cloth", seg=7, rings=4, tint=tint, squash=1.1)
 
 
 def stud(r, at, mat, tint=None, seg=6, rise=0.55):
@@ -485,19 +445,6 @@ def sash_bar(x0, x1, y0, y1, z0, z1, sides):
         M.mesh([(*a, z0), (*a, z1), (*b, z1), (*b, z0)], [(0, 1, 2, 3)], "white_wood", tint=[far, near, near, far], grain=g)
 
 
-def pane_snow(a, b, y, zb, zf, r=0.11):
-    """What the wind left in the lower corners of a pane, from a to b: a hollow
-    curve on each side, lying on the bar below (at y, as deep as zf) and
-    leaning on the glass (zb)."""
-    for x, side, k in ((a, 1, 1.12), (b, -1, 0.86)):
-        q = r * k * R.uniform(0.80, 1.20)
-        v = [(x, y, zf)]
-        for t in range(5):
-            u, h = abs(math.cos(t * 0.393)) ** 2.4, math.sin(t * 0.393) ** 2.4
-            v.append((x + side * q * u * R.uniform(0.92, 1.08), y + q * 0.9 * h * R.uniform(0.92, 1.08), zf + (zb - zf) * min(1, 0.25 + h * 1.5)))
-        M.mesh(v, [(0, i, i + 1) if side > 0 else (0, i + 1, i) for i in range(1, 5)], "snow", smooth=True)
-
-
 def cord(pts, r, mat, tint=None):
     """A wire or a string too thin to be round: a ribbon that faces the room."""
     v = []
@@ -510,14 +457,11 @@ def cord(pts, r, mat, tint=None):
     M.mesh(v, [(2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1) for i in range(len(pts) - 1)], mat, tint=tint, smooth=True)
 
 
-def berry(r, at, tint=None, mat="red_gloss"):
-    """A berry from the only side one sees it from."""
-    stud(r, at, mat, tint, seg=7, rise=0.95)
-
-
 def latch(x, y, z, side):
     """Hook and eye across the split: this is what holds the front shut. The
     hook rides on the left leaf, the eye on the right."""
+    if z < 0.03:       # down here the boards lie deeper: a block to screw it to
+        M.box((0.050, 0.056, z), (x + side * 0.052, y, z / 2), "falu_red", bevel=0, skip="k", tint=0.9)
     flat([(x + side * 0.052 + 0.017 * math.cos(k * 0.785), y + 0.017 * math.sin(k * 0.785)) for k in range(8)], z + 0.002, "brass", tint=0.8)
     if side > 0:
         M.tube([(x + 0.052, y - 0.012, z + 0.002), (x + 0.052, y - 0.012, z + 0.014), (x + 0.052, y + 0.012, z + 0.014), (x + 0.052, y + 0.012, z + 0.002)], 0.0032, "brass", seg=4, caps=False)
@@ -539,7 +483,8 @@ def bird(at, lean, rings, paint, wing, beak, eye, size=1.0, turn=0, seg=9, away=
                 v.append((-push - r * math.cos(a), t, r * 0.94 * math.sin(a)))
                 col.append(tuple(c * (k if math.sin(a) < -0.3 else 1.0) for c, k in zip(tint_of(paint(t, math.cos(a))), away)))
         f = [(i * seg + j, i * seg + (j + 1) % seg, (i + 1) * seg + (j + 1) % seg, (i + 1) * seg + j) for i in range(n - 1) for j in range(seg)]
-        M.mesh(v, f + [tuple(range(seg - 1, -1, -1)), tuple((n - 1) * seg + j for j in range(seg))], "white_gloss", tint=col, smooth=True)
+        with M.going_round(seg):
+            M.mesh(v, f + [tuple(range(seg - 1, -1, -1)), tuple((n - 1) * seg + j for j in range(seg))], "white_gloss", tint=col, smooth=True)
         M.mesh([(q, t, z) for t, a, b, z, _ in wing for q in (a, b)], [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(len(wing) - 1)], "white_gloss", tint=[tint_of(w[4]) for w in wing for _ in (0, 1)], smooth=True)
         t, r, push = rings[-3]
         q = math.radians(90 - lean)
@@ -554,6 +499,307 @@ def hinge(x, y, side, flap=0.075, h=0.13, z=0.031):
     M.cyl(0.011, h, (x + side * 0.004, y, z - 0.002), "brass", seg=6)
     for dy in (-0.045, 0, 0.045):
         flat([(x - side * flap * 0.62 + 0.0075 * math.cos(k), y + dy + 0.0075 * math.sin(k)) for k in (0.3, 1.557, 2.813, 4.07, 5.327)], z + 0.0026, "brass", tint=0.45)
+
+
+def sun_hat(at, r, rot, band, seg=16):
+    """A straw hat to hang on a wall, where one looks down on its crown. The
+    brim has been sat on. r: the crown's radius; the brim is 1.72 of it."""
+    straw = ("#d9bd7c", "#eed79c", "#dfc485", "#f2deaa", "#c9a862")
+    with M.at(at, rot):
+        v, t = [], []
+        for q, c in zip((1.0, 1.22, 1.46, 1.68, 1.72), straw):
+            for j in range(seg):
+                a = 2 * math.pi * j / seg
+                v.append((r * q * math.sin(a), 0.006 + r * (q - 1) * (0.10 + 0.22 * math.sin(2 * a + 0.9) + 0.10 * math.sin(3 * a)), r * q * math.cos(a)))
+                t.append(tint_of(c))
+        M.mesh(v, [(i * seg + j, (i + 1) * seg + j, (i + 1) * seg + (j + 1) % seg, i * seg + (j + 1) % seg) for i in range(4) for j in range(seg)], "cloth", tint=t, smooth=True)
+        M.lathe([(r * 1.07, 0.006), (r * 1.01, r * 0.36)], (0, 0, 0), "cloth", seg=seg, tint=band)
+        for a, L, w in ((0.42, 0.78, 0.14), (0.80, 0.64, 0.13)):        # and the ribbon's two ends
+            p = lambda q, s: (r * (q * math.sin(a) + s * math.cos(a)), 0.011 + r * (q - 1) * 0.28, r * (q * math.cos(a) - s * math.sin(a)))
+            M.mesh([p(1.02, -w * 0.5), p(1.02, w * 0.5), p(1.02 + L, w), p(1.02 + L * 0.84, 0), p(1.02 + L, -w)], [(3, 2, 1, 0), (4, 3, 0)], "cloth", tint=[shade(band, 0.8)] * 2 + [tint_of(band)] * 3)
+        M.lathe([(r * 0.99, r * 0.34), (r * 0.94, r * 0.66), (r * 0.74, r * 0.86), (r * 0.40, r * 0.94), (0, r * 0.95)], (0, 0, 0), "cloth", seg=seg, tint=["#d9bd7c", "#eed79c", "#dfc485", "#f2deaa", "#e6cd90"])
+
+
+# ---------------------------------------------------------------- what grows, life size
+
+
+def facing(d, up=(0, 1, 0)):
+    """The turn that lets a flower drawn in the plane of x and y look along d,
+    with its own up as near to `up` as it gets."""
+    n = np.asarray(d, float) / np.linalg.norm(d)
+    x = np.cross(up, n)
+    x /= np.linalg.norm(x)
+    return np.stack([x, np.cross(n, x), n], axis=1)
+
+
+def fan(L, spread, rim, lift, tone, rows=(0.05, 0.22, 0.50, 0.84, 1), ns=10, mat="petal"):
+    """A broad petal along +x, its face toward +z. It spreads from its root the
+    way its veins do. rim(s): how much of L its edge reaches, s from -1 to 1;
+    lift(u, s): how high it lies; tone(u, s): its colour. rows: the u where its
+    colour or its bend changes."""
+    v, t = [], []
+    for u in rows:
+        for j in range(ns + 1):
+            s = 2 * j / ns - 1
+            q = s * math.radians(spread)
+            v.append((u * L * rim(s) * math.cos(q), u * L * rim(s) * math.sin(q), lift(u, s) * L))
+            t.append(tone(u, s))
+    c = ns + 1
+    return Plant().add(v, [(i * c + j, (i + 1) * c + j, (i + 1) * c + j + 1, i * c + j + 1) for i in range(len(rows) - 1) for j in range(ns)], t, mat)
+
+
+def whisker(L, spread, rim, lift, s, u0, u1, w, tone="#2a1038"):
+    """One dark line on such a petal, as fine as a hair at its end."""
+    v, n = [], 3
+    for i in range(n + 1):
+        u = u0 + (u1 - u0) * i / n
+        q, k = s * (0.80 + 0.20 * i / n) * math.radians(spread), w * (1 - 0.8 * i / n)
+        x, y, z = u * L * rim(s) * math.cos(q), u * L * rim(s) * math.sin(q), lift(u, s) * L + 0.0035
+        v += [(x + k * math.sin(q), y - k * math.cos(q), z), (x - k * math.sin(q), y + k * math.cos(q), z)]
+    return Plant().add(v, [(2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1) for i in range(n)], [colour(tone)] * len(v), "petal")
+
+
+def blend(stops, u):
+    """A colour read off a row of (place, colour)."""
+    for (a, p), (b, q) in zip(stops, stops[1:]):
+        if u <= b:
+            k = max(0.0, (u - a) / (b - a))
+            return colour(p) * (1 - k) + colour(q) * k
+    return colour(stops[-1][1])
+
+
+def toothed(L, w, a="#2f5a22", b="#7ea347", teeth=5, cup=0.12, droop=0.35, fold=0.22):
+    """A leaf with a scalloped edge and a seam, along +x with its face up."""
+    v, t, n = [], [], teeth * 2
+    ca, cb = colour(a), colour(b)
+    for i in range(n + 1):
+        k = i / n
+        half = w / 2 * math.sin(math.pi * min(1, 0.06 + 0.94 * k**0.78)) ** 0.8 * (1.0 if i % 2 else 0.80) if 0 < i < n else w * (0.05 if i == 0 else 0)
+        y = L * (cup * math.sin(k * 2.2) - droop * k * k)
+        back = -0.018 * L if i % 2 else 0
+        for s in (-1, 0, 1):
+            v.append((L * k + (back if s else 0), y + (fold * half if s else 0), s * half))
+            t.append((ca + (cb - ca) * k) * (1.0 if s else 1.30))
+    return Plant().add(v, [(i * 3 + j, i * 3 + j + 1, i * 3 + j + 4, i * 3 + j + 3) for i in range(n) for j in range(2)], t)
+
+
+def pansy_head(g, r=0.215):
+    """A wild pansy looking at us, upright: two dark petals up, two pale ones
+    out to the sides, and the yellow one it stands on."""
+    o = Plant()
+    dark = [(0, "#7a63bd"), (0.30, "#431f8c"), (0.84, "#562aa4"), (1, "#8157cb")]
+    pale = [(0, "#f6e27a"), (0.20, "#fdf7dc"), (0.52, "#e6d4f2"), (0.84, "#b28cda"), (1, "#8657bd")]
+    yellow = [(0, "#e8780a"), (0.22, "#f6a60e"), (0.50, "#ffd326"), (0.84, "#ffe874"), (1, "#f6e6b4")]
+    for turn, L, spread, tones, z, back, notch in ((119, 1.12, 47, dark, -0.030, -0.16, 0.03), (60, 1.08, 47, dark, -0.020, -0.13, 0.03), (172, 0.96, 45, pale, 0.000, 0.11, 0.03),
+                                                   (9, 0.97, 45, pale, 0.005, 0.10, 0.02), (-90, 0.99, 59, yellow, 0.016, 0.17, 0.08)):
+        ph = g.uniform(0, 6)
+        rim = lambda s, k=notch, p=ph: (1 - 0.35 * abs(s) ** 2.7) * (1 - k * math.exp(-((s / 0.16) ** 2))) * (1 + 0.016 * math.sin(s * 7 + p))
+        lift = lambda u, s, k=back, p=ph: k * u * u + 0.050 * u**3 * math.sin(s * 5.5 + p)
+        tone = lambda u, s, q=tones: blend(q, u) * (1 - (0.16 if u < 0.9 else 0.05) * abs(math.sin(s * 9.5)) ** 6)
+        p = fan(r * L, spread, rim, lift, tone)
+        if tones is not dark:
+            lines = [(k, 0.16, 0.64 - 0.22 * abs(k)) for k in (-0.66, -0.44, -0.22, 0, 0.22, 0.44, 0.66)] if tones is yellow else [(k, 0.15, 0.52 - 0.15 * abs(k)) for k in (-0.34, 0, 0.34)]
+            for s, u0, u1 in lines:
+                p.put(whisker(r * L, spread, rim, lift, s, u0, u1, 0.0040))
+        o.put(p, (0, 0, z), plants.turn("z", math.radians(turn)))
+    for s in (-1, 1):        # its white beard, and the green knob between
+        for k in range(4):
+            o.put(plants.petal(r * 0.20, r * 0.055, 0.3, -0.2, "#f4efcf", "#fffef6", seg=1, tip=0.3, notch=0), (s * r * 0.045, r * (0.045 - 0.03 * k), 0.018), plants.turn("z", math.radians(90 - s * (40 + 26 * k))) @ plants.turn("x", math.pi / 2) @ plants.turn("z", 0.7))
+    o.put(plants.dome(r * 0.075, r * 0.10, "#cfd36a", "#8fa040", 3, 7), (0, -r * 0.02, 0.020), plants.turn("x", math.pi / 2))
+    for k in range(5):       # five green sepals behind
+        o.put(plants.petal(r * 0.60, r * 0.19, 0.05, 0.25, "#4f7a33", "#7fa248", seg=2, tip=0.6, notch=-0.1, mat="leaf"), (0, 0, -0.060), plants.turn("z", math.radians(54 + 72 * k)) @ plants.turn("x", math.pi / 2))
+    return o.put(plants.tube([(0, 0, -0.03), (0, 0.015, -0.085), (0, 0.040, -0.125)], [0.022, 0.018, 0.012], 6, "#7c68b8", "#5b4699"))
+
+
+def bent(P, r, a="#567f34", b="#86a851", seg=5, cuts=2):
+    """A stalk through a few points, rounded off between them."""
+    P = [np.asarray(p, float) for p in P]
+    out = []
+    for i in range(len(P) - 1):
+        p0, p1, p2, p3 = P[max(i - 1, 0)], P[i], P[i + 1], P[min(i + 2, len(P) - 1)]
+        for k in range(cuts):
+            t = k / cuts
+            out.append(0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t**2 + (3 * p1 - p0 - 3 * p2 + p3) * t**3))
+    out.append(P[-1])
+    return plants.tube(out, np.linspace(r, r * 0.72, len(out)), seg, a, b), out
+
+
+def turned_aside(plant, y0, z0, sill, deep):
+    """A plant in front of a window has a pane behind it and a sill over its
+    shoulder, and its leaves turn aside there. y0, z0: where it stands. sill,
+    deep: the sill's top, and how far out it comes."""
+    for i, (x, y, z) in enumerate(plant.verts):
+        past = max(0.0, abs(y + y0 - sill + 0.025) - 0.035) / 0.05        # above or below the sill
+        back = 0.034 + (deep - 0.022) * max(0.0, 1 - past) - z0
+        if z < back + 0.03:
+            plant.verts[i] = (x, y, back + 0.03 * math.exp((z - back) / 0.03 - 1))
+    return plant
+
+
+def pansy(g):
+    """One plant of it, for one window box. It stands at the origin: a flower
+    that looks at you, one that looks where the sun went, one still asleep."""
+    o = Plant()
+
+    def stalk(P, r=0.019):
+        t, line = bent(P, r)
+        o.put(t)
+        return line
+
+    def sprig(at, turn, L=0.34, roll=0.8):         # a leaf that shows its face, and the two cut ones at its foot
+        side = 1 if math.cos(turn) > 0 else -1       # which way to roll: always toward us
+        o.put(toothed(L, L * 0.50, droop=g.uniform(0.25, 0.55), teeth=5), at, plants.turn("y", turn) @ plants.turn("z", g.uniform(0.25, 0.6)) @ plants.turn("x", side * roll))
+        for s in (-1, 1):
+            c = plants.turn("y", turn + s * 0.9) @ plants.turn("z", 0.5)
+            for k, q in ((0.62, 0), (0.36, 0.7)):
+                o.put(plants.leaf(L * k, L * 0.11, "#3b6a28", "#86a94c", seg=1), at, c @ plants.turn("y", q) @ plants.turn("x", side * roll))
+
+    for at, look, k, P in (
+        ((0.05, 0.445, 0.155), (-0.10, 0.10, 1), 1.0, [(0.00, 0, 0), (-0.03, 0.18, -0.01), (0.00, 0.40, 0.02), (0.04, 0.505, 0.045), (0.055, 0.475, 0.10)]),
+        ((0.50, 0.285, 0.145), (0.62, 0.16, 0.90), 0.90, [(0.03, 0, 0.01), (0.20, 0.12, 0.00), (0.37, 0.27, 0.02), (0.445, 0.345, 0.05), (0.455, 0.305, 0.095)]),
+    ):
+        stalk(P)
+        o.put(pansy_head(g, 0.215 * k), at, facing(look, (0.06, 1, 0)))
+    line = stalk([(-0.02, 0, 0.01), (-0.16, 0.13, 0.03), (-0.26, 0.30, 0.04), (-0.300, 0.395, 0.09), (-0.312, 0.345, 0.145)], 0.016)        # the bud, rolled up like an umbrella
+    b = Plant()
+    for i in range(5):
+        b.put(plants.petal(0.135, 0.085, 0.20, -0.10, "#8f78c8" if i % 2 else "#e9d37a", "#4a2fa0", seg=3, tip=0.75, notch=-0.1), how=plants.turn("y", i * 1.2566) @ plants.turn("z", 1.30))
+        b.put(plants.petal(0.085, 0.032, 0.25, -0.1, "#4f7a33", "#7fa248", seg=2, tip=0.6, notch=-0.1, mat="leaf"), how=plants.turn("y", i * 1.2566 + 0.5) @ plants.turn("z", 1.15))
+    o.put(b, line[-1], plants.toward((-0.15, -0.85, 0.45)))
+    for at, turn, L in (((-0.015, 0.06, 0), 3.0, 0.36), ((0.02, 0.09, 0.02), -0.5, 0.38), ((0.0, 0.05, 0.02), -1.9, 0.34), ((-0.17, 0.14, 0.03), 3.4, 0.22), ((-0.005, 0.24, 0.0), 0.1, 0.27), ((0.24, 0.155, 0.0), -1.0, 0.28), ((-0.24, 0.27, 0.03), -1.35, 0.20)):
+        sprig(at, turn, L)
+    return o
+
+
+def clover_leaf(o, line, look, size, n=3, roll=0.0):
+    """A leaf at the end of a stalk, with the pale half moons a clover has."""
+    rim = lambda s: (1 - 0.30 * abs(s) ** 2.4) * (1 - 0.07 * math.exp(-((s / 0.2) ** 2)))
+    lift = lambda u, s: 0.22 * abs(s) * u - 0.10 * u * u
+    tones = {0.06: "#3a6a26", 0.36: "#4c8030", 0.50: "#b9cf9a", 0.63: "#4f8432", 1: "#6d9f42"}
+    for k in range(n):
+        o.put(fan(size, 46 if n == 3 else 40, rim, lift, lambda u, s: colour(tones[u]) * (1.12 if s > 0 else 0.94), rows=tuple(tones), ns=4, mat="leaf"), line[-1], facing(look) @ plants.turn("z", roll + k * 2 * math.pi / n))
+
+
+def floret_ball(g, r, n):
+    """A white clover's head. Each floret is a folded petal with its pale green
+    foot toward the middle; the lowest have had their bee and hang their heads."""
+    o = Plant()
+    for i in range(n):
+        y = 1 - 1.72 * (i + 0.5) / n
+        s, q = math.sqrt(1 - y * y), i * 2.39996
+        old = max(0.0, -y - 0.25)
+        d = np.array([s * math.cos(q), y * 0.85 + 0.25 - 1.3 * old, s * math.sin(q)])
+        tip, foot = colour("#fffdf4") * (1 - 0.25 * old), colour("#c9d79c" if old < 0.05 else "#d6b9a0")
+        w, m, b = r * g.uniform(0.15, 0.19), r * 0.72, r * g.uniform(0.94, 1.05)
+        mid = (foot + tip) / 2
+        fold = Plant().add([(r * 0.28, 0, 0), (m, 0.3 * w, -w), (m, 1.1 * w, 0), (m, 0.3 * w, w), (b, 0, -0.55 * w), (b * 1.03, 0.62 * w, 0), (b, 0, 0.55 * w)], [(0, 1, 2), (0, 2, 3), (1, 4, 5, 2), (2, 5, 6, 3)], [foot * 0.8, mid, tip, mid, tip * 0.96, tip, tip * 0.96], "petal")
+        o.put(fold, how=plants.toward(d) @ plants.turn("z", math.pi / 2))
+    return o.put(plants.dome(r * 0.60, r * 0.62, "#eef0d8", "#b9c98a", 2, 8))
+
+
+def window_clover(g):
+    """One white clover for the small box: a head in flower, one that is not
+    ready, and the leaves. One of the leaves has four."""
+    o = Plant()
+    for P, r, n in (([(0, 0, 0), (-0.06, 0.20, 0.00), (-0.125, 0.42, 0.01), (-0.135, 0.56, 0.035)], 0.172, 62), ([(0.02, 0, 0), (0.12, 0.15, 0.03), (0.235, 0.245, 0.06)], 0.072, 20)):
+        t, line = bent(P, 0.016)
+        d = (line[-1] - line[-2]) / np.linalg.norm(line[-1] - line[-2])
+        o.put(t).put(floret_ball(g, r, n), line[-1] + d * r * 0.45, plants.toward(d))
+    for end, look, size, n, roll in (((-0.285, 0.215, 0.055), (-0.35, 0.60, 0.75), 0.165, 3, 0.3), ((-0.150, 0.105, 0.115), (-0.10, 0.50, 0.85), 0.150, 4, 0.5), ((0.085, 0.165, 0.085), (0.15, 0.65, 0.75), 0.165, 3, 1.3),
+                                     ((0.300, 0.095, 0.095), (0.30, 0.80, 0.60), 0.145, 3, 0.7), ((0.020, 0.315, 0.005), (0.10, 0.55, 0.80), 0.140, 3, 0.1)):
+        t, line = bent([(end[0] * 0.15, 0, 0), (end[0] * 0.65, end[1] * 0.62, end[2] * 0.3), end], 0.010, seg=4)
+        o.put(t)
+        clover_leaf(o, line, look, size, n, roll)
+    return o
+
+
+def forget_me_nots(g):
+    """As many as a jug can hold. It stands at the jug's mouth."""
+    o = Plant()
+    rim, lift = lambda s: 1 - 0.24 * abs(s) ** 2.4, lambda u, s: 0.10 * u - 0.05 * s * s
+    tones = {0.10: "#fbf6e2", 0.30: "#fdfbf0", 0.42: "#6ba2e4", 1: "#a3cbf5"}
+    for end, look, r in (((-0.062, 0.275, 0.050), (-0.25, 0.20, 1), 0.076), ((0.090, 0.345, 0.030), (0.22, 0.35, 1), 0.074), ((0.045, 0.165, 0.080), (0.20, 0.00, 1), 0.070), ((-0.118, 0.135, 0.050), (-0.40, 0.10, 1), 0.062)):
+        t, line = bent([(0, -0.03, 0), (end[0] * 0.35, end[1] * 0.55, 0.0), (end[0], end[1] + 0.012, end[2] - 0.045), end], 0.0075, "#5d8a3a", "#7fa64c", 3)
+        o.put(t)
+        for k in range(5):
+            o.put(fan(r, 34, rim, lift, lambda u, s: colour(tones[u]), rows=tuple(tones), ns=3), end, facing(look) @ plants.turn("z", math.radians(90 + 72 * k)))
+        o.put(plants.dome(r * 0.17, r * 0.11, "#f2b71c", "#f7cf46", 2, 7), np.asarray(end) + np.asarray(look) * 0.004, facing(look) @ plants.turn("x", math.pi / 2))
+    t, line = bent([(0, -0.03, 0), (-0.005, 0.22, 0.01), (0.00, 0.41, 0.02), (0.045, 0.465, 0.03), (0.075, 0.435, 0.04)], 0.0065, "#5d8a3a", "#7fa64c", 3, 3)
+    o.put(t)
+    for k, p in enumerate(line[6:]):         # the tip, rolled up like a fern, in pink buds
+        q = 0.011 + 0.0028 * k
+        o.put(plants.dome(q, q * 1.5, "#f0a3c0" if k > 3 else "#8fb6ec", "#7fa64c", 2, 5), p, plants.toward((0.5 - 0.2 * k, 1 - 0.1 * k, 0.5)))
+    for turn, L, up in ((3.3, 0.20, 0.5), (0.1, 0.17, 0.35), (-1.1, 0.15, 0.3)):
+        o.put(plants.leaf(L, 0.050, "#4b7a30", "#86ab55", 0.3, 0.5, seg=4), (0, 0.005, 0), plants.turn("y", turn) @ plants.turn("z", up) @ plants.turn("x", 0.5 if turn < 1.5 else -0.5))
+    return o
+
+
+def moss(g, w, h, d, shoots=170, stalks=5):
+    """A cushion of moss against a wall: velvet, no two places of it as high or
+    as green, and the stalks its spores ride on, each with its cap."""
+    o = Plant()
+    rows, seg, v, t, f = 5, 14, [(0, h * 0.90, 0)], [colour("#a3bf3e")], []
+    for i in range(1, rows + 1):
+        q = i / rows * math.pi / 2
+        for j in range(seg):
+            a, k = 2 * math.pi * (j + 0.5 * (i % 2)) / seg, g.uniform(-1, 1)
+            s = math.sin(q) * (1 + 0.06 * k)
+            v.append((w * 0.46 * s * math.cos(a), h * 0.90 * math.cos(q) * (1 + 0.12 * k), d * 0.90 * s * math.sin(a)))
+            t.append(blend([(0, "#a3bf3e"), (0.5, "#82a22f"), (1, "#3f5f1c")], i / rows) * (1 + 0.26 * k))
+    f += [(0, 1 + (j + 1) % seg, 1 + j) for j in range(seg)]
+    f += [(1 + i * seg + j, 1 + i * seg + (j + 1) % seg, 1 + (i + 1) * seg + (j + 1) % seg, 1 + (i + 1) * seg + j) for i in range(rows - 1) for j in range(seg)]
+    for i in range(shoots):            # the tips that stand up out of it
+        y = 1 - 0.98 * (i + 0.5) / shoots
+        q, s = i * 2.39996, math.sqrt(1 - y * y)
+        n = np.array([s * math.cos(q), y, s * math.sin(q)])
+        if n[2] < -0.05:
+            continue
+        p, out = n * (w * 0.45, h * 0.88, d * 0.88), n / (w / 2, h, d)
+        up = plants.toward(out / np.linalg.norm(out) + (g.uniform(-0.4, 0.4), g.uniform(-0.1, 0.5), 0.1))
+        L, k, m = g.uniform(0.018, 0.036), g.uniform(0.85, 1.2), len(v)
+        v += [p + up @ np.array([0.0085 * math.cos(j * 2.0944 + i), 0, 0.0085 * math.sin(j * 2.0944 + i)]) for j in range(3)] + [p + up @ np.array([0, L, 0])]
+        f += [(m + (j + 1) % 3, m + j, m + 3) for j in range(3)]
+        t += [colour("#6c8c2a") * k] * 3 + [colour("#bdd254" if i % 9 else "#e2e39a") * k]
+    o.add(v, f, t)
+    for i in range(stalks):
+        q = g.uniform(0, 6.28)
+        p = np.array([math.cos(q) * w * 0.34 * g.random(), h * 0.80, abs(math.sin(q)) * d * 0.5])
+        L, lean = g.uniform(0.15, 0.25), g.uniform(-0.25, 0.25)
+        top = p + (lean * L, L, g.uniform(0.0, 0.25) * L)
+        o.put(plants.tube([p, (p + top) / 2 + (-lean * 0.02, 0, 0), top], [0.0055, 0.0045, 0.0035], 3, "#9a5a2a", "#c98a3a"))
+        o.put(plants.tube([top, top + (lean * 0.03, 0.020, 0.010), top + (lean * 0.07, 0.050, 0.030)], [0.005, 0.0125, 0.003], 5, "#b0742c", "#e0aa4c"))
+    return o
+
+
+def blueberry(at, r, mat="white_gloss"):
+    """With its bloom, and the little crown it wears."""
+    with M.at(at, (52, 0, 14)):
+        n = 5
+        M.lathe([(0, -r)] + [(r * math.cos(q), r * 0.94 * math.sin(q)) for q in [math.pi * (i / n - 0.5) for i in range(1, n)]] + [(r * 0.20, r * 0.86), (0, r * 0.84)], (0, 0, 0), mat, seg=10,
+                tint=["#232c52"] + [mixc("#1d2547", "#8292c4", 0.20 + 0.62 * abs(math.sin(i * 1.3))) for i in range(1, n)] + ["#151a33", "#3a3040"])
+        ring = [(r * q * math.sin(k * 0.6283), y, r * q * math.cos(k * 0.6283)) for k in range(10) for q, y in (((0.20, r * 0.86), (0.50, r * 1.06)) if k % 2 else ((0.24, r * 0.86), (0.37, r * 0.96)))]
+        M.mesh(ring, [f for k in range(10) for f in ((2 * k, 2 * k + 1, (2 * k + 3) % 20, (2 * k + 2) % 20), (2 * k + 1, 2 * k, (2 * k + 2) % 20, (2 * k + 3) % 20))], mat, tint=[c for k in range(10) for c in ("#10142a", "#7484b8" if k % 2 else "#46527f")], smooth=True)
+
+
+def drop(x, y, z, r=0.034, hang=0.8):
+    """A drop of water, life size, just before it lets go. (x, y) is where it
+    still holds on."""
+    M.lathe([(0, -r * (2.0 + hang)), (r * 0.62, -r * (1.72 + hang)), (r, -r * (1.0 + hang)), (r * 0.74, -r * (0.35 + hang)), (r * 0.34, -r * 0.35), (r * 0.42, 0)], (x, y, z), "glass", seg=7)
+
+
+def trickle(x, y0, y1, w, z, seed=0.0):
+    """Water on its way down a wall: a low bead that swells and thins and ends
+    in a drop. z(y): where the wall's face is at that height."""
+    n = max(3, round((y0 - y1) / 0.16))
+    v = []
+    for i in range(n + 1):
+        t = i / n
+        y = y0 + (y1 - y0) * t
+        k = w * (0.50 + 0.30 * noise1(y * 5.0, seed) + 0.25 * t) * (0.15 if i == n else 1.5 if i == n - 1 else 1)
+        c = x + 0.010 * noise1(y * 3.0, seed + 4)
+        for a, b in ((-1, 0), (0, 0.62), (1, 0)):
+            v.append((c + a * k, y, z(y) + b * k))
+    M.mesh(v, [(i * 3 + j, (i + 1) * 3 + j, (i + 1) * 3 + j + 1, i * 3 + j + 1) for i in range(n) for j in range(2)], "glass", smooth=True)
 
 
 # ---------------------------------------------------------------- paint
@@ -595,6 +841,9 @@ DOOR_X, DOOR_Y, DOOR_W, DOOR_H = -0.80, 0.40, 0.95, 1.90
 WHITE = "white_wood"
 
 
+SKIRT = [(0, 0.22), (0.024, 0.22), (0.024, 0.335), (0.043, 0.345), (0.043, 0.358), (0.0, 0.385)]      # the board along the foot of the wall
+
+
 def hinge_edge(leaf):
     """The narrow side at the hinge, seen from the side while the leaf is shut."""
     x0, x1, y0, y1, hx, turn = LEAF[leaf]
@@ -628,11 +877,8 @@ with outside("workshop_l"):
     boardwall(x0 + 0.09, x1 - 0.002, y0, y1, [hole], "falu_red", tone_red, marks=(0.42, 0.80))
     white_edge("workshop_l")
     seam("workshop_l")
-    skirt = [(0, y0), (0.024, y0), (0.024, 0.335), (0.043, 0.345), (0.043, 0.358), (0.0, 0.385)]
-    run_x(skirt, x0 + 0.145, DOOR_X - 0.60, WHITE, tint="#e9e4da")
-    run_x(skirt, DOOR_X + 0.60, x1 - 0.002, WHITE, tint="#e9e4da")
-    snow(x0 + 0.150, DOOR_X - 0.62, 0.0, 0.046, 0.350, 0.046, step=0.13, over=0.005, seed=101, prof=LINE)
-    snow(DOOR_X + 0.62, x1 - 0.002, 0.0, 0.046, 0.350, 0.042, step=0.13, over=0.005, seed=103, right=False, prof=LINE)
+    run_x(SKIRT, x0 + 0.145, DOOR_X - 0.60, WHITE, tint="#e9e4da")
+    run_x(SKIRT, DOOR_X + 0.60, x1 - 0.002, WHITE, tint="#e9e4da")
     run_x([(0, 2.655), (0.022, 2.655), (0.022, 2.70), (0.036, 2.71), (0.036, y1), (0, y1)], x0 + 0.145, x1 - 0.002, WHITE)
 
     # ---- the door
@@ -677,7 +923,7 @@ with outside("workshop_l"):
         ring = lambda a, b: [(0, -b), (a, 0), (0, b), (-a, 0)]
         outer, inner = ring(dw + 0.030, dh + 0.038), ring(dw - 0.012, dh - 0.015)
         zw = zf + 0.012
-        v = [(x, y + cy, zw - 0.018) for x, y in outer] + [(x * 0.93, y * 0.93 + cy, zw) for x, y in outer] + [(x * 1.06, y * 1.06 + cy, zw) for x, y in inner] + [(x, y + cy, zw - 0.022) for x, y in inner]
+        v = [(x, y + cy, zw - 0.030) for x, y in outer] + [(x * 0.93, y * 0.93 + cy, zw) for x, y in outer] + [(x * 1.06, y * 1.06 + cy, zw) for x, y in inner] + [(x, y + cy, zw - 0.022) for x, y in inner]
         M.mesh(v, [(r * 4 + j, r * 4 + (j + 1) % 4, r * 4 + 4 + (j + 1) % 4, r * 4 + 4 + j) for r in range(3) for j in range(4)], WHITE)
         lace = [(0, cy - 0.030)] + [(x * k + u * (1 - k), y * k + w * (1 - k) + cy) for (x, y), (u, w) in zip(inner, inner[1:] + inner[:1]) for k in (1.0, 0.5)]
         M.mesh([(x, y, zw - 0.021) for x, y in lace], [(0, 1 + j, 1 + (j + 1) % 8) for j in range(8)], "cloth", tint=["#fff0c4"] + [t for t in ("#f0a24a", "#ffc87e", "#e08a34", "#ffc87e", "#d9812f", "#f2aa58", "#e08a34", "#f2aa58")])
@@ -685,30 +931,6 @@ with outside("workshop_l"):
             M.box((0.007, 0.20, 0.010), (0, cy, zw - 0.014), WHITE, bevel=0, rot=(0, 0, rot), skip="k")
         M.light("lamp", (0, cy, 0.16), watts=2.7, color="#ffb868", radius=0.05)
         M.anchor("door", (0, cy, zw))
-
-        # ---- a spruce wreath round it, a red bow, berries and a little snow
-        N = Needles()
-        rm, rt = 0.212, 0.046
-        for i in range(405):
-            a = 2 * math.pi * (i / 405) + R.uniform(-0.05, 0.05)
-            b = R.uniform(-1.25, 1.45)      # round the tube: 0 is toward the viewer
-            out = Vector((math.cos(a), math.sin(a), 0))
-            tan = Vector((-math.sin(a), math.cos(a), 0))
-            nrm = out * math.sin(b) + Vector((0, 0, 1)) * math.cos(b)
-            p = Vector((0, cy, zf + 0.035)) + out * rm + nrm * rt * R.uniform(0.55, 0.95)
-            g = mixc("#3a7a44", "#1b4a31", R.random())
-            white = R.random() < 0.10 + 0.32 * max(0, out.y) * max(0, math.sin(b) + 0.3)
-            N.add(p, tan * R.uniform(0.55, 1.1) + nrm * R.uniform(0.35, 0.95) + Vector([R.uniform(-0.3, 0.3) for _ in range(3)]), R.uniform(0.038, 0.064), 0.0040,
-                  shade(g, 0.5), "#eef5f7" if white else shade(g, R.uniform(1.0, 1.7)))
-        N.make()
-        pts = [(math.cos(a) * rm, cy + math.sin(a) * rm, zf + 0.032) for a in [2 * math.pi * k / 15 for k in range(16)]]
-        cord([(x, y, z + 0.024) for x, y, z in pts], 0.034, "cloth", tint="#12301f")
-        for k in range(7):       # berries, in twos and threes
-            a = 0.62 + k * 0.90 + R.uniform(-0.2, 0.2)
-            for j in range(3 if k % 2 else 2):
-                q, b = rm + R.uniform(-0.030, 0.030), a + (j - 1) * 0.085
-                berry(R.uniform(0.0125, 0.0155), (math.cos(b) * q, cy + math.sin(b) * q, zf + 0.080 + R.uniform(0, 0.008)), tint=R.uniform(0.8, 1.0))
-        ribbon_bow((0.012, cy - rm - 0.012, zf + 0.055), 0.155, "#b3231b", tails=(0.24, 0.31))
 
         # ---- brass: letterbox with today's letter, handle, key, kick plate
         M.box((0.27, 0.078, 0.008), (0, 0.685, zf + 0.003), "brass", bevel=0.003, skip="k")
@@ -739,17 +961,17 @@ with outside("workshop_l"):
         f += [tuple(range(6)), tuple(n * 6 + j for j in range(5, -1, -1))]
         M.mesh(v, f, "pine_dark", grain="x", tint=0.9)
         bar(-0.60, 0.60, -0.18, -0.075, 0, 0.026, WHITE, tint="#e4ded2")
-        snow(-0.60, -0.30, 0.005, 0.075, -0.006, 0.055, seed=3, prof=THIN)
-        snow(0.36, 0.60, 0.005, 0.070, -0.006, 0.040, seed=8, prof=THIN)
 
-        # ---- a hood on two carved brackets, with its winter hat on
+        with M.at((0.405, -0.004, 0.046), (0, -38, 0)):      # a cup on the step, still warm. Back in a minute
+            M.lathe([(0, 0), (0.024, 0), (0.030, 0.006), (0.034, 0.030), (0.035, 0.062), (0.032, 0.062), (0.030, 0.050), (0, 0.048)], (0, 0, 0), "white_gloss", seg=10, tint=["#f8edd2"] * 3 + ["#f2919f", "#f8edd2", "#f8edd2", "#8a5a2c", "#a87238"])
+            M.tube([(0.033, 0.050, 0), (0.056, 0.048, 0), (0.058, 0.024, 0), (0.032, 0.016, 0)], 0.0048, "white_gloss", seg=5, tint="#f8edd2", smooth_path=2, caps=False)
+
+        # ---- a hood on two carved brackets
         top = H + 0.115
         for sx in (-1, 1):
             c = sx * (W + 0.055)
             run_x([(0, top - 0.205), (0.028, top - 0.190), (0.050, top - 0.150), (0.058, top - 0.100), (0.080, top - 0.058), (0.125, top - 0.040), (0.135, top - 0.020), (0.130, top), (0, top)], c - 0.026, c + 0.026, WHITE)
         run_x([(0, top), (0.120, top), (0.132, top + 0.014), (0.160, top + 0.022), (0.176, top + 0.042), (0.176, top + 0.058), (0, top + 0.085)], -W - 0.19, W + 0.19, WHITE)
-        snow(-W - 0.185, W + 0.185, 0.0, 0.172, top + 0.062, 0.088, step=0.095, seed=21)
-        icicles(-W - 0.12, W + 0.17, 0.168, top + 0.022, 7, 0.115)
 
     # ---- the lantern, between the door and the sign
     LX = -1.565
@@ -757,6 +979,7 @@ with outside("workshop_l"):
         M.box((0.05, 0.24, 0.010), (0, 2.03, 0.005), "iron", bevel=0.003, skip="k")
         M.tube([(0, 2.09, 0.008), (0, 2.125, 0.05), (0, 2.13, 0.115), (0, 2.105, 0.175), (0, 2.065, 0.185)], 0.0075, "iron", seg=6, smooth_path=2)
         M.tube([(0, 1.955, 0.008), (0, 1.985, 0.055), (0, 2.045, 0.085), (0, 2.095, 0.068), (0, 2.085, 0.040), (0, 2.060, 0.048)], [0.006, 0.006, 0.006, 0.0055, 0.005, 0.004], "iron", seg=5, smooth_path=2)
+        M.tube([(0, 2.040, 0.185), (0, 2.068, 0.185)], 0.0050, "iron", seg=4, caps=False)
         with M.at((0, 1.70, 0.185), (0, 9, 0)):
             lo, hi, ht = 0.060, 0.082, 0.215
             M.lathe([(0.0, -0.020), (0.075, -0.018), (0.092, 0.0), (0.0, 0.002)], (0, 0, 0), "iron", seg=4, rot=(0, 45, 0))
@@ -767,55 +990,57 @@ with outside("workshop_l"):
                     M.tube([(-(lo + hi) / 2, ht * 0.55, (lo + hi) / 2), ((lo + hi) / 2, ht * 0.55, (lo + hi) / 2)], 0.0032, "iron", seg=4, caps=False)
                     M.mesh([(-lo, 0, lo), (lo, 0, lo), (hi, ht, hi), (-hi, ht, hi)], [(0, 1, 2, 3)], "glass")
             M.lathe([(0, ht), (0.135, ht), (0.142, ht + 0.006), (0.058, ht + 0.080), (0.046, ht + 0.084), (0.046, ht + 0.110), (0.060, ht + 0.114), (0.020, ht + 0.134), (0, ht + 0.136)], (0, 0, 0), "iron", seg=4, rot=(0, 45, 0))
-            M.lathe([(0.118, ht + 0.024), (0.124, ht + 0.040), (0.090, ht + 0.072), (0.052, ht + 0.094)], (0, 0, 0), "snow", seg=9, rot=(0, 20, 0))
-            M.ball(0.040, (0.004, ht + 0.134, 0), "snow", seg=7, rings=4, squash=0.55)
             M.cyl(0.019, 0.075, (0, 0.040, 0), "white_gloss", seg=8, tint="#fff1d0")
             M.lathe([(0, 0), (0.013, 0.012), (0.0145, 0.024), (0.008, 0.042), (0, 0.060)], (0, 0.082, 0), "bulb", seg=8)
         M.light("lamp", (0, 1.812, 0.185), watts=24, color="#ffbe78", radius=0.022)
         M.anchor("lantern", (0, 1.812, 0.185))
-        enamel(0.158, 0.158, (0.0, 1.455, 0.021), (656, 0, 192, 192), dome=0.006, power=6, seg=28, rings=1)
+        enamel(0.200, 0.200, (0, 1.452, 0.012), (656, 0, 192, 192), dome=0.003, seg=24, rings=1, thick=0.012)        # the number, painted by hand
+        with M.at((0, 1.092, 0.016), (0, 0, 1.4)):      # and whether anybody is in
+            M.box((0.146, 0.350, 0.012), (0, 0, 0), WHITE, bevel=0.003, tint="#c99f68")
+            atlas(0.136, 0.340, (0, 0, 0.0080), (712, 416, 128, 320))
+            cord([(-0.055, 0.170, 0.008), (0, 0.222, 0.004), (0.055, 0.170, 0.008)], 0.003, "cloth", tint="#e6d2a4")
+            stud(0.009, (0, 0.224, 0.002), "brass")
+            with M.at((0.074, 0.106, 0.006), (0, 0, -4)):        # the peg says HOME
+                for s in (-1, 1):
+                    M.mesh([(x, y, s * z) for x, z in ((-0.046, 0.004), (0.010, 0.0105), (0.046, 0.017), (0.046, 0.006), (0.010, 0.002), (-0.046, 0.000)) for y in (-0.0095, 0.0095)],
+                           [q if s > 0 else q[::-1] for q in [(2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1) for i in range(5)] + [(0, 10, 8, 6, 4, 2), (1, 3, 5, 7, 9, 11)]], WHITE, tint="#f2d49a", grain="x")
+                M.tube([(0.004, -0.0125, -0.011), (0.004, -0.0125, 0.0115), (0.004, 0.0125, 0.0115), (0.004, 0.0125, -0.011)], 0.0022, "tin", seg=4, caps=False)
 
     # ---- the sign
     with M.at((-2.135, 1.80, 0.022), (0, 0, -1.2)):
-        enamel(0.88, 0.553, (0, 0, 0), (0, 0, 640, 402), dome=0.030, seg=42, rings=2)
+        enamel(0.88, 0.553, (0, 0, 0), (0, 0, 640, 402), dome=0.030, seg=34, rings=2)
         M.anchor("sign", (0, 0, 0.04))
         for sx in (-1, 1):   # the battens it is screwed to
             bar(sx * 0.25 - 0.02, sx * 0.25 + 0.02, -0.24, 0.24, -0.022, 0.0, "pine_dark", tint=0.6)
-        # snow along its upper rim
-        pr = []
-        for i in range(13):
-            a = math.radians(40 + 100 * i / 12)
-            pr.append((math.cos(a) * 0.440, math.sin(a) * 0.2765 + 0.004, 0.010))
-        M.tube(pr, [0.002, 0.010, 0.015, 0.019, 0.017, 0.019, 0.022, 0.019, 0.018, 0.019, 0.014, 0.009, 0.002], "snow", seg=5, caps=False)
+    # ---- a rail for what one needs out of doors: a hat, a mug, a rope to skip with
+    ry = 1.392
+    run_x([(0, ry - 0.034), (0.018, ry - 0.034), (0.023, ry - 0.028), (0.023, ry + 0.028), (0.018, ry + 0.034), (0, ry + 0.034)], -2.560, -1.740, "white_gloss", tint="#7fb2cf")
+    for x in (-2.37, -2.09, -1.88):
+        M.tube([(x, ry - 0.004, 0.020), (x, ry + 0.010, 0.080)], 0.0085, WHITE, seg=5, tint="#f0d9a8", caps=False)
+        M.ball(0.0160, (x, ry + 0.012, 0.086), WHITE, seg=7, rings=4, tint="#f6e3b8")
+    sun_hat((-2.366, ry - 0.046, 0.030), 0.096, (86, 0, 9), "#2f6cc0")
+    with M.at((-2.111, ry - 0.044, 0.060), (0, 0, 64)):
+        M.lathe([(0.0, -0.034), (0.030, -0.034), (0.034, -0.028), (0.036, 0.034), (0.033, 0.034), (0.031, -0.026), (0, -0.028)], (0, 0, 0), "white_gloss", seg=10, tint=["#f8edd2"] * 3 + ["#2f6cc0"] * 2 + ["#d9cfb8"] * 2)
+        M.tube([(0.034, 0.022, 0), (0.060, 0.020, 0), (0.064, -0.006, 0), (0.035, -0.018, 0)], 0.0052, "white_gloss", seg=5, tint="#f8edd2", smooth_path=2, caps=False)
+    for k, (w, h, dx) in enumerate(((0.052, 0.285, 0.0), (0.066, 0.240, 0.006), (0.044, 0.320, -0.008))):
+        M.tube([(-1.880 + dx + w * math.sin(q) * (1 - 0.5 * math.cos(q) ** 2 * (math.cos(q) > 0)), ry + 0.022 - h / 2 + h / 2 * math.cos(q), 0.050 + 0.008 * k + 0.004 * math.sin(3 * q)) for q in [6.2832 * i / 12 for i in range(13)]], 0.0064, "cloth", seg=3, tint="#efe0ba", caps=False)
+    for x, y, z, a in ((-1.815, ry - 0.285, 0.056, 8), (-1.950, ry - 0.215, 0.060, -6)):       # its handles, turned and painted
+        M.tube([(-1.880 + (x + 1.880) * 0.35, ry + 0.022, 0.078), (x + 0.004 * a / 6, ry - 0.06, 0.070), (x, y + 0.045, z)], 0.0062, "cloth", seg=4, tint="#efe0ba", caps=False, smooth_path=2)
+        M.lathe([(0, -0.052), (0.013, -0.050), (0.0165, -0.036), (0.012, -0.022), (0.014, 0.012), (0.015, 0.030), (0.009, 0.046), (0, 0.047)], (x, y, z), "white_gloss", seg=6, rot=(0, 0, a), tint=["#dd4526", "#dd4526", "#f4b82e", "#f4b82e", "#f4b82e", "#2f6cc0", "#f4b82e", "#f4b82e"])
 
-    # ---- a sheaf of oats for the birds, and one who has found it
-    with M.at((-2.17, 0.90, 0.045), (0, 0, 4)):
-        S = Needles()
-        for i in range(35):
-            a = max(-0.52, min(0.52, R.gauss(0, 0.27)))
-            f = R.uniform(-0.35, 0.8)
-            straw = mixc("#e3bf6c", "#b98d3f", R.random())
-            up = Vector((math.sin(a), math.cos(a), f * 0.20))
-            L = R.uniform(0.34, 0.47)
-            root = Vector((R.uniform(-0.030, 0.030), 0, R.uniform(0.0, 0.034)))
-            S.add(root, up, L, 0.0034, shade(straw, 0.75), straw)
-            S.add(root, Vector((-math.sin(a) * 0.55 + R.uniform(-0.05, 0.05), -1, f * 0.10)), R.uniform(0.18, 0.24), 0.0040, shade(straw, 0.75), shade(straw, 0.9))
-            tip = root + up * L * 0.98      # the ear nods
-            for k in range(5):
-                S.add(tip - up * 0.022 * k, Vector((up.x * 0.4 + R.uniform(-0.8, 0.8), -0.25 + R.uniform(-0.6, 0.7), 0.4 + R.uniform(-0.3, 0.6))), R.uniform(0.026, 0.040), 0.0058, shade(straw, 0.8), "#fbe6ab")
-        S.make()
-        M.lathe([(0.044, -0.018), (0.050, -0.008), (0.050, 0.010), (0.044, 0.018)], (0, 0, 0.018), "cloth", seg=12, tint="#b3231b")
-        ribbon_bow((0.0, -0.004, 0.066), 0.085, "#b3231b", tails=(0.18, 0.22))
-        M.tube([(0.0, 0.02, 0.0), (0.0, 0.50, -0.022)], 0.003, "cloth", seg=4, tint="#8a6a3a", caps=False)
-        # the bullfinch, on the peg that was put there for him
-        M.tube([(0.150, 0.118, -0.045), (0.150, 0.124, 0.088)], [0.0085, 0.0075], "pine", seg=6, tint="#c9a37a")
-        breast, back = "#ea5a3c", "#8d9aac"
-        bird((0.158, 0.196, 0.052), 34, [(-0.128, 0.008, -0.010), (-0.060, 0.013, -0.006), (-0.044, 0.027, 0.0), (-0.018, 0.043, 0.004), (0.012, 0.048, 0.005), (0.036, 0.042, 0.004), (0.052, 0.034, 0.004), (0.066, 0.032, 0.007), (0.080, 0.028, 0.008), (0.092, 0.017, 0.006)],
-             lambda t, b: "#16141a" if t > 0.058 or t < -0.055 else "#efe9de" if t < -0.030 else breast if b > -0.30 else back,
-             [(0.040, 0.026, -0.006, 0.036, back), (0.014, 0.036, -0.004, 0.0465, back), (0.006, 0.037, -0.002, 0.0465, "#f2eee6"), (0.000, 0.037, 0.0, 0.0460, "#1a181e"), (-0.034, 0.030, 0.008, 0.036, "#1a181e"), (-0.082, 0.020, 0.012, 0.015, "#1a181e")],
-             "#1a181c", "#fff8ea")
-        for q in (-0.010, 0.012):
-            M.tube([(0.150 + q, 0.160, 0.050 + q), (0.150 + q * 0.6, 0.126, 0.050 + q)], 0.0026, "black_gloss", seg=3, caps=False)
+    # ---- the weather, written up every morning by whoever is first out
+    with M.at((-2.070, 0.812, 0.037), (0, 0, -1.6)):
+        w, h = 0.470, 0.392
+        atlas(w, h, (0, 0, 0.003), (336, 416, 360, 300))
+        flat([(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2)], 0.0, "black_gloss")
+        frame_around(w - 0.006, h - 0.006, (0, 0, 0), [(0.0, 0.004), (0.002, 0.013), (0.026, 0.013), (0.029, 0.009), (0.029, -0.016)], WHITE, "#e0bd86")
+        cord([(-0.19, h / 2 + 0.018, 0.010), (0.0, h / 2 + 0.073, 0.004), (0.19, h / 2 + 0.018, 0.010)], 0.0034, "cloth", tint="#e6d2a4")
+        stud(0.010, (0.0, h / 2 + 0.075, 0.0), "tin", tint="#8a8a90")
+        cord([(w / 2 + 0.014, h / 2 - 0.02, 0.016), (w / 2 + 0.024, 0.06, 0.018), (w / 2 + 0.021, -0.055, 0.018)], 0.0024, "cloth", tint="#e6d2a4")
+        M.tube([(w / 2 + 0.021, -0.050, 0.018), (w / 2 + 0.017, -0.108, 0.018)], 0.0066, "white_gloss", seg=6, tint="#fbf6ea")      # the chalk
+
+    # ---- life size, and older than the house: a cushion of moss in the corner
+    M.grow(moss(random.Random(8), 0.43, 0.165, 0.125), (-2.475, 0.345, 0.004))
     M.light("lamp", (-2.02, 1.18, 0.55), watts=2.2, color="#ffcf9a", radius=0.10)
     latch(0.0, 1.55, 0.026, -1)
 
@@ -823,14 +1048,6 @@ with outside("workshop_l"):
 # ---------------------------------------------------------------- right leaf: the window
 
 WIN_X, WIN_Y, WIN_W, WIN_H = 1.38, 1.65, 1.56, 1.14
-
-
-def heart(r):
-    p = []
-    for i in range(12):
-        a = 2 * math.pi * i / 12
-        p.append((r * 0.0625 * 16 * math.sin(a) ** 3, r * 0.0625 * (13 * math.cos(a) - 5 * math.cos(2 * a) - 2 * math.cos(3 * a) - math.cos(4 * a))))
-    return p
 
 
 def tone_red_wet(i, x, y):
@@ -843,11 +1060,9 @@ with outside("workshop_r"):
     x0, x1, y0, y1, hx, turn = LEAF["workshop_r"]
     hole = (WIN_X - WIN_W / 2, WIN_X + WIN_W / 2, WIN_Y - WIN_H / 2 - 0.03, WIN_Y + WIN_H / 2)      # lower than the window: the battens must end under its sill
     boardwall(x0 + 0.002, x1 - 0.09, y0, y1, [hole], "falu_red", tone_red_wet, marks=(0.42, 0.80),
-              fine=[(2.30, 2.62, 0.042, (0.42, 0.8, 1.4, 2.1)), (1.50, 2.30, 0.056, (0.42, 0.8, 2.36))])
+              fine=[(2.30, 2.62, 0.056, (0.42, 0.8, 1.4, 2.1)), (1.50, 2.30, 0.084, (0.42, 0.8, 2.36))])
     white_edge("workshop_r")
-    run_x(skirt, x0 + 0.002, x1 - 0.145, WHITE, tint="#e9e4da")
-    snow(x0 + 0.002, 0.150, 0.0, 0.046, 0.350, 0.042, step=0.13, over=0.005, seed=103, left=False, prof=LINE)
-    snow(0.320, x1 - 0.150, 0.0, 0.046, 0.350, 0.050, step=0.13, over=0.005, seed=107, bite=[(1.02, 0.10)], prof=LINE)
+    run_x(SKIRT, x0 + 0.002, x1 - 0.145, WHITE, tint="#e9e4da")
     run_x([(0, 2.655), (0.022, 2.655), (0.022, 2.70), (0.036, 2.71), (0.036, y1), (0, y1)], x0 + 0.002, x1 - 0.145, WHITE)
 
     with M.at((WIN_X, WIN_Y, 0)):
@@ -860,40 +1075,59 @@ with outside("workshop_r"):
         bar(-W, W, -H - 0.022, -H + 0.022, -0.10, 0.004, WHITE, skip="kb")
         for x in (-W / 3, W / 3):
             bar(x - 0.026, x + 0.026, -H, H, zg, 0.0, WHITE, bevel=0.004)
-        for i in (-1, 0, 1):
-            c, hw = i * 2 * W / 3, W / 3 - 0.026
-            for sx in (-1, 1):
-                a = c + sx * (hw - 0.018)
-                bar(a - 0.018, a + 0.018, -H + 0.02, H - 0.02, zg, -0.014, WHITE)
-            for sy in (-1, 1):
-                b = sy * (H - 0.038)
-                bar(c - hw + 0.036, c + hw - 0.036, b - 0.020, b + 0.020, zg, -0.014, WHITE)
-            bar(c - hw + 0.036, c + hw - 0.036, 0.085, 0.107, zg, -0.018, WHITE)
-            for sy in (-1, 1):   # iron corner angles, painted over many times
-                for sx in (-1, 1):
-                    flat([(c + sx * (hw - 0.030), sy * (H - 0.024)), (c + sx * (hw - 0.012), sy * (H - 0.024)), (c + sx * (hw - 0.012), sy * (H - 0.085)), (c + sx * (hw - 0.022), sy * (H - 0.085)), (c + sx * (hw - 0.022), sy * (H - 0.034))], -0.0125, "tin", tint="#8d8f90")
-        M.quad((WIN_W, WIN_H), (0, 0, zg + 0.006), "glass")
-        with own_dice():
-            for i in (-1, 0, 1):
-                c, hw = i * 2 * W / 3, W / 3 - 0.062
-                pane_snow(c - hw, c + hw, -H + 0.058, zg + 0.009, -0.015, r=0.125)
+        hw, zs = W / 3 - 0.026, zg + 0.014
+        for i in (-1, 0, 1):     # the right one stands open to the evening
+            with M.at((i * 2 * W / 3 + (hw if i > 0 else -hw), 0, -0.014), (0, 38 if i > 0 else 0, 0)), M.at((-2 * hw if i > 0 else 0, 0, 0)):
+                for a in (0.018, 2 * hw - 0.018):
+                    bar(a - 0.018, a + 0.018, -H + 0.02, H - 0.02, zs, 0, WHITE, skip="ktb")
+                for sy in (-1, 1):
+                    b = sy * (H - 0.038)
+                    bar(0.036, 2 * hw - 0.036, b - 0.020, b + 0.020, zs, 0, WHITE, skip="klr")
+                bar(0.036, 2 * hw - 0.036, 0.085, 0.107, zs, -0.004, WHITE, skip="klr")
+                for sy in (-1, 1):   # iron corner angles, painted over many times
+                    for sx in (-1, 1):
+                        flat([(hw + sx * (hw - q), sy * (H - r)) for q, r in ((0.030, 0.024), (0.012, 0.024), (0.012, 0.085), (0.022, 0.085), (0.022, 0.034))], 0.0015, "tin", tint="#8d8f90")
+                if i > 0:
+                    M.quad((2 * hw, WIN_H - 0.04), (hw, 0, zs + 0.006), "glass")
+                    M.tube([(0.020, -H + 0.030, -0.006), (0.060, -H + 0.016, -0.120), (0.170, -H + 0.014, -0.270)], 0.0042, "iron", seg=4)      # the stay that keeps it from slamming
+        M.quad((WIN_W * 2 / 3, WIN_H), (-W / 3, 0, zg + 0.006), "glass")
         # curtains, seen through the glass: checked, half drawn, with a frill
-        zc = -0.070
+        zc = -0.076
         aside = lambda t, a, b, c: a + (b - a) * (smooth01((t - 0.30) / 0.70)) + (c - a) * max(0.0, 1 - t / 0.30) ** 1.4
         smooth01 = lambda q: max(0.0, min(1.0, q)) ** 1.3
-        curtain(lambda t: -W - 0.01, lambda t: aside(t, -W + 0.20, -W + 0.50, -W + 0.30), -H, H - 0.02, zc, "leaves_check", pleats=5, per=4, nv=6, width=0.85)
-        curtain(lambda t: aside(t, W - 0.17, W - 0.44, W - 0.26), lambda t: W + 0.01, -H, H - 0.02, zc, "leaves_check", pleats=5, per=4, nv=6, width=0.80)
-        curtain(lambda t: -W, lambda t: W, H - 0.20, H - 0.005, zc + 0.013, "leaves_check", pleats=13, per=4, nv=1, amp=0.006, width=2.6, wave=0.006)
+        gust = lambda t: max(0.0, 1 - t / 0.42) ** 1.6
+        curtain(lambda t: -W - 0.01, lambda t: aside(t, -W + 0.20, -W + 0.50, -W + 0.30), -H, H - 0.02, zc, "leaves_check", pleats=5, per=4, nv=5, width=0.85)
+        curtain(lambda t: aside(t, W - 0.17, W - 0.44, W - 0.26) - 0.30 * gust(t), lambda t: W + 0.01 - 0.40 * gust(t), -H, H - 0.02, zc, "leaves_check", pleats=4, per=4, nv=10, width=0.80, wave=0.014, blow=lambda t: (0.11 * gust(t), 0.235 * gust(t)))
+        curtain(lambda t: -W, lambda t: W, H - 0.20, H - 0.005, zc + 0.020, "leaves_check", pleats=13, per=4, nv=1, amp=0.006, width=2.6, wave=0.006)
+        # the lamp over the workbench, and a plant that leans on the glass. Both are
+        # only as deep as they look, and have no backs: from indoors they are not there
+        lx, ly, n = 0.015, 0.145, 20
+        ring = lambda r, y, z: [(lx + r * math.sin(math.pi * (i / n - 0.5)), y, z + 0.020 * math.cos(math.pi * (i / n - 0.5)) + (0.003 if i % 2 else 0)) for i in range(n + 1)]
+        v = ring(0.128, ly, -0.082) + ring(0.062, ly + 0.135, -0.082)
+        M.mesh(v, [(i, i + 1, n + 2 + i, n + 1 + i) for i in range(n)], "cloth", tint=["#ffc978" if i % 2 else "#ffe2a8" for i in range(n + 1)] + ["#e79a48" if i % 2 else "#f2b260" for i in range(n + 1)])
+        flat([(lx + 0.022 * math.cos(k * 0.785), ly - 0.006 + 0.022 * math.sin(k * 0.785)) for k in range(8)], -0.078, "bulb")
+        cord([(lx, ly + 0.135, -0.070), (lx + 0.004, H, -0.070)], 0.004, "cloth", tint="#6a4a30")
+        for k, (x, y, r) in enumerate(((-0.300, -0.050, 0.046), (-0.390, -0.090, 0.050), (-0.240, -0.130, 0.040), (-0.345, -0.175, 0.052), (-0.440, -0.200, 0.040), (-0.265, -0.245, 0.046), (-0.390, -0.290, 0.050), (-0.300, -0.345, 0.044))):
+            cord([(-0.335, -H, -0.079), (-0.335 + (x + 0.335) * 0.3, (y - H) / 2, -0.079), (x, y, -0.076)], 0.0045, "cloth", tint="#6d8a3c")
+            edge = [(x + r * (1 + 0.10 * (j % 2)) * math.cos(j * 0.524 + k), y + r * (1 + 0.10 * (j % 2)) * math.sin(j * 0.524 + k), -0.070 - 0.001 * k) for j in range(12)]
+            M.mesh([(x, y, -0.066 - 0.001 * k)] + edge, [(0, 1 + j, 1 + (j + 1) % 12) for j in range(12)], "cloth", tint=[shade("#a3bd62", 1 - 0.05 * k)] + [shade("#47752f", 1 - 0.06 * (k % 4))] * 12, smooth=True)
+        cord([(-0.335, -0.20, -0.079), (-0.420, 0.09, -0.076)], 0.0045, "cloth", tint="#6d8a3c")
+        for j in range(9):       # and it is in flower
+            stud(0.017, (-0.424 + 0.040 * math.cos(j * 2.4) * math.sqrt(j / 9), 0.105 + 0.036 * math.sin(j * 2.4) * math.sqrt(j / 9), -0.068 - 0.001 * j), "white_gloss", tint="#f58fae" if j % 2 else "#ffb3c6", seg=5)
 
-        # casing, a low gable with a carved heart, a sloping sill
+        # casing, a low gable with a sun sawn out for it, a sloping sill
         for sx in (-1, 1):
             c = sx * (W + 0.055)
             run_y([(c - 0.052, 0), (c - 0.052, 0.020), (c - 0.044, 0.027), (c - 0.020, 0.027), (c - 0.016, 0.021), (c + 0.016, 0.021), (c + 0.020, 0.027), (c + 0.044, 0.027), (c + 0.052, 0.020), (c + 0.052, 0)], -H, H, WHITE)
         g0, g1, gw = H + 0.085, H + 0.225, W + 0.135
         plate([(-gw, H), (gw, H), (gw, g0), (0, g1), (-gw, g0)], 0, 0.032, WHITE, grain="x")
-        plate([(x * 1.0, y + H + 0.118) for x, y in heart(0.044)], 0.032, 0.040, "red_gloss")
+        sun = lambda r, a0, a1, n: [(r * math.cos(math.radians(a0 + (a1 - a0) * i / n)), H + 0.060 + r * math.sin(math.radians(a0 + (a1 - a0) * i / n))) for i in range(n + 1)]
+        plate(sun(0.046, 0, 180, 10), 0.032, 0.042, "white_gloss", tint="#f4b42c")
+        for k in range(7):       # its rays, each one cut by hand
+            a = 12 + 26 * k
+            plate([*sun(0.058, a - 7, a + 7, 1), *sun(0.100 if k % 2 else 0.114, a + 1, a - 1, 1)], 0.032, 0.038, "white_gloss", tint="#f4b42c")
         for sx in (-1, 1):
-            for k in (0.19, 0.31, 0.43, 0.55, 0.67):
+            for k in (0.31, 0.43, 0.55, 0.67):
                 q = (sx * k, H + 0.055 + (0.67 - k) * 0.055)
                 flat([(q[0] + 0.013 * math.cos(j * 0.785), q[1] + 0.013 * math.sin(j * 0.785)) for j in range(8)], 0.0328, "black_gloss")
         ang = math.degrees(math.atan2(g1 - g0, gw))
@@ -902,67 +1136,28 @@ with outside("workshop_r"):
             with M.at((0, g1 + 0.004, 0), (0, 0, -sx * ang)):
                 a, b = (0, L) if sx > 0 else (-L, 0)
                 run_x([(0, -0.012), (0.042, -0.012), (0.066, 0.006), (0.066, 0.020), (0, 0.030)], a, b, WHITE)
-        # one drift over both slopes, thickest on the ridge: two that meet
-        # show a scar there, in the middle of the whole front
-        e = L * math.cos(math.radians(ang))
-        with own_dice(then=6):
-            snow(-e, e, 0.0, 0.066, g1 + 0.023, 0.068, step=0.09, seed=32, bite=[(0.61, 0.085)], heap=0.40, lie=lambda x: -(g1 - g0) / gw * math.hypot(x, 0.03))
         run_x([(0, -H - 0.052), (0.070, -H - 0.052), (0.078, -H - 0.040), (0.078, -H - 0.020), (0, -H + 0.004)], -W - 0.14, W + 0.14, WHITE)
 
-        # ---- the flower box: spruce, rowan berries, snow, and someone looking out
+        # ---- the flower box, and the one flower there is room for
         b0, b1 = -H - 0.285, -H - 0.085
-        with M.at((0, 0, 0)):
-            bw = W - 0.02
-            run_x([(0.012, b0), (0.185, b0), (0.232, b1), (0.205, b1), (0.205, b1 - 0.03)], -bw, bw, "leaves_teal")
-            flat_side = [(0.012, b0), (0.185, b0), (0.232, b1), (0.012, b1)]
-            for sx in (-1, 1):
-                v = [(sx * bw, y, z) for z, y in flat_side]
-                M.mesh(v, [(0, 1, 2, 3) if sx < 0 else (3, 2, 1, 0)], "leaves_teal", grain="z", tint=0.9)
-            for yy, zz, hh in ((b1 - 0.016, 0.226, 0.034), (b0 + 0.014, 0.186, 0.026)):   # white edging
-                M.box((2 * bw + 0.02, hh, 0.014), (0, yy, zz + 0.004), WHITE, bevel=0.003, rot=(13.2, 0, 0), skip="k")
-            for k in range(7):
-                with M.at((-0.60 + k * 0.20, (b0 + b1) / 2 - 0.004, 0.2105), (13.2, 0, 0)):
-                    flat([(x, y + 0.006) for x, y in heart(0.034)], 0.0015, "white_gloss", tint="#f6e6c8")
-            for x in (-0.52, 0.52):      # wrought brackets
-                M.tube([(x, b0 - 0.17, 0.006), (x, b0 - 0.10, 0.05), (x, b0 - 0.03, 0.12), (x, b0 - 0.006, 0.18)], 0.007, "iron", seg=4, caps=False)
-                M.tube([(x, b0 - 0.006, 0.006), (x, b0 - 0.006, 0.19)], 0.007, "iron", seg=4)
-            snow(-bw + 0.01, bw - 0.01, 0.02, 0.222, b1 - 0.030, 0.070, step=0.066, over=0.004, seed=44, prof=THIN)
-            N = Needles()
-            # a garland along the front edge, sagging between its nails
-            sag = lambda x: b1 - 0.006 - 0.026 * abs(math.sin((x + bw) / (2 * bw) * math.pi * 4)) ** 0.8
-            cord([(x, sag(x), 0.231) for x in [-bw + 0.01 + (2 * bw - 0.02) * i / 24 for i in range(25)]], 0.019, "cloth", tint="#163a26")
-            for k in range(250):
-                x = -bw + 0.02 + (2 * bw - 0.04) * (k + R.random()) / 250
-                q = R.uniform(-1.5, 1.3)          # round it: 0 is toward us
-                g = mixc("#3a7a44", "#1b4a31", R.random())
-                white = R.random() < 0.10 + 0.34 * max(0, math.sin(q))
-                N.add((x, sag(x) + 0.014 * math.sin(q), 0.230 + 0.012 * math.cos(q)), (R.choice((-1, 1)) * R.uniform(0.5, 1.2), math.sin(q) * 0.9 + R.uniform(-0.2, 0.2), math.cos(q) * 0.45 + 0.1), R.uniform(0.036, 0.058), 0.0050,
-                      shade(g, 0.55), "#eef5f7" if white else shade(g, R.uniform(1.0, 1.7)))
-            for k in range(11):      # and a few taller tips behind it
-                x = -bw + 0.06 + (2 * bw - 0.12) * (k + R.uniform(0.1, 0.9)) / 11
-                if -0.60 < x < -0.40:
-                    continue
-                N.twig((x, b1 - 0.015, R.uniform(0.07, 0.15)), (R.uniform(-0.6, 0.6), R.uniform(0.5, 1.0), R.uniform(0.1, 0.5)), R.uniform(0.15, 0.24), step=0.0185, needle=0.056, r=0.0056, frost=0.26, droop=0.8)
-            N.make()
-            for k in range(6):       # rowan
-                x = (-0.30, -0.06, 0.13, 0.33, 0.52, 0.66)[k] + R.uniform(-0.03, 0.03)
-                p = Vector((x, b1 + R.uniform(0.05, 0.11), 0.17 + R.uniform(-0.02, 0.03)))
-                M.tube([(x, b1 - 0.02, 0.11), tuple(p + Vector((0, 0.02, 0)))], 0.003, "pine_dark", seg=3, caps=False, tint=0.5)
-                turn, lean = R.uniform(0, 6.28), R.uniform(-0.4, 0.4)
-                for j in range(8):       # packed as they grow, hanging a little to one side
-                    r, a = 0.0118 * math.sqrt(j + 0.2), turn + j * 2.4
-                    x_, y_ = r * math.cos(a) * 1.25, r * math.sin(a) * 0.85 - 0.012
-                    berry(R.uniform(0.0098, 0.0128), tuple(p + Vector((x_ + lean * y_, y_, 0.020 - 0.55 * r + R.uniform(0, 0.005)))), tint=R.uniform(0.62, 1.0))
-            # the gnome who minds the house: turned, painted, up to his waist in snow
-            with M.at((-0.50, b1 - 0.030, 0.135), (0, 14, -3)):
-                M.lathe([(0.052, 0), (0.054, 0.03), (0.050, 0.065), (0.040, 0.088)], (0, 0, 0), "white_gloss", seg=10, tint=["#5d6d78", "#66767f", "#6d7d86", "#6d7d86"])
-                M.lathe([(0.0, 0.030), (0.022, 0.046), (0.036, 0.072), (0.039, 0.098), (0.030, 0.112)], (0, 0, 0.014), "white_gloss", seg=9, tint="#f4efe4")
-                M.ball(0.0365, (0, 0.108, 0.004), "skin", seg=9, rings=6)
-                M.ball(0.0100, (0, 0.105, 0.043), "skin", seg=6, rings=4, tint="#ffb79c")
-                for sx in (-1, 1):
-                    stud(0.0046, (sx * 0.013, 0.1145, 0.0390), "black_gloss", seg=6, rise=0.8)
-                M.lathe([(0.045, 0.116), (0.046, 0.124), (0.034, 0.156), (0.020, 0.190), (0.009, 0.222), (0, 0.236)], (0, 0, 0), "red_gloss", seg=10, rot=(-5, 0, 5))
-                M.lathe([(0.030, 0.168), (0.026, 0.181), (0.012, 0.222), (0, 0.246)], (0.001, 0.0, -0.002), "snow", seg=8, rot=(-5, 0, 5))
+        bw = W - 0.02
+        run_x([(0.012, b0), (0.185, b0), (0.232, b1), (0.205, b1), (0.205, b1 - 0.030), (0.012, b1 - 0.030)], -bw, bw, "leaves_teal", tint=["#ffffff"] * 4 + ["#1a120c"] * 2 + ["#ffffff"] * 4 + ["#1a120c"] * 2, caps=False)
+        for sx in (-1, 1):
+            v = [(sx * bw, y, z) for z, y in ((0.012, b0), (0.185, b0), (0.232, b1), (0.012, b1))]
+            M.mesh(v, [(0, 1, 2, 3) if sx < 0 else (3, 2, 1, 0)], "leaves_teal", grain="z", tint=0.9)
+        for yy, zz, hh in ((b1 - 0.016, 0.226, 0.034), (b0 + 0.014, 0.186, 0.026)):   # white edging
+            M.box((2 * bw + 0.02, hh, 0.014), (0, yy, zz + 0.004), WHITE, bevel=0.003, rot=(13.2, 0, 0), skip="k")
+        for k in range(7):       # a row of painted flowers; whoever did them got better as they went
+            with M.at((-0.60 + k * 0.20, (b0 + b1) / 2 - 0.004, 0.2115), (13.2, 0, 0)):
+                for j in range(5):
+                    a, q = j * 1.2566 + 0.2 * k, 0.019 + 0.0006 * k
+                    stud(0.0125 + 0.0005 * k, (q * math.sin(a), q * math.cos(a), 0), "white_gloss", tint="#fbe9c0" if k % 2 else "#f6b9c0", seg=5, rise=0.12)
+                stud(0.0095, (0, 0, 0.0015), "white_gloss", tint="#f0a92c", seg=5, rise=0.2)
+        for x in (-0.52, 0.52):      # wrought brackets
+            M.tube([(x, b0 - 0.17, 0.006), (x, b0 - 0.10, 0.05), (x, b0 - 0.03, 0.12), (x, b0 - 0.006, 0.18)], 0.007, "iron", seg=4, caps=False)
+            M.tube([(x, b0 - 0.006, 0.006), (x, b0 - 0.006, 0.19)], 0.007, "iron", seg=4)
+        with M.at((-0.03, b1 - 0.030, 0.105), (0, 0, 0), (-1, 1, 1)):       # the second flower looks the other way
+            M.grow(turned_aside(pansy(random.Random(4)), b1 - 0.030, 0.105, -H, 0.078))
 
     # ---- the mouse's own front door
     with M.at((0.235, 0.262, 0.026)):
@@ -970,31 +1165,29 @@ with outside("workshop_r"):
         plate(arch(0.074, 0.196), 0, 0.022, WHITE)
         plate(arch(0.054, 0.174), 0.022, 0.026, "leaves_teal")
         for x in (-0.018, 0.018):
-            bar(x - 0.0015, x + 0.0015, 0.004, 0.150, 0.026, 0.0265, "black_gloss", skip="kltbr")
-        flat([(0.017 * math.cos(a * 0.785), 0.128 + 0.017 * math.sin(a * 0.785)) for a in range(8)], 0.0275, "white_gloss", tint="#ffbe6a")
+            bar(x - 0.0015, x + 0.0015, 0.004, 0.150, 0.026, 0.0275, "black_gloss", skip="kltbr")
+        flat([(0.017 * math.cos(a * 0.785), 0.128 + 0.017 * math.sin(a * 0.785)) for a in range(8)], 0.0290, "white_gloss", tint="#ffbe6a")
         M.ball(0.0062, (0.036, 0.078, 0.031), "brass", seg=6, rings=4)
-        M.box((0.190, 0.016, 0.052), (0, -0.007, 0.026), "stone", bevel=0.004, skip="k")
-        M.tube([(0.077 * math.cos(q), 0.122 + 0.079 * math.sin(q), 0.013) for q in [math.radians(24 + 132 * k / 8) for k in range(9)]], [0.003, 0.008, 0.012, 0.015, 0.016, 0.014, 0.013, 0.008, 0.003], "snow", seg=6)
-        up = 0.054      # number seven and a half, hung where the snow on the skirting does not reach
-        flat([(0.099, up + 0.109), (0.157, up + 0.109), (0.157, up + 0.147), (0.099, up + 0.147)], 0.004, "blue_gloss")
-        for q in ([(0.104, 0.139), (0.127, 0.139), (0.127, 0.143), (0.104, 0.143)], [(0.111, 0.113), (0.116, 0.113), (0.127, 0.139), (0.122, 0.139)],
-                  [(0.131, 0.129), (0.134, 0.129), (0.134, 0.143), (0.131, 0.143)], [(0.133, 0.113), (0.136, 0.113), (0.149, 0.143), (0.146, 0.143)],
-                  [(0.143, 0.125), (0.152, 0.125), (0.152, 0.128), (0.143, 0.128)], [(0.143, 0.113), (0.146, 0.113), (0.152, 0.125), (0.149, 0.125)], [(0.143, 0.113), (0.152, 0.113), (0.152, 0.116), (0.143, 0.116)]):
-            flat([(x, up + y) for x, y in q], 0.0046, "white_gloss")
+        # her porch, sawn for her, and what she has carried home: dinner for a week
+        M.box((0.400, 0.022, 0.140), (0.085, -0.010, 0.070), "pine", bevel=0.004, grain="x", tint="#e3c79a")
+        for x in (-0.070, 0.240):
+            run_x([(0, -0.085), (0.016, -0.082), (0.030, -0.060), (0.085, -0.034), (0.105, -0.021), (0, -0.021)], x - 0.010, x + 0.010, WHITE)
+        blueberry((0.205, 0.066, 0.078), 0.068)
+        atlas(0.072, 0.048, (0.181, 0.172, -0.0175), (656, 204, 96, 64))
+        M.box((0.076, 0.052, 0.008), (0.181, 0.172, -0.022), "white_gloss", bevel=0, skip="fk", tint="#2f6cc0")
         M.light("lamp", (0, 0.13, 0.055), watts=0.32, color="#ffb868", radius=0.012)
 
-    # ---- what the sea upstairs has let go of, frozen on its way down
+    # ---- what the sea upstairs lets go of, on its way down
     wall = lambda y: 0.037 if y > 2.65 else 0.002
-    for x, y, w, sd in ((2.402, 0.47, 0.030, 1), (2.567, 1.36, 0.022, 5), (2.236, 2.45, 0.024, 9), (2.071, 2.50, 0.017, 13), (1.740, 2.53, 0.020, 17)):
-        run_of_ice(x, 2.738, y, w, wall, sd)
-    icicles(2.385, 2.42, 0.014, 0.50, 2, 0.12, 0.08)
+    for x, y, w, sd in ((2.402, 0.47, 0.024, 1), (2.567, 1.36, 0.018, 5), (2.236, 2.45, 0.020, 9), (2.071, 2.50, 0.014, 13), (1.740, 2.53, 0.017, 17)):
+        trickle(x, 2.738, y, w, wall, sd)
 
     latch(0.0, 1.55, 0.026, 1)
     M.light("lamp", (WIN_X + 0.1, 1.95, -0.75), watts=26, color="#ffc27e", radius=0.16)
     # cloth with a lamp behind it glows: light it from the glass, evenly
     M.light("lamp", (WIN_X, WIN_Y, -0.048), watts=4.2, color="#ffb870", kind="AREA", size=(WIN_W - 0.06, WIN_H - 0.06), look=(WIN_X, WIN_Y, -1))
     M.light("lamp", (WIN_X - 0.1, 1.50, 0.85), watts=11, color="#ffc998", radius=0.30)
-    # what the window throws on the snow comes back up the wall
+    # what the window throws on the grass comes back up the wall
     M.light("lamp", (0.30, 0.80, 1.10), watts=9, color="#ffb878", radius=0.25)
     # and the sea shines down the wall it is leaking over
     M.light("aux", (2.36, 2.30, 0.42), watts=2.6, color="#ffffff", radius=0.12)
@@ -1035,7 +1228,7 @@ def tone_band_wet(x, y):
 def wave_band(a, b, tone):
     """The carved band at the foot of the storey: a running wave, the oldest
     ornament there is, cut from board and planted on."""
-    n = 40 if tone is tone_band_wet else 4
+    n = 26 if tone is tone_band_wet else 4
     ground = lambda x, y: tuple(p * q for p, q in zip(tone(x, y), (0.76, 0.81, 0.85)))      # a shade greyer, so that the waves stand out
     xs = [a + (b - a) * i / n for i in range(n + 1)]
     v = [(x, y, 0.016) for y in (BAND0, BAND1) for x in xs]
@@ -1051,13 +1244,13 @@ def wave_band(a, b, tone):
         cx, cy, r0 = o + L * 0.70, base + Hh * 0.545, Hh * 0.43
         pts = []
         P = [(o - L * 0.02, base + 0.008), (o + L * 0.34, base - 0.002), (o + L * 0.36, base + Hh * 0.98), (cx, cy + r0)]
-        for i in range(5):
-            t = i / 5
+        for i in range(3):
+            t = i / 3
             q = [(1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t * t, t**3]
             pts.append((sum(k * p[0] for k, p in zip(q, P)), sum(k * p[1] for k, p in zip(q, P)), 0.009 + 0.013 * t))
-        for i in range(9):
-            t = i / 8
-            an = math.pi / 2 - t * math.radians(395)
+        for i in range(7):
+            t = i / 6
+            an = math.pi / 2 - t * math.radians(385)
             r = r0 * (1 - 0.74 * t**0.8)
             pts.append((cx + math.cos(an) * r, cy + math.sin(an) * r, 0.022 - 0.010 * t))
         v = []
@@ -1079,35 +1272,16 @@ def frieze(a, b):
     for i in range(n):
         c = a + (i + 0.5) * w
         arc = [(c - w * 0.47, FRIEZE + 0.105)] + [(c + math.cos(k) * w * 0.47, FRIEZE + 0.075 + math.sin(k) * w * 0.56) for k in [math.pi + math.pi * j / 6 for j in range(7)]] + [(c + w * 0.47, FRIEZE + 0.105)]
-        m = len(arc)
-        M.mesh([(x, y, 0.022) for x, y in arc] + [(x, y, 0.004) for x, y in arc], [tuple(range(m))] + [(j, m + j, m + j + 1, j + 1) for j in range(1, m - 2)], WHITE)
+        flat(arc, 0.022, WHITE)
         flat([(c + 0.017 * math.cos(0.314 + k * 1.2566), FRIEZE + 0.058 + 0.017 * math.sin(0.314 + k * 1.2566)) for k in range(5)], 0.0228, "black_gloss")
 
 
-def lights(a, b, lamp_every=2):
-    """A string of lights that somebody has not taken down."""
-    n = round((b - a) / 0.235)
-    pts, y = [], FRIEZE - 0.035
-    for i in range(n + 1):
-        x = a + (b - a) * i / n
-        pts.append((x, y + 0.006 * noise1(x * 7), 0.034))
-        if i < n:
-            pts.append((x + (b - a) / n / 2, y - 0.030 + 0.012 * noise1(x * 5, 2), 0.042))
-    cord(pts, 0.0036, "black_gloss")
-    for i, (x, y, z) in enumerate(pts[1::2]):
-        with M.at((x, y, z + 0.004), (R.uniform(-14, 22), 0, R.uniform(-16, 16))):
-            M.cyl(0.0085, 0.024, (0, -0.012, 0), "black_gloss", seg=4, caps=False)
-            M.lathe([(0, -0.063), (0.0145, -0.044), (0.0085, -0.024)], (0, 0, 0), "bulb", seg=5)
-        if i % lamp_every == lamp_every // 2:
-            M.light("lamp", (x, y - 0.045, z + 0.028), watts=1.5, color="#ffbe78", radius=0.02)
-
-
 def shutter(hx_, y0, h, w, side, ajar, cut):
-    """A deep green shutter on its pins. side: -1 hangs left of its window.
+    """A blue shutter on its pins. side: -1 hangs left of its window.
     ajar: degrees off the wall. cut: what is sawn out of its top panel."""
     with M.at((hx_, y0, 0.034), (0, ajar if side < 0 else -ajar, 0)):
         a, b = (-w, 0) if side < 0 else (0, w)
-        g, t = "green_gloss", "#c3d6ca"
+        g, t = "white_gloss", "#6f9cbd"
         s = 0.052
         for p, q in ((a, a + s), (b - s, b)):
             bar(p, q, 0, h, 0, 0.030, g, tint=t, skip="b" if ajar > 9 else "kb")
@@ -1118,12 +1292,11 @@ def shutter(hx_, y0, h, w, side, ajar, cut):
         for k in range(n):       # louvres
             yy = y00 + (y11 - y00) * k / n
             d = (y11 - y00) / n
-            M.mesh([(a + s, yy, 0.004), (b - s, yy, 0.004), (b - s, yy, 0.022), (a + s, yy, 0.022), (a + s, yy + d, 0.008), (b - s, yy + d, 0.008)], [(3, 2, 5, 4), (0, 1, 2, 3)], g, tint=shade(t, R.uniform(0.9, 1.05)), grain="x")
+            M.mesh([(a + s, yy, 0.022), (b - s, yy, 0.022), (b - s, yy + d, 0.008), (a + s, yy + d, 0.008)], [(0, 1, 2, 3)], g, tint=[shade(t, R.uniform(0.9, 1.05))] * 2 + [shade(t, 0.55)] * 2, grain="x")
         yp0, yp1 = h * 0.60 + 0.07, h - 0.07
         flat([(a + s, yp0), (b - s, yp0), (b - s, yp1), (a + s, yp1)], 0.014, g, tint=shade(t, 0.94))
         m, c = (a + b) / 2, (yp0 + yp1) / 2
         flat([(m + x, c + y) for x, y in cut], 0.0155, "black_gloss", tint=0.6)
-        snow(a, b, 0.0, 0.026, h - 0.004, 0.034, step=0.08, over=0.006, prof=THIN)
         for y in (h * 0.16, h * 0.84):       # iron pins
             p, q = (b - 0.12, b + 0.012) if side < 0 else (a - 0.012, a + 0.12)
             flat([(p, y - 0.011), (q, y - 0.011), (q, y + 0.011), (p, y + 0.011)], 0.0335, "iron", tint=0.8)
@@ -1132,28 +1305,28 @@ def shutter(hx_, y0, h, w, side, ajar, cut):
 FISH = [(-0.070, 0.031), (-0.042, 0.0075)] + [(0.012 + 0.056 * math.cos(math.radians(a)), 0.034 * math.sin(math.radians(a)) * (1 - 0.10 * math.cos(math.radians(a)))) for a in range(152, -153, -38)] + [(-0.042, -0.0075), (-0.070, -0.031), (-0.057, 0.0)]
 
 
-def tall_window(cx, y0, h, w, crown_seed, bite=()):
-    """A tall casement: two leaves, four panes each, under a small cornice."""
+def tall_window(cx, y0, h, w, ajar=0):
+    """A tall casement: two leaves, four panes each, under a small cornice.
+    ajar: how far the right one stands open, in degrees."""
     with M.at((cx, y0, 0)):
         W, zg = w / 2, -0.045
         for sx in (-1, 1):
             bar(sx * W - 0.020, sx * W + 0.020, 0, h, -0.10, 0.004, WHITE, skip="ktb")
         bar(-W, W, h - 0.020, h + 0.020, -0.10, 0.004, WHITE, skip="kt")
         bar(-W, W, -0.020, 0.020, -0.10, 0.004, WHITE, skip="kb")
+        wl, zb = W - 0.022, zg + 0.012
         for sx in (-1, 1):
-            for x in (sx * (W - 0.036), sx * 0.022):
-                bar(x - 0.018, x + 0.018, 0.02, h - 0.02, zg, -0.012, WHITE)
-            for y in (0.045, h - 0.038):
-                bar(min(sx * 0.04, sx * (W - 0.054)), max(sx * 0.04, sx * (W - 0.054)), y - 0.025, y + 0.018, zg, -0.012, WHITE)
-            for k in (1, 2, 3):
-                y = 0.05 + (h - 0.10) * k / 4
-                bar(min(sx * 0.04, sx * (W - 0.054)), max(sx * 0.04, sx * (W - 0.054)), y - 0.010, y + 0.010, zg, -0.018, WHITE)
+            with M.at((sx * (W - 0.018), 0, -0.012), (0, ajar if sx > 0 else 0, 0)):
+                q = lambda a, b: sorted((-sx * a, -sx * b))         # measured from its hinge
+                for a in (0, wl - 0.036):
+                    bar(*q(a, a + 0.036), 0.02, h - 0.02, zb, 0, WHITE, skip="ktb")
+                for y in (0.045, h - 0.038):
+                    bar(*q(0.036, wl - 0.036), y - 0.025, y + 0.018, zb, 0, WHITE, skip="klr")
+                for k in (1, 2, 3):
+                    y = 0.05 + (h - 0.10) * k / 4
+                    bar(*q(0.036, wl - 0.036), y - 0.010, y + 0.010, zb, -0.006, WHITE, skip="klr")
+                M.quad((wl, h), (-sx * wl / 2, h / 2, zb + 0.006), "glass")
         bar(-0.010, 0.010, 0.02, h - 0.02, -0.012, -0.004, WHITE)
-        M.quad((w, h), (0, h / 2, zg + 0.006), "glass")
-        with own_dice():
-            for sx in (-1, 1):
-                for y, r in ((0.063, 0.110), (0.060 + (h - 0.10) / 4, 0.080)):
-                    pane_snow(min(sx * 0.04, sx * (W - 0.054)), max(sx * 0.04, sx * (W - 0.054)), y, zg + 0.009, -0.019, r=r)
         for sx in (-1, 1):
             c = sx * (W + 0.040)
             run_y([(c - 0.040, 0), (c - 0.040, 0.022), (c - 0.030, 0.030), (c + 0.030, 0.030), (c + 0.040, 0.022), (c + 0.040, 0)], 0, h, WHITE)
@@ -1162,12 +1335,9 @@ def tall_window(cx, y0, h, w, crown_seed, bite=()):
         for k in range(7):       # dentils
             x = -e + 0.045 + (2 * e - 0.09) * k / 6
             bar(x - 0.016, x + 0.016, h + 0.050, h + 0.085, 0.030, 0.044, WHITE, skip="kt")
-        snow(-e, e, 0.0, 0.094, h + 0.172, 0.098, step=0.095, seed=crown_seed, bite=bite)
-        run_x([(0, -0.050), (0.064, -0.050), (0.074, -0.038), (0.074, -0.018), (0, 0.004)], -e, e, WHITE)
+        run_x([(0, -0.050), (0.086, -0.050), (0.096, -0.038), (0.096, -0.016), (0, 0.004)], -e, e, WHITE)
         for sx in (-1, 1):
             run_x([(0, -0.150), (0.016, -0.140), (0.030, -0.100), (0.048, -0.070), (0.050, -0.050), (0, -0.050)], sx * (W - 0.03) - 0.022, sx * (W - 0.03) + 0.022, WHITE)
-        snow(-e + 0.01, e - 0.01, 0.0, 0.070, -0.012, 0.058, seed=crown_seed + 4, prof=THIN)
-        icicles(-e + 0.05, e - 0.05, 0.090, h + 0.150, 5, 0.12)
 
 
 TALL_Y, TALL_H, TALL_W = 3.72, 1.80, 0.68
@@ -1181,46 +1351,57 @@ with outside("surf_l"):
     hinge_edge("surf_l")
     seam("surf_l")
     flat([(x0, FRIEZE - 0.012), (x0 + 0.104, FRIEZE - 0.012), (x0 + 0.104, FRIEZE + 0.106), (x0, FRIEZE + 0.106)], 0.003, "ochre", tint=0.9)      # behind the outermost scallop
-    snow(x0 + 0.225, x1 - 0.145, 0.0, 0.050, BAND1 + 0.026, 0.042, step=0.13, over=0.005, seed=91, bite=[(-1.02, 0.12)], prof=LINE)
     pilaster(x0, x0 + 0.20)
     pilaster(x1 - 0.122, x1 - 0.002, half=-1)
     frieze(x0, x1 - 0.002)
-    lights(x0 + 0.02, x1 - 0.002)
     for y in (3.55, 4.70, 5.85):
         hinge(hx, y, turn, z=0.038)
     for i, c in enumerate(TALL):
-        tall_window(c, TALL_Y, TALL_H, TALL_W, 60 + 7 * i, bite=[(-0.16, 0.10)] if i else [])
+        tall_window(c, TALL_Y, TALL_H, TALL_W, ajar=36 if i else 0)
         for side in (-1, 1):
             ajar = {(0, -1): 3, (0, 1): 1, (1, -1): 5, (1, 1): 24}[(i, side)]
             fish = [(x * (1 if (i + side) % 2 else -1), y) for x, y in FISH]
             shutter(c + side * (TALL_W / 2 + 0.085), TALL_Y - 0.01, TALL_H + 0.02, 0.325, side, ajar, fish)
-    # the thermometer: seven below
-    with M.at((TALL[0] + TALL_W / 2 + 0.040, TALL_Y + 0.62, 0.032)):
-        M.box((0.052, 0.215, 0.010), (0, 0, 0.004), "brass", bevel=0.003, skip="k")
-        flat([(-0.020, -0.100), (0.020, -0.100), (0.020, 0.100), (-0.020, 0.100)], 0.0098, "white_gloss", tint="#f6efdf")
-        for k in range(10):
-            w = 0.0125 if k % 3 == 0 else 0.0075
-            for sx in (-1, 1):
-                flat([(sx * 0.0050, -0.062 + k * 0.0165), (sx * (0.0050 + w), -0.062 + k * 0.0165), (sx * (0.0050 + w), -0.0595 + k * 0.0165), (sx * 0.0050, -0.0595 + k * 0.0165)], 0.0102, "black_gloss")
-        flat([(-0.0028, -0.080), (0.0028, -0.080), (0.0028, 0.092), (-0.0028, 0.092)], 0.0102, "white_gloss", tint="#a9b4ba")
-        flat([(-0.0028, -0.080), (0.0028, -0.080), (0.0028, -0.004), (-0.0028, -0.004)], 0.0106, "red_gloss")
-        stud(0.0070, (0, -0.083, 0.0100), "red_gloss", seg=7)
+    with M.at((TALL[0] + TALL_W / 2 + 0.040, TALL_Y + 0.66, 0.030)):       # the thermometer: a warm evening
+        M.box((0.054, 0.246, 0.009), (0, 0, 0.0045), "pine", bevel=0.003, skip="k", tint="#d8b080")
+        atlas(0.046, 0.230, (0, 0, 0.0096), (864, 0, 64, 320))
     # light curtains, and what stands in the windows
+    gust = lambda t: max(0.0, 1 - t / 0.36) ** 1.5
     for i, c in enumerate(TALL):
         W = TALL_W / 2
         for sx in (-1, 1):
-            if (i, sx) == (0, 1):
+            if (i, sx) == (0, 1):        # drawn right back: somebody wants to look out
                 continue
             k = 0.30 if sx < 0 else 0.26
             e = lambda t, k=k: k * (0.42 + 0.58 * max(0.0, (t - 0.30) / 0.70) ** 1.4) if t > 0.30 else k * (0.42 + 0.30 * (1 - t / 0.30))
             if sx < 0:
-                curtain(lambda t: c - W, lambda t: c - W + e(t), TALL_Y, TALL_Y + TALL_H, -0.070, "cloth", pleats=4, per=4, nv=5, tint="#fff2dc")
-            else:
-                curtain(lambda t: c + W - e(t), lambda t: c + W, TALL_Y, TALL_Y + TALL_H, -0.070, "cloth", pleats=4, per=4, nv=5, tint="#fff2dc")
+                curtain(lambda t: c - W, lambda t: c - W + e(t), TALL_Y, TALL_Y + TALL_H, -0.070, "cloth", pleats=4, per=4, nv=4, tint="#fff2dc")
+            else:                # this one has gone out to see what the evening is like
+                curtain(lambda t: c + W - e(t) - 0.32 * gust(t), lambda t: c + W - 0.34 * gust(t) ** 0.6, TALL_Y, TALL_Y + TALL_H, -0.070, "cloth", pleats=4, per=4, nv=10, tint="#fff2dc", wave=0.014,
+                        blow=lambda t: (0.13 * gust(t), 0.235 * gust(t)))
         M.light("lamp", (c, TALL_Y + 1.15, -0.70), watts=19, color="#ffbf80", radius=0.16)
         M.light("lamp", (c, TALL_Y + TALL_H / 2, -0.048), watts=2.7, color="#ffb870", kind="AREA", size=(TALL_W - 0.06, TALL_H - 0.08), look=(c, TALL_Y + TALL_H / 2, -1))
     M.light("lamp", (-1.2, 4.9, 1.25), watts=10, color="#ffca9a", radius=0.35)
     latch(x1, 4.42, 0.038, -1)
+
+    # ---- a window box again, and again there is room for one: a clover, and the cat behind it likes the bees
+    with M.at((TALL[0], TALL_Y, 0)):
+        b0, b1, bw = -0.335, -0.186, TALL_W / 2 + 0.05       # low enough for the cat to look out over it
+        run_x([(0.012, b0), (0.170, b0), (0.208, b1), (0.184, b1), (0.184, b1 - 0.030), (0.012, b1 - 0.030)], -bw, bw, "white_gloss", tint=["#6f9cbd"] * 4 + ["#1a120c"] * 2 + ["#6f9cbd"] * 4 + ["#1a120c"] * 2, caps=False)
+        for sx in (-1, 1):
+            v = [(sx * bw, y, z) for z, y in ((0.012, b0), (0.170, b0), (0.208, b1), (0.012, b1))]
+            M.mesh(v, [(0, 1, 2, 3) if sx < 0 else (3, 2, 1, 0)], "white_gloss", grain="z", tint=shade("#6f9cbd", 0.9))
+        for yy, zz, hh in ((b1 - 0.013, 0.203, 0.028), (b0 + 0.012, 0.172, 0.022)):
+            M.box((2 * bw + 0.018, hh, 0.012), (0, yy, zz + 0.004), WHITE, bevel=0.003, rot=(14.3, 0, 0), skip="k")
+        for x in (-0.26, 0.26):
+            M.tube([(x, b0 - 0.14, 0.006), (x, b0 - 0.08, 0.045), (x, b0 - 0.025, 0.11), (x, b0 - 0.006, 0.16)], 0.0065, "iron", seg=4, caps=False)
+        M.grow(turned_aside(window_clover(random.Random(11)), b1 - 0.030, 0.115, 0, 0.096), (-0.03, b1 - 0.030, 0.115))
+    # ---- and a jug on the other sill, with all it can hold
+    with M.at((TALL[1] - 0.225, TALL_Y - 0.008, 0.048)):
+        M.lathe([(0, 0), (0.030, 0), (0.033, 0.004), (0.044, 0.030), (0.045, 0.050), (0.0445, 0.060), (0.036, 0.085), (0.027, 0.108), (0.031, 0.132), (0.027, 0.131), (0.024, 0.110)], (0, 0, 0), "white_gloss", seg=11,
+                tint=["#f8edd2"] * 4 + ["#2f6cc0"] * 2 + ["#f8edd2"] * 3 + ["#2f6cc0", "#8a7a5c"])
+        M.tube([(0.030, 0.122, 0), (0.060, 0.116, 0), (0.066, 0.078, 0), (0.041, 0.046, 0)], [0.0055, 0.0065, 0.0060, 0.0050], "white_gloss", seg=5, tint="#f8edd2", smooth_path=2, caps=False)
+        M.grow(turned_aside(forget_me_nots(random.Random(5)), 0.092, 0.048, -0.2, 0), (0, 0.10, 0))
 
 
 # ---------------------------------------------------------------- right leaf: the French door
@@ -1244,12 +1425,9 @@ with outside("surf_r"):
     wave_band(x0 + 0.002, x1, tone_band_wet)
     hinge_edge("surf_r")
     flat([(x1 - 0.104, FRIEZE - 0.012), (x1, FRIEZE - 0.012), (x1, FRIEZE + 0.106), (x1 - 0.104, FRIEZE + 0.106)], 0.003, "ochre", tint=0.9)
-    snow(x0 + 0.145, FD_X - 0.875, 0.0, 0.050, BAND1 + 0.026, 0.042, step=0.13, over=0.005, seed=94, prof=LINE)
-    snow(FD_X + 0.875, x1 - 0.225, 0.0, 0.050, BAND1 + 0.026, 0.040, step=0.13, over=0.005, seed=97, prof=LINE)
     pilaster(x1 - 0.20, x1)
     pilaster(x0 + 0.002, x0 + 0.122, half=1)
     frieze(x0 + 0.002, x1)
-    lights(x0 + 0.002, x1 - 0.02)
     for y in (3.55, 4.70, 5.85):
         hinge(hx, y, turn, z=0.038)
 
@@ -1307,7 +1485,7 @@ with outside("surf_r"):
             top = [(-W + 0.02 + (FD_W - 0.04) * i / 16, sea + 0.018 * math.sin(i * 1.15 + 0.4) + 0.010 * math.sin(i * 2.3)) for i in range(17)]
             flat([(W - 0.02, FD_Y + 0.02), (-W + 0.02, FD_Y + 0.02)][::-1] + top[::-1], zb, "sea_glow")
             # above it hangs a pleated blind with a lamp low behind it: from the
-            # snow it is the sun going down in that sea
+            # grass it is the sun going down in that sea
             suny = FD_ARCH + 0.03
 
             def sunset(x, y, k=1.0):
@@ -1345,24 +1523,12 @@ with outside("surf_r"):
             with M.at((0.27, sea + 0.012, zb + 0.012), (0, 0, 5)):       # a paper boat, riding it out
                 flat([(-0.045, -0.018), (0.045, -0.018), (0.082, 0.026), (-0.082, 0.026)], 0, "white_gloss")
                 flat([(-0.036, 0.026), (0.036, 0.026), (0, 0.088)], -0.001, "white_gloss", tint="#d8cdb8")
-            # the panes sweat: beads low down. In their corners lies snow
-            for sx in (-1, 1):
-                for q in range(2):
-                    for k in range(2):
-                        a = sx * (0.066 + q * 0.254) + (0.0 if sx > 0 else -0.232)
-                        b = FD_Y + 0.51 + k * 0.392
-                        c, d = a + 0.232, b + 0.36
-                        pane_snow(a - 0.004, c + 0.004, FD_Y + 0.50 if k == 0 else FD_Y + 0.50 + (FD_ARCH - 0.585 - FD_Y) / 4 + 0.009, zg + 0.009, -0.018, r=0.118 - 0.034 * k)
-                        for _ in range(3):
-                            stud(R.uniform(0.0045, 0.0085), (R.uniform(a + 0.02, c - 0.02), R.uniform(b + 0.05, b + 0.24), zg + 0.009), "ice", seg=5, rise=0.8)
-
-        # casing, cornice, snow, and a shell for a keystone
+        # casing, cornice, and a shell for a keystone
         for sx in (-1, 1):
             c = sx * (W + 0.055)
             run_y([(c - 0.055, 0), (c - 0.055, 0.022), (c - 0.045, 0.031), (c - 0.022, 0.031), (c - 0.016, 0.023), (c + 0.016, 0.023), (c + 0.022, 0.031), (c + 0.045, 0.031), (c + 0.055, 0.022), (c + 0.055, 0)], FD_Y - 0.03, FD_TOP, WHITE)
         e = W + 0.15
         run_x([(0, FD_TOP), (0.034, FD_TOP), (0.034, FD_TOP + 0.085), (0.060, FD_TOP + 0.100), (0.105, FD_TOP + 0.122), (0.105, FD_TOP + 0.146), (0, FD_TOP + 0.165)], -e, e, WHITE)
-        snow(-e, e, 0.0, 0.100, FD_TOP + 0.146, 0.092, step=0.10, seed=77)
         scallop(0.185, (0, FD_TOP - 0.095, 0.004), WHITE, ribs=9, per=3, dome=0.050, rib=0.008, nv=3)
 
         # ---- the balcony
@@ -1372,7 +1538,7 @@ with outside("surf_r"):
         for sx in (-1, 1):       # scrolled consoles
             x = sx * 0.66
             sc = [(x, by - 0.050, 0.30), (x, by - 0.075, 0.22), (x, by - 0.130, 0.12), (x, by - 0.200, 0.060), (x, by - 0.235, 0.070), (x, by - 0.225, 0.105), (x, by - 0.190, 0.100)]
-            M.tube(sc, [0.010, 0.010, 0.010, 0.010, 0.009, 0.007, 0.005], "iron", seg=4, smooth_path=2, caps=False)
+            M.tube(sc, [0.011, 0.011, 0.011, 0.011, 0.010, 0.008, 0.006], "iron", seg=3, smooth_path=2, caps=False)
             M.tube([(x, by - 0.25, 0.045), (x, by - 0.045, 0.040)], 0.010, "iron", seg=4, caps=False)
         zr, r0, r1 = bz - 0.030, by + 0.075, by + 0.860
         belly = lambda t: 0.070 * math.sin(math.pi * min(1.0, t / 0.62)) ** 1.5 if t < 0.62 else 0.0
@@ -1382,11 +1548,11 @@ with outside("surf_r"):
             end = i in (0, n)
             M.tube([(x, by - 0.01 + (r1 - by) * t, zr + (0 if end else belly(t))) for t in ((0, 1) if end else (0, 0.14, 0.33, 0.52, 1))], 0.0115 if end else 0.0066, "iron", seg=5 if end else 3, caps=False)
             if end:
-                M.ball(0.021, (x, r1 + 0.030, zr), "brass", seg=7, rings=5)
+                M.ball(0.021, (x, r1 + 0.030, zr), "brass", seg=7, rings=4)
         for i in range(n):       # a row of rings under the rail
             x = -bw + 0.03 + (2 * bw - 0.06) * (i + 0.5) / n
-            v = [(x + r * math.cos(k * math.pi / 4.5), r1 - 0.063 + r * math.sin(k * math.pi / 4.5), zr + 0.004) for k in range(9) for r in (0.043, 0.053)]
-            M.mesh(v, [(2 * k, 2 * k + 1, (2 * k + 3) % 18, (2 * k + 2) % 18) for k in range(9)], "iron")
+            v = [(x + r * math.cos(k * math.pi / 4), r1 - 0.063 + r * math.sin(k * math.pi / 4), zr + 0.004) for k in range(8) for r in (0.043, 0.053)]
+            M.mesh(v, [(2 * k, 2 * k + 1, (2 * k + 3) % 16, (2 * k + 2) % 16) for k in range(8)], "iron")
         for sx in (-1, 1):
             x = sx * (bw - 0.03)
             for z in (0.075, 0.195):
@@ -1396,14 +1562,12 @@ with outside("surf_r"):
         for y, r in ((r1 - 0.120, 0.006), (r0, 0.007)):
             M.tube([(-bw + 0.03, y, zr), (bw - 0.03, y, zr)], r, "iron", seg=4, caps=False)
         bar(-bw + 0.01, bw - 0.01, r1 - 0.006, r1 + 0.008, zr - 0.017, zr + 0.017, "iron", skip="lr")
-        snow(-bw + 0.05, bw - 0.05, zr - 0.017, zr + 0.017, r1 + 0.006, 0.042, step=0.085, over=0.003, seed=81, bite=[(-0.30, 0.13)], prof=THIN)
-        snow(-bw + 0.04, bw - 0.04, 0.065, bz - 0.045, by - 0.004, 0.085, step=0.10, seed=82, over=0.004)
-        icicles(-bw + 0.02, bw - 0.02, bz - 0.022, by - 0.040, 16, 0.262, 0.05, r=0.0145)
-        icicles(-W + 0.05, W - 0.05, 0.100, FD_TOP + 0.122, 6, 0.10)
-        for x, w, sd in ((-0.60, 0.020, 2), (-0.44, 0.016, 4), (-0.27, 0.024, 6), (-0.115, 0.024, 8), (0.055, 0.032, 10), (0.217, 0.022, 12), (0.46, 0.018, 14), (0.70, 0.015, 16)):
-            run_of_ice(x, 3.022, 2.778, w, lambda y: 0.0305, sd)
-        # frozen fast to the edge: a starfish and a shell
-        with M.at((-0.40, by + 0.052, bz - 0.006), (-24, 0, 16), 1.0):
+        for x, w, sd in ((-0.60, 0.022, 2), (-0.27, 0.026, 6), (0.055, 0.034, 10), (0.217, 0.024, 12), (0.46, 0.020, 14)):
+            trickle(x, 3.022, 2.800, w, lambda y: 0.0305, sd)
+        for x, hang in ((-0.185, 1.1), (0.520, 0.5)):        # and a drop on the edge, making up its mind
+            drop(x, by - 0.042, bz - 0.014, hang=hang)
+        # left on the edge by the last high water: a starfish and a shell
+        with M.at((-0.40, by - 0.008, bz + 0.002), (-5, 0, 16)):
             v, f, t = [(0, 0, 0.022)], [], ["#e8622f"]
             for k in range(5):
                 a = math.pi / 2 + k * 1.2566
@@ -1415,28 +1579,46 @@ with outside("surf_r"):
                 f += [(0, va, m), (va, tip, m), (m, tip, vb), (0, m, vb)]
             M.mesh(v, f, "white_gloss", tint=t, smooth=True)
         scallop(0.062, (0.30, by + 0.030, bz + 0.004), "white_gloss", ribs=6, per=3, nv=3, dome=0.024, rib=0.004, rot=(-20, 10, -14), tint="#f3b8a2")
-        for x, y, r in ((-0.40, by + 0.004, 0.030), (0.30, by + 0.012, 0.024)):
-            M.ball(r, (x, y, bz - 0.004), "ice", seg=7, rings=4, squash=0.6)
         # seaweed that came out with it
         for k, (x, L) in enumerate(((0.63, 0.46), (0.665, 0.33), (0.60, 0.25), (-0.72, 0.21))):
             m = 7
             yt = r1 + 0.012 if x > 0 else r1 - 0.10
-            pth = [(x + 0.012 * math.sin(i * 1.3 + k), yt - L * i / m, zr + 0.022 + 0.008 * math.sin(i + k) + (0.05 if 1 < i < 6 and x > 0 else 0.02 if i else 0)) for i in range(m + 1)]
+            pth = [(x + 0.012 * math.sin(i * 1.3 + k), yt - L * i / m, zr + (0.022 if x > 0 else 0.010) + 0.008 * math.sin(i + k) + (0.05 if 1 < i < 6 and x > 0 else 0.02 if i else 0)) for i in range(m + 1)]
             v = [(px + q * (0.017 - 0.0018 * i), py + 0.006 * q * (-1) ** i, pz) for i, (px, py, pz) in enumerate(pth) for q in (-1, 1)]
             M.mesh(v, [(2 * i + 2, 2 * i + 3, 2 * i + 1, 2 * i) for i in range(m)], "green_gloss", tint="#4d5a2e", smooth=True)
 
-        # a wooden gull, who thinks this is the coast; somebody knitted him a scarf
+        # a wooden gull, who thinks this is the coast
         white, wing = "#fbf6ea", "#9aa8b6"
         gx, gy = -0.30, r1 + 0.112
         bird((gx, gy, zr), 50, [(-0.098, 0.007, -0.012), (-0.058, 0.019, -0.006), (-0.030, 0.038, 0.0), (0.004, 0.047, 0.004), (0.034, 0.040, 0.004), (0.056, 0.028, 0.010), (0.074, 0.028, 0.024), (0.092, 0.029, 0.034), (0.108, 0.024, 0.038), (0.120, 0.013, 0.036)],
              lambda t, b: white if t > -0.05 or b > 0 else "#e6e4dc",
              [(0.040, 0.030, -0.004, 0.034, wing), (0.012, 0.042, -0.008, 0.0465, wing), (-0.026, 0.040, -0.004, 0.041, wing), (-0.060, 0.030, 0.004, 0.026, wing), (-0.074, 0.027, 0.006, 0.022, "#1a1a20"), (-0.132, 0.018, 0.010, 0.010, "#1a1a20")],
              "#f2a92c", "#141216", size=1.22, turn=-14, away=(0.34, 0.085, 0.10))      # seen from indoors he is a dark bird in green light
-        with M.at((gx, gy, zr), (0, -14, 0), 1.22), M.at((0, 0, 0), (0, 0, 50)):
-            M.lathe([(0.030, -0.014), (0.038, -0.010), (0.040, 0.003), (0.033, 0.012)], (-0.016, 0.062, 0), "cloth", seg=11, rot=(0, 0, 9), tint="#c4321f")
-        M.sheet(lambda s, t: (gx - 0.045 + 0.030 * s + 0.016 * (1 - t), gy + 0.030 - 0.085 * (1 - t), zr + 0.054 + 0.010 * math.sin(5 * t)), 1, 4, "cloth", tint=lambda s, t: "#f1e4c8" if 0.3 < t < 0.6 else "#c4321f", two_sided=True)
+        with M.at((gx, gy, zr), (0, -14, 0), 1.22), M.at((0, 0, 0), (0, 0, 50)), M.at((-0.090, 0.150, 0), (0, 20, 30)):      # and behaves like it: this was somebody's bun
+            M.lathe([(0, -0.016), (0.030, -0.014), (0.040, -0.002), (0.038, 0.010), (0.024, 0.020), (0, 0.023)], (0, 0, 0), "cloth", seg=11, rot=(74, 0, 0), tint=["#8a4a1c", "#a8622a", "#c98238", "#d99648", "#b8702c", "#8f4f20"])
+            for k in range(5):
+                M.box((0.007, 0.006, 0.004), (0.024 * math.cos(k * 2.1), 0.024 * math.sin(k * 2.1), 0.0175 - 0.002 * (k % 2)), "white_gloss", bevel=0, rot=(0, 0, 40 * k), skip="k")
         for q in (-0.012, 0.014):
             M.tube([(gx + q, gy - 0.050, zr + q), (gx + q, r1 + 0.008, zr + q)], 0.0034, "yellow_gloss", seg=4, tint="#ff9c5a", caps=False)
+
+        # ---- whose bun it was
+        sx_, sz_ = 0.315, 0.183
+        M.box((0.300, 0.245, 0.190), (sx_ + 0.012, by + 0.1225, sz_), "pine", bevel=0.005, rot=(0, 6, 0), tint="#d9b27c", grain="x")      # a box to stand on
+        for yy in (0.078, 0.160):
+            M.box((0.304, 0.005, 0.194), (sx_ + 0.012, by + yy, sz_), "pine", bevel=0, rot=(0, 6, 0), tint=0.35, skip="tbk")
+        with M.at((sx_, by + 0.245, sz_), (0, -34, 0), 0.72), fewer(0.62):
+            shirt = "#f2919f"
+            pegs.peg(M, body=(shirt, "#fff1d6", "#2f6cc0"), tilt=4, lean=3)
+            pegs.head(M, (-0.02, 0.885, 0.055), turn=-14, tilt=-4, hair="bowl", tint="#c98a3c")
+            pegs.straw_hat(M, (-0.02, 0.905, 0.045), rot=(-12, 0, 5), band="#2f6cc0")
+            pegs.arm(M, (-0.120, 0.60, 0.035), (-0.42, 0.765, 0.17), tint=shirt, bend=(-0.27, 0.70, 0.09))      # that one. That one there
+            pegs.arm(M, (0.120, 0.60, 0.035), (0.150, 0.420, 0.17), tint=shirt, bend=(0.175, 0.50, 0.08))
+        # ---- the rule of the house, which one of them is breaking
+        with M.at((-0.47, by + 0.560, zr + 0.024), (-2, 0, -2.5)):
+            M.box((0.330, 0.168, 0.010), (0, 0, 0), "white_gloss", bevel=0.002, tint="#f4b82e")
+            atlas(0.318, 0.159, (0, 0, 0.0070), (0, 752, 300, 150))
+            for sx in (-1, 1):
+                M.tube([(sx * 0.12, 0.070, 0.008), (sx * 0.12, 0.086, 0.010), (sx * 0.121, 0.180, -0.002), (sx * 0.121, 0.302, -0.006)], 0.0032, "cloth", seg=4, tint="#cdb68a", caps=False)
 
         # ---- its light: the grey group, tinted sea green by the browser
         M.light("aux", (0, 4.10, -0.060), watts=15, color="#ffffff", kind="AREA", size=(1.16, 1.75), look=(0, 4.10, 1.0))
@@ -1447,7 +1629,7 @@ with outside("surf_r"):
 
     # ---- a lifebuoy, in case
     with M.at((1.115, 4.62, 0.050), (0, 0, 7)):
-        rM, rm, nu, nv = 0.205, 0.056, 26, 8
+        rM, rm, nu, nv = 0.205, 0.056, 22, 8
         v, uv = [], []
         for i in range(nu):
             a = 2 * math.pi * i / nu
@@ -1462,22 +1644,19 @@ with outside("surf_r"):
         for k in range(4):       # the grab line
             a0 = k * math.pi / 2 + math.pi / 4
             pts = []
-            for i in range(7):
-                a = a0 + (math.pi / 2) * i / 6
-                q = rM + rm + 0.004 + 0.022 * math.sin(math.pi * i / 6)
-                pts.append((q * math.cos(a), q * math.sin(a), 0.012 - 0.03 * math.sin(math.pi * i / 6)))
+            for i in range(6):
+                a = a0 + (math.pi / 2) * i / 5
+                q = rM + rm + 0.004 + 0.022 * math.sin(math.pi * i / 5)
+                pts.append((q * math.cos(a), q * math.sin(a), 0.012 - 0.03 * math.sin(math.pi * i / 5)))
             M.tube(pts, 0.0070, "cloth", seg=3, tint="#cdb68a", caps=False)
-        for i in range(1):
-            M.tube([(0.0, rM + rm + 0.05, -0.045), (0.0, rM + rm + 0.05, 0.028), (0.0, rM + rm - 0.004, 0.052), (0.0, rM + rm - 0.02, 0.070)], 0.006, "iron", seg=5)
-        pr = [((rM + rm * 0.86) * math.cos(a), (rM + rm * 0.86) * math.sin(a), 0.014) for a in [math.radians(48 + 84 * i / 10 - 7) for i in range(11)]]
-        M.tube(pr, [0.003, 0.016, 0.024, 0.028, 0.030, 0.027, 0.030, 0.028, 0.022, 0.014, 0.003], "snow", seg=6, caps=False)
+        M.tube([(0.0, rM + rm + 0.016, -0.048), (0.0, rM + rm + 0.016, 0.006), (0.0, rM + rm + 0.034, 0.016)], 0.0062, "iron", seg=5)       # it hangs by its line
 
-    # ---- a bathing suit, hung out in the summer and forgotten: frozen stiff
+    # ---- a bathing suit, hung out to dry, just back from upstairs
     with M.at((3.545, 4.98, 0.036), (0, 0, -3)):
-        M.tube([(0, 0.105, 0.0), (0, 0.105, 0.030)], 0.008, "iron", seg=5)
+        M.tube([(0, 0.105, -0.034), (0, 0.105, 0.030)], 0.008, "iron", seg=5)
         M.tube([(0.0, 0.082, 0.020), (0.012, 0.102, 0.020), (0.0, 0.118, 0.020), (-0.012, 0.106, 0.020)], 0.003, "iron", seg=4)
         M.tube([(-0.150, -0.012, 0.018), (-0.060, 0.045, 0.020), (0, 0.082, 0.020), (0.060, 0.045, 0.020), (0.150, -0.012, 0.018)], 0.005, "pine_dark", seg=5)
-        red, white = "#bd3a2a", "#f4ecdc"
+        blue, white = "#2f6cc0", "#f4ecdc"
         outline = [(0.02, 0.150, 0.075), (-0.055, 0.148, 0.055), (-0.115, 0.150, 0.0), (-0.19, 0.172, 0.0), (-0.30, 0.160, 0.0), (-0.42, 0.166, 0.0), (-0.53, 0.186, 0.0), (-0.60, 0.200, 0.016), (-0.73, 0.222, 0.045)]
 
         def half(y):
@@ -1495,7 +1674,7 @@ with outside("surf_r"):
         y, k = 0.02, 0
         while y > -0.729:
             yn = max(-0.73, y - 0.0375)
-            c = red if k % 2 else white
+            c = blue if k % 2 else white
             for sx in (-1, 1):
                 v = []
                 for yy in (yn, y):
@@ -1508,10 +1687,7 @@ with outside("surf_r"):
                 f = [(q, q + 1, q + 5, q + 4) for q in range(3)]
                 M.mesh(v, [p if sx > 0 else p[::-1] for p in f], "cloth", tint=shade(c, 0.92 + 0.08 * math.sin(k * 2.3)), smooth=True)
             y, k = yn, k + 1
-        for sx in (-1, 1):
-            with M.at((sx * 0.112, 0.012, 0.020), (0, 0, 0), (1.0, 0.55, 0.50)):
-                M.ball(0.042, (0, 0, 0), "snow", seg=8, rings=4)
-            icicles(sx * 0.135 - 0.075, sx * 0.135 + 0.075, 0.026, -0.726, 3, 0.085, 0.02, r=0.0065, seg=3)
+        drop(-0.128, -0.722, 0.030, 0.027, hang=1.2)       # it is still dripping
 
     latch(x0, 4.42, 0.038, 1)
     M.light("lamp", (3.35, 4.7, 1.25), watts=9, color="#ffca9a", radius=0.35)
@@ -1577,16 +1753,6 @@ def lying_boards(x0, x1, y0, y1, holes, mat, tint, width, vary=0.085):
                 M.mesh(v, [(0, 1, 2, 3)], mat, uvs=[[(p[1] / tu + ou, p[0] / tv + ov) for p in v]], tint=shade(tint, k))
 
 
-def frame_around(w, h, at, profile, mat, tint=None, rot=(0, 0, 0)):
-    """A mitred frame round w by h. profile: (outward, z) from the inside edge."""
-    v = [(sx * (w / 2 + o), sy * (h / 2 + o), z) for o, z in profile for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-    with M.at(at, rot):
-        for j in range(4):
-            f = [(4 * i + j, 4 * (i + 1) + j, 4 * (i + 1) + (j + 1) % 4, 4 * i + (j + 1) % 4) for i in range(len(profile) - 1)]
-            used = sorted({k for q in f for k in q})
-            M.mesh([v[k] for k in used], [tuple(used.index(k) for k in q) for q in f], mat, tint=tint, grain="x" if j % 2 == 0 else "y")
-
-
 def framed(w, h, at, px, mat="walnut", tint=None, b=0.038, tilt=0.0, mount=0.0):
     """An old photograph in its frame, hung on a nail and a hair crooked."""
     x, y, z = at
@@ -1594,8 +1760,8 @@ def framed(w, h, at, px, mat="walnut", tint=None, b=0.038, tilt=0.0, mount=0.0):
         if mount:
             flat([(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2)], 0.007, "white_gloss", tint="#efe3c8")
         atlas(w - 2 * mount, h - 2 * mount, (0, 0, 0.0085 if mount else 0.007), px, mat="leaves_in")
-        frame_around(w, h, (0, 0, 0), [(-0.004, 0.006), (-0.002, 0.014), (0.006, 0.018), (0.010, 0.026), (b * 0.7, 0.030), (b, 0.020), (b, 0.0)], mat, tint)
-        M.quad((w, h), (0, 0, 0.011), "glass")
+        with own_dice(then=10):
+            frame_around(w, h, (0, 0, 0), [(-0.004, 0.006), (-0.002, 0.014), (0.006, 0.018), (0.010, 0.026), (b * 0.7, 0.030), (b, 0.020), (b, 0.0)], mat, tint)
 
 
 def pinned(w, h, at, px, tilt=0.0, curl=0.016, pin="#b3231b"):
@@ -1633,7 +1799,7 @@ def sash_in(x0, x1, y0, y1, mat, tint, cols, rows, stile=0.036, bar_=0.018):
 
 def pot(at, r=0.050, h=0.085, tint="#c4643c", soil=True):
     with M.at(at):
-        M.lathe([(r * 0.70, 0), (r * 0.92, h * 0.74), (r * 1.07, h * 0.75), (r * 1.07, h), (r * 0.92, h)] + ([(0, h * 0.88)] if soil else []), (0, 0, 0), "plaster", seg=9, tint=[tint] * 5 + (["#3a261a"] if soil else []))
+        M.lathe([(r * 0.70, 0), (r * 0.92, h * 0.74), (r * 1.07, h * 0.75), (r * 1.07, h), (r * 0.92, h)] + ([(0, h * 0.88)] if soil else []), (0, 0, 0), "plaster", seg=10, tint=[tint] * 5 + (["#3a261a"] if soil else []))
 
 
 def blades(N, at, n, length, r, lean=0.6, green=("#6aae62", "#357845"), round_=False):
@@ -1650,6 +1816,237 @@ def leaflet(p, d, w, L, tint):
     s = d.cross(Vector((0.15, 0.3, 1))).normalized() * w
     q = [p, p + d * L * 0.45 + s, p + d * L, p + d * L * 0.45 - s]
     M.mesh(q, [(0, 1, 2, 3), (3, 2, 1, 0)], "cloth", tint=[shade(tint, 0.7), tint, shade(tint, 1.25), tint])
+
+
+# ---------------------------------------------------------------- the garden behind the panes
+#
+# The glass of a window that stands open looks straight into the grass. What is
+# far off is a picture out of focus; what stands at the pane is modelled, life
+# size and nearly flat. None of it has a back: from outside it is not there.
+# Nor is there a pane, here or in the picture frames: what the browser shows
+# through glass is bent. That suits a jar, but behind a flat pane seen from the
+# side everything would stand double.
+
+
+def front(v, f, tint, mat="cloth"):
+    """Faces that all look into the room, whichever way they were wound."""
+    out = []
+    for q in f:
+        a, b, c = (Vector(v[k]) for k in q[:3])
+        out.append(q if (b - a).cross(c - a).z > 0 else q[::-1])
+    M.mesh(v, out, mat, tint=tint, smooth=True)
+
+
+def garden(leaf, x0, x1, y0, y1, u0, watts):
+    """The far part, and the evening that comes in with it. u0: where in the
+    picture this window begins."""
+    z, w, h, cx, cy = GLASS_IN - 0.032, x1 - x0, y1 - y0, (x0 + x1) / 2, (y0 + y1) / 2
+    u1 = u0 + w / h / 1.5
+    M.mesh([(x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z)], [(0, 1, 2, 3)], "leaves_view", uvs=[((u0, 0), (u1, 0), (u1, 1), (u0, 1))])
+    for dz, to, k, col in ((-0.002, -1, 1.0, "#fff0c8"), (0.006, 1, 0.4, "#ffeaa8")):
+        M.light("lamp", (cx, cy, GLASS_IN + dz), watts=watts * k, color=col, kind="AREA", size=(w, h), look=(cx, cy, to))
+        M.lights[-1].update(state="open", leaf=leaf)
+
+
+def blade(x, y0, h, w, lean=0.0, bow=0.0, z=-0.046, a="#3f5f1c", b="#c3cf62"):
+    """A blade of grass at the pane."""
+    v, t, n = [], [], 6
+    for i in range(n + 1):
+        k = i / n
+        cx, half, c = x + lean * k + bow * k * k, w / 2 * (1 - 0.94 * k**2.4), mixc(a, b, k)
+        for s, q, m in ((-1, 0, 0.78), (0.15, 0.005, 1.12), (1, 0, 0.96)):
+            v.append((cx + s * half, y0 + h * k, z + q))
+            t.append(shade(c, m))
+    front(v, [(3 * i + j, 3 * i + j + 1, 3 * i + j + 4, 3 * i + j + 3) for i in range(n) for j in range(2)], t)
+
+
+def ear(x, y0, h, r, lean=0.0, z=-0.044):
+    """A stem of timothy, and its ear: close as a bottle brush, and in flower.
+    Its florets are painted on the sheet; the bristles along its edge are real."""
+    cord([(x, y0, z), (x + lean * 0.4, y0 + h * 0.5, z), (x + lean * 0.75, y0 + h * 0.68, z)], 0.011, "cloth", tint="#8fa84a")
+    up, wide = (0, 0.03, 0.11, 0.45, 0.82, 0.955, 1), (0.34, 0.76, 0.98, 1, 0.93, 0.66, 0.28)
+    at = lambda k: (x + lean * (0.72 + 0.28 * k), y0 + h * (0.66 + 0.34 * k), 0.74 * r * float(np.interp(k, up, wide)))
+    v, uv = [], []
+    for k in up:
+        cx, cy, q = at(k)
+        for a in (-1.5, -0.55, 0.55, 1.5):
+            v.append((cx + q * math.sin(a), cy, z + 0.002 + 0.009 * math.cos(a)))
+            uv.append(((560 + 440 * k) / 1024, 1 - (630 - 56 * math.sin(a)) / 1024))
+    f = [(4 * i + j, 4 * i + j + 1, 4 * i + j + 5, 4 * i + j + 4) for i in range(6) for j in range(3)]
+    with own_dice():
+        M.mesh(v, f, "leaves_in", uvs=[[uv[k] for k in q] for q in f], smooth=True)
+    v, f, t = [], [], []
+    for i in range(25):
+        cx, cy, q = at((i + 0.5) / 25)
+        for s in (-1, 1):
+            n = len(v)
+            v += [(cx + s * q * 0.93, cy - 0.006, z + 0.003), (cx + s * q * 0.96, cy + 0.006, z + 0.003), (cx + s * (q + 0.017), cy + 0.022, z + 0.004)]
+            f.append((n, n + 1, n + 2))
+            t += [tint_of("#93a863")] * 2 + [tint_of("#dfe3b6")]
+    front(v, f, t)
+
+
+def daisy_at_the_pane(x, y, r, z=-0.042, petals=21):
+    """An ox-eye daisy pressing its face to the glass."""
+    v, f, t = [], [], []
+    for k in range(petals):      # every other petal lies behind its neighbours, and is in their shade
+        back = k % 2
+        a, L, half = math.radians(360 * k / petals + R.uniform(-3, 3)), r * R.uniform(0.92, 1.03), r * R.uniform(0.118, 0.138)
+        c, s, n = math.cos(a), math.sin(a), len(v)
+        for d, w in ((0.20, 0.50), (0.55, 1.0), (0.87, 0.90), (1.0, 0.42)):
+            for j in (-1, 0, 1):
+                px, py = L * d * (1.0 if j or d < 1 else 0.975), j * half * w
+                v.append((x + px * c - py * s, y + px * s + py * c, z + 0.0035 * (1 - back) + (0.005 if j == 0 else 0)))
+                t.append(shade(mixc("#b9b184", "#fbf6e6", min(1, d * 1.45)), (0.80 if back else 0.97) * (1.0 if j == 0 else 0.84)))
+        f += [(n + 3 * i + j, n + 3 * i + j + 1, n + 3 * i + j + 4, n + 3 * i + j + 3) for i in range(3) for j in range(2)]
+    front(v, f, t, "white_gloss")
+    with M.at((x, y, z + 0.006), (90, 0, 0)):
+        M.lathe([(r * 0.27, 0), (r * 0.25, 0.006), (r * 0.17, 0.010), (r * 0.09, 0.008), (0, 0.006)], (0, 0, 0), "cloth", seg=16, tint=["#b9690a", "#e8980f", "#ffc21f", "#e0910f", "#b97a14"])
+
+
+# ---------------------------------------------------------------- things to hang on a wall
+
+
+def raincoat(at, tint="#ffd327", k=1.0):
+    """A child's raincoat, hung up by its hood. at: the end of the peg."""
+    top, hem = -0.095, -0.800
+    half = lambda t: 0.070 + 0.112 * min(1, t / 0.16) ** 0.6 + 0.036 * max(0, t - 0.16)
+    with M.at(at, (0, 0, 1.0), k):
+        body = lambda s, t: ((2 * s - 1) * half(1 - t), hem + (top - hem) * t, 0.046 * math.sqrt(max(0, 1 - (2 * s - 1) ** 2)) - 0.040 + 0.013 * math.sin(s * 15 + 2 * t) * (1 - t) ** 0.7)
+        on = lambda x, t: body(0.5 + x / half(1 - t) / 2, t)[2]
+        with M.going_round(15):
+            M.sheet(body, 14, 6, "white_gloss", tint=lambda s, t: shade(tint, 0.86 + 0.14 * math.sin(s * 15 + 2 * t + 0.6) * (1 - t) + 0.10 * t))
+        for sx in (-1, 1):
+            M.tube([(sx * 0.094, -0.164, -0.036), (sx * 0.146, -0.186, -0.022), (sx * 0.179, -0.234, -0.012), (sx * 0.195, -0.370, -0.004), (sx * 0.188, -0.530, 0.004)], [0.020, 0.038, 0.047, 0.044, 0.048], "white_gloss", seg=10, tint=shade(tint, 0.94), caps=False)
+            M.lathe([(0, 0), (0.0465, 0)], (sx * 0.188, -0.5285, 0.004), "black_gloss", seg=10)
+            z0, z1 = (on(sx * q, 0.40) for q in (0.062, 0.134))       # a pocket
+            M.box((0.096, 0.030, 0.006), (sx * 0.098, hem + 0.40 * (top - hem), max((z0 + z1) / 2, on(sx * 0.098, 0.40)) + 0.003), "white_gloss", bevel=0.002, rot=(0, -math.degrees(math.atan((z1 - z0) / (sx * 0.072))), 0), tint=tint, skip="k")
+        fly = lambda s, t: (0.004 + (s - 0.5) * 0.034, hem + 0.02 + (top - hem - 0.05) * t, 0.011 + 0.013 * math.sin(7.5 + 2 * t) * (1 - t) ** 0.7)
+        M.sheet(fly, 1, 6, "white_gloss", tint=shade(tint, 1.02))
+        for q in range(4):
+            stud(0.0115, (0.004, fly(0, 0.22 + 0.20 * q)[1], fly(0, 0.22 + 0.20 * q)[2] + 0.0015), "blue_gloss", tint="#2f5f9a", seg=8, rise=0.4)
+        # the hood, with the peg inside it: round at the back, wide at the cheeks,
+        # drawn to a point where it hangs, and its peak leans out over the opening
+        n = 14
+        hood = lambda a, r, z: (r * 0.082 * math.sin(a) * (1 - 0.20 * math.cos(a)), -0.050 + r * (0.072 * math.cos(a) + 0.018 * max(0, math.cos(a)) ** 4), z + 0.012 * r * math.cos(a))
+        rings = [[hood(6.2832 * i / n, r, z) for i in range(n)] for r, z in ((0.74, -0.046), (1.0, -0.020), (0.95, 0.010), (0.78, 0.024), (0.66, 0.016), (0.62, -0.016))]
+        with M.going_round(n):
+            M.mesh([p for ring in rings for p in ring], [(j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i)[::-1] for j in range(5) for i in range(n)], "white_gloss",
+                   tint=[c for c in (shade(tint, 0.86), shade(tint, 0.95), tint_of(tint), shade(tint, 1.05), shade(tint, 0.62), shade(tint, 0.22)) for _ in range(n)], smooth=True)
+        M.mesh(rings[5], [tuple(range(n))[::-1]], "white_gloss", tint=shade(tint, 0.16))
+
+
+def boot(at, turn, k=1.0, tint="#f2919f", trim="#fff1d6"):
+    """A child's rubber boot, upside down. at: the middle of its opening. Its
+    toe points to the left."""
+    # down the shaft and out to the toe: where each ring meets the instep and
+    # the heel (forward, up), and half its width
+    rings = [((0.047, 0.000), (-0.050, 0.000), 0.046), ((0.041, 0.115), (-0.045, 0.122), 0.040), ((0.044, 0.146), (-0.049, 0.170), 0.038),
+             ((0.056, 0.161), (-0.057, 0.210), 0.037), ((0.071, 0.169), (-0.046, 0.238), 0.036), ((0.091, 0.176), (0.018, 0.241), 0.037),
+             ((0.113, 0.186), (0.075, 0.241), 0.041), ((0.131, 0.203), (0.112, 0.241), 0.036), ((0.139, 0.224), (0.134, 0.239), 0.016)]
+    n = 10
+    v = []
+    for (a, b), (c, d), w in rings:
+        for j in range(n):
+            q = 2 * math.pi * j / n
+            v.append((-(a + c) / 2 - (a - c) / 2 * math.cos(q), (b + d) / 2 + (b - d) / 2 * math.cos(q), w * math.sin(q)))
+    with M.at(at, turn, k):
+        with M.going_round(n):
+            M.mesh(v, [(i * n + j, i * n + (j + 1) % n, (i + 1) * n + (j + 1) % n, (i + 1) * n + j) for i in range(len(rings) - 1) for j in range(n)] + [tuple(range((len(rings) - 1) * n, len(rings) * n))],
+                   "white_gloss", tint=[shade(tint, 0.90 if i == 0 else 1.0) for i in range(len(rings)) for _ in range(n)], smooth=True)
+        M.lathe([(0.0520, -0.003), (0.0520, 0.011), (0.0455, 0.013)], (0.0015, 0, 0), "white_gloss", seg=n, tint=trim)
+        side = ((-0.058, 0.018), (-0.038, 0.035), (0.030, 0.034), (0.078, 0.044), (0.114, 0.040), (0.140, 0.018))
+        sole = [(-a, -b) for a, b in side] + [(-a, b) for a, b in side[::-1]]
+        with M.going_round(12):
+            M.mesh([(a, y, b) for y in (0.237, 0.251) for a, b in sole], [tuple(range(12, 24))] + [(i, (i + 1) % 12, 12 + (i + 1) % 12, 12 + i) for i in range(12)], "white_gloss", tint=trim, smooth=True)
+        M.box((0.056, 0.014, 0.060), (0.028, 0.258, 0), "white_gloss", bevel=0, skip="b", tint=shade(trim, 0.88))
+
+
+def kite(at, turn):
+    """Made from what paper there was. It flew for a whole afternoon."""
+    with M.at(at, (0, 0, turn)):
+        P = {"t": (0, 0.235, 0.012), "b": (0, -0.315, 0.012), "l": (-0.205, 0.055, 0.004), "r": (0.205, 0.055, 0.004), "m": (0, 0.055, 0.026)}
+        for a, b, col in (("t", "l", "#f4b82e"), ("t", "r", "#dd4526"), ("b", "l", "#fff1d6"), ("b", "r", "#2a9d93")):
+            M.mesh([P["m"], P[a], P[b]], [(0, 1, 2) if (a == "t") == (b == "l") else (0, 2, 1)], "plaster", tint=[shade(col, 1.0), shade(col, 0.96), shade(col, 0.88)])
+        M.tube([P["t"], P["m"], P["b"]], 0.0042, "pine", seg=4, tint="#e0bd86")
+        M.tube([P["l"], (0, 0.055, 0.032), P["r"]], 0.0042, "pine", seg=4, tint="#e0bd86")
+    c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    return (at[0] + 0.315 * s, at[1] - 0.315 * c, at[2] + 0.010)
+
+
+def jar(at, r=0.030, h=0.080, water=0.5):
+    """A jam jar with something in it. Only the glass, and the water's top."""
+    with M.at(at):
+        M.lathe([(0, 0.003), (r, 0.003), (r, h * 0.80), (r * 0.86, h * 0.90), (r * 0.90, h), (r * 0.82, h)], (0, 0, 0), "glass", seg=10)
+        M.lathe([(r * 0.92, 0.006), (r * 0.93, h * water), (0, h * water)], (0, 0, 0), "glass", seg=10)
+
+
+def cat(at, turn):
+    """She sits with her back to us. She has been watching that snail since four.
+    From the garden there is no more to see than a dark shape with two ears, two
+    eyes and a bib. The evening falls on that side of her from close by, so her
+    front is painted darker than her back."""
+    dark, white = "#3a3d47", "#f4ede0"
+    with M.at(at, (0, turn, 0), 1.2):       # she looks toward -z
+        # y, half width, half depth, how far forward, how much of her front is white (0 none .. 1)
+        rows = [(0.000, 0.058, 0.052, 0.000, 0), (0.016, 0.068, 0.060, 0.000, 0), (0.055, 0.069, 0.061, 0.002, 0), (0.100, 0.060, 0.053, 0.008, 0), (0.145, 0.048, 0.044, 0.014, 0), (0.180, 0.038, 0.036, 0.018, 0.12), (0.205, 0.032, 0.031, 0.021, 0.12)]
+        n = 12
+        v, t = [], []
+        for y, rx, rz, fwd, w in rows:
+            for j in range(n):
+                a = 2 * math.pi * j / n
+                v.append((rx * math.sin(a), y, -fwd - rz * math.cos(a)))
+                t.append(shade(white, 0.7) if math.cos(a) > 1.02 - w else shade(dark, (1.0 - 0.14 * (math.cos(2 * a) < -0.2) - 0.10 * (y < 0.03)) * (1 - 0.65 * max(0, math.cos(a)))))
+        m = len(rows)
+        f = [(i * n + j, i * n + (j + 1) % n, (i + 1) * n + (j + 1) % n, (i + 1) * n + j)[::-1] for i in range(m - 1) for j in range(n)]
+        M.mesh(v, f, "cloth", tint=t, smooth=True)
+        for sx in (-1, 1):             # haunches, and the front paws
+            M.ball(0.040, (sx * 0.046, 0.036, 0.006), "cloth", seg=8, rings=5, tint=shade(dark, 1.06), squash=0.92)
+            M.ball(0.017, (sx * 0.020, 0.012, -0.056), "cloth", seg=6, rings=4, tint=white, squash=0.72)
+        with M.at((0, 0.238, -0.026), (7, 0, -4)):
+            n = 12
+            v, t = [], []
+            for y, r in ((-0.040, 0.020), (-0.030, 0.038), (-0.010, 0.049), (0.012, 0.049), (0.030, 0.038), (0.040, 0.018)):
+                for j in range(n):
+                    a = 2 * math.pi * j / n
+                    v.append((r * math.sin(a), y, -r * 0.90 * math.cos(a)))
+                    t.append(shade(white, 0.7) if math.cos(a) > 0.80 and y < -0.02 else shade(dark, 1.04 * (1 - 0.65 * max(0, math.cos(a)))))
+            M.mesh(v + [(0, 0.043, 0)], [(i * n + j, i * n + (j + 1) % n, (i + 1) * n + (j + 1) % n, (i + 1) * n + j)[::-1] for i in range(5) for j in range(n)] + [(5 * n + (j + 1) % n, 5 * n + j, 6 * n) for j in range(n)], "cloth", tint=t + [shade(dark, 1.04)], smooth=True)
+            M.ball(0.019, (0, -0.012, -0.041), "cloth", seg=7, rings=4, tint=white, squash=0.72)
+            M.ball(0.0055, (0, -0.005, -0.0585), "white_gloss", seg=5, rings=3, tint="#e89a92")
+            for sx, back in ((-1, 16), (1, -34)):       # one ear is listening to the room
+                with M.at((sx * 0.029, 0.026, 0.002), (0, back, -sx * 15)):
+                    M.mesh([(-0.018, 0, 0.007), (0.018, 0, 0.007), (0, 0.006, -0.012), (0, 0.044, 0.002)], [(0, 1, 3), (1, 2, 3), (2, 0, 3)], "cloth", tint=[shade(dark, 1.0)] * 2 + [shade("#e0a39a", 0.8), shade(dark, 1.1)], smooth=False)
+                with M.at((sx * 0.0185, 0.008, -0.0405), (0, 180 - sx * 24, 0)):
+                    stud(0.0078, (0, 0, 0.0005), "white_gloss", tint="#c9d24a", seg=7, rise=0.45)
+                    flat([(-0.0015, -0.006), (0.0015, -0.006), (0.0015, 0.006), (-0.0015, 0.006)], 0.0045, "black_gloss")
+        M.lathe([(0.0325, -0.006), (0.0370, 0.0), (0.0335, 0.007)], (0, 0.200, -0.021), "cloth", seg=12, rot=(6, 0, 0), tint="#e4604a")       # a collar
+        M.tube([(0.020, 0.022, 0.046), (0.052, 0.018, 0.058), (0.070, -0.012, 0.066), (0.074, -0.080, 0.066), (0.066, -0.160, 0.068), (0.072, -0.215, 0.072), (0.100, -0.240, 0.074), (0.122, -0.222, 0.074)],
+               [0.013, 0.0145, 0.0150, 0.0145, 0.0140, 0.0135, 0.0125, 0.007], "cloth", seg=5, tint=shade(dark, 1.05), smooth_path=1)
+        M.ball(0.0125, (0.1185, -0.2255, 0.074), "cloth", seg=6, rings=4, tint=white)
+
+
+def snail(at, turn):
+    """On the other side of the glass: her foot, and her house behind it."""
+    with M.at(at, (0, 0, turn)):
+        n = 16
+        # the house first: a coil, widest at its mouth
+        v, t = [(0.012, 0.030, -0.006)], [tint_of("#5a3c22")]
+        turns = 2.4
+        for i in range(34):
+            k = i / 33
+            a, r = -0.6 + turns * 6.2832 * k, 0.010 + 0.066 * k
+            for q, m in ((0.80, 0.55), (1.02, 1.0), (1.22, 0.7)):
+                v.append((0.012 + r * q * math.cos(a), 0.030 + r * q * math.sin(a), -0.010 + 0.005 * (q == 1.02) + 0.002 * (1 - k)))
+                t.append(shade("#e0b25e" if q == 1.02 else "#8a5a2c", m))
+        front(v, [(1 + 3 * i + j, 1 + 3 * i + j + 1, 1 + 3 * i + j + 4, 1 + 3 * i + j + 3) for i in range(33) for j in range(2)], t, "white_gloss")
+        # the foot, flat on the pane and a little paler in the middle
+        edge = [(0.034 * math.sin(a) * (1 - 0.35 * math.cos(a)), 0.108 * math.cos(a), 0.0) for a in [6.2832 * i / n for i in range(n)]]
+        front([(0, 0.01, 0.004)] + edge, [(0, 1 + i, 1 + (i + 1) % n) for i in range(n)], [tint_of("#efe0c0")] + [tint_of("#b79a72")] * n, "white_gloss")
+        for x, L in ((-0.020, 0.060), (0.020, 0.066), (-0.010, 0.026), (0.011, 0.024)):
+            cord([(x * 0.45, 0.098, -0.001), (x, 0.100 + L, -0.001)], 0.0042, "white_gloss", tint="#c9ab80")
+            if L > 0.05:
+                stud(0.0066, (x, 0.100 + L, -0.001), "black_gloss", seg=6)
 
 
 # ================================================================ inside: the workshop
@@ -1674,16 +2071,16 @@ def workshop_wall(leaf, holes, rail, foot=(0.014, 0.026, 0.018), clear=0.0):
     edges(leaf, "#e2bd8e", ("falu_red", 0.9))
 
 
-def peg(x, y=1.903):
-    M.tube([(x, y - 0.004, 0.016), (x, y + 0.010, 0.078)], 0.0085, "pine", seg=4, tint="#b98f64", caps=False)
+def peg(x, y=1.903, z=0.016):
+    M.tube([(x, y - 0.004, z), (x, y + 0.010, 0.078)], 0.0085, "pine", seg=4, tint="#b98f64", caps=False)
     M.ball(0.0160, (x, y + 0.012, 0.084), "pine", seg=6, rings=3, tint="#d8b080")
 
 
 with inside("workshop_l"):
     dx, dw, d0, d1 = -DOOR_X, DOOR_W / 2, DOOR_Y, DOOR_Y + DOOR_H
     # A stout foot: the porch outside (part "porch" of the shell) reaches 18 mm
-    # into this room with its deck and 30 mm with its snow, and shows indoors
-    # when it swings out with the leaf.
+    # into this room with its deck, and shows indoors when it swings out with
+    # the leaf.
     workshop_wall("workshop_l", [(dx - dw, dx + dw, d0, d1)], [(0.002, dx - dw - 0.105), (dx + dw + 0.105, 2.74)], foot=(0.024, 0.042, 0.034), clear=0.108)
 
     # ---- the front door from indoors: planks, ledges, a brace, honest iron
@@ -1715,7 +2112,9 @@ with inside("workshop_l"):
         frame = [dia(wa + 0.040, wb + 0.050), dia(wa + 0.036, wb + 0.046), dia(wa + 0.002, wb + 0.003), dia(wa - 0.004, wb - 0.005)]
         v = [(x, y + cy, z) for q, z in zip(frame, (-0.028, -0.006, -0.006, GLASS_IN)) for x, y in q]
         M.mesh(v, [(r * 4 + j, r * 4 + (j + 1) % 4, r * 4 + 4 + (j + 1) % 4, r * 4 + 4 + j) for r in range(3) for j in range(4)], "white_wood")
-        flat([(x, y + cy) for x, y in frame[3]], GLASS_IN + 0.004, "glass")
+        v = [(x * 1.05, y * 1.05 + cy, GLASS_IN - 0.004) for x, y in frame[3]]      # green out there, and gold above it
+        with own_dice(then=4):
+            M.mesh(v, [(0, 1, 2, 3)], "leaves_view", uvs=[[(0.62 + x * 0.5, 0.52 + (y - cy) * 1.3) for x, y, _ in v]])
         for y in (0.20, 1.02, 1.74):
             bar(-dw + 0.03, dw - 0.03, y - 0.055, y + 0.055, -0.028, -0.004, "white_wood", bevel=0.005, grain="x", tint=blue)
         L, a = math.hypot(0.80, 0.71), math.degrees(math.atan2(0.71, 0.80))
@@ -1746,22 +2145,8 @@ with inside("workshop_l"):
         run_x([(0, DOOR_H), (0.028, DOOR_H), (0.028, DOOR_H + 0.105), (0.044, DOOR_H + 0.112), (0.044, DOOR_H + 0.128), (0, DOOR_H + 0.128)], -dw - 0.125, dw + 0.125, "pine", tint=RAIL_TINT)
         bar(-dw - 0.112, dw + 0.112, -0.03, 0.050, -0.03, 0.048, "pine_dark", tint=0.9, bevel=0.004)
 
-        # a dog against the draught
-        spine = [(-0.36, 0.105, 0.070), (-0.24, 0.103, 0.076), (-0.08, 0.099, 0.066), (0.10, 0.100, 0.074), (0.27, 0.104, 0.070), (0.36, 0.108, 0.064)]
-        M.tube([(-0.415, 0.107, 0.067)] + spine + [(0.40, 0.112, 0.060)], [0.012, 0.050, 0.057, 0.055, 0.058, 0.056, 0.046, 0.012], "leaves_check", seg=10, tint="#e7c79c")
-        M.tube([(0.39, 0.118, 0.060), (0.43, 0.150, 0.062), (0.445, 0.195, 0.066)], [0.014, 0.010, 0.004], "leaves_check", seg=6, tint="#e7c79c")
-        with M.at((-0.40, 0.135, 0.078), (0, 6, 9)):
-            M.ball(0.056, (0, 0, 0), "leaves_check", seg=9, rings=6, squash=0.92, tint="#e7c79c")
-            M.lathe([(0, -0.090), (0.020, -0.084), (0.030, -0.060), (0.038, -0.020), (0.040, 0.0)], (-0.034, -0.012, 0.012), "leaves_check", seg=9, rot=(0, 0, -76), tint="#e7c79c")
-            M.ball(0.0135, (-0.122, 0.006, 0.014), "black_gloss", seg=7, rings=5)
-            for z in (-0.012, 0.046):
-                M.ball(0.0075, (-0.038, 0.030, z), "black_gloss", seg=6, rings=4)
-            for z, r in ((0.050, 14), (-0.046, -14)):
-                with M.at((0.014, -0.022, z), (r, 0, 10), (0.027, 0.052, 0.010)):
-                    M.ball(1, (0, 0, 0), "cloth", seg=7, rings=4, tint="#7a3d28")
-
     # ---- over the door: a horseshoe, points up so the luck stays in
-    with M.at((dx + 0.03, 2.590, 0.006), (0, 0, 7)):
+    with M.at((dx + 0.03, 2.590, 0.001), (0, 0, 7)):
         arc = [math.radians(-242 + 304 * i / 12) for i in range(13)]
         v = []
         for a in arc:
@@ -1780,36 +2165,17 @@ with inside("workshop_l"):
         for y in (-0.092, -0.070):
             bar(0.002, 0.030, y - 0.006, y + 0.006, 0.001, 0.007, "tin", tint="#6f6d6e")
 
-    # ---- the coat rail: cap, scarf, satchel
-    for x in (1.62, 1.92, 2.22, 2.52):
+    # ---- the coat rail: a glass to see small things with, a raincoat, a sun hat, a satchel
+    for x in (1.62, 1.90, 2.24, 2.52):
         peg(x)
-    with M.at((1.92, 1.835, 0.094), (62, 0, 6)):       # grandfather's cap, hung by its back
-        n, prof = 8, ((0.010, 0.050), (0.062, 0.046), (0.108, 0.026), (0.116, 0.002), (0.094, -0.016))
-        for k in range(n):       # eight wedges of tweed, and a button
-            v = []
-            for r, y in prof:
-                for j in range(3):
-                    a = 2 * math.pi * (k + j / 2) / n
-                    puff = 1.045 if j == 1 else 1.0
-                    v.append((math.sin(a) * r * puff, y + (0.004 if j == 1 else 0), math.cos(a) * r * puff * 1.06))
-            M.mesh(v, [(i * 3 + j, i * 3 + j + 1, i * 3 + j + 4, i * 3 + j + 3)[::-1] for i in range(4) for j in range(2)], "cloth", tint="#b3a284" if k % 2 else "#94826a", smooth=True)
-        M.ball(0.012, (0, 0.053, 0), "cloth", seg=7, rings=4, tint="#7a6a52", squash=0.7)
-        M.sheet(lambda s, t: ((s - 0.5) * 0.205 * (1 - 0.38 * t), -0.012 - 0.022 * t - 0.012 * (2 * s - 1) ** 2, 0.090 + 0.082 * t - 0.070 * (2 * s - 1) ** 2), 6, 2, "cloth", tint="#5a4a38", two_sided=True, thick=0.006)
-    stripes = ["#b8402a", "#f1e4c8", "#2f6a5a", "#f1e4c8", "#d99c2b", "#f1e4c8"]     # a scarf, doubled over its peg
-    for x, L, z, lean in ((2.196, 0.80, 0.052, -0.02), (2.262, 0.66, 0.066, 0.03)):
-        m = 14
-        for i in range(m):
-            t0, t1 = i / m, (i + 1) / m
-            v = []
-            for t in (t1, t0):
-                wv = 0.050 + 0.014 * min(1, t * 4)
-                for s in (-1, -0.3, 0.4, 1):
-                    v.append((x + lean * t + s * wv, 1.925 - L * t, z - 0.006 + 0.012 * math.cos(s * 2.6 + t * 5) - 0.018 * t + (0.022 if t < 0.05 else 0)))
-            M.mesh(v, [(k, k + 1, k + 5, k + 4) for k in range(3)], "cloth", tint=stripes[(i // 2) % 6], smooth=True)
-        F = Needles()
-        for k in range(9):
-            F.add((x + lean + (k - 4) * 0.014, 1.927 - L, z - 0.018), (R.uniform(-0.12, 0.12), -1, 0.05), 0.050, 0.0042, "#e8d8b6", "#f1e4c8")
-        F.make()
+    with M.at((1.632, 1.655, 0.030), (0, 0, 9)):
+        M.tube([(0.044 * math.sin(a), 0.044 * math.cos(a), 0) for a in [k * 0.3491 for k in range(19)]], 0.0058, "brass", seg=3, caps=False)
+        M.lathe([(0.043, 0), (0.024, 0.006), (0, 0.008)], (0, 0, 0), "glass", seg=14, rot=(90, 0, 0))
+        M.tube([(0, -0.046, 0), (0, -0.060, 0), (0, -0.135, 0), (0, -0.142, 0)], [0.006, 0.0095, 0.0110, 0.005], "blue_gloss", seg=7)
+        M.tube([(0, 0.046, 0.002), (0.022, 0.150, 0.022), (0.034, 0.256, 0.046), (0.046, 0.150, 0.022), (0.004, 0.046, 0.002)], 0.0026, "cloth", seg=3, tint="#e8d8b6", caps=False)
+    raincoat((1.900, 1.930, 0.056), k=0.88)
+    sun_hat((2.251, 1.718, 0.022), 0.084, (86, 0, -8), "#2a9d93")        # by the string that goes under one's chin
+    cord([(2.165, 1.768, 0.026), (2.207, 1.872, 0.050), (2.235, 1.930, 0.066), (2.249, 1.930, 0.066), (2.293, 1.868, 0.050), (2.333, 1.755, 0.026)], 0.0024, "cloth", tint="#f4ead4")
     with M.at((2.515, 1.585, 0.052), (0, 0, -3)):      # a canvas satchel
         M.tube([(-0.105, 0.085, 0), (-0.060, 0.230, 0.012), (0.004, 0.330, 0.030), (0.066, 0.230, 0.012), (0.105, 0.085, 0)], 0.0075, "cloth", seg=5, tint="#7a4a28", smooth_path=2, caps=False)
         M.cushion((0.25, 0.23, 0.085), (0, -0.02, 0), "cloth", puff=0.30, tint="#9a8f62", div=3)
@@ -1818,33 +2184,60 @@ with inside("workshop_l"):
             bar(x - 0.011, x + 0.011, -0.085, 0.02, 0.046, 0.060, "cloth", tint="#7a4a28", bevel=0.003)
             M.box((0.026, 0.020, 0.005), (x, -0.050, 0.0615), "brass", bevel=0, skip="k")
 
-    # ---- paper: how the house has grown, the month, the seeds, a drawing
+    # ---- paper: how the house has grown, a clover somebody found, the seeds, a drawing, what there is to do
     with M.at((1.505, 1.216, 0.006), (0, 0, 0.5)):       # it stands on the skirting: the first house of all is one room, right at the bottom
         M.box((0.151, 1.280, 0.008), (0, 0, 0), "white_wood", bevel=0, skip="kf", tint="#d8c69c")
         atlas(0.151, 1.280, (0, 0, 0.0042), (4, 4, 120, 1016), mat="leaves_in")
-    M.tube([(1.600, 1.835, 0.014), (1.612, 1.70, 0.020), (1.606, 1.55, 0.016), (1.611, 1.486, 0.016)], 0.0018, "cloth", seg=3, tint="#e8d8b6", caps=False)     # the pencil on its string
+    M.tube([(1.598, 1.866, 0.014), (1.612, 1.70, 0.020), (1.606, 1.55, 0.016), (1.611, 1.486, 0.016)], 0.0018, "cloth", seg=3, tint="#e8d8b6", caps=False)     # the pencil on its string
     M.tube([(1.611, 1.490, 0.016), (1.617, 1.395, 0.018)], [0.0052, 0.0050], "yellow_gloss", seg=6)
     M.lathe([(0, -0.016), (0.005, 0)], (1.617, 1.395, 0.018), "pine", seg=6, tint=1.0)
-    pinned(0.30, 0.42, (1.845, 1.725, 0.002), (132, 273, 200, 280), tilt=-0.8, curl=0.022)
-    pinned(0.108, 0.155, (1.80, 1.235, 0.002), (340, 273, 100, 144), tilt=4, pin="brass")
-    pinned(0.205, 0.144, (2.02, 1.225, 0.002), (340, 425, 196, 138), tilt=-3.5)
-    pinned(0.118, 0.080, (1.995, 1.005, 0.002), (706, 424, 118, 80), tilt=2, pin="brass", curl=0.008)
+    pinned(0.285, 0.399, (2.245, 1.490, 0.002), (132, 273, 200, 280), tilt=-1.8, curl=0.020, pin="brass")        # found by the step
+    pinned(0.108, 0.155, (1.665, 1.300, 0.002), (340, 273, 100, 144), tilt=4, pin="brass")
+    pinned(0.215, 0.151, (1.830, 1.085, 0.002), (340, 425, 196, 138), tilt=-3.5)
+    pinned(0.118, 0.080, (2.030, 1.020, 0.002), (706, 424, 118, 80), tilt=5, pin="brass", curl=0.008)
+    pinned(0.096, 0.131, (0.108, 1.405, 0.002), (524, 862, 88, 120), tilt=3, pin="brass", curl=0.010)       # to do
 
-    # ---- skates on a nail, waiting for the lake to carry
-    stud(0.009, (2.44, 1.315, 0.004), "tin", tint="#77777c")
-    for sx, y, tip in ((-1, 0.93, 13), (1, 0.885, -7)):
-        x, z = 2.44 + sx * 0.068, 0.030 if sx < 0 else 0.052
-        with M.at((x, y, z), (0, 0, -sx * 74 + tip)):
-            boot = [(-0.052, 0.0), (0.066, 0.0), (0.086, 0.014), (0.080, 0.036), (0.046, 0.050), (0.016, 0.068), (0.012, 0.124), (-0.050, 0.130), (-0.056, 0.060)]
-            leather = "#6b4028" if sx < 0 else "#75482e"
-            plate(boot, -0.017, 0.017, "cloth", tint=leather)
-            plate([(-0.056, -0.010), (0.080, -0.010), (0.086, 0.002), (-0.058, 0.002)], -0.013, 0.021, "walnut")
-            plate([(-0.060, -0.040), (0.082, -0.040), (0.108, -0.030), (0.116, -0.012), (0.106, -0.014), (0.094, -0.026), (0.060, -0.028), (0.052, -0.010), (0.034, -0.010), (0.028, -0.028), (-0.020, -0.028), (-0.026, -0.010), (-0.046, -0.010), (-0.052, -0.028), (-0.062, -0.030)], 0.001, 0.005, "tin")
-            for y_, e in ((0.113, 0.0128), (0.097, 0.0139), (0.081, 0.0150), (0.0655, 0.0205)):      # laced over the front edge of the boot
-                bar(e - 0.021, e + 0.0025, y_ - 0.0022, y_ + 0.0022, -0.0195, 0.0195, "cloth", tint="#f1e4c8")
-        M.tube([(2.44 + sx * 0.004, 1.316, 0.012), (2.44 + sx * 0.022, 1.20, 0.016), (x - sx * 0.030, y + 0.10, z + 0.014), (x - sx * 0.052, y + 0.030, z + 0.018)], 0.0026, "cloth", seg=3, tint="#f1e4c8", caps=False, smooth_path=2)
+    # ---- pressed flowers, each as long as a finger, in frames too small for them
+    for x, y, px, tilt, mat, col in ((1.505, 2.465, 132, -1.5, "walnut", None), (1.655, 2.395, 620, 2.0, "pine", "#c9a37a"), (1.512, 2.235, 388, 1.0, "white_wood", "#8fb9a0")):
+        framed(0.100, 0.134, (x, y, 0), (px, 862, 120, 160), mat, tint=col, b=0.016, tilt=tilt)
 
-    # ---- on the rail: jam jars of nails, a toy boat, a candle end
+    # ---- rubber boots, hung up by their soles to dry
+    for x, turn, k in ((2.172, 11, 1.0), (2.462, -6, 0.985)):
+        M.tube([(x, 0.588, 0.0), (x, 0.716, 0.084)], 0.0085, "pine", seg=5, tint="#b98f64", caps=False)
+        boot((x, 0.660, 0.060), (0, turn, -2 + 5 * (turn < 0)), k)
+
+    # ---- a pail and a spade, rinsed and hung up again
+    peg(2.560, 1.288, 0.0)
+    with M.at((2.566, 1.090, 0.078), (0, 20, -4)):
+        M.lathe([(0, 0), (0.051, 0), (0.060, 0.060), (0.0605, 0.064), (0.065, 0.104), (0.0655, 0.108), (0.071, 0.124), (0.066, 0.125), (0.050, 0.013), (0, 0.013)], (0, 0, 0), "white_gloss", seg=10,
+                tint=["#2f6cc0"] * 3 + ["#fff1d6"] * 2 + ["#2f6cc0"] * 2 + ["#8fa8c8", "#3a5a8a", "#2c4a78"])
+        M.tube([(0.066 * math.cos(a), 0.118 + 0.100 * math.sin(a), 0) for a in [math.pi * k / 8 for k in range(9)]], 0.0032, "tin", seg=4, caps=False)
+    with M.at((2.607, 1.231, 0.084), (4, 0, -22)):
+        M.tube([(0, 0.135, 0), (0, -0.020, 0)], 0.0075, "pine", seg=6, tint="#e0bd86")
+        M.tube([(-0.026, 0.138, 0), (0.026, 0.138, 0)], 0.0080, "pine", seg=6, tint="#e0bd86")
+        plate([(-0.030, -0.020), (0.030, -0.020), (0.034, -0.090), (0.020, -0.128), (0, -0.138), (-0.020, -0.128), (-0.034, -0.090)], -0.004, 0.004, "yellow_gloss", tint="#f4b82e")
+
+    # ---- a kite, as high up as it gets these days
+    tail = kite((2.065, 2.400, 0.010), 33)
+    P = [tail, (tail[0] + 0.065, tail[1] - 0.045, 0.030), (2.335, 2.165, 0.032), (2.420, 2.235, 0.030), (2.505, 2.215, 0.034), (2.540, 2.120, 0.040)]
+    cord(P, 0.0026, "cloth", tint="#e8d8b6")
+    for (x, y, z), a, col in zip(P[1:], (20, -15, 55, -30, 70), ("#dd4526", "#f4b82e", "#2a9d93", "#f2919f", "#2f6cc0")):       # bows
+        with M.at((x, y, z + 0.003), (0, 0, a)):
+            flat([(0, 0), (0.034, 0.017), (0.034, -0.017)], 0, "cloth", tint=col)
+            flat([(0, 0), (-0.034, 0.017), (-0.034, -0.017)], 0, "cloth", tint=shade(col, 0.88))
+
+    # ---- the net: good for tiddlers, and for things that fell off the jetty
+    M.tube([(2.702, 0.564, 0.022), (2.664, 2.055, 0.0893)], [0.0095, 0.0085], "pine", seg=6, tint="#d8b080")
+    cx, cy, cz, r = 2.640, 2.160, 0.098, 0.098
+    hoop = lambda a, k=1.0, dy=0.0, dz=0.0: (cx + r * k * math.sin(a), cy + dy + r * k * 1.12 * math.cos(a), cz + dz + 0.020 * math.cos(a))
+    M.tube([hoop(6.2832 * i / 20) for i in range(21)], 0.0055, "tin", seg=3, caps=False, tint="#a8b0b4")
+    for i in range(12):          # the bag hangs down behind the hoop
+        a = 6.2832 * i / 12
+        cord([hoop(a), hoop(a, 0.80, -0.045, -0.022), hoop(a, 0.50, -0.110, -0.034), hoop(a, 0.06, -0.175, -0.040)], 0.0015, "cloth", tint="#f4ead4")
+    for k, dy, dz in ((0.80, -0.045, -0.022), (0.50, -0.110, -0.034)):
+        cord([hoop(6.2832 * i / 12, k, dy, dz) for i in range(13)], 0.0015, "cloth", tint="#f4ead4")
+
+    # ---- on the rail: jam jars of nails, and a toy boat
     for x, k in ((1.50, 1.0), (1.585, 0.82)):
         M.cyl(0.026 * k, 0.062 * k, (x, 1.968 + 0.031 * k, 0.040), "tin", seg=9, tint="#a8b4b2", caps=False)
         M.cyl(0.027 * k, 0.012, (x, 1.968 + 0.066 * k, 0.040), "brass" if k == 1 else "red_gloss", seg=9)
@@ -1867,7 +2260,21 @@ with inside("workshop_r"):
             sash_in(c - W / 3 + 0.008, c + W / 3 - 0.008, -H + 0.008, H - 0.008, "white_wood", None, 1, 1, stile=0.042)
             bar(c - W / 3 + 0.05, c + W / 3 - 0.05, 0.085, 0.107, GLASS_IN + 0.002, GLASS_IN + 0.022, "white_wood", skip="klr")
             M.tube([(c + W / 3 - 0.030, -0.08, GLASS_IN + 0.030), (c + W / 3 - 0.030, -0.075, GLASS_IN + 0.042), (c + W / 3 - 0.075, -0.082, GLASS_IN + 0.042)], 0.0045, "brass", seg=5)
-        M.quad((WIN_W, WIN_H), (0, 0, GLASS_IN + 0.004), "glass")
+        # the grass comes right up to the glass, and a buttercup looks in
+        with own_dice(then=4):
+            garden("workshop_r", -W, W, -H, H, 0.04, 9.0)
+        for x, h, w, lean, bow in ((-0.66, 1.05, 0.060, 0.05, 0.10), (-0.53, 0.80, 0.050, -0.03, -0.10), (-0.40, 1.16, 0.064, 0.05, 0.16), (0.03, 0.62, 0.044, -0.04, -0.08), (0.30, 1.16, 0.060, -0.10, -0.20), (0.56, 0.96, 0.054, 0.02, 0.10), (0.70, 1.16, 0.062, -0.04, -0.06)):
+            blade(x, -H, h, w, lean, bow, z=-0.050 + 0.004 * (w > 0.055))
+        cord([(0.155, -H, -0.046), (0.135, -0.30, -0.044), (0.150, -0.05, -0.044)], 0.013, "cloth", tint="#8fae52")
+        g = Plant()
+        for k in range(5):       # five petals, each one over its neighbour, and as if they were varnished
+            shine = lambda u, s: blend([(0, "#c98405"), (0.45, "#f7b909"), (0.8, "#ffd01e"), (1, "#ffdf55")], u) * (1.06 - 0.24 * abs(s + 0.15) ** 3 - (0.10 if abs(s) < 0.1 else 0))
+            g.put(fan(0.215, 40, lambda s: 1 - 0.24 * abs(s) ** 2.5, lambda u, s: 0.04 * u - 0.02 * s + 0.003 * k, shine, rows=(0.08, 0.45, 0.8, 1), ns=6), how=plants.turn("z", math.radians(90 + 72 * k)))
+        M.grow(g, (0.155, 0.02, -0.047), mat="white_gloss")
+        for k in range(22):      # its stamens
+            q, a = 0.020 + 0.052 * math.sqrt(k / 22), k * 2.4
+            stud(0.0085, (0.155 + q * math.cos(a), 0.02 + q * math.sin(a), -0.037), "white_gloss", tint="#f7c21a" if k % 3 else "#dfa10c", seg=5)
+        stud(0.022, (0.155, 0.02, -0.038), "white_gloss", tint="#a9c04a", seg=7)
         for sx in (-1, 1):
             bar(sx * (W + 0.050) - 0.050, sx * (W + 0.050) + 0.050, -H, H, 0, 0.024, "pine", tint=RAIL_TINT, bevel=0.004)
         run_x([(0, H), (0.028, H), (0.028, H + 0.100), (0.044, H + 0.108), (0.044, H + 0.122), (0, H + 0.122)], -W - 0.125, W + 0.125, "pine", tint=RAIL_TINT)
@@ -1879,50 +2286,68 @@ with inside("workshop_r"):
         for sx in (-1, 1):
             M.ball(0.021, (sx * (W + 0.155), H + 0.059, 0.066), "pine", seg=7, rings=4, tint="#a9764a")
         zc = 0.062
-        curtain(lambda t: -W - 0.105, lambda t: aside(t, -W + 0.155, -W + 0.44, -W + 0.25), -H - 0.075, H + 0.050, zc, "leaves_check", pleats=5, per=4, nv=6, width=0.90, amp=0.014)
-        curtain(lambda t: aside(t, W - 0.185, W - 0.50, W - 0.29), lambda t: W + 0.105, -H - 0.085, H + 0.050, zc, "leaves_check", pleats=5, per=4, nv=6, width=0.95, amp=0.014)
-        for sx, w in ((-1, 0.155), (1, 0.185)):         # tie-backs
-            y = -H - 0.075 + (WIN_H + 0.125) * 0.30
-            M.tube([(sx * (W + 0.10), y + 0.035, 0.030), (sx * (W + 0.02), y - 0.012, zc + 0.026), (sx * (W - w - 0.012), y + 0.004, zc + 0.012), (sx * (W - w + 0.01), y + 0.03, 0.030)], 0.0085, "cloth", seg=4, tint="#a92a1c", smooth_path=2, caps=False)
+        curtain(lambda t: -W - 0.092, lambda t: aside(t, -W + 0.150, -W + 0.44, -W + 0.20), -H + 0.004, H + 0.050, zc, "leaves_check", pleats=5, per=4, nv=5, width=0.90, amp=0.014)
+        curtain(lambda t: aside(t, W - 0.175, W - 0.50, W - 0.235), lambda t: W + 0.092, -H + 0.010, H + 0.050, zc, "leaves_check", pleats=5, per=4, nv=5, width=0.95, amp=0.014)
+        for sx, w in ((-1, 0.150), (1, 0.175)):         # tie-backs
+            y = -H + (WIN_H + 0.050) * 0.30
+            M.tube([(sx * (W + 0.10), y + 0.035, 0.030), (sx * (W + 0.02), y - 0.012, zc + 0.026), (sx * (W - w - 0.012), y + 0.004, zc + 0.012), (sx * (W - w + 0.01), y + 0.03, 0.030)], 0.0085, "cloth", seg=4, tint="#27569c", smooth_path=2, caps=False)
         # the sampler
-        with M.at((0.01, H + 0.335, 0.010), (0, 0, -0.5)):
+        with M.at((0.01, H + 0.335, 0.004), (0, 0, -0.5)):
+            stud(0.010, (0, 0.160, -0.002), "brass")
             atlas(1.335, 0.2365, (0, 0, 0.004), (132, 700, 880, 156), mat="leaves_in")
             for sy in (-1, 1):
                 M.tube([(-0.69, sy * 0.124, 0.006), (0.69, sy * 0.124, 0.006)], 0.0085, "pine_dark", seg=6)
             M.tube([(-0.55, 0.128, 0.004), (0, 0.158, 0.004), (0.55, 0.128, 0.004)], 0.0022, "cloth", seg=3, tint="#8a6a3a", caps=False)
 
-        # ---- seven small lights in the window: they are seen from the snow, too
-        with M.at((0.02, -H, 0.055)):
-            red = "#f4ecdc"
-            M.box((0.62, 0.022, 0.070), (0, 0.011, 0), "white_gloss", bevel=0.004, tint=red, skip="b")
-            for sx in (-1, 1):
-                M.box((0.40, 0.024, 0.030), (sx * 0.145, 0.150, 0), "white_gloss", bevel=0.003, rot=(0, 0, -sx * 41), tint=red, grain="x")
-            for k in range(-3, 4):
-                x, y = k * 0.088, 0.278 - abs(k) * 0.0765
-                M.lathe([(0.0165, 0.008), (0.019, 0.020), (0, 0.020)], (x, y, 0), "white_gloss", seg=6, tint=red)
-                M.cyl(0.0085, 0.056, (x, y + 0.046, 0), "white_gloss", seg=6, tint="#fff4d8", caps=False)
-                M.lathe([(0.0055, 0), (0.0110, 0.015), (0, 0.044)], (x, y + 0.074, 0), "bulb", seg=6)
-            for sx in (-1, 1):
-                M.lathe([(0.030, 0), (0.030, 0.008), (0, 0.008)], (sx * 0.16, 0.022, 0), "white_gloss", seg=8, tint=red)
-        M.light("lamp", (0.02, -H + 0.26, 0.10), watts=2.6, color="#ffb868", radius=0.05)
-        M.lights[-1].update(state="open", leaf="workshop_r")
-        # and two plants that like the cold
+        # ---- on the sill: a pelargonium, brushes in a jug, somebody's supper, and a cutting that is thinking about it
         N = Needles()
-        pot((-0.50, -H, 0.058), 0.044, 0.075)
-        blades(N, (-0.50, -H + 0.066, 0.058), 17, 0.150, 0.0075, lean=0.55, round_=True)
-        pot((0.545, -H, 0.056), 0.046, 0.080, tint="#d8cdb8")
-        for k in range(6):
-            a = k * 1.05 + 0.3
-            top = Vector((0.545 + 0.045 * math.cos(a), -H + 0.135 + 0.022 * (k % 3), 0.056 + 0.034 * math.sin(a)))
-            M.tube([(0.545, -H + 0.070, 0.056), tuple(top)], 0.0026, "cloth", seg=3, tint="#4d8a4c", caps=False)
-            g = mixc("#5a9a58", "#2f6a3c", R.random())      # a round leaf, cupped, with two sides
-            with M.at(tuple(top), (R.uniform(20, 70), R.uniform(-40, 40), R.uniform(-30, 30))):
-                q = [(0, -0.004, 0)] + [(0.027 * math.cos(j * 1.0472), 0.004 * (j % 2), 0.027 * math.sin(j * 1.0472)) for j in range(6)]
-                M.mesh(q, [f for j in range(6) for f in ((0, 1 + (j + 1) % 6, 1 + j), (0, 1 + j, 1 + (j + 1) % 6))], "cloth", tint=[shade(g, 0.6)] + [shade(g, 1.15)] * 6)
-        for x, y, z in ((0.535, 0.215, 0.062), (0.575, 0.185, 0.075)):
-            M.tube([(0.545, -H + 0.08, 0.056), (x, -H + y - 0.01, z)], 0.0026, "cloth", seg=3, tint="#6aa05c", caps=False)
-            for _ in range(5):
-                M.ball(0.0130, (x + R.uniform(-0.016, 0.016), -H + y + R.uniform(-0.010, 0.012), z + R.uniform(-0.012, 0.014)), "red_gloss", seg=5, rings=3, tint=R.uniform(0.75, 1.0))
+        pot((-0.465, -H, 0.056), 0.047, 0.080)
+        for k, (x, y, z, r) in enumerate(((-0.510, 0.150, 0.080, 0.030), (-0.420, 0.140, 0.090, 0.032), (-0.465, 0.190, 0.085, 0.034), (-0.540, 0.200, 0.065, 0.026), (-0.390, 0.205, 0.065, 0.030), (-0.495, 0.235, 0.070, 0.028), (-0.435, 0.250, 0.060, 0.027), (-0.470, 0.110, 0.098, 0.027))):
+            M.tube([(-0.465, -H + 0.070, 0.056), (x, -H + y, z)], 0.0028, "cloth", seg=3, tint="#6f8f42", caps=False)
+            with M.at((x, -H + y, z), (-22 - 9 * (k % 3), (k * 37) % 50 - 25, 0)):
+                disc = [(r * q * math.cos(j * 0.7854), r * q * math.sin(j * 0.7854), 0.006 * (q > 0.9) * (1 - 2 * (j % 2))) for q in (0.58, 1.0) for j in range(8)]
+                M.mesh([(0, 0, 0)] + disc, [(0, 1 + j, 1 + (j + 1) % 8) for j in range(8)] + [(1 + j, 9 + j, 9 + (j + 1) % 8, 1 + (j + 1) % 8) for j in range(8)], "cloth",
+                       tint=[tint_of("#8fb25a")] + [shade("#4f7a34", 1.0 - 0.05 * (k % 3))] * 8 + [shade("#86ab55", 1.05 - 0.05 * (k % 3))] * 8, smooth=True)
+        for x, y, z in ((-0.450, 0.335, 0.070), (-0.530, 0.290, 0.078)):
+            M.tube([(-0.465, -H + 0.07, 0.056), (x, -H + y, z + 0.006)], 0.0028, "cloth", seg=3, tint="#7a9a4c", caps=False)
+            for k in range(9):
+                q, a = 0.026 * math.sqrt(k / 9), k * 2.4
+                with M.at((x + q * math.cos(a), -H + y + q * math.sin(a), z + 0.014 - 0.012 * k / 9), (-30 * math.sin(a), 30 * math.cos(a), 0)):
+                    stud(0.0125, (0, 0, 0), "white_gloss", tint=("#f58fae", "#ffb3c6", "#ee7a9c")[k % 3], seg=5, rise=0.35)
+        with M.at((-0.215, -H, 0.056)):                     # the jug with the lip knocked off, and the brushes in it
+            M.lathe([(0, 0), (0.030, 0), (0.033, 0.005), (0.040, 0.035), (0.0405, 0.050), (0.036, 0.078), (0.028, 0.098), (0.031, 0.116), (0.027, 0.116), (0, 0.096)], (0, 0, 0), "white_gloss", seg=10, tint=["#fff1d6"] * 4 + ["#dd7a5a"] + ["#fff1d6"] * 3 + ["#d8c8a8", "#3a3026"])
+            M.tube([(0.030, 0.104, 0), (0.056, 0.098, 0), (0.060, 0.064, 0), (0.037, 0.040, 0)], 0.0052, "white_gloss", seg=5, tint="#fff1d6", smooth_path=2, caps=False)
+            for x, z, L, col in ((-0.040, 0.010, 0.205, "#2f6cc0"), (-0.012, -0.008, 0.235, "#f4b82e"), (0.016, 0.010, 0.215, "#dd4526"), (0.040, -0.004, 0.190, "#2a9d93")):
+                p = lambda k: (x * k, 0.085 + (L - 0.085) * k, z * k)
+                M.tube([p(0), p(0.70)], 0.0040, "pine", seg=4, tint="#e0bd86", caps=False)
+                M.tube([p(0.68), p(0.82)], 0.0058, "tin", seg=4, caps=False)
+                M.tube([p(0.82), p(0.92), p(1.06)], [0.0062, 0.0076, 0.0015], "cloth", seg=4, tint=col)
+        with M.at((0.120, -H + 0.001, 0.058)):              # one wild strawberry, life size, and a fork
+            M.lathe([(0.030, 0), (0.034, 0.003), (0.066, 0.011), (0.070, 0.014), (0.066, 0.015), (0.034, 0.007), (0, 0.006)], (0, 0, 0), "white_gloss", seg=13, tint=["#fff1d6"] * 3 + ["#2f6cc0"] + ["#fff1d6"] * 3)
+            with M.at((-0.004, 0.048, 0.002), (0, 0, 74)):
+                n = 7
+                prof = [(0, -0.058)] + [(0.041 * math.sin(math.pi * (0.10 + 0.84 * i / n)) ** 0.8, -0.054 + 0.096 * i / n) for i in range(n)] + [(0, 0.040)]
+                M.lathe(prof, (0, 0, 0), "white_gloss", seg=11, tint=["#c41f22"] * 4 + ["#d32a24"] * 2 + ["#dc4a30"] + ["#eec9a0"] * 2)
+                for i in range(14):
+                    k = (i + 0.5) / 14
+                    y, a = -0.050 + 0.080 * k, i * 2.4
+                    q = 0.041 * math.sin(math.pi * (0.10 + 0.84 * (y + 0.054) / 0.096)) ** 0.8
+                    with M.at((q * math.sin(a), y, q * math.cos(a)), (0, math.degrees(a), 0)):
+                        stud(0.0030, (0, 0, 0), "white_gloss", tint="#f2c64a", seg=4, rise=0.8)
+                S = Needles()
+                for i in range(5):
+                    a = i * 1.2566
+                    S.add((0, 0.040, 0), (math.cos(a), 0.10, math.sin(a)), 0.046, 0.009, "#4f7a34", "#9abb5a", round_=True)
+                S.make()
+            M.tube([(0.052, 0.020, 0.036), (0.108, 0.006, 0.040)], 0.0026, "tin", seg=4)
+            for s in (-1, 0, 1):
+                M.tube([(0.054, 0.020, 0.036), (0.046, 0.022, 0.036 + s * 0.005), (0.026, 0.020, 0.036 + s * 0.005)], 0.0016, "tin", seg=3)
+        jar((0.480, -H, 0.056), 0.032, 0.086, water=0.62)
+        M.tube([(0.472, -H + 0.030, 0.056), (0.482, -H + 0.110, 0.060), (0.476, -H + 0.205, 0.066)], 0.0034, "cloth", seg=4, tint="#86a851", caps=False)
+        for a, y, L in ((0.2, 0.125, 0.055), (2.7, 0.150, 0.060), (0.5, 0.180, 0.052), (2.2, 0.200, 0.046), (1.3, 0.210, 0.050)):
+            leaflet((0.478, -H + y, 0.062), (math.cos(a), 0.5, 0.5 * math.sin(a) + 0.25), 0.016, L, "#7fae58")
+        for a in (-0.5, -0.2, 0.15, 0.45):
+            cord([(0.473, -H + 0.046, 0.058), (0.473 + 0.018 * math.sin(a * 2), -H + 0.026, 0.060), (0.473 + 0.030 * math.sin(a * 2.4), -H + 0.010, 0.062)], 0.0011, "cloth", tint="#f4ead4")
 
         # ---- the plant shelf under the window
         sy = -H - 0.340
@@ -1940,7 +2365,7 @@ with inside("workshop_r"):
             N.add((-0.66, sy + 0.186, 0.072), (math.cos(a), 0.7, math.sin(a)), 0.026, 0.006, "#e0556a", "#ffb0b8")
         with M.at((-0.50, sy, 0.068)):                     # seedlings in a tin
             M.lathe([(0.034, 0), (0.034, 0.080), (0.031, 0.080), (0.0305, 0.074)], (0, 0, 0), "tin", seg=9)
-            M.cyl(0.0345, 0.044, (0, 0.040, 0), "white_gloss", seg=9, tint="#2f6a48", caps=False)
+            M.cyl(0.0352, 0.044, (0, 0.040, 0), "white_gloss", seg=9, tint="#2f6a48", caps=False)
             M.lathe([(0.031, 0.074), (0, 0.077)], (0, 0, 0), "earth", seg=9)
         for k in range(6):
             x, z = -0.50 + R.uniform(-0.022, 0.022), 0.068 + R.uniform(-0.020, 0.020)
@@ -1958,7 +2383,7 @@ with inside("workshop_r"):
             M.tube([(-0.034, 0.090, 0), (0.0, 0.130, 0), (0.034, 0.090, 0)], 0.0055, "green_gloss", seg=5, smooth_path=2)
         pot((0.17, sy, 0.068), 0.046, 0.078, tint="#d8cdb8")       # ivy, on its way down
         for q, (sx, L) in enumerate(((-1, 0.17), (0.6, 0.29), (1.3, 0.22))):
-            p = Vector((0.17, sy + 0.084, 0.085))
+            p = Vector((0.17, sy + 0.074, 0.085))
             pts = [tuple(p)]
             m = int(L / 0.032)
             for i in range(m):
@@ -1969,15 +2394,13 @@ with inside("workshop_r"):
         for k in range(8):
             a = k * 0.8
             leaflet((0.17 + 0.02 * math.cos(a), sy + 0.085, 0.068 + 0.02 * math.sin(a)), (math.cos(a), 0.8, math.sin(a)), 0.014, 0.042, mixc("#4d8a4c", "#2a5a3c", R.random()))
-        with M.at((0.36, sy, 0.070)):                      # a hyacinth in its glass
-            M.lathe([(0.030, 0), (0.036, 0.010), (0.036, 0.052), (0.020, 0.072), (0.030, 0.092)], (0, 0, 0), "blue_gloss", seg=10)
-            M.ball(0.025, (0, 0.096, 0), "cloth", seg=7, rings=5, tint="#8a4a5a")
-            M.tube([(0, 0.10, 0), (0.004, 0.19, 0)], 0.005, "cloth", seg=5, tint="#5a9a58", caps=False)
-            for k in range(26):
-                a, y = k * 2.4, 0.145 + k * 0.0032
-                r = 0.022 * (1 - 0.45 * k / 26)
-                N.add((0.363 + math.cos(a) * r * 0.4, sy + y, 0.070 + math.sin(a) * r * 0.4), (math.cos(a), 0.35, math.sin(a)), r * 1.15, 0.0085, "#e8c8e0", "#fff2fa")
-        blades(N, (0.36, sy + 0.105, 0.070), 6, 0.10, 0.006, lean=0.5)
+        pot((0.36, sy, 0.070), 0.050, 0.084, tint="#7fb2cf")       # basil, for the tomatoes
+        for k in range(34):
+            a, q = k * 2.4, math.sqrt((k + 0.5) / 34)
+            p = (0.36 + 0.066 * q * math.cos(a), sy + 0.150 + 0.060 * (1 - q * q) + 0.008 * (k % 3), 0.072 + 0.050 * q * math.sin(a))
+            if k % 3 == 0:
+                M.tube([(0.36 + 0.02 * math.cos(a), sy + 0.076, 0.070), p], 0.0020, "cloth", seg=3, tint="#7a9a4c", caps=False)
+            leaflet(p, (math.cos(a), 0.15 + 0.5 * (1 - q), math.sin(a) + 0.5), 0.017, 0.046, mixc("#7fb24e", "#4f8a3a", R.random()))
         N.make()
         with M.at((0.53, sy + 0.038, 0.066), (0, 20, 0)):   # a ball of twine and a trowel
             M.ball(0.038, (0, 0, 0), "cloth", seg=8, rings=6, tint="#c9a35c")
@@ -1986,18 +2409,18 @@ with inside("workshop_r"):
         for x, kind in ((-0.36, 0), (0.33, 1)):            # under the shelf, on nails
             M.tube([(x, sy - 0.040, 0.0), (x, sy - 0.036, 0.034)], 0.0035, "iron", seg=5)
             if kind == 0:
-                M.tube([(x, sy - 0.036, 0.024), (x + 0.003, sy - 0.130, 0.018)], [0.009, 0.0075], "red_gloss", seg=6)
-                M.tube([(x + 0.003, sy - 0.130, 0.018), (x + 0.004, sy - 0.160, 0.020)], 0.004, "tin", seg=5)
-                plate([(x - 0.022, sy - 0.160), (x - 0.026, sy - 0.215), (x + 0.004, sy - 0.262), (x + 0.034, sy - 0.215), (x + 0.030, sy - 0.160)], 0.014, 0.018, "tin")
+                M.tube([(x, sy - 0.036, 0.028), (x + 0.003, sy - 0.130, 0.026)], [0.009, 0.0075], "blue_gloss", seg=6)
+                M.tube([(x + 0.003, sy - 0.130, 0.026), (x + 0.004, sy - 0.160, 0.025)], 0.004, "tin", seg=5)
+                plate([(x - 0.022, sy - 0.160), (x - 0.026, sy - 0.215), (x + 0.004, sy - 0.262), (x + 0.034, sy - 0.215), (x + 0.030, sy - 0.160)], 0.022, 0.026, "tin")
             else:
                 for s in (-1, 1):                          # garden scissors
-                    M.tube([(x + s * 0.004, sy - 0.036, 0.022), (x + s * 0.026, sy - 0.062, 0.020), (x + s * 0.022, sy - 0.096, 0.020), (x, sy - 0.118, 0.020)], 0.0044, "black_gloss", seg=4, smooth_path=2)
-                    M.mesh([(x - s * 0.002, sy - 0.112, 0.021), (x - s * 0.016, sy - 0.125, 0.021), (x - s * 0.004, sy - 0.205, 0.021)], [(0, 1, 2) if s > 0 else (2, 1, 0)], "tin")
+                    M.tube([(x + s * 0.004, sy - 0.036, 0.022), (x + s * 0.026, sy - 0.062, 0.020), (x + s * 0.022, sy - 0.096, 0.020), (x, sy - 0.118, 0.020)], 0.0046, "black_gloss", seg=3, smooth_path=2, caps=False)
+                    M.mesh([(x - s * 0.002, sy - 0.112, 0.022), (x - s * 0.016, sy - 0.125, 0.022), (x - s * 0.004, sy - 0.205, 0.024)], [(0, 1, 2) if s > 0 else (2, 1, 0)], "tin")
 
     # ---- a birch broom behind the hinge side, and a mirror by the door
-    with M.at((-2.545, 0.66, 0.050), (0, 0, -2.2)):
+    with M.at((-2.594, 0.648, 0.050), (0, 0, -2.2)):
         M.tube([(0, 0.20, 0), (0.004, 1.22, -0.008)], [0.0125, 0.0105], "pine", seg=7, tint="#d8b080")
-        M.tube([(0.004, 1.06, -0.007), (0.004, 1.17, -0.008)], 0.0132, "red_gloss", seg=7, caps=False)
+        M.tube([(0.004, 1.06, -0.007), (0.004, 1.17, -0.008)], 0.0132, "blue_gloss", seg=7, caps=False)
         B = Needles()
         for k in range(46):
             a = R.uniform(0, 6.283)
@@ -2006,9 +2429,13 @@ with inside("workshop_r"):
         B.make()
         for y in (0.270, 0.292):
             M.tube([(0.030 * math.cos(a), y, 0.028 * math.sin(a)) for a in [k * 0.785 for k in range(9)]], 0.0044, "cloth", seg=3, tint="#d8c08a", caps=False)
-        M.tube([(0.0045, 1.20, 0.004), (0.016, 1.262, 0.006), (0.0, 1.272, 0.0), (-0.008, 1.255, 0.006), (0.0045, 1.20, 0.006)], 0.0024, "cloth", seg=3, tint="#a92a1c", caps=False)
+        M.tube([(0.0045, 1.20, 0.004), (0.016, 1.262, 0.006), (0.0, 1.272, 0.0), (-0.008, 1.255, 0.006), (0.0045, 1.20, 0.006)], 0.0024, "cloth", seg=3, tint="#e9dfc6", caps=False)
     peg(-2.545), peg(-2.36)
-    with M.at((-0.245, 1.52, 0.012), (0, 0, 1.5)):          # a round mirror, a little blind
+    with M.at((-2.366, 1.655, 0.082), (4, 0, 3)):       # a basket, for whatever is ripe
+        prof = [(0, 0), (0.062, 0), (0.068, 0.012), (0.066, 0.026), (0.075, 0.040), (0.073, 0.054), (0.082, 0.068), (0.080, 0.082), (0.088, 0.094), (0.084, 0.102), (0.078, 0.092), (0.066, 0.030)]
+        M.lathe(prof, (0, 0, 0), "cloth", seg=10, tint=["#8a5c30", "#8a5c30", "#c4904e", "#8f6234", "#cb9855", "#8f6234", "#cf9e5b", "#93673a", "#d8a863", "#b07c42", "#5a3c22", "#4a3018"])
+        M.tube([(0.082 * math.cos(a), 0.096 + 0.160 * math.sin(a), 0) for a in [math.pi * k / 9 for k in range(10)]], 0.0062, "cloth", seg=4, tint="#b98446", caps=False)
+    with M.at((-0.245, 1.52, 0.001), (0, 0, 1.5)):          # a round mirror, a little blind
         M.lathe([(0.132, 0), (0.130, 0.012), (0.114, 0.025), (0.098, 0.014)], (0, 0, 0), "pine_dark", seg=20, rot=(90, 0, 0))
         M.lathe([(0.099, 0.012), (0, 0.012)], (0, 0, 0), "tin", seg=20, rot=(90, 0, 0), tint="#eef4f4")
     # ---- the mouse's side of its front door
@@ -2021,8 +2448,8 @@ with inside("workshop_r"):
             for s in (-1, 1):
                 M.ball(0.0085, (s * 0.0105, 0.061, -0.001), "cloth", seg=7, rings=4, squash=0.35, rot=(90, 0, 0), tint="#e0a8a0")
                 M.ball(0.0018, (s * 0.0055, 0.053, 0.0155), "black_gloss", seg=5, rings=3)
-            M.ball(0.0022, (0, 0.0485, 0.028), "red_gloss", seg=5, rings=3)
-            M.lathe([(0.0175, 0.022), (0.0185, 0.027), (0.0155, 0.031)], (0, 0, 0), "red_gloss", seg=9)
+            M.ball(0.0022, (0, 0.0485, 0.028), "white_gloss", seg=5, rings=3, tint="#e88a84")
+            M.lathe([(0.0200, 0.0), (0.0145, 0.004), (0.0105, 0.010), (0.0060, 0.0165), (0, 0.018)], (0, 0.0575, 0.001), "yellow_gloss", seg=9, rot=(-10, 0, 6), tint="#f4b32a")       # her sou'wester
             M.tube([(0, 0.004, -0.014), (0.018, 0.006, -0.026), (0.042, 0.010, -0.022), (0.058, 0.004, -0.030)], [0.0026, 0.0022, 0.0018, 0.0010], "cloth", seg=4, tint="#e0a8a0")
 
 
@@ -2063,11 +2490,11 @@ def surf_wall(leaf, holes, sills):
 def shell_spiral(at, r, tint, rot=(0, 0, 0)):
     """A sea snail: a cone in turns."""
     prof, t = [(0, 0)], []
-    for k in range(5):
-        q = 1 - k / 5.2
-        prof += [(r * q, r * 2.3 * (k + 0.35) / 5), (r * q * 0.78, r * 2.3 * (k + 1) / 5)]
+    for k in range(4):
+        q = 1 - k / 4.2
+        prof += [(r * q, r * 2.3 * (k + 0.35) / 4), (r * q * 0.76, r * 2.3 * (k + 1) / 4)]
     prof += [(0, r * 2.42)]
-    M.lathe(prof, at, "white_gloss", seg=8, rot=rot, tint=[shade(tint, 0.75 + 0.35 * (i % 2)) for i in range(len(prof))])
+    M.lathe(prof, at, "white_gloss", seg=7, rot=rot, tint=[shade(tint, 0.75 + 0.35 * (i % 2)) for i in range(len(prof))])
 
 
 with inside("surf_l"):
@@ -2085,55 +2512,51 @@ with inside("surf_l"):
             for sx in (-1, 1):
                 a, b = sorted((sx * 0.004, sx * (w - 0.006)))
                 sash_in(a, b, y0 + 0.006, y1 - 0.006, "white_gloss", IVORY, 1, 4, stile=0.034)
-            M.quad((2 * w, TALL_H), (0, (y0 + y1) / 2, GLASS_IN + 0.004), "glass")
-            M.tube([(0.018, y0 + 0.80, GLASS_IN + 0.030), (0.018, y0 + 0.80, GLASS_IN + 0.046), (0.018, y0 + 0.74, GLASS_IN + 0.046)], 0.005, "brass", seg=5)
+            with own_dice(then=4):
+                M.tube([(0.018, y0 + 0.80, GLASS_IN + 0.030), (0.018, y0 + 0.80, GLASS_IN + 0.046), (0.018, y0 + 0.74, GLASS_IN + 0.046)], 0.005, "brass", seg=5)
             for sx in (-1, 1):   # casing
                 q = sx * (w + 0.043)
                 run_y([(q - 0.043, 0), (q - 0.043, 0.016), (q - 0.034, 0.024), (q - 0.014, 0.024), (q - 0.010, 0.018), (q + 0.010, 0.018), (q + 0.014, 0.024), (q + 0.034, 0.024), (q + 0.043, 0.016), (q + 0.043, 0)], y0, y1, "white_gloss", tint=CREAM)
             run_x([(0, y1), (0.024, y1), (0.024, y1 + 0.075), (0.044, y1 + 0.090), (0.052, y1 + 0.108), (0.052, y1 + 0.120), (0, y1 + 0.120)], -w - 0.115, w + 0.115, "white_gloss", tint=CREAM)
-            run_x([(0, y0 - 0.026), (0.100, y0 - 0.026), (0.108, y0 - 0.016), (0.108, y0 - 0.006), (0.100, y0), (-0.03, y0 + 0.001)], -w - 0.12, w + 0.12, "white_gloss", tint=IVORY)
+            run_x([(0, y0 - 0.026), (0.112, y0 - 0.026), (0.120, y0 - 0.016), (0.120, y0 - 0.006), (0.112, y0), (-0.03, y0 + 0.001)], -w - 0.12, w + 0.12, "white_gloss", tint=IVORY)
             run_x([(0, y0 - 0.085), (0.016, y0 - 0.085), (0.016, y0 - 0.026), (0, y0 - 0.026)], -w - 0.085, w + 0.085, "white_gloss", tint=CREAM)
             # light curtains on a brass rod
             yr = y1 + 0.165
-            M.tube([(-w - 0.20, yr, 0.066), (w + 0.20, yr, 0.066)], 0.0075, "brass", seg=7)
+            M.tube([(-w - 0.20, yr, 0.078), (w + 0.20, yr, 0.078)], 0.0075, "brass", seg=7)
             for sx in (-1, 1):
-                M.ball(0.0175, (sx * (w + 0.205), yr, 0.066), "brass", seg=6, rings=3)
-                M.tube([(sx * (w + 0.165), yr, 0.0), (sx * (w + 0.165), yr, 0.066)], 0.005, "brass", seg=5)
+                M.ball(0.0175, (sx * (w + 0.205), yr, 0.078), "brass", seg=6, rings=3)
+                M.tube([(sx * (w + 0.165), yr, 0.0), (sx * (w + 0.165), yr, 0.078)], 0.005, "brass", seg=5)
             for sx in (-1, 1):
                 if (i, sx) == (0, -1):
                     continue
                 k = 0.46 if sx > 0 else 0.40
-                e = lambda t, k=k: k * (0.30 + 0.70 * max(0.0, (t - 0.34) / 0.66) ** 1.5) if t > 0.34 else k * (0.30 + 0.34 * (1 - t / 0.34))
+                e = lambda t, k=k: k * (0.30 + 0.70 * ((t - 0.30) / 0.70) ** 1.5) if t > 0.30 else k * (0.30 + 0.28 * (1 - t / 0.30))
                 L_, R_ = (lambda t, e=e: w + 0.17 - e(t), lambda t: w + 0.17) if sx > 0 else (lambda t: -w - 0.17, lambda t, e=e: -w - 0.17 + e(t))
-                curtain(L_, R_, 3.60, yr - 0.004, 0.062, "cloth", pleats=5, per=4, nv=6, tint="#fffaf0", width=0.8, amp=0.012)
-                y = 3.60 + (yr - 3.60) * 0.34
-                M.tube([(sx * (w + 0.18), y + 0.05, 0.02), (sx * (w + 0.12), y + 0.004, 0.092), (sx * (w + 0.17 - k * 0.30), y + 0.012, 0.084), (sx * (w + 0.19 - k * 0.30), y + 0.04, 0.03)], 0.0090, "cloth", seg=4, tint="#d4614c", smooth_path=2, caps=False)
+                curtain(L_, R_, y0 + 0.005, yr - 0.004, 0.074, "cloth", pleats=5, per=4, nv=5, tint="#fffaf0", width=0.8, amp=0.012)
+                y = y0 + (yr - y0) * 0.30
+                M.tube([(sx * (w + 0.18), y + 0.05, 0.02), (sx * (w + 0.12), y + 0.004, 0.104), (sx * (w + 0.17 - k * 0.30), y + 0.012, 0.096), (sx * (w + 0.19 - k * 0.30), y + 0.04, 0.03)], 0.0090, "cloth", seg=4, tint="#d4614c", smooth_path=2, caps=False)
 
-    # ---- a paper star in the one window ...
-    c = wins[0][0]
-    with M.at((c - 0.085, y0 + 1.22, -0.004), (0, 9, 6)):
-        n = 7
-        tri = lambda a, b, c_, m: M.mesh([a, b, c_], [(0, 1, 2)], m)
-        for k in range(n):
-            a, b0, b1 = (2 * math.pi * k / n, 2 * math.pi * (k - 0.5) / n, 2 * math.pi * (k + 0.5) / n)
-            tip = (0.185 * math.sin(a), 0.185 * math.cos(a), 0)
-            v0, v1 = [(0.070 * math.sin(q), 0.070 * math.cos(q), 0) for q in (b0, b1)]
-            for s in (1, -1):
-                hub = (0, 0, s * 0.052)
-                p = [(hub, v0, tip, "leaves_star"), (hub, tip, v1, "leaves_amber")]
-                for A, B, C_, m in p:
-                    tri(*((A, C_, B) if s > 0 else (A, B, C_)), m)
-        M.tube([(0, 0.18, 0), (0.004, 0.52, 0)], 0.0025, "cloth", seg=3, tint="#5a4030", caps=False)
-    M.light("lamp", (c - 0.085, y0 + 1.22, 0.19), watts=1.1, color="#ff9a50", radius=0.10)
-    M.lights[-1].update(state="open", leaf="surf_l")
-    # ---- ... and a palm in the other, with its nose against the frost
-    c = wins[1][0]
-    with M.at((c + 0.03, y0, 0.045)):
+    # ---- the evening through them: timothy, and a snail that has got as far as the glass
+    c, w = wins[0]
+    garden("surf_l", c - w, c + w, y0, y1, 0.44, 7.0)
+    for x, h, wd, lean, bow in ((-0.27, 1.55, 0.060, 0.02, 0.10), (-0.13, 1.05, 0.050, -0.05, -0.06), (0.10, 1.80, 0.064, 0.03, 0.10), (0.25, 1.30, 0.056, 0.03, -0.08)):
+        blade(c + x, y0, h, wd, lean, bow, z=-0.050 + 0.004 * (wd > 0.055))
+    ear(c + 0.02, y0, 1.66, 0.085, lean=0.10)
+    snail((c - 0.175, y0 + 0.66, -0.036), 24)
+    # ---- she is on the other side of it
+    cat((c - 0.195, y0, 0.078), 7)
+    # ---- and a palm in the other window, leaning to where the light is
+    c, w = wins[1]
+    garden("surf_l", c - w, c + w, y0, y1, 0.10, 7.0)
+    for x, h, wd, lean, bow in ((-0.24, 1.25, 0.058, 0.04, -0.12), (-0.06, 1.80, 0.062, -0.06, -0.10), (0.16, 1.45, 0.054, 0.02, 0.12), (0.28, 1.75, 0.060, -0.02, 0.06)):
+        blade(c + x, y0, h, wd, lean, bow, z=-0.050 + 0.004 * (wd > 0.055))
+    daisy_at_the_pane(c + 0.205, y0 + 1.420, 0.360, z=-0.047, petals=19)
+    with M.at((c + 0.03, y0, 0.072), (0, 0, 0), 0.9):
         M.lathe([(0.052, 0), (0.064, 0.050), (0.070, 0.095), (0.078, 0.098), (0.080, 0.118), (0.070, 0.118), (0.066, 0.104), (0, 0.104)], (0, 0, 0), "blue_gloss", seg=10, tint=["#ffffff"] * 6 + ["#3a261a"] * 2)
         P = Needles()
         for k, (lean, length, fall) in enumerate(((-64, 0.52, 0.30), (-40, 0.74, 0.34), (-19, 0.92, 0.36), (8, 1.00, 0.40), (27, 0.84, 0.36), (49, 0.66, 0.34), (70, 0.46, 0.26))):
             q, m = math.radians(lean), 6
-            pts = [Vector((math.sin(q) * length * t * (0.55 + 0.45 * t), 0.10 + math.cos(q) * length * t - fall * t**2.6, 0.016 * ((k * 3) % 5) * t)) for t in [i / m for i in range(m + 1)]]
+            pts = [Vector((math.sin(q) * length * t * (0.55 + 0.45 * t), 0.10 + math.cos(q) * length * t - fall * t**2.6, 0.072 * min(1, 2.4 * t) + 0.014 * ((k * 3) % 5) * t)) for t in [i / m for i in range(m + 1)]]       # out past the curtains
             cord([tuple(p) for p in pts], 0.0045, "cloth", tint="#7aa45a")
             for i in range(4, 17):
                 t = i / 16
@@ -2144,23 +2567,23 @@ with inside("surf_l"):
                 L = 0.215 * math.sin(math.pi * (0.16 + 0.70 * (t - 0.25) / 0.75)) * (0.75 + 0.3 * length)
                 for sgn in (-1, 1):
                     g = mixc("#7cc268", "#2f7d4a", R.random())
-                    P.add(p, d * 0.70 + w * sgn * 0.62 + Vector((0, -0.42, R.uniform(-0.10, 0.20))), L * R.uniform(0.85, 1.1), 0.0105, shade(g, 0.6), shade(g, 1.25), round_=True)
+                    P.add(p, d * 0.70 + w * sgn * 0.62 + Vector((0, -0.42, R.uniform(0.02, 0.26))), L * R.uniform(0.85, 1.1), 0.0105, shade(g, 0.6), shade(g, 1.25), round_=True)
         P.make()
 
     # ---- the telephone between the windows
     with M.at((1.165, 4.60, 0), (0, 0, 0)):
         M.box((0.215, 0.315, 0.018), (0, 0, 0.009), "walnut", bevel=0.005, skip="k", tint=1.0)
-        M.box((0.165, 0.225, 0.070), (0, -0.018, 0.050), "black_gloss", bevel=0.016, seg=2, skip="k", tint=1.0)
-        M.lathe([(0.055, 0), (0.055, 0.007), (0.051, 0.010)], (0, -0.030, 0.084), "brass", seg=18, rot=(90, 0, 0))
+        M.box((0.165, 0.225, 0.070), (0, -0.018, 0.050), "black_gloss", bevel=0.014, skip="k", tint=1.0)
+        M.lathe([(0.055, 0), (0.055, 0.007), (0.051, 0.010)], (0, -0.030, 0.084), "brass", seg=14, rot=(90, 0, 0))
         with M.at((0, -0.030, 0.0945)):
             n, r = 18, 0.0515
             u = lambda x, y: ((864 + 50 + x / r * 49) / 1024, 1 - (180 + 50 - y / r * 49) / 1024)
             p = [(r * math.cos(2 * math.pi * k / n), r * math.sin(2 * math.pi * k / n)) for k in range(n)]
             M.mesh([(x, y, 0) for x, y in p], [tuple(range(n))], "leaves_in", uvs=[[u(x, y) for x, y in p]])
         for sx in (-1, 1):       # cradle
-            M.tube([(sx * 0.052, 0.085, 0.060), (sx * 0.056, 0.118, 0.070), (sx * 0.056, 0.126, 0.092)], 0.007, "brass", seg=6)
-            M.ball(0.024, (sx * 0.048, 0.137, 0.022), "brass", seg=8, rings=4, squash=0.8)        # bells
-        M.tube([(-0.105, 0.116, 0.086), (-0.070, 0.141, 0.086), (0, 0.150, 0.086), (0.070, 0.141, 0.086), (0.105, 0.116, 0.086)], [0.013, 0.0125, 0.0115, 0.0125, 0.013], "black_gloss", seg=8, smooth_path=2)
+            M.tube([(sx * 0.052, 0.085, 0.060), (sx * 0.056, 0.118, 0.070), (sx * 0.056, 0.126, 0.092)], 0.007, "brass", seg=4, caps=False)
+            M.ball(0.024, (sx * 0.048, 0.137, 0.022), "brass", seg=7, rings=4, squash=0.8)        # bells
+        M.tube([(-0.105, 0.116, 0.086), (-0.070, 0.141, 0.086), (0, 0.150, 0.086), (0.070, 0.141, 0.086), (0.105, 0.116, 0.086)], [0.013, 0.0125, 0.0115, 0.0125, 0.013], "black_gloss", seg=6, smooth_path=2)
         for sx in (-1, 1):
             M.lathe([(0, -0.030), (0.029, -0.028), (0.031, -0.018), (0.018, 0.002), (0, 0.008)], (sx * 0.106, 0.112, 0.086), "black_gloss", seg=10, rot=(0, 0, sx * 22))
         coil = []                # the cord has been pulled by many hands
@@ -2181,6 +2604,7 @@ with inside("surf_l"):
     framed(0.350, 0.252, (-0.304, 5.06, 0), (788, 4, 232, 167), "walnut", b=0.034, tilt=-1.4)
     framed(0.205, 0.205, (-0.300, 4.62, 0), (548, 180, 150, 150), "brass", b=0.018, tilt=1.8, mount=0.018)
     framed(0.372, 0.270, (2.735, 4.92, 0), (548, 4, 232, 168), "walnut", b=0.030, tilt=1.1, tint="#c9a37a", mount=0.022)
+    framed(0.128, 0.171, (2.700, 4.545, 0), (388, 862, 120, 160), "brass", b=0.016, tilt=-2.2)        # a harebell, from the day the picture was taken
     # ---- signal flags under the cornice. Read by a sailor, they say LEKSTUGA
     y_, b_, r_, w_, k_ = "#f2b632", "#2456a0", "#c9301c", "#fbf4e2", "#1d1b1c"
     quarter = lambda a, b: [(0, 0.5, 0, 0.5, b), (0.5, 1, 0, 0.5, a), (0, 0.5, 0.5, 1, a), (0.5, 1, 0.5, 1, b)]
@@ -2198,7 +2622,7 @@ with inside("surf_l"):
                 pt = lambda s, t: (s * W_ - (0.030 * (1 - abs(2 * t - 1)) * (s > 0.99) if i == 7 else 0), -H_ + t * H_ - 0.002, 0.010 * math.sin(s * 5 + i) * (1.2 - t))
                 M.mesh([pt(a, c0), pt(b, c0), pt(b, (c0 + d0) / 2), pt(b, d0), pt(a, d0), pt(a, (c0 + d0) / 2)], [(0, 1, 2, 5), (5, 2, 3, 4)], "cloth", tint=col)
     for x in (-0.50, 1.24, 2.98):
-        stud(0.010, (x, 6.376, 0.030), "brass")
+        M.tube([(x, 6.379, 0.0), (x, 6.379, 0.036)], 0.0055, "brass", seg=5)
 
 
 with inside("surf_r"):
@@ -2234,7 +2658,15 @@ with inside("surf_r"):
             sash_in(a, b, FD_Y + 0.50, FD_ARCH - 0.02, "white_gloss", IVORY, 2, 4, stile=0.056)
             bar(a, b, FD_Y + 0.004, FD_Y + 0.50, GLASS_IN, GLASS_IN + 0.030, "white_gloss", tint=IVORY, skip="klr")
             frame_around(b - a - 0.19, 0.30, ((a + b) / 2, FD_Y + 0.25, GLASS_IN + 0.030), [(0.0, 0.004), (0.022, -0.004), (0.028, 0.010), (0.040, 0.010), (0.044, 0.0)], "white_gloss", CREAM)
-        M.quad((FD_W, FD_TOP - FD_Y - 0.5), (0, (FD_TOP + FD_Y + 0.5) / 2, GLASS_IN + 0.004), "glass")
+        # an ox-eye daisy has grown as high as the balcony, and looks in
+        y0, y1 = FD_Y + 0.50, FD_TOP
+        with own_dice(then=4):
+            garden("surf_r", -W, W, y0, y1, 0.34, 14.0)
+        for x, h, w, lean, bow in ((-0.56, 1.50, 0.070, 0.05, 0.12), (-0.36, 2.20, 0.076, -0.05, -0.12), (-0.20, 1.10, 0.060, 0.03, 0.08), (0.10, 1.75, 0.070, 0.02, 0.16), (0.44, 2.25, 0.078, -0.04, 0.10), (0.60, 1.30, 0.066, -0.06, -0.10)):
+            blade(x, y0, h, w, lean, bow, z=-0.052 + 0.004 * (w > 0.07))
+        M.tube([(0.060, y0, -0.050), (0.010, y0 + 0.50, -0.048), (-0.060, y0 + 1.02, -0.048)], 0.0125, "cloth", seg=5, tint="#7f9f48", caps=False, smooth_path=2)
+        daisy_at_the_pane(-0.075, y0 + 1.060, 0.460, z=-0.045)
+        ear(0.290, y0, 1.900, 0.090, lean=0.08, z=-0.052)
         # an old espagnolette: one long bolt from top to bottom
         M.tube([(-0.020, FD_Y + 0.05, GLASS_IN + 0.037), (-0.020, FD_ARCH - 0.05, GLASS_IN + 0.037)], 0.0065, "brass", seg=6)
         for y in (FD_Y + 0.12, 3.78, 4.48, FD_ARCH - 0.14):
@@ -2270,7 +2702,7 @@ with inside("surf_r"):
         shell_spiral((-0.165, 0.034, 0.070), 0.036, "#e8b070", rot=(0, 0, 78))
         scallop(0.066, (-0.118, 0.003, 0.082), "white_gloss", ribs=6, per=3, nv=3, dome=0.024, rib=0.004, rot=(-14, -16, -8), tint="#fbe9c8")
         with M.at((0.075, 0.046, 0.066)):                  # a ship in a bottle
-            M.lathe([(0, -0.118), (0.036, -0.116), (0.042, -0.106), (0.042, 0.030), (0.034, 0.056), (0.015, 0.078), (0.013, 0.118), (0.017, 0.122)], (0, 0, 0), "glass", seg=12, rot=(0, 0, -90))
+            M.lathe([(0, -0.118), (0.036, -0.116), (0.042, -0.106), (0.042, 0.030), (0.034, 0.056), (0.015, 0.078), (0.013, 0.118), (0.017, 0.122)], (0, 0, 0), "glass", seg=10, rot=(0, 0, -90))
             M.cyl(0.0125, 0.022, (0.124, 0, 0), "pine", seg=8, rot=(0, 0, 90), tint="#c9955c")
             M.box((0.150, 0.010, 0.050), (-0.034, -0.032, 0), "blue_gloss", bevel=0.003, tint="#a8e0e0")
             plate([(-0.075, -0.026), (0.005, -0.026), (0.018, -0.012), (-0.082, -0.012)], -0.007, 0.007, "red_gloss", grain="x")
@@ -2301,7 +2733,7 @@ with inside("surf_r"):
     with M.at((-3.60, 5.12, 0), (0, 0, 0.6)):
         pl = [(0.0, -0.215), (0.050, -0.195), (0.075, -0.150), (0.128, -0.080), (0.136, 0.0), (0.120, 0.070), (0.070, 0.120), (0.058, 0.170), (0.032, 0.200), (0.0, 0.215)]
         plate(pl + [(-x, y) for x, y in pl[-2:0:-1]], 0, 0.018, "walnut", tint="#c08a5c")
-        M.lathe([(0.104, 0.0), (0.104, 0.022), (0.096, 0.030), (0.088, 0.026), (0.086, 0.016)], (0, 0, 0.018), "brass", seg=18, rot=(90, 0, 0))
+        M.lathe([(0.104, 0.0), (0.104, 0.022), (0.096, 0.030), (0.086, 0.016)], (0, 0, 0.018), "brass", seg=18, rot=(90, 0, 0))
         n, r = 20, 0.087
         u = lambda x, y: ((706 + 75 + x / r * 64) / 1024, 1 - (180 + 75 - y / r * 64) / 1024)
         p = [(r * math.cos(2 * math.pi * k / n), r * math.sin(2 * math.pi * k / n)) for k in range(n)]
@@ -2333,8 +2765,8 @@ with inside("surf_r"):
 # the insides must not see the lights that belong to the closed front. So every
 # light map is baked twice, into two pictures that share one layout:
 #   shut   the outer parts, closed. The inner parts are hidden.
-#   open   the inner parts, turned 135 degrees on their hinges, with the outer
-#          parts turned behind them so that they still keep the sky out.
+#   open   the inner parts, turned 135 degrees on their hinges. The outer parts
+#          are hidden: their curtains hang between the panes and the garden.
 # Then the two are laid together. Every island belongs to one of them only.
 
 # What spills out of an open storey: two wide soft lights in its opening, each
@@ -2390,15 +2822,15 @@ def state(which):
     """shut or open: who stands where, who is seen, which lights burn."""
     swing(("in", "out"), which == "open")
     for o in M.objects:
-        o.hide_render = which == "shut" and o.name.endswith("_in")
+        o.hide_render = o.name.endswith("_in" if which == "shut" else "_out")
     for L in M.lights:
         o = L["ob"]
         o["group"] = L["group"] if L.get("state", "shut") == which else "off"
         if L.get("leaf"):        # a light that rides on its leaf
-            x0, x1, y0, y1, hx, turn = LEAF[L["leaf"]]
-            p = L["at"] - Vector((hx, 0, HINGE_Z))
-            a = math.radians(OPEN * turn)
-            o.location = to_blender(Vector((hx + p.x * math.cos(a) + p.z * math.sin(a), p.y, HINGE_Z - p.x * math.sin(a) + p.z * math.cos(a))))
+            home = L.setdefault("home", o.matrix_world.copy())
+            hx, turn = LEAF[L["leaf"]][4:]
+            pin = Matrix.Translation(to_blender((hx, 0, HINGE_Z)))
+            o.matrix_world = pin @ Matrix.Rotation(math.radians(OPEN * turn), 4, "Z") @ pin.inverted() @ home if which == "open" else home
 
 
 def spread(a, mask, n):
@@ -2467,23 +2899,24 @@ def bake(self, draft=False, groups=None):
 
 
 def as_browser():
-    """For previews: back faces vanish and ice shows, as in the browser."""
+    """For previews: back faces vanish, as in the browser. Leaves keep theirs.
+    The picture of the garden throws no shadow either: it hangs between the
+    curtains of the closed front and the lamps that are meant for them."""
     for name, m in M.mat_objs.items():
+        if M.specs[name].get("kind") == "leaf":
+            continue
         nt = m.node_tree
         out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
         last = out.inputs[0].links[0].from_socket
-        if M.specs[name].get("kind") == "ice":
-            d, g = nt.nodes.new("ShaderNodeBsdfDiffuse"), nt.nodes.new("ShaderNodeBsdfTransparent")
-            d.inputs[0].default_value = (0.72, 0.90, 1.0, 1)
-            mix = nt.nodes.new("ShaderNodeMixShader")
-            mix.inputs[0].default_value = 0.55
-            nt.links.new(g.outputs[0], mix.inputs[1])
-            nt.links.new(d.outputs[0], mix.inputs[2])
-            last = mix.outputs[0]
         geo, path, both, mix, tr = (nt.nodes.new(n) for n in ("ShaderNodeNewGeometry", "ShaderNodeLightPath", "ShaderNodeMath", "ShaderNodeMixShader", "ShaderNodeBsdfTransparent"))
         both.operation = "MULTIPLY"
         nt.links.new(geo.outputs["Backfacing"], both.inputs[0])
         nt.links.new(path.outputs["Is Camera Ray"], both.inputs[1])
+        if name == "leaves_view":
+            clear = nt.nodes.new("ShaderNodeMath")
+            nt.links.new(both.outputs[0], clear.inputs[0])
+            nt.links.new(path.outputs["Is Shadow Ray"], clear.inputs[1])
+            both = clear
         nt.links.new(both.outputs[0], mix.inputs[0])
         nt.links.new(last, mix.inputs[1])
         nt.links.new(tr.outputs[0], mix.inputs[2])
@@ -2492,6 +2925,11 @@ def as_browser():
 
 def build(self):
     Module.build(self)
+    for o in M.objects:          # a mug is round, however few sides it has
+        soft = M.soft.get(o.name, ())
+        for e in o.data.edges:
+            if e.use_edge_sharp and e.key in soft:
+                e.use_edge_sharp = False
     print("[leaves]", {o.name: sum(len(q.vertices) - 2 for q in o.data.polygons) for o in M.objects})
     state("shut")
     for o in M.objects:          # whoever only wants to look sees both sides
@@ -2513,6 +2951,13 @@ def preview(self, path, **view):
     Module.preview(self, path, **view)
 
 
+def keep(self):
+    """What the others put beside their own, and whole.py draws: what has no
+    back there must have none here either."""
+    as_browser()
+    Module.keep(self)
+
+
 def export(self):
     state("shut")
     Module.export(self)
@@ -2520,5 +2965,5 @@ def export(self):
 
 # The kit's own finish() runs these, with its own options: --preview, --draft,
 # --no-bake, --groups. So a script that gathers all modules can gather this one.
-Bench.build, Bench.preview, Bench.bake, Bench.export = build, preview, bake, export
+Bench.build, Bench.preview, Bench.bake, Bench.keep, Bench.export = build, preview, bake, keep, export
 M.finish()
