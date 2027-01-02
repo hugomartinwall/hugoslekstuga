@@ -179,8 +179,10 @@ export function createBeat(): Beat {
       if (n === TURNS) {
         n = 0;
         const turn = middle(gaps, TURNS, 0.5);
-        // Half a turn to spare: no browser tells the time to the microsecond.
-        least = (Math.max(1, Math.floor(1000 / turn / ENOUGH)) - 0.5) * turn;
+        const every = Math.floor(1000 / turn / ENOUGH);
+        // Half a turn to spare: no browser tells the time to the microsecond. And where every turn is drawn nothing is held back,
+        // for it may have been the machine that was slow and not the screen.
+        least = every > 1 ? (every - 0.5) * turn : 0;
       }
       if (now - drawn < least) return false;
       drawn = now;

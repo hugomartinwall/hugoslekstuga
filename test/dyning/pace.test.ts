@@ -149,6 +149,37 @@ describe("how often it draws", () => {
     expect(play(120, 2)).toBe(60);
   });
 
+  it("holds nothing back after a slow stretch", () => {
+    // While a new part of the island comes in, or on a telephone that was saving its battery.
+    for (const slow of [15, 20, 30, 45]) {
+      const beat = createBeat();
+      let t = 0;
+      for (let i = 0; i < 60; i++) beat.due((t += 1000 / slow));
+      for (let i = 0; i < 60; i++) expect(beat.due((t += 1000 / 60)), `${slow} ${i}`).toBe(true);
+    }
+  });
+
+  it("does not stutter when a screen gets quicker, as some do under a finger", () => {
+    for (const [from, to] of [[60, 120], [30, 60], [30, 120], [60, 144], [72, 144]])
+      // Chrome says the time in tenths of a millisecond.
+      for (const said of [(t: number) => t, (t: number) => Math.round(t * 10) / 10]) {
+        const beat = createBeat();
+        const turns: number[] = [];
+        let t = 0;
+        let since = 0;
+        for (let i = 0; i < from + to; i++) {
+          t += 1000 / (i < from ? from : to);
+          since++;
+          if (!beat.due(said(t))) continue;
+          if (i >= from) turns.push(since);
+          since = 0;
+        }
+        // Every turn until it has noticed, and then the pace it keeps.
+        const changes = turns.filter((n, i) => i > 0 && n !== turns[i - 1]).length;
+        expect(changes, `${from} ${to} ${turns.join("")}`).toBeLessThanOrEqual(1);
+      }
+  });
+
   it("draws at once after a rest", () => {
     const beat = createBeat();
     for (let i = 0; i < 200; i++) beat.due((i * 1000) / 120);
