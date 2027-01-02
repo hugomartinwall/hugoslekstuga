@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { preload } from "react-dom";
 import { pathFor } from "@/lib/clusters";
 import type { HouseHandle, Thing } from "@/lib/house/engine/house";
-import type { Sound } from "@/lib/house/engine/sound";
+import type { Ears, Sound } from "@/lib/house/engine/sound";
 import type { Pads, Still } from "@/lib/house/engine/camera";
 import { listening } from "@/lib/house/listening";
 import { FIND_NAMES, ROOM_NAMES } from "@/lib/house/names";
@@ -43,6 +43,8 @@ const HERE: Partial<Record<StopName, RoomName>> = { about: "workshop", hall: "ce
 /** Stops that have a still picture of their own. */
 const POSTERS: Partial<Record<StopName, string>> = { house: "house", about: "about", hall: "hall", attic: "attic" };
 const NONE: Pads = { l: 0, r: 0, t: 0, b: 0 };
+/** What there is to hear where no house is drawn: the evening, and the rooms through their walls. */
+const OUTDOORS: Ears = { surf: 0.22, workshop: 0.22, attic: 0.22, cellar: 0.22, gust: 0, sea: 0, side: 0, into: 0, bee: 0, beeSide: 0 };
 const GAMES = tools.filter((t) => isGameSlug(t.slug)).map((t) => t.slug);
 
 function parse(text: string | null | undefined): Thing | null {
@@ -174,19 +176,35 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
     // and by the time the rest has arrived the press is over.
     let sound: Sound | null = null;
     let asked = false;
-    let ear = 0;
+    let hears = 0;
     const listen = async () => {
       const on = listening.get();
       if (!on) return sound?.set(false);
       if (sound) return sound.set(true);
       if (asked) return;
       asked = true;
-      const speaker = new AudioContext({ latencyHint: "interactive" });
-      speaker.resume().catch(() => {});
-      const { createSound } = await import("@/lib/house/engine/sound");
-      if (gone) return void speaker.close();
-      sound = createSound(speaker);
+      let speaker: AudioContext | null = null;
+      try {
+        speaker = new AudioContext({ latencyHint: "interactive" });
+        speaker.resume().catch(() => {});
+        const made = await import("@/lib/house/engine/sound");
+        if (gone) return void speaker.close();
+        sound = made.createSound(speaker);
+      } catch {
+        // it did not come, or this browser makes no sound: then the key does not
+        // go on saying that it is on
+        asked = false;
+        void speaker?.close();
+        if (!gone) listening.set(false);
+        return;
+      }
       sound.set(listening.get());
+      // by the clock, not by the picture: the evening is there to be heard before
+      // the house is, and where there is only a photograph of it
+      hears = window.setInterval(() => {
+        const room = HERE[at.current];
+        sound?.hear(house?.ears() ?? (room ? { ...OUTDOORS, [room]: 1 } : OUTDOORS));
+      }, 100);
     };
     const deaf = listening.subscribe(() => {
       house?.radio(listening.get());
@@ -319,7 +337,6 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
             const x = Math.min(mouse.x, window.innerWidth - tagW - 30);
             const y = mouse.y + tagH + 32 > window.innerHeight ? mouse.y - tagH - 36 : mouse.y;
             if (tag.current) tag.current.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
-            if (sound && house && ++ear % 6 === 0) sound.hear(house.ears());
           },
           onKnock: (what, pitch, force, side) => sound?.knock(what, pitch, force, side),
           onRadio: () => listening.set(!listening.get()),
@@ -456,6 +473,7 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
       document.documentElement.removeAttribute("data-live");
       aside(false);
       deaf();
+      window.clearInterval(hears);
       sound?.destroy();
       house?.destroy();
       handle.current = null;
