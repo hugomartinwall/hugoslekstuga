@@ -13,7 +13,7 @@ export const ROOM_NAMES: Record<string, [string, string]> = {
  * (scripts/house/modules/land.py, FINDS).
  */
 export const FIND_NAMES: Record<string, [string, string]> = {
-  mitten: ["One mitten", "The other one got home"],
+  sandal: ["One sandal", "The other one got home"],
   marble: ["A marble", "It rolled away"],
   car: ["A toy car", "Parked"],
   key: ["A key", "Nobody knows to what"],

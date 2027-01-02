@@ -1,167 +1,21 @@
 /**
- * The small things in the house, each with its own way of being alive, and
- * what each one does when somebody touches it.
- *
- * The makers left every moving thing as a part of its own, with an anchor
- * that says how it moves (scripts/house/modules). A part that was not built
- * is skipped, so the house also runs half finished.
- *
- * Nothing in here knows about the page. A thing that is touched moves, and
- * tells the hooks what it sounded like.
+ * The small things in the rooms, each with its own way of being alive, and
+ * what each one does when somebody touches it. What they are made of is in
+ * room.ts, and those in the garden are in outside.ts.
  */
 
 import * as THREE from "three";
-import type { Anchor, LoadedModel } from "./assets";
+import type { LoadedModel } from "./assets";
+import { critters } from "./critters";
 import { clamp, drift, gust, mix, smooth, Spring } from "./motion";
-import type { Knock } from "./sound";
+import { land, meadow, shell, yard } from "./outside";
+import { face, glow, hump, lighten, pointing, RAD, ride, rocker, Room, restOf, sees, UP, type Hooks, type LifeContext, type Mood, type Toy } from "./room";
 import { waterAt } from "./wave-shape";
 
-export type Hooks = {
-  /** What it sounds like: which thing, which note, how hard, where. */
-  knock(what: Knock, pitch: number, force: number, at: THREE.Vector3): void;
-  /** A small cloud: steam from the whistle, snow under the hare. */
-  puff(at: THREE.Vector3, size: number): void;
-  /** Something in the ground catches the light. */
-  glint(at: THREE.Vector3): void;
-  /** Somebody pressed the radio. */
-  radio(): void;
-};
-
-export type LifeContext = {
-  t: number;
-  dt: number;
-  /** How fast the house is turning, degrees per second, and its change. */
-  spin: number;
-  spinChange: number;
-  /** Which rooms are awake, 0..1. */
-  wake: Record<string, number>;
-  /** Which room the camera is at, 0..1. */
-  here: Record<string, number>;
-  /** The exhibit under the pointer. */
-  exhibit: string | null;
-  /** Where the pointer is, in the plane it touches. */
-  pointer: THREE.Vector3 | null;
-  /** The sea in the sitting room: 0 calm, 1 awake. */
-  sea: number;
-  /** Is the sound on? The radio's dial shows it. */
-  heard: boolean;
-  /** The visitor asked for less motion. */
-  still: boolean;
-};
-
-/** Something a finger can find. */
-export type Toy = {
-  name: string;
-  /** The room it is in, or "out" for what stands in the snow. */
-  room: string;
-  /** Where it is now, and how near is near enough. */
-  at: THREE.Vector3;
-  r: number;
-  /** A find in the ground says what it is. */
-  find?: string;
-  press(force: number): void;
-  /** The pointer has just come to rest on it. */
-  nudge?(): void;
-};
-
-/** What the small things do to the light. */
-export type Mood = { cellarLamp: number; cellarAux: number };
-
-const RAD = Math.PI / 180;
-const UP = new THREE.Vector3(0, 1, 0);
 const FRONT = new THREE.Vector3(0, 0, 1);
 const q1 = new THREE.Quaternion();
 const v1 = new THREE.Vector3();
 const v2 = new THREE.Vector3();
-
-type Rest = { p: THREE.Vector3; q: THREE.Quaternion; r: THREE.Euler };
-/** Where a part stands when nobody has touched it. It is written on the part,
- *  because the toys are set up again when more rooms have arrived. */
-export function restOf(o: THREE.Object3D): Rest {
-  return (o.userData.rest ??= { p: o.position.clone(), q: o.quaternion.clone(), r: o.rotation.clone() }) as Rest;
-}
-
-/** The part's own glow, turned up or down. */
-function glow(o: THREE.Object3D, k: number): void {
-  o.traverse((c) => {
-    const e = ((c as THREE.Mesh).material as THREE.RawShaderMaterial | undefined)?.uniforms?.uEmit;
-    if (e) (e.value as THREE.Color).copy((c.userData.emit ??= (e.value as THREE.Color).clone()) as THREE.Color).multiplyScalar(k);
-  });
-}
-
-/** How light a part is, whatever the rest of its material does: what leaves its
- *  shelf and flies through the lamplight is not lit as it was baked down there. */
-function lighten(o: THREE.Object3D, k: number): void {
-  o.traverse((c) => {
-    const mesh = c as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    let m = mesh.material as THREE.RawShaderMaterial;
-    if (!m.uniforms?.uColor) return;
-    if (!c.userData.colour) {
-      // the same knobs as everybody else's, and one of its own
-      const own = new THREE.RawShaderMaterial({
-        name: m.name,
-        glslVersion: THREE.GLSL3,
-        vertexShader: m.vertexShader,
-        fragmentShader: m.fragmentShader,
-        defines: m.defines,
-        uniforms: { ...m.uniforms, uColor: { value: (m.uniforms.uColor.value as THREE.Color).clone() } },
-      });
-      c.userData.colour = (m.uniforms.uColor.value as THREE.Color).clone();
-      mesh.material = m = own;
-    }
-    (m.uniforms.uColor.value as THREE.Color).copy(c.userData.colour as THREE.Color).multiplyScalar(k);
-  });
-}
-
-/** One room's things. */
-class Room {
-  steps: ((c: LifeContext) => void)[] = [];
-  toys: Toy[] = [];
-  /** What it shows by itself when somebody stands and looks for a while. */
-  shows: Toy[] = [];
-  constructor(
-    readonly name: string,
-    private model: LoadedModel,
-    readonly hooks: Hooks,
-  ) {}
-  part(name: string): THREE.Object3D | undefined {
-    return this.model.parts.get(name);
-  }
-  anchor(name: string): Anchor | undefined {
-    return this.model.info.anchors[name];
-  }
-  anchors(prefix: string): [string, Anchor][] {
-    return Object.entries(this.model.info.anchors)
-      .filter(([n]) => n.startsWith(prefix))
-      .map(([n, a]) => [n.slice(prefix.length), a]);
-  }
-  /** If that part was built, give it its ways. */
-  give(name: string, ways: (o: THREE.Object3D, rest: Rest, a: Anchor | undefined) => void): void {
-    const o = this.part(name);
-    if (o) ways(o, restOf(o), this.anchor(name));
-  }
-  each(fn: (c: LifeContext) => void): void {
-    this.steps.push(fn);
-  }
-  toy(name: string, at: THREE.Vector3 | number[], r: number, press: (force: number) => void, nudge?: () => void): Toy {
-    const t: Toy = { name, room: this.name, at: Array.isArray(at) ? new THREE.Vector3().fromArray(at) : at, r, press, nudge };
-    this.toys.push(t);
-    return t;
-  }
-}
-
-/** Which way a limb points, seen from its own joint. */
-function pointing(o: THREE.Object3D): THREE.Vector3 {
-  return (o.userData.points ??= new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3()).sub(o.getWorldPosition(new THREE.Vector3())).normalize()) as THREE.Vector3;
-}
-
-/** One part rides on another from now on. */
-function ride(on: THREE.Object3D | undefined, rider: THREE.Object3D | undefined): void {
-  if (!on || !rider || rider.parent === on) return;
-  on.attach(rider);
-  delete rider.userData.rest;
-}
 
 /**
  * The light in the cellar, `s` seconds after somebody pressed what they should
@@ -176,34 +30,6 @@ export function blownFuse(s: number): number {
   if (s < 1.66) return 0.05;
   if (s < 1.76) return 0.5;
   return mix(0.12, 1, smooth(1.9, 2.5, s));
-}
-
-/** Rocks about a line through its own origin, and is slow to stop. */
-function rocker(r: Room, name: string, speed: number, damping: number, reach: number, lift: number, says: Knock): void {
-  r.give(name, (o, rest, a) => {
-    if (!a?.axis) return;
-    const axis = new THREE.Vector3().fromArray(a.axis as number[]).normalize();
-    const most = Number(a.degrees ?? 4) * RAD;
-    const rock = new Spring(0, speed, damping);
-    const kick = most * speed * Math.PI * 2;
-    r.each((c) => {
-      o.quaternion.setFromAxisAngle(axis, clamp(rock.step(c.dt), -most * 1.8, most * 1.8) + (c.still ? 0 : most * 0.12 * Math.sin(c.t * 1.25))).multiply(rest.q);
-    });
-    const at = rest.p.clone();
-    at.y -= lift;
-    r.shows.push(
-      r.toy(
-        name,
-        at,
-        reach,
-        (f) => {
-          rock.v += kick * 1.5 * f * (rock.v < 0 ? -1 : 1);
-          r.hooks.knock(says, 0, 0.5 * f, at);
-        },
-        () => (rock.v += kick * 0.25),
-      ),
-    );
-  });
 }
 
 // ---------------------------------------------------------------- the workshop
@@ -322,7 +148,11 @@ function workshop(r: Room): void {
     let flaps = 0;
     let beat = 0;
     r.each((c) => {
-      if (c.still && flaps < 0.01) return;
+      if (c.still && flaps < 0.01) {
+        for (const w of wings) if (w) w.quaternion.copy(restOf(w).q);
+        o.position.copy(rest.p);
+        return;
+      }
       flaps *= Math.exp(-c.dt * 0.42);
       const k = clamp(flaps, 0, 1);
       beat += c.dt * (1.1 + 5.4 * k);
@@ -469,7 +299,9 @@ function train(r: Room): void {
     let wait = 3;
     let chuff = 0;
     const leave = (laps: number, speed: number, f: number) => {
-      goal = Math.max(goal, Math.ceil(angle / (2 * Math.PI) - 1e-6) * 2 * Math.PI) + laps * 2 * Math.PI;
+      // so many laps more, but never more than three after the one it is on
+      const home = Math.ceil(angle / (2 * Math.PI) - 1e-6) * 2 * Math.PI;
+      goal = Math.min(Math.max(goal, home) + laps * 2 * Math.PI, home + 6 * Math.PI);
       top = speed;
       r.hooks.knock("whistle", 0, 0.6 * f, rest.p);
       r.hooks.puff(stack, 0.07);
@@ -563,7 +395,7 @@ function plane(r: Room): void {
 
 function attic(r: Room, hung: (name: string) => { ax: number } | null): void {
   const { hooks } = r;
-  // a bird that walked in with the snow, and has seen the bun
+  // a bird that came in between the rafters, and has seen the bun
   r.give("bird", (o, rest) => {
     const hop = new Spring(0, 3.2, 0.32);
     let look = 0;
@@ -623,6 +455,21 @@ function attic(r: Room, hung: (name: string) => { ax: number } | null): void {
       }, () => (hello = Math.max(hello, 0.9))),
     );
   });
+  // she reads in the sun, and her feet do not know how exciting it is
+  r.give("reader_legs", (o, rest, a) => {
+    const axis = new THREE.Vector3().fromArray((a?.axis as number[]) ?? [0, 0, 1]).normalize();
+    const most = Number(a?.degrees ?? 24) * RAD;
+    const kick = new Spring(0, 0.9, 0.3);
+    r.each((c) => {
+      const swing = c.still ? 0 : Math.sin(c.t * 2.2) * (0.35 + 0.3 * drift(c.t * 0.3, 0.44));
+      o.quaternion.setFromAxisAngle(axis, most * clamp(swing + kick.step(c.dt), -1, 1)).multiply(rest.q);
+    });
+    const at = new THREE.Vector3().fromArray(a?.at ?? rest.p.toArray());
+    r.toy("reader", at, 0.26, (f) => {
+      kick.v += 6 * f;
+      hooks.knock("page", 0, 0.5 * f, at);
+    }, () => (kick.v += 1.4));
+  });
   r.give("winch", (o, rest) => r.each((c) => (o.rotation.z = rest.r.z + (c.still ? 0 : 0.06 * Math.sin(c.t * 0.7)) + (hung("crate")?.ax ?? 0) * 0.6)));
   r.give("tarp", (o, rest) => {
     const tug = new Spring(0, 1.6, 0.18);
@@ -651,7 +498,7 @@ function cellar(r: Room, mood: Mood, sign: () => void): void {
       const own = n++ * 0.7;
       let a = own;
       r.each((c) => {
-        lift.target = c.exhibit === slug ? 1 : 0;
+        lift.target = !c.still && c.exhibit === slug ? 1 : 0;
         if (jolt === 1) lift.v += 6;
         const k = lift.step(c.dt);
         a += c.dt * (c.still ? 0 : 0.35 + 2.4 * k);
@@ -680,7 +527,7 @@ function cellar(r: Room, mood: Mood, sign: () => void): void {
     const up = new Spring(0, 0.7, 0.6);
     let awake = 0;
     r.each((c) => {
-      if (c.exhibit || jolt > 0) awake = Math.max(awake, 1.6);
+      if ((c.exhibit && !c.still) || jolt > 0) awake = Math.max(awake, 1.6);
       awake = Math.max(0, awake - c.dt);
       up.target = awake > 0 ? 1 : 0;
       const w = clamp(up.step(c.dt), 0, 1);
@@ -807,214 +654,6 @@ function cellar(r: Room, mood: Mood, sign: () => void): void {
   });
 }
 
-// -------------------------------------------------------------------- the land
-
-/** What a find sounds like when it is tapped. */
-const RINGS: Record<string, [Knock, number]> = {
-  mitten: ["soft", 0],
-  marble: ["glass", 1],
-  car: ["metal", 1],
-  key: ["metal", 2],
-  horse: ["wood", 1],
-  bottle: ["glass", 0],
-  pipe: ["wood", 5],
-  comb: ["wood", 4],
-  geode: ["glass", 2],
-  mascot: ["blip", 1],
-  swimmer: ["wood", 0],
-  ammonite: ["wood", 2],
-};
-
-function land(r: Room): void {
-  const { hooks } = r;
-
-  // the mole has the paper. He reads every line, and looks up if he must
-  r.give("mole_head", (o, rest) => {
-    const y = new Spring(0, 1.2, 0.8);
-    const x = new Spring(0, 1.2, 0.7);
-    let up = 0;
-    r.each((c) => {
-      up = Math.max(0, up - c.dt);
-      const line = (c.t * 0.34) % 1;
-      const reads = c.still ? 0 : mix(-0.16, 0.16, smooth(0, 0.86, line)) * (1 - smooth(0.9, 1, line) * 2);
-      y.target = up > 0 ? clamp(((c.pointer?.x ?? rest.p.x) - rest.p.x) * 0.5, -0.6, 0.6) : reads;
-      x.target = up > 0 ? -0.55 : c.still ? 0 : 0.03 * Math.sin(line * 6.28);
-      o.rotation.set(rest.r.x + x.step(c.dt), rest.r.y + y.step(c.dt), rest.r.z);
-    });
-    r.toy("mole", v1.copy(rest.p).add(v2.set(0, 0.04, 0.03)).clone(), 0.17, (f) => {
-      up = 2.6;
-      hooks.knock("squeak", 3, 0.5 * f, rest.p);
-    }, () => (up = Math.max(up, 1.1)));
-  });
-  r.give("dormouse", (o, rest) => {
-    const roll = new Spring(0, 0.9, 0.22);
-    r.each((c) => {
-      const b = c.still ? 0 : Math.sin(c.t * 0.9);
-      o.scale.set(1 + 0.01 * b, 1 + 0.022 * b, 1 + 0.022 * b);
-      o.rotation.z = rest.r.z + 0.22 * roll.step(c.dt);
-    });
-    r.toy("dormouse", v1.copy(rest.p).add(v2.set(0, 0.09, 0)).clone(), 0.16, (f) => {
-      roll.v += 4 * f;
-      hooks.knock("squeak", 4, 0.3 * f, rest.p);
-    });
-  });
-  // somebody with a small brush, and all the time in the world
-  r.give("digger_arm", (o, rest) => {
-    let keen = 0;
-    let beat = 0;
-    r.each((c) => {
-      if (c.still && keen <= 0) return;
-      keen = Math.max(0, keen - c.dt);
-      beat += c.dt * (keen > 0 ? 17 : 7);
-      const k = keen > 0 ? 1.4 : smooth(-0.3, 0.2, Math.sin(c.t * 0.5));
-      o.rotation.set(rest.r.x + 0.05 * k * Math.sin(beat * 0.5), rest.r.y + 0.09 * k * Math.sin(beat), rest.r.z + 0.05 * k * Math.cos(beat));
-    });
-    r.toy("digger", v1.copy(rest.p).add(v2.set(0.1, 0.05, 0)).clone(), 0.32, (f) => {
-      keen = 2.2;
-      hooks.knock("brush", 0, 0.6 * f, rest.p);
-      hooks.puff(v1.copy(rest.p).add(v2.set(-0.34, 0.02, 0.22)), 0.1);
-    });
-  });
-  // one lifts one's hat
-  r.give("snowman_hat", (o, rest) => {
-    const lift = new Spring(0, 1.5, 0.42);
-    let held = 0;
-    let was = 0;
-    r.each((c) => {
-      held = Math.max(0, held - c.dt);
-      lift.target = held > 0 ? 1 : 0;
-      const l = lift.step(c.dt);
-      if (was > 0.05 && l <= 0.05 && lift.v < -1.5) hooks.puff(rest.p, 0.09);
-      was = l;
-      const k = Math.max(0, l);
-      o.position.set(rest.p.x - 0.05 * k, rest.p.y + 0.24 * k, rest.p.z + 0.03 * k);
-      o.rotation.set(rest.r.x - 0.1 * k, rest.r.y, rest.r.z + 0.34 * k);
-    });
-    const at = v1.copy(rest.p).add(v2.set(0, 0.04, 0.02)).clone();
-    r.shows.push(
-      r.toy("snowman", at, 0.3, (f) => {
-        held = 0.75;
-        hooks.knock("soft", 1, 0.6 * f, at);
-      }, () => (held = Math.max(held, 0.12))),
-    );
-  });
-  r.give("bird", (o, rest) => {
-    const hop = new Spring(0, 3.2, 0.3);
-    let turn = 0;
-    let peck = 0;
-    r.each((c) => {
-      const h = Math.max(0, hop.step(c.dt));
-      const beat = Math.floor(c.t * 0.7);
-      const eats = !c.still && beat % 3 !== 0;
-      peck = mix(peck, eats && Math.sin(c.t * 9) > 0.2 ? 1 : 0, 1 - Math.exp(-c.dt * 18));
-      turn = mix(turn, c.still ? 0 : 0.5 * Math.sin(beat * 2.4), 1 - Math.exp(-c.dt * 9));
-      o.position.y = rest.p.y + 0.14 * h;
-      q1.setFromAxisAngle(UP, turn);
-      o.quaternion.copy(rest.q).premultiply(q1);
-      // it was carved facing +x and then turned: its beak goes down about its own z
-      o.quaternion.multiply(q1.setFromAxisAngle(v1.set(0.342, 0, -0.94), 0.32 * peck * (1 - h)));
-    });
-    r.toy("bird", v1.copy(rest.p).add(v2.set(0, 0.06, 0)).clone(), 0.2, (f) => {
-      hop.v = 9 * f;
-      hooks.knock("bird", 1, 0.7 * f, rest.p);
-    }, () => (hop.v = 3.5));
-  });
-  // it has found the molehill, and is waiting for an explanation
-  r.give("hare", (o, rest) => {
-    const flat = new Spring(0, 3, 0.35);
-    let air = -1;
-    r.each((c) => {
-      const f = flat.step(c.dt);
-      let y = 0;
-      if (air >= 0) {
-        air += c.dt;
-        y = Math.max(0, 2.75 * air - 4.905 * air * air);
-        if (air > 0.1 && y <= 0) {
-          air = -1;
-          flat.v += 7;
-          hooks.puff(rest.p, 0.16);
-          hooks.knock("soft", 1, 0.5, rest.p);
-        }
-      }
-      const sniff = c.still ? 0 : smooth(0.4, 0.6, drift(c.t * 0.6, 0.87)) * Math.sin(c.t * 21) * 0.012;
-      const k = y > 0 ? 0.12 : -0.16 * f;
-      o.position.y = rest.p.y + y;
-      o.scale.set(1 - k * 0.5, 1 + k + sniff, 1 - k * 0.5);
-      o.rotation.z = rest.r.z + (y > 0 ? 0.12 : 0) + sniff;
-    });
-    r.shows.push(
-      r.toy("hare", v1.copy(rest.p).add(v2.set(0, 0.2, 0)).clone(), 0.28, (f) => {
-        if (air >= 0) return;
-        air = 0;
-        hooks.puff(rest.p, 0.1);
-        hooks.knock("soft", 0, 0.5 * f, rest.p);
-      }, () => (flat.v += 1.6)),
-    );
-  });
-  r.give("gate", (o, rest) => {
-    const swing = new Spring(0, 0.32, 0.12);
-    r.each((c) => (o.rotation.y = rest.r.y + swing.step(c.dt) * 0.5 + (c.still ? 0 : 0.035 * gust(c.t + 2))));
-    r.toy("gate", v1.copy(rest.p).add(v2.set(0.3, 0, 0.35)).clone(), 0.55, (f) => {
-      swing.v += 1.6 * f;
-      hooks.knock("creak", 1, 0.6 * f, rest.p);
-    });
-  });
-
-  // twelve small things that somebody dropped, long before the house
-  const finds = r.anchors("find:");
-  for (const [name, a] of finds) {
-    const at = new THREE.Vector3().fromArray(a.at);
-    const near = at.clone();
-    near.z += 0.06;
-    const t = r.toy(`find:${name}`, at, Math.min(0.5, Number(a.r ?? 0.2)), (f) => {
-      const [what, pitch] = RINGS[name] ?? ["wood", 1];
-      hooks.knock(what, pitch, 0.6 * f, at);
-      hooks.glint(near);
-    }, () => hooks.glint(near));
-    t.find = name;
-  }
-  if (finds.length) {
-    let next = 5;
-    let i = 0;
-    r.each((c) => {
-      if (c.still || (next -= c.dt) > 0) return;
-      next = 4.2;
-      i = (i + 5) % finds.length;
-      hooks.glint(v1.fromArray(finds[i][1].at).add(v2.set(0, 0, 0.06)));
-    });
-  }
-}
-
-// ------------------------------------------------------------------- the shell
-
-function shell(r: Room): void {
-  const { hooks } = r;
-  r.give("vane", (o, rest) => {
-    const turn = new Spring(0, 0.35, 0.35);
-    r.each((c) => {
-      if (!c.still) turn.target += c.dt * 0.72 * drift(c.t * 0.21, 0.5);
-      o.rotation.y = rest.r.y + turn.step(c.dt) + (c.still ? 0 : gust(c.t) * 0.5);
-    });
-    const at = v1.copy(rest.p).add(v2.set(0, 0.25, 0)).clone();
-    r.shows.push(
-      r.toy("vane", at, 0.42, (f) => {
-        turn.v += 14 * f;
-        hooks.knock("metal", 0, 0.5 * f, at);
-      }, () => (turn.v += 2.5)),
-    );
-  });
-  // the fish on the outside wall says how high the sea stands indoors
-  r.give("tide", (o, rest) => {
-    r.each((c) => {
-      const t = c.still ? 0 : c.t;
-      o.position.y = rest.p.y - 1.05 * (1 - clamp(c.sea, 0, 1)) + 0.035 * Math.sin(t * 1.3) + 0.02 * Math.sin(t * 2.9 + 1);
-      o.rotation.x = rest.r.x + 0.07 * Math.sin(t * 1.3 + 0.8);
-    });
-    r.toy("tide", o.position, 0.2, (f) => hooks.knock("drip", 1, 0.6 * f, rest.p));
-  });
-  r.give("bulbs", (o, rest) => r.each((c) => o.rotation.set(rest.r.x + (c.still ? 0 : 0.012 * Math.sin(c.t * 1.1) + 0.02 * gust(c.t)), rest.r.y, rest.r.z)));
-}
-
 // ------------------------------------------------------------ the sitting room
 
 /** The calm sea in the sitting room (surf.py says the same). */
@@ -1037,19 +676,6 @@ function level(x: number, z: number, t: number, sea: number, fromRight: boolean)
     was = now;
   }
   return { y: was.y, slope: 0 };
-}
-
-/** A carved head looks somewhere: turned about the way it was made to face. */
-function face(o: THREE.Object3D, rest: Rest, faces: number, yaw: number, pitch: number): void {
-  const a = faces + yaw;
-  o.quaternion.setFromAxisAngle(UP, yaw);
-  o.quaternion.premultiply(q1.setFromAxisAngle(v1.set(Math.cos(a), 0, -Math.sin(a)), pitch)).multiply(rest.q);
-}
-/** How far that head has to turn to see `at`, and how far down. */
-function sees(from: THREE.Vector3, at: THREE.Vector3, faces: number): [number, number] {
-  const [x, y, z] = [at.x - from.x, at.y - from.y, at.z - from.z];
-  const a = Math.atan2(x, z) - faces;
-  return [Math.atan2(Math.sin(a), Math.cos(a)), -Math.atan2(y, Math.hypot(x, z))];
 }
 
 function surf(r: Room): void {
@@ -1158,7 +784,7 @@ function surf(r: Room): void {
   });
 
   // two pictures nobody can hang straight. You can; it lasts for a while
-  for (const [name, off, reach] of [["portrait", -5.2, 0.3], ["winter", 2.2, 0.26]] as const)
+  for (const [name, off, reach] of [["portrait", -5.2, 0.3], ["skerry", 2.2, 0.26]] as const)
     r.give(name, (o, rest, a) => {
       const hangs = new Spring(0, 0.85, 0.09);
       let straight = 0;
@@ -1180,11 +806,11 @@ function surf(r: Room): void {
   // the clock on the mantelpiece is right: it asks the visitor's own
   const turned = new THREE.Vector3(Math.sin(7 * RAD), 0, Math.cos(7 * RAD));
   let told = -1;
-  r.each((c) => {
-    const s = Math.floor(c.t);
+  r.each(() => {
+    const now = new Date();
+    const s = Math.floor(now.getTime() / 1000); // (the house's own time stands, where nothing moves)
     if (s === told) return;
     told = s;
-    const now = new Date();
     const m = now.getMinutes() + now.getSeconds() / 60;
     r.give("clock_hour", (o, rest) => o.quaternion.setFromAxisAngle(turned, -((now.getHours() % 12) + m / 60) * 30 * RAD).multiply(rest.q));
     r.give("clock_minute", (o, rest) => o.quaternion.setFromAxisAngle(turned, -m * 6 * RAD).multiply(rest.q));
@@ -1192,14 +818,22 @@ function surf(r: Room): void {
   const clock = r.anchor("clock")?.at;
   if (clock) r.toy("clock", clock, 0.13, (f) => hooks.knock("bell", 0, 0.4 * f, v1.fromArray(clock)));
 
-  // it stands on the edge of its own foot
+  // it stands on the edge of its own foot, and leans no further than to the bookcase
   r.give("floor_lamp", (o, rest) => {
     const x = new Spring(0, 0.5, 0.07);
     const z = new Spring(0, 0.44, 0.07);
+    const lean = (s: Spring, dt: number, low: number, high: number): number => {
+      s.step(dt);
+      if (s.x < low || s.x > high) {
+        s.x = clamp(s.x, low, high);
+        s.v *= -0.3;
+      }
+      return s.x;
+    };
     r.each((c) => {
       const t = c.still ? 0 : c.t;
       z.v -= clamp(c.spinChange * 0.0006, -0.2, 0.2) * 60 * Math.min(c.dt, 0.1);
-      o.rotation.set(rest.r.x + 0.045 * x.step(c.dt) + 0.006 * Math.sin(t * 0.7), rest.r.y, rest.r.z + 0.05 * z.step(c.dt) + 0.008 * Math.sin(t * 0.9 + 1));
+      o.rotation.set(rest.r.x + 0.045 * lean(x, c.dt, -2, 2) + 0.006 * Math.sin(t * 0.7), rest.r.y, rest.r.z + 0.05 * lean(z, c.dt, -3, 1.7) + 0.008 * Math.sin(t * 0.9 + 1));
     });
     const at = v1.copy(rest.p).add(v2.set(0.2, 1.76, 0.08)).clone();
     r.toy("floor_lamp", at, 0.28, (f) => {
@@ -1213,7 +847,7 @@ function surf(r: Room): void {
   r.give("lifering", (o, rest) => {
     const p = new Spring(0, 0.95, 0.07);
     r.each((c) => (o.rotation.x = rest.r.x + clamp(p.step(c.dt), -1.4, 1.4) * 0.22 + (c.still ? 0 : 0.012 * Math.sin(c.t * 1.1))));
-    r.toy("lifering", v1.copy(rest.p).add(v2.set(0, -0.26, 0)).clone(), 0.26, (f) => {
+    r.toy("lifering", v1.copy(rest.p).add(v2.set(0, -0.2955, 0)).clone(), 0.26, (f) => {
       p.v += 5.5 * f;
       hooks.knock("soft", 0, 0.6 * f, rest.p);
     }, () => (p.v += 0.9));
@@ -1311,18 +945,15 @@ function surf(r: Room): void {
     );
   });
 
-  const globe = r.anchor("snowglobe")?.at;
+  const globe = r.anchor("glass_ball")?.at;
   if (globe) {
     const at = new THREE.Vector3().fromArray(globe);
-    r.toy("snowglobe", at, 0.1, (f) => {
+    r.toy("glass_ball", at, 0.1, (f) => {
       hooks.glint(v1.copy(at).add(v2.set(0, 0.02, 0.06)));
       hooks.knock("glass", 1, 0.5 * f, at);
     });
   }
 }
-
-/** Up and down again between two moments. */
-const hump = (t: number, a: number, b: number): number => (t <= a || t >= b ? 0 : Math.sin(((t - a) / (b - a)) * Math.PI));
 
 /**
  * The sign says no diving in the sitting room. The grandchild jumps off the
@@ -1451,6 +1082,9 @@ export type Life = {
   step(c: LifeContext): void;
 };
 
+/** One house has one mood, whoever moves in later. */
+const moods = new WeakMap<Map<string, LoadedModel>, Mood>();
+
 /**
  * `hung` finds something that swings (toys.ts). This is called again when more
  * rooms have arrived: a room that was here already goes on with its life, so
@@ -1458,9 +1092,8 @@ export type Life = {
  * neighbours moved in.
  */
 export function createLife(models: Map<string, LoadedModel>, hooks: Hooks, hung: (model: string, part: string) => { ax: number; push(x: number, z: number): void } | null): Life {
-  const down = models.get("cellar")?.root.userData;
-  const mood: Mood = down?.mood ?? { cellarLamp: 1, cellarAux: 1 };
-  if (down) down.mood = mood;
+  const mood = moods.get(models) ?? { cellarLamp: 1, cellarAux: 1, tent: 1, bee: 0, beeAt: new THREE.Vector3() };
+  moods.set(models, mood);
   const rooms: Room[] = [];
   const make = (model: string, name: string, fn: (r: Room) => void) => {
     const m = models.get(model);
@@ -1476,8 +1109,11 @@ export function createLife(models: Map<string, LoadedModel>, hooks: Hooks, hung:
   make("attic", "attic", (r) => attic(r, (p) => hung("attic", p)));
   make("cellar", "cellar", (r) => cellar(r, mood, () => hung("cellar", "sign")?.push(1.6, 0.9)));
   make("surf", "surf", surf);
-  make("land", "out", land);
+  make("yard", "out", (r) => yard(r, mood));
   make("shell", "out", shell);
+  make("land", "out", land);
+  make("meadow", "out", meadow);
+  make("critters", "out", (r) => critters(r, models, mood));
   const shows: Record<string, Toy[]> = {};
   for (const r of rooms) (shows[r.name] ??= []).push(...r.shows);
   return {
