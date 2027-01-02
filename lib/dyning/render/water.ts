@@ -394,8 +394,9 @@ void main() {
       vec4 b1 = mix(texture(uFoamTile, (q - go * f0) / 7.7), texture(uFoamTile, (q - go * f1) / 7.7 + 0.43), abs(1.0 - 2.0 * f0));
       vec4 b2 = mix(texture(uFoamTile, (q - go * f0) / 19.0), texture(uFoamTile, (q - go * f1) / 19.0 + 0.71), abs(1.0 - 2.0 * f0));
       t1 = mix(t1, b1, boil); t2 = mix(t2, b2, boil);
-      // Hollows the size of a room: from far off, and from behind, they are what tells it from a sandbank.
-      vec4 b3 = mix(softly((q - go * f0) / 67.0 + 0.19, 67.0), softly((q - go * f1) / 67.0 + 0.55, 67.0), abs(1.0 - 2.0 * f0));
+      // Hollows the size of a room: from far off, and from behind, they are what tells it from a sandbank. Their slopes are its
+      // grain from there, so the card looks as sharply as it can.
+      vec4 b3 = mix(texture(uFoamTile, (q - go * f0) / 67.0 + 0.19), texture(uFoamTile, (q - go * f1) / 67.0 + 0.55), abs(1.0 - 2.0 * f0));
       room = mix(0.6, smoothstep(0.12, 0.7, b3.g), boil); lumpG = (b3.ba - 0.5) * 1.6 * boil;
       // On its back it has had time to thin, and the water shows through.
       cover *= 1.0 - boil * smoothstep(0.25, -0.95, sigma) * (0.62 - 0.5 * room);
