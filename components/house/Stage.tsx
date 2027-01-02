@@ -357,6 +357,20 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
     let queued = 0;
     let noted = 0;
     let led = false; // by the list
+    // Where somebody is on the page, for when the window gets another height: in
+    // windows from the top, and the item of the list that is being read.
+    let tall = heights().h;
+    let wide = window.innerWidth;
+    let place = 0;
+    let read: HTMLElement | null = null;
+    let put = -1; // how far down it was put the last time, by `onResize` and not by a hand
+    const far = (list: HTMLElement | null) => window.scrollY + (list?.scrollTop ?? 0);
+    const note = (list: HTMLElement | null) => {
+      if (heights().h !== tall) return; // it has changed already: onResize wants to know how it was
+      place = window.scrollY / tall;
+      if (far(list) !== put) read = list && far(list) > 8 ? reading(list) : null;
+    };
+    note(document.querySelector<HTMLElement>("[data-follow]"));
     const onScroll = (e: Event) => {
       const own = e.target;
       if (own instanceof HTMLElement && own.matches("[data-follow]")) {
@@ -370,18 +384,31 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
         sync(house, false);
         const list = document.querySelector<HTMLElement>("[data-follow]");
         const leads = !!list && list.scrollHeight > list.clientHeight + 8;
-        if (leads) house?.wake(reading(list));
+        if (leads) house?.wake(parse(reading(list)?.dataset.wake));
         else if (led) house?.wake(null);
         led = leads;
+        note(list);
       });
     };
-    // A phone that is turned has a page of another height. Whoever was at a room is still at that room.
-    const upright = () => window.innerWidth < window.innerHeight;
-    let was = upright();
+    // Every scene is as high as the window is. So in a window of another height (a
+    // phone that is turned, a laptop that goes to full screen) the whole front page
+    // has another length, and whoever was at a room would be at the next one. Under a
+    // finger only a turned window counts. The bars of a phone's browser change nothing
+    // here (`heights`), but there are apps that show a page in a window of their own,
+    // and make that higher while one scrolls: then the page is not to move by itself.
+    const finger = window.matchMedia("(pointer: coarse)").matches;
     const onResize = (e: Event) => {
-      if (was !== upright()) {
-        was = !was;
-        document.querySelector(".scene[data-here]:not(.scene-first)")?.scrollIntoView({ block: "center" });
+      const { h } = heights();
+      const turned = window.innerWidth !== wide;
+      wide = window.innerWidth;
+      if (h && h !== tall) {
+        tall = h;
+        if (finger && !turned) return onScroll(e);
+        if (document.querySelector(".scene")) window.scrollTo({ top: place * h, behavior: "instant" });
+        else if (read) {
+          read.scrollIntoView({ block: "center", behavior: "instant" });
+          put = far(read.closest<HTMLElement>("[data-follow]"));
+        }
       }
       onScroll(e);
     };
@@ -525,10 +552,11 @@ function nameOf(thing: Thing): [string, string] | null {
 }
 
 /** The item of a list that is being read: a third of the way down what one sees of it. */
-function reading(list: HTMLElement): Thing | null {
+function reading(list: HTMLElement): HTMLElement | null {
   const box = list.getBoundingClientRect();
   const over = list.querySelector<HTMLElement>("[data-through]")?.offsetHeight ?? 0;
-  const line = box.top + over + (box.height - over) * 0.34;
+  const top = Math.max(0, box.top + over);
+  const line = top + (Math.min(window.innerHeight, box.bottom) - top) * 0.34;
   let best: HTMLElement | null = null;
   let bestD = Infinity;
   for (const a of list.querySelectorAll<HTMLElement>("[data-wake]")) {
@@ -539,7 +567,7 @@ function reading(list: HTMLElement): Thing | null {
       best = a;
     }
   }
-  return parse(best?.dataset.wake);
+  return best;
 }
 
 /** Read the page: which sections are in view, and how far between them. */
