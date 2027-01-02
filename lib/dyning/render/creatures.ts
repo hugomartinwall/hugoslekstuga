@@ -41,6 +41,8 @@ export type CreatureCue = Extract<Cue, { k: "whale" | "dolphin" }>;
 
 export type Creatures = {
   group: THREE.Group;
+  /** What of it is painted on the water, and has its turn right after the sea (order.ts). */
+  readonly laid: readonly THREE.Object3D[];
   update(dt: number, frame: Frame): void;
   setQuality(q: QualityTier): void;
   dispose(): void;
@@ -466,7 +468,7 @@ class Herd {
   /** How many are drawn this frame. */
   n = 0;
   private readonly body: THREE.InstancedMesh | null = null;
-  private readonly ghost: THREE.InstancedMesh | null = null;
+  readonly ghost: THREE.InstancedMesh | null = null;
   private readonly most: number;
   private readonly at: Float32Array;
   private readonly a: Float32Array;
@@ -2198,6 +2200,7 @@ export function createCreatures(gltf: { scene: THREE.Group }, env: CreatureEnv, 
 
   return {
     group,
+    laid: [shade.mesh, ...all.flatMap((o) => (o.ghost ? [o.ghost] : [])), froth.mesh],
     cues,
     update,
     setQuality(q) {
