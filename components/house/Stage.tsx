@@ -165,7 +165,11 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
   useEffect(() => {
     let gone = false;
     let house: HouseHandle | null = null;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const reduced = calm.matches;
+    // whoever asks for less motion, or for more, while the house is here gets a house like that
+    const onCalm = () => anew.current();
+    calm.addEventListener("change", onCalm);
     const light = window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 900 || ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) < 4;
     const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
     let tagW = 0;
@@ -499,6 +503,7 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
       document.documentElement.removeAttribute("data-over");
       document.documentElement.removeAttribute("data-live");
       aside(false);
+      calm.removeEventListener("change", onCalm);
       deaf();
       window.clearInterval(hears);
       sound?.destroy();
