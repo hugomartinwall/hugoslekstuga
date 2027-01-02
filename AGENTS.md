@@ -57,17 +57,21 @@ the old games. Tailwind v4 in the archive only.
 
 # The house
 
-One detailed miniature playhouse, cut open like a doll's house, on a winter
-evening. It keeps growing: **every new thing gets a room of its own.** The
-sitting room has a wave in it (Surferdude, the surfing game), the workshop is the
-About page, the cellar is the memory hall, and the attic is where the next room
-is being built. "Potentially fun" is the line, on the plank under the name.
+One detailed miniature playhouse, cut open like a doll's house, standing in the
+tall grass of a Swedish garden on a summer evening. It keeps growing: **every new
+thing gets a room of its own.** The sitting room has a wave in it (Surferdude, the
+surfing game), the workshop is the About page, the cellar is the memory hall, and
+the attic is where the next room is being built. "Potentially fun" is the line, on
+the plank under the name.
 
-The look has one rule: **real materials, real light, toy inhabitants.** The
-rooms are modelled in Blender and their light is baked with Cycles
-(`scripts/house/`, read its README before touching a room). Nothing is low-poly,
-outlined, pixelated or glowing for its own sake. The old look, with its pixels
-and phosphor, exists in one place: down in the cellar, on the old machines.
+The look has two rules. **Nature is life size, what people made is toy size**: the
+house would fit under an arm, so a daisy is as high as the roof and a carrot takes
+three to pull. And **real materials, real light, toy inhabitants**: everything is
+modelled in Blender and its light is baked with Cycles (`scripts/house/`, read its
+README before touching a room). Nothing is low-poly, outlined, pixelated or glowing
+for its own sake. The old look, with its pixels and phosphor, exists in one place:
+down in the cellar, on the old machines. It is no particular day out there: no
+season's decorations, no holidays.
 
 ## Where things are
 
@@ -78,12 +82,15 @@ and phosphor, exists in one place: down in the cellar, on the old machines.
 | `components/house/Stage.tsx` | the house behind the pages. It lives in the layout, so changing page is a camera move. It reads the page's attributes, never the other way round |
 | `app/(house)/*` | the pages: plain HTML with `data-stop`, `data-caption`, `data-wake`, `data-enter`, `data-go`, `data-follow`, `data-through` (explained at the top of `Stage.tsx`) |
 | `lib/house/engine/house.ts` | `createHouse(canvas, options)`: loads, lights, moves, draws, and `destroy()`s |
-| `lib/house/engine/life.ts`, `toys.ts` | the small things: what each does by itself, and what it answers when it is pressed. `toys.ts` has what hangs, and finds what is under the pointer |
+| `lib/house/engine/life.ts`, `outside.ts`, `critters.ts` | the small things: what each does by itself, and what it answers when it is pressed. In the rooms, in the garden and on the house, and whoever flies or crawls. `room.ts` is what they share |
+| `lib/house/engine/toys.ts` | what hangs, and what is under the pointer |
 | `lib/house/names.ts` | what the small tag at the pointer says |
+| `lib/house/engine/meadow.ts`, `leaf.ts` | the grass and the flowers: a few dozen patterns planted thousands of times, lit live through a block of light in the air (`meadow.bin.gz`), swaying, and bending where a hand goes through them |
+| `lib/house/engine/bubbles.ts`, `clocks.ts` | the soap bubbles, and the dandelion clocks one can blow away |
 | `lib/house/engine/wave*.ts` | the wave. Its shape is a table made in `wave-shape.ts`, read by the shader and by whoever rides it |
-| `lib/house/engine/sound.ts`, `tune.ts` | the sound, made in the browser. Off until somebody presses the key, and never remembered |
-| `scripts/house/` | the workshop: `kit.py`, one module for each part of the house, the bake, the index and the photographer |
-| `public/house/` | what the workshop delivers: models, light maps, surfaces, posters. Made by scripts, never touched up by hand. Do not empty it: nothing here makes the two fonts in `type/` again, nor `leaves_*` and `cellar_atlas` in `tex/` |
+| `lib/house/engine/sound.ts` | the sound, made in the browser: the mix, which follows the camera. `evening.ts` is the garden's, `touches.ts` what things say when they are touched, `tune.ts` the radio's, `raw.ts` what all of it is made of. Off until somebody presses the key, and never remembered |
+| `scripts/house/` | the workshop: `kit.py`, one module for each part of the house, the garden's plan and plants (`garden.py`, `plants.py`) and what stands out of focus behind it (`garden_view.py`), the bake, the index and the photographer |
+| `public/house/` | what the workshop delivers: models, light maps, surfaces, posters. Made by scripts, never touched up by hand. Do not empty it: nothing here makes the two fonts in `type/` again, nor `cellar_atlas` in `tex/` |
 | `lib/house/stills.json` | how each still picture was taken, so that the real one can begin where it ends. Written by `poster.mjs` |
 
 ## Rules
@@ -100,7 +107,7 @@ and phosphor, exists in one place: down in the cellar, on the old machines.
 3. **The picture keeps clear of the words.** Mark them with `data-caption` and the
    camera shifts its lens; never lay a panel over the house.
 4. **It has to run on a phone.** `light` is the phone's version: half-size light
-   maps, fewer flakes, no depth of field. The engine lowers its own resolution
+   maps, a thinner meadow, fewer specks in the air, no depth of field. The engine lowers its own resolution
    when frames get slow (`govern.ts`), and where there is no graphics card, or no
    hope, it gives way to the poster. The picture is as high as the window is
    without the browser's bars, so that it never changes size in a scroll, and
