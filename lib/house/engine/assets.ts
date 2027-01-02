@@ -168,6 +168,12 @@ export function createLoader({ base, stamps = {}, small, anisotropy, onStep }: L
         needs.push(count(image(at(`${info.name}_${g}${small ? ".s" : ""}.webp`), g === "lamp" ? "color" : "grey", false).then((t) => (maps[g] = t))));
     const scene = count(unzipped(at(`${info.name}.glb.gz`)).then((b) => gltf.parseAsync(b, "")));
     const [{ scene: root }] = await Promise.all([scene, ...needs]);
+    root.traverse((o) => {
+      const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+      const uv = g?.attributes.uv;
+      // they travel as whole thousandths of a tile (scripts/house/pack.mjs)
+      if (uv?.array instanceof Int16Array && !uv.normalized) g!.setAttribute("uv", new THREE.BufferAttribute(Float32Array.from(uv.array, (x) => x / 1024), 2));
+    });
     root.name = ""; // named last: a part may carry the module's own name
     const parts = new Map<string, THREE.Object3D>();
     for (const n of Object.keys(info.parts)) {

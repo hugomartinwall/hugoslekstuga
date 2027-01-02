@@ -18,19 +18,45 @@ for (const mesh of doc.getRoot().listMeshes()) {
     for (const s of prim.listSemantics()) {
       if (/^(COLOR_[1-9]|TANGENT|_)/.test(s)) prim.setAttribute(s, null);
     }
-    // surfaces tile, so their coordinates stay floats; a thousandth of a
-    // tile is finer than any dot in them, and round numbers pack well
+    // Surfaces tile, so their coordinates go past 1, and the packer shortens
+    // only what lies between 0 and 1. A thousandth of a tile is finer than any
+    // dot in them: so they travel as whole thousandths, in half the room, and
+    // the browser divides them again (assets.ts). What is wider than 32 tiles
+    // does not fit and stays as it is.
     const uv = prim.getAttribute("TEXCOORD_0");
     const a = uv?.getArray();
-    if (a instanceof Float32Array) uv.setArray(a.map((x) => Math.round(x * 1024) / 1024));
+    if (!(a instanceof Float32Array)) continue;
+    let low = 0;
+    let high = 0;
+    for (const x of a) {
+      low = Math.min(low, x);
+      high = Math.max(high, x);
+    }
+    if (low >= 0 && high <= 1) continue;
+    if (Math.max(-low, high) < 31.9) uv.setArray(Int16Array.from(a, (x) => Math.round(x * 1024))).setNormalized(false);
+    else uv.setArray(a.map((x) => Math.round(x * 1024) / 1024));
   }
 }
+// A corner's place is rounded to a share of how wide its mesh is. Fourteen bits
+// are two millimetres in a room, but the ground goes on to the hedge: that needs
+// two more, or what lies in the earth loses its edges.
+const wide = Math.max(
+  ...doc
+    .getRoot()
+    .listMeshes()
+    .flatMap((m) => m.listPrimitives())
+    .map((p) => {
+      const at = p.getAttribute("POSITION");
+      const low = at.getMin([]);
+      return Math.max(...at.getMax([]).map((x, i) => x - low[i]));
+    }),
+);
 await doc.transform(
   // not materials: they differ by name alone, and the name is what the browser reads
   dedup({ propertyTypes: [PropertyType.ACCESSOR, PropertyType.MESH] }),
   prune({ keepAttributes: true, keepLeaves: true }),
   weld(),
-  meshopt({ encoder: MeshoptEncoder, level: "medium", quantizePosition: 14, quantizeTexcoord: 14, quantizeColor: 8, quantizeNormal: 8 }),
+  meshopt({ encoder: MeshoptEncoder, level: "medium", quantizePosition: wide > 40 ? 16 : 14, quantizeTexcoord: 14, quantizeColor: 8, quantizeNormal: 8 }),
 );
 await io.write(dst, doc);
 let tris = 0;
