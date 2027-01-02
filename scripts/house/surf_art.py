@@ -6,15 +6,18 @@ The pictures in the surfing room, drawn from scratch.
 
 Each one is written as SVG by the functions below, rasterised with the
 Chromium that Playwright brings, given a breath of paper grain with numpy and
-saved to public/house/tex/surf_<name>.webp:
+saved to public/house/tex/surf_<name>.webp (the view is a photograph instead,
+and wants the Python that has Blender):
 
     paper    the wallpaper, a botanical print. One tile is 1.3 m and repeats
              without a seam: every motif is drawn again across each edge
-    view     what the window looks out on: another world, at sunset
+    view     what the window looks out on: the evening garden, in life size
     tiles    the stove's tiles, 3 by 3 of them, blue sea pictures on cream
     rug      a flat-woven rug, once across
     decks    three old longboards, side by side
     prints   an atlas of everything small and printed (CELLS says where)
+    cellar   only when it is asked for: a photograph and a child's flower in
+             tex/cellar_atlas.webp, whose other cards were painted by hand
 """
 
 import base64
@@ -137,7 +140,8 @@ class Rib:
 CORAL, CORAL_D, CORAL_L = "#de6a56", "#cb5846", "#ec8b76"
 BOTTLE, PINE, LEAF, MOSS, SAGE = "#1e4a3f", "#2b6650", "#418462", "#6f9f62", "#a9bd78"
 CREAM, SAND, MUSTARD, OCHRE, UMBER = "#fdf1d8", "#f0d7a8", "#e9ac34", "#c98620", "#6b4426"
-BLUSH, WINE, SEA = "#f6b7a0", "#7d2b31", "#4aa39a"
+BLUSH, WINE, SEA, NAVY, LAKE = "#f6b7a0", "#7d2b31", "#4aa39a", "#24456b", "#2f7099"
+CHEST = "#33658a"        # surf.py paints the rest of the chest with it
 KEY = 5.5  # the ground shows as a thin line round every shape, as in a hand print
 
 
@@ -656,105 +660,144 @@ def data_uri(a):
     return "data:image/png;base64," + base64.b64encode(f.getvalue()).decode()
 
 
-def palm(rg, trunk, w0, w1, crown, dark, rim, n=13, size=230):
-    """A palm against the light: trunk through the points, then its fronds."""
-    P = []
-    for i in range(len(trunk) - 1):
-        a, b, c, d = trunk[max(i - 1, 0)], trunk[i], trunk[i + 1], trunk[min(i + 2, len(trunk) - 1)]
-        for k in range(16):
-            t = k / 16
-            P.append(tuple(0.5 * (2 * b[j] + (c[j] - a[j]) * t + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * t * t + (3 * b[j] - a[j] - 3 * c[j] + d[j]) * t**3) for j in (0, 1)))
-    P.append(trunk[-1])
-    N = len(P) - 1
-    wid = lambda i: (w0 + (w1 - w0) * (i / N) ** 0.6) * (1 + 0.10 * math.sin(i * 1.9))
-    out = path(poly([(x - wid(i), y) for i, (x, y) in enumerate(P)] + [(x + wid(i), y) for i, (x, y) in list(enumerate(P))[::-1]]), dark)
-    out += path(poly([(x - wid(i) * 0.7, y) for i, (x, y) in enumerate(P)], False), "none", rim, w1 * 0.4, 0.55)
-    for i in range(2, N, 2):
-        x, y = P[i]
-        out += path(f"M{n1(x - wid(i))} {n1(y)}Q{n1(x)} {n1(y + 4)} {n1(x + wid(i))} {n1(y - 1)}", "none", "#06181c", 1.4, 0.7)
-    cx, cy = P[-1]
-    for i in range(n):
-        a = -178 + 356 * i / (n - 1) + rg.uniform(-9, 9)
-        L = size * (0.72 + 0.36 * abs(math.sin(math.radians(a)))) * rg.uniform(0.86, 1.1)
-        sx, up = math.sin(math.radians(a)), math.cos(math.radians(a))
-        end = (cx + sx * L, cy - up * L * 0.42 + L * 0.34 * abs(sx) + (L * 0.30 if up < 0 else 0))
-        ctl = (cx + sx * L * 0.55, cy - up * L * 0.52 - L * 0.20)
-        for k in range(1, 30):
-            t = k / 30
-            q = 1 - t
-            x, y = q * q * cx + 2 * q * t * ctl[0] + t * t * end[0], q * q * cy + 2 * q * t * ctl[1] + t * t * end[1]
-            dx, dy = 2 * q * (ctl[0] - cx) + 2 * t * (end[0] - ctl[0]), 2 * q * (ctl[1] - cy) + 2 * t * (end[1] - ctl[1])
-            h = math.atan2(dy, dx)
-            l = size * 0.30 * math.sin(math.pi * (0.12 + 0.80 * t)) ** 0.8
-            for s in (-1, 1):
-                b = h + s * (0.95 - 0.45 * t)
-                ex, ey = x + math.cos(b) * l, y + math.sin(b) * l * 0.75 + l * 0.42
-                out += path(f"M{n1(x - 2)} {n1(y)}Q{n1((x + ex) / 2 + 2)} {n1((y + ey) / 2 - 5)} {n1(ex)} {n1(ey)}Q{n1((x + ex) / 2 - 1)} {n1((y + ey) / 2 + 1)} {n1(x + 2)} {n1(y + 2)}Z", dark if (k + i) % 5 else rim, o=1 if (k + i) % 5 else 0.85)
-        out += path(f"M{n1(cx)} {n1(cy)}Q{n1(ctl[0])} {n1(ctl[1])} {n1(end[0])} {n1(end[1])}", "none", dark, 3)
-    for dx, dy in ((-9, 8), (5, 11), (12, 3)):
-        out += disc(cx + dx, cy + dy, size * 0.035, dark) + disc(cx + dx - 2, cy + dy - 2, size * 0.012, rim)
-    return out
-
-
 def view():
-    W, H, rg = 672, 1024, random.Random(5)
-    x, y = np.meshgrid(np.arange(W) / H, np.arange(H) / H)
-    hz, sunx, suny = 0.630, 0.300, 0.590
-    up = np.clip((hz - y) / hz, 0, 1)
-    sky = ramp(up, [(0, "#ffd467"), (0.07, "#ffb24a"), (0.20, "#fb7d4c"), (0.38, "#e2607a"), (0.58, "#8f62a8"), (0.80, "#3b6cae"), (1, "#1c5a93")])
-    d = np.hypot(x - sunx, (y - suny) * 1.05)
-    sky = sky + np.exp(-(d / 0.15) ** 2)[..., None] * np.array([0.30, 0.22, 0.03]) + np.exp(-(d / 0.38) ** 2)[..., None] * np.array([0.14, 0.04, -0.03])
-    # clouds: long banks, lit from below by the sun
-    warp = noise(W, H, 5, 60, 3) * 0.02
-    n = noise(W, H, 4, 61, 6)
-    rows = (np.arange(H) * 2.9 % H).astype(int)
-    n = n[rows] * 0.75 + noise(W, H, 13, 62, 4)[rows] * 0.35
-    n = n + warp * 6
-    bank = smooth(0.10, 0.62, n + 0.34 * np.sin(y * 31 + 1.0) - 0.05) * smooth(0.02, 0.10, up) * smooth(1.05, 0.72, up)
-    low = np.roll(bank, -9, 0)
-    glow = np.clip((bank - low) * 2.3, 0, 1)
-    body = ramp(up, [(0, "#ff9a4f"), (0.25, "#d95a62"), (0.55, "#8a4d86"), (1, "#4e5f9c")])
-    lit = ramp(up, [(0, "#fff0a0"), (0.3, "#ffb765"), (0.6, "#ff8f7c"), (1, "#e39ac0")])
-    sky = mix(sky, body, bank * 0.72)
-    sky = sky * (1 - glow[..., None]) + lit * glow[..., None]
-    sky = mix(sky, hexc("#fffbd8"), smooth(0.082, 0.077, d))
-    # the sea, and the sun's road across it
-    dn = np.clip((y - hz) / (1 - hz), 0, 1)
-    sea = ramp(dn, [(0, "#f0a565"), (0.05, "#b98a7c"), (0.16, "#4f8f98"), (0.42, "#17777f"), (0.75, "#0e5a68"), (1, "#0a3f50")])
-    p = dn**0.55
-    rip = np.sin((1 / (dn + 0.055)) * 9.0 + noise(W, H, 6, 63, 3) * 3.0 + x * 7) * 0.5 + noise(W, H, 40, 64, 2)[(np.clip(p, 0, 0.999) * H).astype(int), np.arange(W)[None, :]] * 0.9
-    road = np.exp(-(((x - sunx) / (0.045 + dn * 0.26)) ** 2))
-    glit = smooth(0.62, 0.95, rip * 0.55 + road * 0.95) * smooth(0.0, 0.02, dn)
-    sea = mix(sea, hexc("#ffe08a"), np.clip(glit, 0, 1) * 0.95)
-    sea = sea * (1 + rip * 0.055)[..., None]
-    img = np.where((y < hz)[..., None], sky, sea)
-    # islands far off
-    hill = hz - 0.020 * smooth(0.10, 0.02, np.abs(x - 0.095)) - 0.034 * smooth(0.085, 0.0, np.abs(x - 0.045)) - 0.012 * smooth(0.10, 0.03, np.abs(x - 0.53))
-    img = mix(img, hexc("#7d5a86"), ((y > hill) & (y < hz + 0.001)) * 0.93)
+    """The garden as it stands right outside the window, in life size: a daisy
+    that looks in. It is a photograph, taken in Blender with the garden's own
+    plants and its own sun, so what is out there and what is seen from in here
+    are one and the same evening."""
+    import bpy
+    from mathutils import Matrix
 
-    # what stands nearer is drawn over it
-    g = f'<image href="{data_uri(img)}" width="{W}" height="{H}"/>'
-    # a clean little wave runs in from the right
-    g += path("M672 800C560 790 470 786 392 800C330 811 300 832 262 834C300 846 372 842 430 836C520 828 600 834 672 838Z", "#2fb0a6", o=0.95)
-    g += path("M672 797C560 787 470 783 392 797C330 808 300 830 262 834C286 820 300 806 332 796C390 778 500 774 672 786Z", "#fff3d6")
-    for i in range(16):
-        x0 = 300 + i * 24
-        g += path(f"M{x0} {n1(806 + rg.uniform(-3, 4) - (i * 0.8 if i < 8 else 6))}q{n1(rg.uniform(4, 9))} 12 {n1(rg.uniform(10, 18))} 24", "none", "#d8f5e6", 1.6, 0.7)
-    g += path("M0 905C120 884 260 902 380 890C500 880 590 896 672 886L672 1024L0 1024Z", "#fbe9c4", o=0.92) + path("M0 914C130 894 260 911 380 899C500 890 590 905 672 896L672 1024L0 1024Z", "#7fb7a8")
-    g += path("M0 930C140 906 270 925 390 914C500 904 590 918 672 910L672 1024L0 1024Z", "#c98a5e") + path("M0 948C140 926 270 944 390 934C500 926 590 938 672 930L672 1024L0 1024Z", "#a9684a")
+    import plants as P
+    from kit import Module, to_blender
+
+    W, H, rg = 672, 1024, random.Random(11)
+    X, Y, wide, high, z0 = 3.05, 5.0, 1.05, 1.6, -2.25      # the window, as surf.py has it, and the pane
+    M = Module("view")
+
+    def stands(plant, top, at, turn=0.0, lean=(0, 0)):
+        """A plant whose top is to come to a certain height."""
+        h = max(v[1] for v in plant.verts)
+        M.grow(plant, (at[0], top - h, at[1]), turn, 1.0, lean)
+
+    def white(L, w, droop, tint):
+        """A petal of hers from close by, along +x: two furrows all the way out,
+        and three small teeth at the end."""
+        v, t, q, n, across = [], [], [], 16, (-1, -0.72, -0.36, 0, 0.36, 0.72, 1)
+        for i in range(n + 1):
+            k = i / n
+            ww = w * 0.5 * (0.40 + 0.60 * math.sin(min(1, k * 1.45) * math.pi / 2)) * (1 - max(0, (k - 0.74) / 0.26) ** 2.6 * 0.34)
+            for s in across:
+                x = L * (k - 0.055 * k**6 * s * s) + (0.018 * L * math.cos(s * 7.6) if i == n else 0)
+                v.append((x, 0.10 * math.sin(k * 1.6) * L - droop * L * k * k + w * (0.055 * math.cos(s * 8.7) * math.sin(k * 3) - 0.07 * s * s), s * ww))
+                t.append(P.paint(tint) * (0.90 + 0.10 * k) * (1 if abs(math.cos(s * 4.35)) > 0.3 else 0.95))
+        for i in range(n):
+            for j in range(6):
+                c = i * 7 + j
+                q.append((c, c + 1, c + 8, c + 7))
+        return P.Plant().add(v, q, t, "petal")
+
+    # the one who looks in
+    at, look, r = np.array([3.085, 4.945, -2.82]), np.array([0.30, 0.34, 1.0]), 0.445
+    face, she = P.toward(look), P.Plant()
+    for i in range(21):
+        c = P.turn("y", 2 * math.pi * (i + rg.uniform(-0.24, 0.24)) / 21)
+        she.put(white(r * rg.uniform(0.77, 0.87), r * 0.272, rg.uniform(-0.03, 0.16), rg.choice(["#fdfbf2", "#faf7ea", "#fffdf6"])), c @ np.array([r * 0.22, rg.uniform(0, 0.012), 0]), c)
+    for i in range(330):      # her middle is a flower for every dot
+        k = math.sqrt((i + 0.5) / 330)
+        p = np.array([math.cos(i * 2.39996) * k * r * 0.32, r * (0.15 * math.sqrt(1 - 0.9 * k * k) - 0.05 * math.exp(-(k / 0.3) ** 2)), math.sin(i * 2.39996) * k * r * 0.32])
+        she.put(P.dome(r * 0.0185, r * 0.030, "#ffe147" if k > 0.42 else "#ecd03c", "#e79a14", 2, 6, mat="petal"), p)
+    she.put(P.dome(r * 0.31, r * 0.13, "#b87a10", "#b87a10", 4, 24, mat="petal"))
+    she.put(P.dome(r * 0.36, r * 0.22, "#466f2a", "#5f8a3a", 5, 20, mat="leaf"), (0, -0.012, 0), P.turn("x", math.pi))
+    o = P.Plant()
+    o.put(P.tube([(2.76, -0.1, -3.0), (2.90, 2.3, -2.95), (3.04, 4.05, -2.97), (3.075, 4.66, -2.95), tuple(at - face @ np.array([0, 0.05, 0]))], [0.045, 0.042, 0.036, 0.033, 0.042], 10, "#4f8a2c", "#7fae45"))
+    M.grow(o.put(she, at, face))
+    # and a friend of hers, who is not open yet
+    bud = P.Plant()
+    bud.put(P.tube([(0, -5, 0), (0.05, -2, 0), (0.02, -0.5, 0), (0, 0, 0)], [0.034, 0.032, 0.026, 0.03], 8, "#4f8a2c", "#7fae45"))
+    bud.put(P.dome(0.112, 0.085, "#d9cf98", "#fbf6dc", 7, 26, 0.05, rg)).put(P.dome(0.124, 0.14, "#4c7a2c", "#7ba848", 6, 26, 0.03, rg, mat="leaf"), (0, 0.006, 0), P.turn("x", math.pi))
+    M.grow(bud, (2.645, 5.46, -3.20), 0, 1.0, (10, -6))
+    # blades of grass that cross the window, near ones and far ones
+    for x, top, z, w, lean, curl, yaw in ((2.66, 5.05, -2.62, 0.115, 0.03, 0.9, 160), (3.50, 5.62, -2.72, 0.100, 0.02, 0.7, 20), (2.84, 6.3, -3.3, 0.095, 0.05, 0.5, 200), (3.30, 6.6, -3.6, 0.11, -0.05, 0.6, -20),
+            (3.62, 6.1, -3.1, 0.12, 0.06, 1.0, 170), (2.48, 6.0, -3.0, 0.10, 0.02, 0.8, 10)):
+        stands(P.blade(5.6, w, lean, curl, math.radians(yaw), "#3f7a24", "#a5cc46", 12, 0.3, 0.5), top, (x, z))
     for i in range(46):
-        g += disc(rg.uniform(0, 672), rg.uniform(950, 1020), rg.uniform(1, 2.6), rg.choice(["#8a4f3a", "#c58a63", "#e7b98a"]), o=0.8)
-    # somebody left a board and a towel, and will be back
-    g += put(path("M0 0C-15 -60 -15 -128 0 -166C15 -128 15 -60 0 0Z", CREAM) + path("M0 0C-15 -60 -15 -128 0 -166Z", MUSTARD) + path("M0 0L0 -166", "none", "#8a3b2c", 2.5), 150, 985, 9)
-    g += path("M96 990Q150 970 214 988Q160 998 96 990Z", "#6d3f33", o=0.7) + path("M220 978L292 970L304 984L232 993Z", CORAL_D) + path("M234 977L246 991M250 975L262 989M266 973L278 987", "none", CREAM, 3)
-    for bx, by, k in ((420, 230, 1.0), (462, 214, 0.8), (446, 256, 0.7), (150, 330, 0.7)):
-        g += path(f"M{n1(bx - 15 * k)} {n1(by - 5 * k)}Q{n1(bx - 6 * k)} {n1(by - 7 * k)} {bx} {by}Q{n1(bx + 6 * k)} {n1(by - 7 * k)} {n1(bx + 15 * k)} {n1(by - 4 * k)}", "none", "#2a2340", 2.4)
-    g += path("M118 641L132 598L133 640ZM136 640L136 604L150 640Z", "#fff0cf") + path("M112 643L156 643L149 651L118 651Z", "#5e3b4c")
-    g += palm(rg, [(610, 1040), (560, 860), (546, 660), (570, 470), (600, 330)], 21, 9, None, "#0f3a3b", "#4c8a5c", 15, 215)
-    g += palm(rg, [(690, 1040), (668, 900), (640, 740), (590, 610), (520, 520)], 17, 8, None, "#0b2c31", "#c98a3e", 13, 165)
-    g += palm(rg, [(-14, 1040), (8, 880), (22, 720), (14, 600)], 12, 6, None, "#0f3436", "#4c8a5c", 13, 120)
-    a = raster(g, W, H, W, H)
-    save("view", a * (1 + noise(W, H, 180, 8, 1) * 0.012)[..., None], 88)
+        z = -3.6 - 7.5 * rg.random() ** 1.3
+        s = 0.9 + (-z - 3) * 0.16
+        stands(P.blade(rg.uniform(3.5, 6), rg.uniform(0.08, 0.13), rg.uniform(-0.12, 0.2), rg.uniform(0.4, 1.3), rg.uniform(0, 6.28), "#3a7020", rg.choice(["#9cc63f", "#b9cf5a", "#86b53a"]), 8),
+            rg.uniform(4.5, 6.4), (X + rg.uniform(-1, 1) * s, z))
+    for x, top, z in ((3.50, 5.72, -4.9), (2.72, 5.16, -5.2), (3.80, 5.35, -5.6), (3.02, 6.00, -6.2), (2.30, 5.7, -5.9), (4.05, 5.9, -7.0)):
+        stands(P.timothy(rg, 7.5), top, (x, z), rg.uniform(0, 360))
+    # what else is in flower out there, further off than the eye can hold on to
+    for make, x, top, z in ((P.buttercup, 2.72, 4.72, -4.2), (P.buttercup, 3.52, 4.86, -5.2), (P.clover, 3.46, 4.52, -3.75), (P.clover, 2.60, 4.40, -4.9), (P.clover, 3.05, 4.35, -6.0), (P.cornflower, 2.52, 5.08, -5.4),
+            (P.cornflower, 3.80, 5.20, -6.8), (P.harebell, 3.33, 5.28, -6.2), (P.parsley, 2.20, 6.15, -8.5), (P.parsley, 4.35, 5.9, -9.5), (P.parsley, 3.30, 5.5, -11), (P.poppy, 2.05, 5.0, -8.0)):
+        stands(make(rg), top, (x, z), rg.uniform(0, 360))
+    for i in range(34):
+        z = -6 - 12 * rg.random()
+        stands(P.daisy(rg, 6.0, 0.44, (0.3, 0.9, 0.8), False), rg.uniform(3.8, 5.3) - 0.03 * z, (X + rg.uniform(-1, 1) * (1.0 - z * 0.14), z), 0)
+    # a ladybird on her way to the middle
+    dx, dy = 0.185, -0.235
+    M.stack.append(M.stack[-1] @ Matrix.Translation(tuple(at + np.array([dx, dy, 0]) - np.array([0, 0, 1]) * (look[0] * dx + look[1] * dy) + face @ np.array([0, 0.030, 0])))
+        @ Matrix(face.tolist()).to_4x4() @ Matrix.Rotation(math.radians(212), 4, "Y") @ Matrix.Scale(0.062, 4))
+    M.ball(1.0, (0, 0.20, 0), "red_gloss", seg=26, rings=16, squash=0.70, tint="#ff5a34")
+    M.ball(0.50, (0, 0.14, 0.88), "black_gloss", seg=16, rings=10, squash=0.8)
+    M.tube([(0, 0.91, 0.72), (0, 0.925, 0), (0, 0.76, -0.64), (0, 0.5, -0.9)], 0.028, "black_gloss", seg=5)
+    for s in (-1, 1):
+        M.ball(0.14, (s * 0.27, 0.32, 1.14), "white_gloss", seg=8, rings=6)
+        M.tube([(s * 0.14, 0.34, 1.26), (s * 0.30, 0.52, 1.56), (s * 0.46, 0.46, 1.74)], 0.035, "black_gloss", seg=4)
+        for z in (0.55, 0.05, -0.5):
+            M.tube([(s * 0.6, 0.0, z), (s * 1.12, 0.02, z * 1.25), (s * 1.32, -0.36, z * 1.45)], 0.05, "black_gloss", seg=4)
+        for a, b, q in ((0.46, 0.44, 0.19), (0.64, -0.22, 0.19), (0.34, -0.70, 0.17)):
+            M.ball(q, (s * a, 0.20 + 0.70 * math.sqrt(max(0, 1 - a * a - b * b)), b), "black_gloss", seg=12, rings=8, squash=0.45)
+    M.stack.pop()
+    M.build()
+
+    # the camera stands in the room; the pane is exactly its picture
+    sc, far = bpy.context.scene, 7.0
+    c = bpy.data.cameras.new("cam")
+    c.sensor_fit, c.angle = "VERTICAL", 2 * math.atan(high / 2 / far)
+    c.dof.use_dof, c.dof.focus_distance = True, far + 0.53
+    c.dof.aperture_fstop = c.lens / 1000 / 0.42              # a lens 0.42 m across
+    o = bpy.data.objects.new("cam", c)
+    o.location = to_blender((X, Y, z0 + far))
+    o.rotation_euler = (to_blender((X, Y, z0)) - o.location).to_track_quat("-Z", "Y").to_euler()
+    sc.collection.objects.link(o)
+    sc.camera = o
+    M._cycles(int(os.environ.get("VIEW_RAYS", 160)))
+    sc.cycles.use_denoising, sc.cycles.transmission_bounces = True, 4
+    M._show(("key", "sky"))
+    M.bg.inputs[1].default_value, M.hue.inputs[1].default_value = 0.62, (0.62, 0.74, 0.95)
+    M.key.data.energy, M.key.data.color = 3.1416 * 7.6, (1.0, 0.62, 0.28)
+    r = sc.render
+    r.resolution_x, r.resolution_y, r.film_transparent = W, H, True
+    r.image_settings.file_format, r.image_settings.color_mode = "OPEN_EXR", "RGBA"
+    with tempfile.TemporaryDirectory() as d:
+        r.filepath = os.path.join(d, "view.exr")
+        bpy.ops.render.render(write_still=True)
+        im = bpy.data.images.load(r.filepath)
+        a = np.empty(W * H * 4, np.float32)
+        im.pixels.foreach_get(a)
+    a = a.reshape(H, W, 4)[::-1]
+
+    # behind it all the trees at the end of the garden, with the sun in them:
+    # every chink a round patch of light, as a lens sees it
+    x, y = np.meshgrid((np.arange(W) + 0.5) / H, (np.arange(H) + 0.5) / H)
+    sunx, suny = 0.60, 0.13
+    d = np.hypot(x - sunx, (y - suny) * 0.9)
+    dark = ramp(np.clip(y * 0.9 + 0.22 * noise(W, H, 3, 5, 2), 0, 1), [(0, "#4a6a2c"), (0.45, "#2f5526"), (0.8, "#1d3d20"), (1, "#16301c")]) ** 2.2
+    back = dark * 0.9 + np.exp(-(d / 0.55) ** 2)[..., None] * np.array([1.15, 0.54, 0.10]) + np.exp(-(d / 0.20) ** 2)[..., None] * np.array([2.1, 1.22, 0.34])
+    for _ in range(120):
+        q, far_ = rg.uniform(0, 6.28), abs(rg.gauss(0, 0.42))
+        bx, by, br = sunx + math.cos(q) * far_, suny + math.sin(q) * far_ * 1.1, rg.uniform(0.026, 0.062)
+        t = np.hypot(x - bx, y - by) / br
+        edge = smooth(1.04, 0.94, t) * (0.72 + 0.40 * smooth(0.6, 0.98, t))
+        k = rg.uniform(0.25, 1.0) * math.exp(-far_ * 2.2)
+        back = back + edge[..., None] * np.array([1.45, 0.84 + 0.2 * rg.random(), 0.22]) * k
+    a = a[..., :3] + (1 - np.clip(a[..., 3:], 0, 1)) * back
+    a = a + np.exp(-(d / 0.42) ** 2)[..., None] * np.array([0.30, 0.155, 0.035])      # and it gets into the lens
+    grey = (a @ np.array([0.30, 0.55, 0.15]))[..., None]
+    a = 1 - np.exp(-np.maximum(grey + (a - grey) * 1.22, 0) * 0.80)
+    save("view", np.where(a <= 0.0031308, a * 12.92, 1.055 * np.maximum(a, 1e-8) ** (1 / 2.4) - 0.055), 90)
 
 
 # ---------------------------------------------------------------- stove tiles
@@ -936,19 +979,19 @@ def decks():
     g = f'<image href="{data_uri(base)}" width="{W}" height="{H}"/>'
     mid = [c * 0.5, c * 1.5, c * 2.5]
 
-    # 1. cedar, green nose with chevrons, a sun over a wave
+    # 1. cedar, blue nose with chevrons, a sun over a wave
     x0, m = 0, mid[0]
     for dx, w, col in ((-5, 4, CREAM), (0, 3.4, "#3a1c12"), (5, 4, CREAM)):
         g += path(f"M{n1(m + dx)} 0L{n1(m + dx)} 1024", "none", col, w)
-    for i, (y, col) in enumerate([(300, CREAM), (288, BOTTLE), (214, CREAM), (202, MUSTARD), (182, CREAM), (170, BOTTLE)]):
+    for i, (y, col) in enumerate([(300, CREAM), (288, NAVY), (214, CREAM), (202, MUSTARD), (182, CREAM), (170, NAVY)]):
         g += path(f"M{x0} -10L{n1(x0 + c)} -10L{n1(x0 + c)} {y - 74}Q{n1(m + 60)} {y - 22} {n1(m)} {y}Q{n1(m - 60)} {y - 22} {x0} {y - 74}Z", col)
     g += path(f"M{x0} 930L{n1(x0 + c)} 930L{n1(x0 + c)} 1030L{x0} 1030Z", "#5a2917") + path(f"M{x0} 930L{n1(x0 + c)} 930M{x0} 918L{n1(x0 + c)} 918", "none", CREAM, 5)
     R = 62
-    g += f'<g transform="translate({n1(m)} 420) scale(1.42 .85)">' + disc(0, 0, R, CREAM) + disc(0, 0, R - 6, BOTTLE) + disc(0, 0, R - 9, CREAM) + disc(8, -14, 21, MUSTARD)
+    g += f'<g transform="translate({n1(m)} 420) scale(1.42 .85)">' + disc(0, 0, R, CREAM) + disc(0, 0, R - 6, NAVY) + disc(0, 0, R - 9, CREAM) + disc(8, -14, 21, MUSTARD)
     for i in range(12):
         an = math.radians(i * 30)
         g += path(f"M{n1(8 + math.cos(an) * 25)} {n1(-14 + math.sin(an) * 25)}L{n1(8 + math.cos(an) * 33)} {n1(-14 + math.sin(an) * 33)}", "none", OCHRE, 3.4)
-    g += path("M-51 14C-40 -14 -14 -26 8 -14C20 -7 20 6 12 10C10 2 0 0 -4 8C-8 20 14 26 50 14C40 44 14 54 -4 53C-30 51 -46 36 -51 14Z", PINE) + path("M-46 24C-34 4 -18 -6 -2 -4M-38 36C-24 22 -14 16 -10 16", "none", SAGE, 3) + "</g>"
+    g += path("M-51 14C-40 -14 -14 -26 8 -14C20 -7 20 6 12 10C10 2 0 0 -4 8C-8 20 14 26 50 14C40 44 14 54 -4 53C-30 51 -46 36 -51 14Z", LAKE) + path("M-46 24C-34 4 -18 -6 -2 -4M-38 36C-24 22 -14 16 -10 16", "none", "#a9cfdd", 3) + "</g>"
 
     # 2. balsa under ivory lacquer, racing stripes to one side
     x0, m = c, mid[1]
@@ -956,18 +999,18 @@ def decks():
     for dx, w, col in ((-74, 46, "#2f8f8c"), (-42, 7, CREAM), (-34, 9, CORAL_D), (-20, 12, MUSTARD), (46, 5, "#2f8f8c")):
         g += f'<rect x="{n1(m + dx)}" y="0" width="{w}" height="1024" fill="{col}"/>'
     g += path(f"M{n1(m)} 0L{n1(m)} 1024", "none", "#6b3d22", 4)
-    g += path(f"M{n1(x0)} -10L{n1(x0 + c)} -10L{n1(x0 + c)} 96Q{n1(m)} 176 {n1(x0)} 96Z", CORAL_D) + path(f"M{n1(x0)} 108Q{n1(m)} 188 {n1(x0 + c)} 108", "none", BOTTLE, 6)
-    g += f'<g transform="translate({n1(m)} 330) scale(1.5 .9)">' + disc(0, 0, 47, BOTTLE) + disc(0, 0, 42, CREAM) + f'<text x="0" y="27" font-family="Caladea" font-weight="700" font-size="76" text-anchor="middle" fill="{BOTTLE}">7</text></g>'
+    g += path(f"M{n1(x0)} -10L{n1(x0 + c)} -10L{n1(x0 + c)} 96Q{n1(m)} 176 {n1(x0)} 96Z", CORAL_D) + path(f"M{n1(x0)} 108Q{n1(m)} 188 {n1(x0 + c)} 108", "none", NAVY, 6)
+    g += f'<g transform="translate({n1(m)} 330) scale(1.5 .9)">' + disc(0, 0, 47, NAVY) + disc(0, 0, 42, CREAM) + f'<text x="0" y="27" font-family="Caladea" font-weight="700" font-size="76" text-anchor="middle" fill="{NAVY}">7</text></g>'
     g += path(f"M{n1(x0)} 960L{n1(x0 + c)} 960L{n1(x0 + c)} 1030L{n1(x0)} 1030Z", "#6b3422") + path(f"M{n1(x0)} 956L{n1(x0 + c)} 956", "none", MUSTARD, 6)
 
     # 3. mahogany and balsa, one bold diagonal
     x0, m = c * 2, mid[2]
-    for y, w, col in ((560, 128, CREAM), (560, 108, "#2a6f73"), (560, 60, MUSTARD), (560, 40, CORAL_D)):
+    for y, w, col in ((560, 128, CREAM), (560, 108, LAKE), (560, 60, MUSTARD), (560, 40, CORAL_D)):
         g += path(f"M{n1(x0)} {y + 120 + w / 2}L{n1(x0 + c)} {y - 120 + w / 2}L{n1(x0 + c)} {y - 120 - w / 2}L{n1(x0)} {y + 120 - w / 2}Z", col)
-    g += path(f"M{n1(x0)} -10L{n1(x0 + c)} -10L{n1(x0 + c)} 128L{n1(m)} 176L{n1(x0)} 128Z", CREAM) + path(f"M{n1(x0)} -10L{n1(x0 + c)} -10L{n1(x0 + c)} 108L{n1(m)} 156L{n1(x0)} 108Z", "#2a6f73")
+    g += path(f"M{n1(x0)} -10L{n1(x0 + c)} -10L{n1(x0 + c)} 128L{n1(m)} 176L{n1(x0)} 128Z", CREAM) + path(f"M{n1(x0)} -10L{n1(x0 + c)} -10L{n1(x0 + c)} 108L{n1(m)} 156L{n1(x0)} 108Z", LAKE)
     for i in range(-3, 4):
         g += path(f"M{n1(m)} 150L{n1(m + i * 42)} -10", "none", MUSTARD, 5)
-    g += path(f"M{n1(x0)} 940L{n1(m)} 900L{n1(x0 + c)} 940L{n1(x0 + c)} 1030L{n1(x0)} 1030Z", CREAM) + path(f"M{n1(x0)} 958L{n1(m)} 918L{n1(x0 + c)} 958L{n1(x0 + c)} 1030L{n1(x0)} 1030Z", "#2a6f73")
+    g += path(f"M{n1(x0)} 940L{n1(m)} 900L{n1(x0 + c)} 940L{n1(x0 + c)} 1030L{n1(x0)} 1030Z", CREAM) + path(f"M{n1(x0)} 958L{n1(m)} 918L{n1(x0 + c)} 958L{n1(x0 + c)} 1030L{n1(x0)} 1030Z", LAKE)
     a = raster(g, W, H, W, H)
 
     # sixty summers: wax, scratches, one honest repair
@@ -992,7 +1035,7 @@ def decks():
 # name: (x, y, w, h) in the 1024 atlas. surf.py reads this table.
 CELLS = {
     "founder": (4, 4, 300, 380),
-    "winter": (312, 4, 300, 216),
+    "skerry": (312, 4, 300, 216),
     "chart": (620, 4, 272, 200),
     "moths": (900, 4, 120, 160),
     "news": (4, 392, 180, 250),
@@ -1013,7 +1056,6 @@ CELLS = {
     "lid": (268, 834, 248, 64),
     "cover1": (782, 604, 110, 150),
     "cover2": (900, 604, 110, 150),
-    "plaid": (524, 818, 128, 128),
     "labels": (660, 818, 110, 128),
     "blind": (782, 762, 228, 120),
     "stamp": (192, 570, 60, 72),
@@ -1021,6 +1063,9 @@ CELLS = {
     "gauge": (524, 956, 496, 34),
     "hopptorn": (778, 890, 240, 58),
 }
+
+# In the cellar's atlas: a photograph (x, y), and where a flower is drawn (x0, y0, x1, y1).
+CELLAR = {"photo": (856, 862), "flower": (692, 622, 726, 704)}
 
 # The books' backs, side by side in "spines": title, cloth, ink, and how it is
 # bound (b raised bands, l a pasted label, p plain, o an ornament).
@@ -1088,46 +1133,80 @@ def peg(x, y, s, suit, stripe=None, hat=None, board=None, moustache=False, arm=-
 
 
 def the_house(x, y, s, glow="#ffcf73"):
-    """The house itself, seen from outside in the snow."""
-    g = path("M-34 0L-34 -40L34 -40L34 0Z", "#9b3323") + path("M-40 -40L-40 -84L52 -84L52 -40Z", "#d79a3a") + path("M-40 -84L0 -136L42 -84Z", "#c98a4c") + path("M-48 -80L0 -142L50 -80L44 -78L0 -132L-42 -78Z", "#f4f7fb")
-    g += path("M-27 -108L-27 -140L-15 -140L-15 -122Z", "#7d3a2c") + path("M-29 -140h16v-5h-16Z", "#f4f7fb")
+    """The house itself, as the daisies see it. They are a good deal taller."""
+    g = path("M-34 0L-34 -40L34 -40L34 0Z", "#a8402a") + path("M-40 -40L-40 -84L52 -84L52 -40Z", "#e0a63e") + path("M-40 -84L0 -136L42 -84Z", "#d8a86a") + path("M-48 -80L0 -142L50 -80L44 -78L0 -132L-42 -78Z", "#7a4a3a")
+    g += path("M-27 -108L-27 -140L-15 -140L-15 -122Z", "#8d4634") + path("M-29 -139h16v-4h-16Z", "#5c3226")
     for x0, y0, w, h in ((-26, -30, 16, 18), (8, -30, 14, 30), (-30, -72, 20, 22), (-2, -72, 20, 22), (26, -72, 18, 22), (-8, -108, 16, 16)):
         g += box(x0 - 2, y0 - 2, w + 4, h + 4, "#f6efe0") + box(x0, y0, w, h, glow) + path(f"M{x0 + w / 2} {y0}v{h}M{x0} {y0 + h / 2}h{w}", "none", "#f6efe0", 1.6)
     return put(g, x, y, 0, s)
 
 
 def cell_founder(w, h, rg):
-    g = f'<defs><radialGradient id="fo" cx=".45" cy=".38" r=".8"><stop offset="0" stop-color="#8fa37a"/><stop offset=".55" stop-color="#46614f"/><stop offset="1" stop-color="#1d2c26"/></radialGradient></defs>' + f'<rect width="{w}" height="{h}" fill="url(#fo)"/>'
-    g += path(f"M0 {h * .56}C70 {h * .50} 120 {h * .58} 180 {h * .47}C220 {h * .40} 262 {h * .42} {w} {h * .36}L{w} {h}L0 {h}Z", "#2f6f6d") + path(f"M176 {h * .485}C214 {h * .40} 262 {h * .42} {w} {h * .36}L{w} {h * .39}C268 {h * .45} 222 {h * .44} 196 {h * .52}Z", "#e9e2c6", o=0.9)
+    """Oil, a good deal of varnish, and the evening he always spoke of."""
+    g = '<defs><radialGradient id="fo" cx=".47" cy=".34" r=".86"><stop offset="0" stop-color="#86a9b6"/><stop offset=".5" stop-color="#557a92"/><stop offset="1" stop-color="#263a55"/></radialGradient>'
+    g += '<linearGradient id="fg" x1="0" y1="0" x2="0" y2="1"><stop offset=".30" stop-color="#f4b874" stop-opacity="0"/><stop offset=".49" stop-color="#f6bd78" stop-opacity=".62"/><stop offset=".56" stop-color="#ffd28c" stop-opacity=".95"/></linearGradient></defs>'
+    g += f'<rect width="{w}" height="{h}" fill="url(#fo)"/><rect width="{w}" height="{h * .60}" fill="url(#fg)"/>' + disc(w * 0.135, h * 0.515, 15, "#fff0bd")
+    g += path(f"M0 {h * .56}C70 {h * .53} 120 {h * .57} 180 {h * .47}C220 {h * .40} 262 {h * .42} {w} {h * .36}L{w} {h}L0 {h}Z", "#2f6783") + path(f"M176 {h * .485}C214 {h * .40} 262 {h * .42} {w} {h * .36}L{w} {h * .39}C268 {h * .45} 222 {h * .44} 196 {h * .52}Z", "#f7e6c8", o=0.95)
     for i in range(7):
-        g += path(f"M{190 + i * 15} {h * (.52 - i * .012)}q8 40 -6 80", "none", "#8fbfae", 2.4, 0.5)
-    g += path(f"M0 {h * .82}Q{w * .5} {h * .76} {w} {h * .84}L{w} {h}L0 {h}Z", "#b98a56") + path(f"M40 {h * .90}Q{w * .5} {h * .86} 250 {h * .91}Q{w * .5} {h * .95} 40 {h * .90}Z", "#5c4229", o=0.5)
-    g += peg(w * 0.44, h * 0.90, 1.86, "#f3e4c3", CORAL_D, "boater", (CREAM, PINE), True, -34)
+        g += path(f"M{190 + i * 15} {h * (.52 - i * .012)}q8 40 -6 80", "none", "#a5c9d4", 2.4, 0.5)
+    for i, (x, l) in enumerate(((20, 44), (34, 30), (16, 52), (40, 22), (26, 34), (44, 14))):      # the sun comes all the way in to the beach
+        g += path(f"M{x} {h * (.585 + i * .034)}h{l}", "none", "#ffd594", 3.2 - i * 0.2, 0.75)
+    g += path(f"M0 {h * .82}Q{w * .5} {h * .76} {w} {h * .84}L{w} {h}L0 {h}Z", "#c99a62") + path(f"M40 {h * .90}Q{w * .5} {h * .86} 250 {h * .91}Q{w * .5} {h * .95} 40 {h * .90}Z", "#5c4229", o=0.5)
+    g += peg(w * 0.44, h * 0.90, 1.86, "#f3e4c3", CORAL_D, "boater", (CREAM, NAVY), True, -34)
     for _ in range(260):  # brushwork
         x, y, l = rg.uniform(0, w), rg.uniform(0, h), rg.uniform(6, 22)
-        g += path(f"M{n1(x)} {n1(y)}q{n1(l / 2)} {n1(rg.uniform(-3, 3))} {n1(l)} {n1(rg.uniform(-3, 3))}", "none", rg.choice(["#fff3cf", "#10201b", "#d3b47c"]), rg.uniform(0.8, 2), 0.10)
+        g += path(f"M{n1(x)} {n1(y)}q{n1(l / 2)} {n1(rg.uniform(-3, 3))} {n1(l)} {n1(rg.uniform(-3, 3))}", "none", rg.choice(["#fff3cf", "#1b2230", "#e3b987"]), rg.uniform(0.8, 2), 0.10)
     return g + f'<rect width="{w}" height="{h}" fill="#7a4d16" opacity=".10"/>'
 
 
-def cell_winter(w, h, rg):
-    g = '<defs><linearGradient id="wi" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c2f5a"/><stop offset=".55" stop-color="#4f6da0"/><stop offset=".72" stop-color="#e8a37c"/><stop offset="1" stop-color="#f3c38e"/></linearGradient></defs>' + f'<rect width="{w}" height="{h}" fill="url(#wi)"/>'
-    for _ in range(34):
-        g += disc(rg.uniform(0, w), rg.uniform(0, h * 0.4), rg.uniform(0.5, 1.4), "#f7efdc", o=0.9)
-    g += disc(238, 40, 13, "#fbf0d2")
-    for layer, (y0, col, k) in enumerate([(h * 0.70, "#2f4a72", 0.7), (h * 0.76, "#1d3350", 1.0)]):
-        for i in range(26):
-            x = i * 13 + rg.uniform(-5, 5)
-            t = rg.uniform(26, 58) * k
-            g += path(f"M{n1(x)} {n1(y0 - t)}L{n1(x + 9 * k)} {n1(y0 + 6)}L{n1(x - 9 * k)} {n1(y0 + 6)}Z", col)
-    g += path(f"M0 {h * .74}Q80 {h * .68} 160 {h * .76}T{w} {h * .72}L{w} {h}L0 {h}Z", "#b9cbe6") + path(f"M0 {h * .86}Q100 {h * .78} 190 {h * .87}T{w} {h * .84}L{w} {h}L0 {h}Z", "#e9f0f8")
-    g += path("M118 172Q150 160 196 173L214 184Q150 178 96 186Z", "#ffd693", o=0.75) + the_house(150, 170, 0.92)
-    for x, y, t in ((40, 188, 84), (68, 194, 54), (252, 186, 92), (280, 196, 60)):
-        for i in range(4):
-            hw = t * 0.30 * (1 - i * 0.2)
-            yy = y - t * 0.24 * i
-            g += path(f"M{x} {n1(yy - t * .40)}L{n1(x + hw)} {n1(yy)}L{n1(x - hw)} {n1(yy)}Z", "#17343a") + path(f"M{x} {n1(yy - t * .40)}L{n1(x + hw * .7)} {n1(yy - t * .12)}L{n1(x)} {n1(yy - t * .17)}L{n1(x - hw * .7)} {n1(yy - t * .12)}Z", "#eef4fb")
-    for _ in range(60):
-        g += disc(rg.uniform(0, w), rg.uniform(0, h), rg.uniform(0.7, 1.7), "#ffffff", o=0.85)
+def cell_skerry(w, h, rg):
+    """A very small boat under a very large sky."""
+    hz = h * 0.765                       # where the sea begins
+    g = f'<defs><linearGradient id="wi" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f5f97"/><stop offset=".34" stop-color="#4f97b8"/><stop offset=".56" stop-color="#a9cdbd"/><stop offset=".70" stop-color="#f6dc9c"/><stop offset=".77" stop-color="#f7b063"/></linearGradient>'
+    g += '<radialGradient id="wg"><stop offset="0" stop-color="#fff3c4"/><stop offset=".3" stop-color="#ffe09a" stop-opacity=".8"/><stop offset="1" stop-color="#ffc873" stop-opacity="0"/></radialGradient>'
+    g += '<linearGradient id="ws" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0b673"/><stop offset=".18" stop-color="#7fa9a5"/><stop offset=".5" stop-color="#2f7c8e"/><stop offset="1" stop-color="#174f69"/></linearGradient></defs>' + f'<rect width="{w}" height="{h}" fill="url(#wi)"/>'
+
+    def cloud(x, y, s, n, tall):
+        """A heap of it, flat underneath, gold on the side where the sun is."""
+        out = ["", "", ""]
+        for i in range(n):
+            t = i / (n - 1) * 2 - 1
+            r = s * rg.uniform(0.36, 0.5) * (1.15 - 0.78 * abs(t))
+            for k in range(1 + int(tall * (1 - abs(t)) * 2.6)):
+                cx, cy = x + t * s * 1.28 * (1 - 0.16 * k) + rg.uniform(-3, 3), y - r * 0.5 - k * r * 0.85
+                out[0] += disc(cx, cy, r, "#7fa3b5")
+                out[1] += disc(cx - r * 0.12, cy - r * 0.10, r * 0.86, "#e7d9c4")
+                out[2] += disc(cx - r * 0.34, cy + r * 0.02, r * 0.52, "#ffeab8")
+        cut = f"c{n}{int(x)}"
+        return f'<clipPath id="{cut}"><rect x="0" y="0" width="{w}" height="{n1(y)}"/></clipPath><g clip-path="url(#{cut})">{"".join(out)}</g>' + path(f"M{n1(x - s * 1.4)} {n1(y)}h{n1(s * 2.8)}", "none", "#6d93a8", 1.6, 0.4)
+
+    g += cloud(212, 104, 48, 9, 1.0) + cloud(76, 84, 26, 7, 0.6) + cloud(142, 138, 20, 6, 0.3) + cloud(282, 142, 18, 5, 0.3)
+    g += disc(64, hz - 9, 62, "url(#wg)") + disc(64, hz - 9, 9, "#fffbe0")
+    # skerries far off, then the water
+    g += path(f"M150 {hz}q14 -9 30 -6t26 1q22 -8 40 -2t30 7Z", "#7c8fa0", o=0.85) + path(f"M0 {hz}h{w}V{h}H0Z", "url(#ws)")
+    for i in range(54):
+        y = hz + 2 + rg.random() ** 1.5 * 44
+        k = (y - hz) / 44
+        x = 64 + rg.gauss(0, 7 + k * 20)
+        g += path(f"M{n1(x - 2 - k * 9)} {n1(y)}h{n1(4 + k * 18)}", "none", rg.choice(["#ffe7a6", "#ffd27d", "#fff6d4"]), 1 + k * 1.1, 0.85)
+    for i in range(40):
+        y = hz + 4 + rg.random() ** 1.3 * 42
+        g += path(f"M{n1(rg.uniform(90, w))} {n1(y)}q5 -1.6 10 0t10 0", "none", rg.choice(["#8fc0bd", "#1d5d73", "#bfe0d2"]), 1, 0.5)
+    # a skerry of pink granite, and the one hut that is on it
+    rock = [(198, 180), (206, 166), (222, 157), (240, 153), (262, 155), (280, 163), (300, 168), (306, 184)]
+    g += path(curve(rock + [(252, 188)]), "#a7796a") + path(curve([(202, 172), (222, 157), (240, 153), (262, 155), (280, 163), (262, 163), (238, 162), (216, 168)]), "#f0bd94") + path("M198 180Q250 190 306 184", "none", "#46535c", 3)
+    g += path("M238 155L238 140L258 140L258 156Z", "#e3a537") + path("M234 142L248 129L262 142Z", "#5d4a4c") + box(244, 144, 6, 6, "#fff4cf") + path("M238 155V140M258 156V140", "none", "#f8efd8", 1.6) + path("M272 160q2 -14 -1 -24", "none", "#4a3a33", 1.8)
+    for x, y, r in ((269, 134, 8), (277, 139, 6), (263, 140, 5.5)):
+        g += disc(x, y, r, "#35604f", r * 0.5) + disc(x - 1.5, y - 1, r * 0.6, "#6d9460", r * 0.26)
+    # the boat. He has caught nothing and would not have it otherwise
+    g += path("M116 191Q132 195 150 190", "none", "#17475c", 3, 0.5) + path("M114 182Q132 187 152 180L148 189Q132 193 119 190Z", "#f7ecd2", "#3b5563", 1.2) + path("M115.4 184.4Q132 189.4 151 182.4", "none", "#2f74a8", 1.8)
+    g += path("M129 184L130.5 173Q134 171 137.5 173L139 184Z", "#e9ac34") + disc(134, 169, 4.2, "#e9bd8b") + path("M128 167.2Q134 165 140 167.2L137.6 166L137 163Q134 161.6 131 163L130.4 166Z", "#f3dda6", "#8a6a3a", 0.5)
+    g += path("M138 177L164 161", "none", "#4a3426", 1.2) + path("M164 161L170 190", "none", "#f6ecd6", 0.6, 0.9) + disc(170, 190, 1.7, CORAL_D)
+    for x, y, k in ((92, 52, 1.0), (106, 44, 0.8), (158, 66, 0.7)):
+        g += path(f"M{n1(x - 8 * k)} {n1(y - 3 * k)}Q{n1(x - 3 * k)} {n1(y - 4 * k)} {x} {y}Q{n1(x + 3 * k)} {n1(y - 4 * k)} {n1(x + 8 * k)} {n1(y - 2 * k)}", "none", "#f9f3e0", 1.6)
+    for _ in range(150):  # brushwork
+        x, y, l = rg.uniform(0, w), rg.uniform(0, h), rg.uniform(6, 20)
+        g += path(f"M{n1(x)} {n1(y)}q{n1(l / 2)} {n1(rg.uniform(-2, 2))} {n1(l)} {n1(rg.uniform(-2, 2))}", "none", rg.choice(["#fff3cf", "#123a4c", "#ffe0a0"]), rg.uniform(0.8, 1.8), 0.10)
     return g
 
 
@@ -1200,12 +1279,12 @@ def cell_ring(w, h, rg):
     g = box(0, 0, w, h, "#f3ead6")
     for a in (45, 135, 225, 315):
         a0, a1 = math.radians(a - 9), math.radians(a + 9)
-        g += path(f"M{c} {c}L{n1(c + math.sin(a0) * 190)} {n1(c - math.cos(a0) * 190)}L{n1(c + math.sin(a1) * 190)} {n1(c - math.cos(a1) * 190)}Z", "#24564c")
+        g += path(f"M{c} {c}L{n1(c + math.sin(a0) * 190)} {n1(c - math.cos(a0) * 190)}L{n1(c + math.sin(a1) * 190)} {n1(c - math.cos(a1) * 190)}Z", NAVY)
     for t, a, inv in (("S/S LEKSTUGAN", 0, 1), ("POTENTIELLT", 180, -1)):
         for k, ch in enumerate(t):
             o = a + inv * (k - (len(t) - 1) / 2) * 5.3
             y = -(c - 32) if inv > 0 else c - 21
-            g += put(words(ch, 0, y, 14, "#24564c", "Carlito", 700), c, c, o if inv > 0 else o - 180)
+            g += put(words(ch, 0, y, 14, NAVY, "Carlito", 700), c, c, o if inv > 0 else o - 180)
     return g
 
 
@@ -1269,25 +1348,25 @@ def cell_seed(w, h, rg):
 
 def rosemal(rg, x, y, s, flip=1):
     """A swag of kurbits: leaves and a gourd flower that owe nothing to nature."""
-    g = path(f"M0 0C{10 * flip} -30 {-14 * flip} -52 {4 * flip} -84", "none", "#17343a", 4)
+    g = path(f"M0 0C{10 * flip} -30 {-14 * flip} -52 {4 * flip} -84", "none", "#1b2f45", 4)
     for a, y0, l, c in ((62, -14, 40, CREAM), (-66, -22, 38, MUSTARD), (54, -40, 34, MUSTARD), (-58, -50, 34, CREAM), (40, -64, 26, CREAM), (-42, -70, 26, CORAL)):
-        g += put(path(f"M0 0C{l * .30:.1f} {-l * .24:.1f} {l * .34:.1f} {-l * .8:.1f} 0 {-l}C{-l * .22:.1f} {-l * .7:.1f} {-l * .20:.1f} {-l * .2:.1f} 0 0Z", c, "#17343a", 1.4) + path(f"M0 -4Q{l * .1:.1f} {-l * .5:.1f} 0 {-l * .86:.1f}", "none", "#17343a", 1.1, 0.7), 0, y0, a * flip)
-    for r, c in ((21, CORAL_D), (15, CREAM), (9.5, MUSTARD), (4.5, "#17343a")):
+        g += put(path(f"M0 0C{l * .30:.1f} {-l * .24:.1f} {l * .34:.1f} {-l * .8:.1f} 0 {-l}C{-l * .22:.1f} {-l * .7:.1f} {-l * .20:.1f} {-l * .2:.1f} 0 0Z", c, "#1b2f45", 1.4) + path(f"M0 -4Q{l * .1:.1f} {-l * .5:.1f} 0 {-l * .86:.1f}", "none", "#1b2f45", 1.1, 0.7), 0, y0, a * flip)
+    for r, c in ((21, CORAL_D), (15, CREAM), (9.5, MUSTARD), (4.5, "#1b2f45")):
         g += "".join(put(disc(0, -r * 0.62, r * 0.44, c, r * 0.52), 0, -98, k * 45) for k in range(8)) + disc(0, -98, r * 0.66, c)
     return put(g, x, y, 0, s)
 
 
 def cell_chest(w, h, rg):
-    g = box(0, 0, w, h, "#2d6a68")
+    g = box(0, 0, w, h, CHEST)
     for _ in range(240):
         x, y = rg.uniform(0, w), rg.uniform(0, h)
-        g += path(f"M{n1(x)} {n1(y)}h{n1(rg.uniform(10, 50))}", "none", rg.choice(["#1f5250", "#3f7f7a"]), 1.4, 0.35)
+        g += path(f"M{n1(x)} {n1(y)}h{n1(rg.uniform(10, 50))}", "none", rg.choice(["#244c6b", "#4c7c9e"]), 1.4, 0.35)
     for x0 in (16, 266):
         g += box(x0, 12, 230, h - 24, "#efdcb0", 6, MUSTARD, 5) + box(x0 + 6, 18, 218, h - 36, "none", 3, "#a8452f", 2)
         g += rosemal(rg, x0 + 62, 152, 1.16) + rosemal(rg, x0 + 168, 152, 1.16, -1)
-        g += path(f"M{x0 + 96} 150q19 -22 38 0q-19 14 -38 0Z", MUSTARD, "#17343a", 1.6) + "".join(disc(x0 + 105 + i * 10, 150, 2.6, CORAL_D) for i in range(3))
+        g += path(f"M{x0 + 96} 150q19 -22 38 0q-19 14 -38 0Z", MUSTARD, "#1b2f45", 1.6) + "".join(disc(x0 + 105 + i * 10, 150, 2.6, CORAL_D) for i in range(3))
     g += words("17", 131, 62, 29, "#8a2f22", weight=700) + words("87", 381, 62, 29, "#8a2f22", weight=700)
-    return g + box(0, 0, w, h, "none", 0, "#17343a", 5)
+    return g + box(0, 0, w, h, "none", 0, "#1b2f45", 5)
 
 
 def cell_book(w, h, rg):
@@ -1337,19 +1416,11 @@ def cell_lid(w, h, rg):
 
 
 def cell_cover1(w, h, rg):
-    return box(0, 0, w, h, "#1f5a5f") + box(7, 7, w - 14, h - 14, "none", 2, MUSTARD, 1.6) + put(sea_picture(6, rg).replace(COBALT_D, "#17343a").replace(COBALT_L, CREAM).replace(COBALT, "#4aa39a"), 18, 26, 0, 0.75) + words("VÅGOR", w / 2, 122, 20, CREAM, weight=700, spacing=1) + words("och deras skötsel", w / 2, 135, 8.6, MUSTARD, italic=True)
+    return box(0, 0, w, h, "#24507a") + box(7, 7, w - 14, h - 14, "none", 2, MUSTARD, 1.6) + put(sea_picture(6, rg).replace(COBALT_D, "#152c45").replace(COBALT_L, CREAM).replace(COBALT, "#4aa39a"), 18, 26, 0, 0.75) + words("VÅGOR", w / 2, 122, 20, CREAM, weight=700, spacing=1) + words("och deras skötsel", w / 2, 135, 8.6, MUSTARD, italic=True)
 
 
 def cell_cover2(w, h, rg):
     return box(0, 0, w, h, "#b9492f") + box(7, 7, w - 14, h - 14, "none", 2, CREAM, 1.6) + words("SIMMA", w / 2, 36, 22, CREAM, weight=700) + words("LUGNT", w / 2, 57, 22, CREAM, weight=700) + path("M20 78q9 -8 18 0t18 0t18 0t18 0M20 92q9 -8 18 0t18 0t18 0t18 0M20 106q9 -8 18 0t18 0t18 0t18 0", "none", MUSTARD, 3) + words("av en som kan", w / 2, 132, 9.5, CREAM, italic=True)
-
-
-def cell_plaid(w, h, rg):
-    g = box(0, 0, w, h, "#a63f2c")
-    for i in range(4):
-        q = i * 32
-        g += box(q, 0, 13, h, "#4a2419", o=0.55) + box(0, q, w, 13, "#4a2419", o=0.55) + box(q + 21, 0, 2.4, h, MUSTARD, o=0.9) + box(0, q + 21, w, 2.4, MUSTARD, o=0.9)
-    return g
 
 
 def cell_labels(w, h, rg):
@@ -1361,14 +1432,17 @@ def cell_labels(w, h, rg):
 
 def cell_blind(w, h, rg):
     """Tea-towel stripes, for whatever hangs on a hook."""
-    g = box(0, 0, w, h, "#f6ecd6")
-    for x, ww, c in ((14, 20, CORAL_D), (40, 5, CORAL_D), (52, 5, CORAL_D), (w - 34, 20, CORAL_D), (w - 45, 5, CORAL_D), (w - 57, 5, CORAL_D)):
+    g, blue = box(0, 0, w, h, "#f8f0dc"), "#3d84b5"
+    for x, ww, c in ((14, 20, blue), (40, 5, MUSTARD), (52, 5, blue), (w - 34, 20, blue), (w - 45, 5, MUSTARD), (w - 57, 5, blue)):
         g += box(x, 0, ww, h, c)
     return g
 
 
 def cell_stamp(w, h, rg):
-    return box(0, 0, w, h, "#f3e7c9") + box(5, 5, w - 10, h - 10, "#24564c") + the_house(30, 58, 0.36) + words("5", 48, 20, 13, CREAM, weight=700)
+    g = box(0, 0, w, h, "#f3e7c9") + box(5, 5, w - 10, h - 10, "#86bcd2") + path(f"M5 57Q{w / 2} 50 {w - 5} 58V{h - 5}H5Z", "#7f9f45") + the_house(28, 60, 0.33)
+    for x, y, r in ((45, 27, 5.4), (51, 40, 4.2), (11, 42, 4.4)):      # life size, all three
+        g += path(f"M{x} {y}Q{x + 1} {(y + h) / 2} {x - 1} {h - 5}", "none", "#4c7a35", 1.4) + "".join(put(disc(0, -r * 0.62, r * 0.24, "#fffaf0", r * 0.42), x, y, k * 40) for k in range(9)) + disc(x, y, r * 0.32, MUSTARD)
+    return g + words("5", 12, 18, 12, "#fffaf0", weight=700)
 
 
 def cell_spines(w, h, rg):
@@ -1444,6 +1518,38 @@ def prints():
             a[y0, max(x, 0) : x + w], a[y1, max(x, 0) : x + w] = a[y, x : x + w], a[y + h - 1, x : x + w]
             a[y : y + h, x0], a[y : y + h, x1] = a[y : y + h, x], a[y : y + h, x + w - 1]
     save("prints", a, 88)
+
+
+# ---------------------------------------------------------------- down in the cellar
+
+
+def cellar():
+    """Two things pinned to the cellar's wall: a photograph of a summer, and the
+    flower beside the house on a drawing of the next one."""
+    file = os.path.join(OUT, "cellar_atlas.webp")
+    a = np.asarray(Image.open(file).convert("RGB"), np.float32) / 255
+    a, rg = a.copy(), random.Random(3)
+    w, h = 164, 120
+    g = box(0, 0, w, h, "#e9e2cb") + f'<clipPath id="ph"><rect x="9" y="9" width="{w - 18}" height="{h - 18}"/></clipPath><defs><linearGradient id="ps" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6fabcf"/><stop offset="1" stop-color="#dbe9d2"/></linearGradient></defs><g clip-path="url(#ph)">'
+    g += '<rect width="164" height="82" fill="url(#ps)"/>' + disc(126, 27, 9, "#fff1b8") + path("M0 78Q40 70 84 75T164 72V120H0Z", "#a9bf57") + path("M0 92Q60 84 164 92V120H0Z", "#95ad49")
+    g += path("M52 82V48L75 30L98 48V82Z", "#a93f2a") + path("M46 52L75 28L104 52L100 54L75 34L50 54Z", "#f4eee0") + box(70, 60, 12, 22, "#f2c64e") + box(56, 56, 9, 10, "#f4eee0") + box(57.5, 57.5, 6, 7, "#40607a") + box(86, 56, 9, 10, "#f4eee0") + box(87.5, 57.5, 6, 7, "#40607a")
+    g += path("M53 82V49M97 82V49", "none", "#f4eee0", 2)
+    for x, y, r in ((30, 40, 11), (18, 62, 8), (118, 60, 8.5)):      # taller than the house, as they are
+        g += path(f"M{x} {y}Q{x + 3} {(y + 100) / 2} {x - 1} 100", "none", "#5f8a3c", 2.4) + "".join(put(disc(0, -r * 0.64, r * 0.22, "#fffdf4", r * 0.40), x, y, k * 36) for k in range(10)) + disc(x, y, r * 0.32, "#f0b02c")
+    g += peg(138, 102, 0.34, "#3d84b5", "#f6efdc", "boater", None, False, 40) + disc(112, 98, 6, "#f08a3c") + path("M107 96Q112 92 117 97M108 101Q112 97 116 101", "none", "#fffaf0", 1.2) + "</g>"
+    at = CELLAR["photo"]
+    a[at[1] : at[1] + h, at[0] : at[0] + w] = raster(g, w, h, w, h) * np.array([1.0, 0.97, 0.88])
+    # the flower: first clean paper, as the paper is to the left and right of it
+    x0, y0, x1, y1 = CELLAR["flower"]
+    for y in range(y0, y1):
+        left, right = a[y, x0 - 3 : x0].mean(0), a[y, x1 : x1 + 3].mean(0)
+        a[y, x0:x1] = left + (right - left) * np.linspace(0, 1, x1 - x0)[:, None]
+    W, H = x1 - x0, y1 - y0
+    g = f'<image href="{data_uri(a[y0:y1, x0:x1])}" width="{W}" height="{H}"/>' + path(f"M17 {H}Q15 {H * 0.6:.0f} 17 28M16 {H * 0.72:.0f}Q8 {H * 0.60:.0f} 5 {H * 0.66:.0f}", "none", "#4d8a3c", 3)
+    g += "".join(put(path("M0 -4C-5 -8 -4 -13 0 -13C4 -13 5 -8 0 -4", "none", "#d8699a", 2.4), 17, 17, k * 60 + 8) for k in range(6)) + disc(17, 17, 3.2, "#e8ae2c")
+    a[y0:y1, x0:x1] = raster(g, W, H, W, H)
+    Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8), "RGB").save(file, quality=92, method=6)
+    print(f"cellar_atlas: {os.path.getsize(file) // 1024} KB")
 
 
 if __name__ == "__main__":

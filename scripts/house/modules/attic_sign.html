@@ -25,7 +25,7 @@ const F={
 function word(q,items,w){for(const pass of [0,1])for(const [ch,x,y,lw,lh,rot] of items)for(const st of F[ch]){
   const p=st.map(([a,b])=>{const u=(a-.5)*lw,v=(b-.5)*lh,c=Math.cos(rot),s=Math.sin(rot);return [x+lw/2+u*c-v*s,y+lh/2+u*s+v*c]});
   brush(q,pass?p:p.map(([a,b])=>[a+7,b+8]),w*(pass?1:.96),pass?'#1d3658':'#d8593a')}}
-function star(q,x,y,r,n,k,rot,f){q.fillStyle=f;q.beginPath();for(let i=0;i<n*2;i++){const a=rot+i*Math.PI/n,z=i%2?r*k:r;q.lineTo(x+Math.sin(a)*z,y-Math.cos(a)*z)}q.fill()}
+function bloom(q,x,y,r,n,rot,f,eye){q.fillStyle=f;for(let i=0;i<n;i++){q.save();q.translate(x,y);q.rotate(rot+i*Math.PI*2/n);q.beginPath();q.ellipse(0,-r*.64,r*.27,r*.42,0,0,7);q.fill();q.restore()}q.fillStyle=eye;q.beginPath();q.arc(x,y,r*.27,0,7);q.fill()}
 function plank(x,y,w,h,draw,paint='#f3e7cc',worn=1){
   g.save();g.beginPath();g.rect(x,y,w,h);g.clip();g.translate(x,y);
   // wood, its grain along the plank
@@ -46,12 +46,12 @@ function plank(x,y,w,h,draw,paint='#f3e7cc',worn=1){
 wood.onload=()=>{
   plank(0,0,819,241,(q,w,h)=>{
     word(q,[['N',108,46,114,150,-.03],['E',296,40,102,152,.02],['X',460,46,122,148,-.02],['T',630,42,122,152,.03]],34);
-    star(q,54,92,24,5,.45,-.15,'#e3a42e');star(q,50,158,10,5,.45,.2,'#d8593a');star(q,776,170,15,5,.45,.2,'#e3a42e')});
+    bloom(q,52,92,30,9,-.15,'#e9ae34','#d8593a');bloom(q,50,162,15,6,.2,'#5b9cc0','#f6e7bf');bloom(q,776,172,20,8,.2,'#e9ae34','#d8593a')});
   plank(0,254,1024,251,(q,w,h)=>{
     word(q,[['R',132,50,124,154,.02],['O',320,46,146,156,0],['O',528,52,150,152,0],['M',740,48,166,156,-.02]],34);
     // a small house whose upper floor is still dotted
     q.strokeStyle='#d8593a';q.lineWidth=6;q.lineCap='round';q.lineJoin='round';q.strokeRect(38,140,52,44);q.setLineDash([9,9]);q.beginPath();q.moveTo(38,140);q.lineTo(38,98);q.lineTo(64,70);q.lineTo(90,98);q.lineTo(90,140);q.stroke();q.setLineDash([]);
-    star(q,966,86,17,5,.45,.15,'#e3a42e');star(q,972,146,9,5,.45,-.3,'#d8593a')});
+    bloom(q,966,84,22,8,.15,'#e9ae34','#d8593a');bloom(q,974,150,14,6,-.3,'#5b9cc0','#f6e7bf')});
   // the plate on the crate
   plank(828,0,196,241,(q,w,h)=>{const ink='#2a2320';q.fillStyle=ink;
     const ring=(cx,cy,r0,r1,a0,a1)=>{q.beginPath();q.arc(cx,cy,r1,a0,a1);q.arc(cx,cy,r0,a1,a0,true);q.closePath();q.fill()};

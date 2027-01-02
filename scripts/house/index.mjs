@@ -60,7 +60,7 @@ for (const n of names) {
 }
 
 /** Every file a visitor may ask for, and what is in it. */
-const files = new Set(["tex/foam.webp", "tex/ripple.webp"]);
+const files = new Set(["tex/foam.webp", "tex/ripple.webp", "tex/garden.webp", "tex/garden.s.webp", "meadow.bin.gz"]);
 const surfaces = new Set();
 for (const n of names) {
   const info = JSON.parse(readFileSync(join(models, `${n}.json`), "utf8"));

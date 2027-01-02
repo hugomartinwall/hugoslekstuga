@@ -1,5 +1,5 @@
 """
-How the surfing room is laid out on its light map.
+How the surfing room and the attic are laid out on their light maps.
 
 kit.py leaves that to Blender (smart project), which sorts faces by the
 direction they look. A box comes out well. A round leg comes out as six strips
@@ -17,8 +17,9 @@ the small copies of the map that are used far away do not mix black into every
 seam.
 
     better_light(M, finer={"founder_head": 2})      # before M.finish()
+    better_light(M, sharp="key")                    # a room where the sun draws the lines
 
-Nothing in here knows about this room: any module of the kit can use it.
+Nothing in here knows about these rooms: any module of the kit can use it.
 """
 
 import ctypes
@@ -42,10 +43,11 @@ SIDES = ((0, -1), (1, 0), (0, 1), (-1, 0))  # below, right, above, left
 EYES = [Vector((14 * math.sin(math.radians(a)), y, 14 * math.cos(math.radians(a)))) for a in (-62, -40, -20, 0, 20, 40, 62) for y in (3.5, 6.0, 11.0)]
 
 
-def better_light(M, finer=None):
-    """finer: part -> how many times more texels per metre than the rest."""
+def better_light(M, finer=None, sharp="lamp"):
+    """finer: part -> how many times more texels per metre than the rest.
+    sharp: the light that gets the big map. The other three get half of it."""
     M._light_uvs = lambda: _lay_out(M, finer or {})
-    M.bake = lambda draft=False, groups=None: _bake(M, draft, groups)
+    M.bake = lambda draft=False, groups=None: _bake(M, draft, groups, sharp)
 
 
 # ---------------------------------------------------------------- one mesh
@@ -55,7 +57,7 @@ class Net:
     """A mesh as faces that know their neighbours. A quad that was cut in two
     along its diagonal counts as a quad."""
 
-    def __init__(self, ob, glass):
+    def __init__(self, ob, glass, leaf):
         me = ob.data
         self.ob, self.at = ob, ob.location
         n, get = len(me.polygons), me.polygons.foreach_get
@@ -84,6 +86,7 @@ class Net:
         two = a != b
         self.area, self.round = area[a] + area[b] * two, smooth[a]
         self.clear = [me.materials[me.polygons[int(f)].material_index].name in glass for f in a]
+        self.leaf = [leaf[int(f)] for f in a]
         turn = normal[a] * area[a][:, None] + normal[b] * (area[b] * two)[:, None]
         self.normal = turn / np.maximum(np.linalg.norm(turn, axis=1), 1e-12)[:, None]
         self.edge = {}
@@ -300,7 +303,7 @@ def _rolled(net, place):
 def _charts(net, thin):
     """Every face of a mesh, in pieces that can be laid flat."""
     charts = []
-    todo = set(range(len(net.faces)))
+    todo = {f for f, leaf in enumerate(net.leaf) if not leaf}  # a leaf is lit in the browser
 
     def spread(seed, ok):
         got, line = {seed}, deque([seed])
@@ -413,7 +416,7 @@ def _lay_out(M, finer):
     obs = [o for o in M.objects if o["baked"]]
     if not obs:
         return False
-    nets = [Net(o, {n for n, spec in M.specs.items() if spec.get("kind")}) for o in obs]
+    nets = [Net(o, {n for n, spec in M.specs.items() if spec.get("kind")}, M._thin(o)) for o in obs]
     s = 100.0
     for _ in range(2):
         charts = []
@@ -457,20 +460,20 @@ def _lay_out(M, finer):
 # ---------------------------------------------------------------- the map
 
 
-def _bake(M, draft, groups):
-    """M.bake with two differences. It asks for no margin: Blender bakes one
-    part after the other into the same map, and the margin of each is painted
-    over the light of its neighbours, a bright bar down a dark board. And it
-    keeps count of the texels that were hit, so the gaps can be filled after."""
+def _bake(M, draft, groups, sharp):
+    """M.bake with two differences: the light named in `sharp` gets the large
+    map, and the noise is taken out piece by piece, not across from one to the
+    next. (It does not know of a lamp's `spares`.)"""
     t = time.time()
     if not M._light_uvs():
         return
     print(f"[{M.name}] light uvs in {time.time() - t:.0f}s")
     have = {L["group"] for L in M.lights} | {"sky", "key"}
     M.maps = {}
-    for group, res, spp in (("lamp", M.res, 40), ("aux", M.res // 2, 48), ("sky", M.res // 2, 48), ("key", M.res // 2, 32)):
+    for group, spp in (("lamp", 40), ("aux", 48), ("sky", 48), ("key", 32)):
         if group not in have or (groups and group not in groups):
             continue
+        res = M.res if group == sharp else M.res // 2
         if draft:
             res, spp = res // 2, max(8, spp // 4)
         t = time.time()
@@ -495,24 +498,32 @@ def _shoot(M, group, res, spp):
     b.use_pass_direct = b.use_pass_indirect = True
     b.use_pass_color = False
     b.margin = 0
+
+    def light_on(some, away):
+        """All of them as one, as the kit does it: for every piece that is baked
+        the whole scene is set up again, with the garden round the house."""
+        one = kit.as_one(some)
+        for o in (*some, *away):
+            o.hide_render = True
+        bpy.ops.object.select_all(action="DESELECT")
+        one.select_set(True)
+        bpy.context.view_layer.objects.active = one
+        bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}, uv_layer="Light")
+        got = np.empty(res * res * 4, np.float32)
+        img.pixels.foreach_get(got)
+        bpy.data.meshes.remove(one.data)
+        for o in (*some, *away):
+            o.hide_render = False
+        return got.reshape(res, res, 4)[::-1]
+
     obs = [o for o in M.objects if o["baked"]]
     goes = [o for o in obs if o.get("moves")]
     px = np.zeros((res, res, 4), np.float32)
     # as in the kit: what stays is lit as if what `moves` were not there
     for some, away in (([o for o in obs if o not in goes], goes), (goes, [])):
-        if not some:
-            continue
-        for o in goes:
-            o.hide_render = o in away
-        bpy.ops.object.select_all(action="DESELECT")
-        for o in some:
-            o.select_set(True)
-        bpy.context.view_layer.objects.active = some[0]
-        bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}, uv_layer="Light")
-        got = np.empty(res * res * 4, np.float32)
-        img.pixels.foreach_get(got)
-        got = got.reshape(res, res, 4)[::-1]
-        px = np.where(got[..., 3:] > 0.5, got, px)
+        if some:
+            got = light_on(some, away)
+            px = np.where(got[..., 3:] > 0.5, got, px)
     for m, n in nodes:
         m.node_tree.nodes.remove(n)
     bpy.data.images.remove(img)

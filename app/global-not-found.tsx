@@ -17,7 +17,7 @@ export const metadata: Metadata = {
   title: `Not built yet — ${SITE_NAME}`,
 };
 
-export const viewport: Viewport = { themeColor: "#0b1226", colorScheme: "dark", viewportFit: "cover" };
+export const viewport: Viewport = { themeColor: "#13200d", colorScheme: "dark", viewportFit: "cover" };
 
 export default function GlobalNotFound() {
   return (

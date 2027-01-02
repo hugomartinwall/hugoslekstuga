@@ -83,15 +83,28 @@ export function createLoader({ base, stamps = {}, small, anisotropy, onStep }: L
       if (!open.size) window.clearInterval(watch);
     }
   }
-  /** A phone goes through a tunnel: two more tries before something is missing. */
+  /** Where there is no line at all it is no use asking: until there is one again. */
+  const line = () =>
+    new Promise<void>((go) => {
+      if (navigator.onLine !== false) return go();
+      const end = () => {
+        window.removeEventListener("online", end);
+        stop.signal.removeEventListener("abort", end);
+        go();
+      };
+      window.addEventListener("online", end);
+      stop.signal.addEventListener("abort", end);
+    });
+  /** A phone goes through a tunnel, or up in a lift: four more tries, in nine seconds or so, before something is missing. */
   async function get<T>(url: string, read: (file: Blob) => Promise<T>): Promise<T> {
     for (let again = 1; ; again++) {
       if (stop.signal.aborted) throw new DOMException("the visitor went on", "AbortError");
       try {
         return await once(url, read);
       } catch (e) {
-        if (stop.signal.aborted || again > 2 || (e as { sure?: boolean }).sure) throw e;
+        if (stop.signal.aborted || again > 4 || (e as { sure?: boolean }).sure) throw e;
         await new Promise((r) => setTimeout(r, 900 * again));
+        await line();
       }
     }
   }
@@ -168,6 +181,12 @@ export function createLoader({ base, stamps = {}, small, anisotropy, onStep }: L
         needs.push(count(image(at(`${info.name}_${g}${small ? ".s" : ""}.webp`), g === "lamp" ? "color" : "grey", false).then((t) => (maps[g] = t))));
     const scene = count(unzipped(at(`${info.name}.glb.gz`)).then((b) => gltf.parseAsync(b, "")));
     const [{ scene: root }] = await Promise.all([scene, ...needs]);
+    root.traverse((o) => {
+      const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+      const uv = g?.attributes.uv;
+      // they travel as whole thousandths of a tile (scripts/house/pack.mjs)
+      if (uv?.array instanceof Int16Array && !uv.normalized) g!.setAttribute("uv", new THREE.BufferAttribute(Float32Array.from(uv.array, (x) => x / 1024), 2));
+    });
     root.name = ""; // named last: a part may carry the module's own name
     const parts = new Map<string, THREE.Object3D>();
     for (const n of Object.keys(info.parts)) {
@@ -195,10 +214,17 @@ export function createLoader({ base, stamps = {}, small, anisotropy, onStep }: L
   return {
     model,
     surfaces,
-    async extra(file: string, kind: "color" | "data") {
-      const t = await count(image(at(`tex/${file}.webp`), kind, true));
+    /** `far`: false for a picture that is only ever seen larger than it is. */
+    async extra(file: string, kind: "color" | "data", far = true) {
+      const t = await count(image(at(small && stamps[`tex/${file}.s.webp`] ? `tex/${file}.s.webp` : `tex/${file}.webp`), kind, true));
+      if (!far) {
+        t.generateMipmaps = false;
+        t.minFilter = THREE.LinearFilter;
+      }
       return t;
     },
+    /** A file of plain numbers, zipped. */
+    numbers: (file: string) => count(unzipped(at(file))),
     /** Nothing more is fetched. What is here stays. */
     halt() {
       stop.abort();

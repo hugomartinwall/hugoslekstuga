@@ -14,8 +14,8 @@ LIGHT is baked in four groups, so the browser can turn them up and down
 on their own and the bounced light follows:
     lamp   colour   the room's own lamps (goes up when the room wakes)
     aux    grey     a second source: the stove's fire, a work lamp, screens
-    sky    grey     the open sky, from every direction
-    key    grey     the moon (or the low sun), from the upper left
+    sky    grey     the evening sky: most of it from above and in front
+    key    grey     the low sun, from behind and to the right (SUN)
 
     M = Module("workshop")
     M.box((1.2, .05, .6), (0, 1.2, 0), "pine")          # size, centre, material
@@ -30,6 +30,10 @@ Command line, handled by finish():
     --draft      quarter-cost bake, to try it in the browser
     --no-bake    geometry only (keeps the light maps that exist, so only
                  when neither the shapes nor their order changed)
+    --keep       build it, put it in build/<name>.blend and stop: whole.py
+                 makes a picture of all of them together
+    --with a,b   the others that stand round it while it is baked or looked at,
+                 from build/: they shade it and send light back, no more
 HOUSE_THREADS=2 leaves the machine some room for other work, HOUSE_RAYS=0.4
 bakes at full size with two rays where there would be five.
 """
@@ -51,6 +55,7 @@ import bpy  # first: it brings bmesh and mathutils with it
 import bmesh
 import numpy as np
 from mathutils import Euler, Matrix, Vector
+from mathutils.bvhtree import BVHTree
 
 from outward import face_out
 
@@ -60,8 +65,16 @@ PUBLIC = os.path.join(ROOT, "public", "house")
 TEX = os.path.join(PUBLIC, "tex")
 DATA = os.path.join(ROOT, "lib", "house", "models")
 
+BUILD = os.path.join(HERE, "build")
+
 Z_CUT = 2.2
 Z_BACK = -2.2
+
+# The evening. SUN is the way its light goes (house axes): it stands low behind
+# the garden, a good deal to the right. WINDOW is the middle of the open sky,
+# which is over the lawn in front: behind the house there are trees.
+SUN = (-0.72, -0.29, 0.62)
+WINDOW = (-0.30, 0.72, 0.62)
 
 # Metres one tile covers (u, v). Wood grain runs along v.
 TILE = {
@@ -69,7 +82,6 @@ TILE = {
     "boards": (0.6, 1.2),
     "gloss": (0.8, 0.8),
     "plaster": (1.6, 1.6),
-    "snow": (1.3, 1.3),
     "earth": (1.5, 1.5),
     "stone": (0.7, 0.7),
     "brick": (0.96, 0.96),
@@ -105,17 +117,20 @@ MATS = {
     "stone": dict(c="stone", n="stone", color="#b9b6b1"),
     "brick": dict(c="brick", n="brick", color="#ffffff"),
     "earth": dict(c="earth", n="earth", color="#ffffff"),
-    "snow": dict(c="snow", n="snow", color="#ffffff"),
     # soft
     "cloth": dict(c="weave", n="weave", color="#ffffff"),
     # metal
     "iron": dict(c="metal", n="metal", color="#3a3a3d", metal=True),
     "brass": dict(c="metal", n="metal", color="#d9a441", metal=True, rough=0.8),
     "tin": dict(c="metal", n="metal", color="#c9ccd0", metal=True),
+    # what grows: thin, seen from both sides, lit through by the sun. It is not
+    # in the light map (a light map has no room for a thousand leaves); the
+    # browser lights it, and the kit tells every corner how much sun gets there
+    "leaf": dict(color="#ffffff", kind="leaf", rough=0.45),
+    "petal": dict(color="#ffffff", kind="leaf", rough=0.6),
     # glow and glass
     "bulb": dict(color="#ffe3b0", emit="#ffc67d", gain=7.0, wake=True),
     "glass": dict(color="#dfeff2", kind="glass"),
-    "ice": dict(color="#cfeaf5", kind="ice"),
 }
 
 
@@ -204,11 +219,14 @@ class Module:
         p = self._m() @ Vector(at)
         self.anchors[name] = dict(at=[round(c, 4) for c in p], **extra)
 
-    def light(self, group, at, watts=50, color="#ffd9a8", radius=0.1, kind="POINT", size=None, look=None, angle=80):
-        """group: lamp | aux. kind: POINT, SPOT (look, angle) or AREA (look, size)."""
+    def light(self, group, at, watts=50, color="#ffd9a8", radius=0.1, kind="POINT", size=None, look=None, angle=80, spares=()):
+        """group: lamp | aux, or key for more sun. kind: POINT, SPOT (look, angle) or
+        AREA (look, size).
+        spares: the parts that get nothing of it, such as what stands outside the
+        window in the way of a lamp that is meant for the floor."""
         self.lights.append(
-            dict(group=group, at=self._m() @ Vector(at), watts=watts, color=srgb(color), radius=radius,
-                 kind=kind, size=size, look=None if look is None else self._m() @ Vector(look), angle=angle)
+            dict(group=group, at=self._m() @ Vector(at), watts=watts, color=srgb(color), radius=radius, kind=kind, size=size,
+                 look=None if look is None else self._m() @ Vector(look), angle=angle, spares=frozenset(spares))
         )
 
     # ------------------------------------------------------ raw meshes
@@ -216,7 +234,8 @@ class Module:
     def mesh(self, verts, faces, mat, uvs=None, tint=None, smooth=False, grain="y", local=True, jitter=True):
         """Any mesh. uvs: per face, a list of (u, v) per corner, in tile units
         (metres / TILE). Left out, faces are box-projected in metres with
-        the grain along `grain`. tint: one, or a list with one per vertex."""
+        the grain along `grain`. tint: one, or a list with one per vertex.
+        A leaf with two sides names its corners twice, there and back."""
         p = self._part
         self.used.add(mat)
         spec = self.specs[mat]
@@ -225,11 +244,20 @@ class Module:
         flip = m.determinant() < 0
         base = len(p.verts)
         lv = [Vector(v) for v in verts]
+        per_vertex = isinstance(tint, list)
+        tint = list(tint) if per_vertex else tint_of(tint)
+        # Blender keeps one of two faces on the same corners, and the bake cannot
+        # tell two in one place apart: the back gets its own, a hair behind
+        faces, seen = [tuple(f) for f in faces], set()
+        for i, f in enumerate(faces):
+            if frozenset(f) in seen:
+                off = (lv[f[1]] - lv[f[0]]).cross(lv[f[2]] - lv[f[1]]).normalized() * 0.0008
+                faces[i] = tuple(range(len(lv), len(lv) + len(f)))
+                lv += [lv[k] + off for k in f]
+                tint += [tint[k] for k in f] if per_vertex else ()
+            seen.add(frozenset(f))
         p.verts.extend((m @ v) - p.origin for v in lv)
         ou, ov = (self.rng.random(), self.rng.random()) if jitter else (0, 0)
-        per_vertex = isinstance(tint, list)
-        if not per_vertex:
-            tint = tint_of(tint)
         g = "xyz".index(grain)
         for fi, f in enumerate(faces):
             idx = list(f)
@@ -542,6 +570,14 @@ class Module:
         self.mesh([v.co.copy() for v in me.vertices], [list(p.vertices) for p in me.polygons], mat, tint=tint, smooth=smooth)
         bpy.data.objects.remove(ob, do_unlink=True)
 
+    def grow(self, plant, at=(0, 0, 0), turn=0.0, scale=1.0, lean=(0, 0), mat=None, tint=None):
+        """Puts a plant from plants.py here. turn and lean in degrees. Its green
+        is "leaf", its flowers "petal", unless `mat` says something else."""
+        with self.at(at, (lean[0], turn, lean[1]), scale):
+            for name, verts, faces, tints in plant.pieces():
+                k = tint_of(tint)
+                self.mesh(verts, faces, mat or name, tint=[tuple(c * q for c, q in zip(t, k)) for t in tints], smooth=True, jitter=False)
+
     # ------------------------------------------------------ joinery
 
     def picture(self, size, at, image_mat, frame="walnut", rot=(0, 0, 0), border=0.035, depth=0.03):
@@ -622,7 +658,20 @@ class Module:
             nt.links.new(last, m2.inputs[1])
             last = m2.outputs[0]
         nt.links.new(last, bsdf.inputs[0])
-        if spec.get("emit"):
+        if spec.get("kind") == "leaf":
+            # half of the light goes through, and is yellower for it
+            thin = nt.nodes.new("ShaderNodeBsdfTranslucent")
+            warm = nt.nodes.new("ShaderNodeVectorMath")
+            warm.operation = "MULTIPLY"
+            warm.inputs[1].default_value = (1.5, 1.4, 0.45) if name.startswith("leaf") else (1.05, 1.0, 0.95)
+            nt.links.new(last, warm.inputs[0])
+            nt.links.new(warm.outputs[0], thin.inputs[0])
+            half = nt.nodes.new("ShaderNodeMixShader")
+            half.inputs[0].default_value = 0.42
+            nt.links.new(bsdf.outputs[0], half.inputs[1])
+            nt.links.new(thin.outputs[0], half.inputs[2])
+            nt.links.new(half.outputs[0], out.inputs[0])
+        elif spec.get("emit"):
             # seen by the camera; the lights do the lighting, without noise
             em = nt.nodes.new("ShaderNodeEmission")
             em.inputs[0].default_value = (*srgb(spec["emit"]), 1)
@@ -634,17 +683,10 @@ class Module:
             nt.links.new(tr.outputs[0], mx.inputs[1])
             nt.links.new(em.outputs[0], mx.inputs[2])
             nt.links.new(mx.outputs[0], out.inputs[0])
-        elif spec.get("kind") in ("glass", "ice"):
+        elif spec.get("kind") == "glass":
             tr = nt.nodes.new("ShaderNodeBsdfTransparent")
             tr.inputs[0].default_value = (0.92, 0.97, 0.98, 1)
             nt.links.new(tr.outputs[0], out.inputs[0])
-            if spec["kind"] == "ice":
-                # clear to light on its way, but the page asks how much falls on it (clear.ts): to the bake it is solid
-                mx = nt.nodes.new("ShaderNodeMixShader")
-                nt.links.new(nt.nodes.new("ShaderNodeLightPath").outputs["Is Camera Ray"], mx.inputs[0])
-                nt.links.new(tr.outputs[0], mx.inputs[1])
-                nt.links.new(bsdf.outputs[0], mx.inputs[2])
-                nt.links.new(mx.outputs[0], out.inputs[0])
         return m
 
     def build(self):
@@ -700,9 +742,9 @@ class Module:
             o["group"] = L["group"]
             L["ob"] = o
         d = bpy.data.lights.new("key", "SUN")
-        d.energy, d.angle = 3.1416, math.radians(4)
+        d.energy, d.angle = 3.1416, math.radians(2.6)
         o = bpy.data.objects.new("key", d)
-        o.rotation_euler = to_blender((0.52, -0.62, -0.59)).to_track_quat("-Z", "Y").to_euler()
+        o.rotation_euler = to_blender(SUN).to_track_quat("-Z", "Y").to_euler()
         s.collection.objects.link(o)
         o["group"] = "key"
         self.key = o
@@ -714,17 +756,19 @@ class Module:
         out = nt.nodes.new("ShaderNodeOutputWorld")
         self.bg = nt.nodes.new("ShaderNodeBackground")
         geo = nt.nodes.new("ShaderNodeNewGeometry")
-        sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+        toward = nt.nodes.new("ShaderNodeVectorMath")
+        toward.operation = "DOT_PRODUCT"
+        toward.inputs[1].default_value = -to_blender(WINDOW).normalized()
         ramp = nt.nodes.new("ShaderNodeMapRange")
-        ramp.inputs[1].default_value, ramp.inputs[2].default_value = -0.25, 0.55
-        ramp.inputs[3].default_value, ramp.inputs[4].default_value = 0.32, 1.0
-        nt.links.new(geo.outputs["Incoming"], sep.inputs[0])
-        neg = nt.nodes.new("ShaderNodeMath")
-        neg.operation = "MULTIPLY"
-        neg.inputs[1].default_value = -1
-        nt.links.new(sep.outputs[2], neg.inputs[0])
-        nt.links.new(neg.outputs[0], ramp.inputs[0])
-        nt.links.new(ramp.outputs[0], self.bg.inputs[0])
+        ramp.inputs[1].default_value, ramp.inputs[2].default_value = -0.55, 0.85
+        ramp.inputs[3].default_value, ramp.inputs[4].default_value = 0.16, 1.15
+        nt.links.new(geo.outputs["Incoming"], toward.inputs[0])
+        nt.links.new(toward.outputs["Value"], ramp.inputs[0])
+        self.hue = nt.nodes.new("ShaderNodeVectorMath")       # grey in the bake, blue in a preview
+        self.hue.operation = "MULTIPLY"
+        self.hue.inputs[1].default_value = (1, 1, 1)
+        nt.links.new(ramp.outputs[0], self.hue.inputs[0])
+        nt.links.new(self.hue.outputs[0], self.bg.inputs[0])
         nt.links.new(self.bg.outputs[0], out.inputs[0])
 
     def _show(self, groups):
@@ -735,14 +779,21 @@ class Module:
 
     # ------------------------------------------------------ look
 
-    def preview(self, path, cam=(0, 4, 14), look=(0, 3, 0), fov=30, size=(960, 600), spp=24, mixv=(1.0, 0.10, 0.12, 0.8)):
-        """A quick Cycles picture with roughly the browser's light balance."""
+    def preview(self, path, cam=(0, 4, 14), look=(0, 3, 0), fov=30, size=(960, 600), spp=24, mixv=(0.42, 0.55, 7.6, 0.25)):
+        """A quick Cycles picture with roughly the browser's light balance:
+        lamps, sky, sun (and what a room has more of it), and the second source."""
         s = bpy.context.scene
         self._cycles(spp)
         s.cycles.use_denoising = True
         self._show(("lamp", "aux", "key", "sky"))
         self.bg.inputs[1].default_value = mixv[1]
-        self.key.data.energy = 3.1416 * mixv[2]
+        self.hue.inputs[1].default_value = (0.62, 0.74, 0.95)
+        gold = (1.0, 0.62, 0.28)
+        self.key.data.energy, self.key.data.color = 3.1416 * mixv[2], gold
+        for L in self.lights:
+            L["ob"].data.energy = L["watts"] * {"lamp": mixv[0], "key": mixv[2]}.get(L["group"], mixv[3])
+            if L["group"] == "key":
+                L["ob"].data.color = gold
         c = bpy.data.cameras.new("cam")
         c.sensor_fit = "VERTICAL"
         c.angle = math.radians(fov)
@@ -754,12 +805,15 @@ class Module:
         s.render.resolution_x, s.render.resolution_y = size
         s.view_settings.view_transform = "AgX"
         s.view_settings.look = "AgX - Punchy"
-        s.view_settings.exposure = 1.4
+        s.view_settings.exposure = 1.0
         s.render.filepath = os.path.abspath(path)
         s.render.image_settings.file_format = "PNG"
         t = time.time()
         bpy.ops.render.render(write_still=True)
-        self.key.data.energy = 3.1416
+        self.key.data.energy, self.key.data.color = 3.1416, (1, 1, 1)
+        self.hue.inputs[1].default_value = (1, 1, 1)
+        for L in self.lights:
+            L["ob"].data.energy, L["ob"].data.color = L["watts"], L["color"]
         print(f"[{self.name}] preview {path} in {time.time() - t:.0f}s")
 
     def _cycles(self, spp):
@@ -785,6 +839,9 @@ class Module:
             o.select_set(True)
         if not obs:
             return False                        # nothing here keeps its light
+        for o in obs:                           # a leaf is lit in the browser
+            thin = self._thin(o)
+            o.data.polygons.foreach_set("hide", thin)
         bpy.context.view_layer.objects.active = obs[0]
         bpy.ops.object.mode_set(mode="EDIT")
         bpy.ops.mesh.select_all(action="SELECT")
@@ -793,7 +850,108 @@ class Module:
         bpy.ops.uv.average_islands_scale()
         bpy.ops.uv.pack_islands(rotate=True, scale=True, margin_method="FRACTION", margin=1.6 / self.res, shape_method="AABB")
         bpy.ops.object.mode_set(mode="OBJECT")
+        for o in obs:
+            thin = np.array(self._thin(o))
+            if thin.any():
+                me = o.data
+                me.polygons.foreach_set("hide", np.zeros(len(me.polygons), bool))
+                me.vertices.foreach_set("hide", np.zeros(len(me.vertices), bool))
+                me.edges.foreach_set("hide", np.zeros(len(me.edges), bool))
+                n = np.empty(len(me.polygons), np.int32)
+                me.polygons.foreach_get("loop_total", n)
+                uv = np.empty(len(me.loops) * 2, np.float32)
+                me.uv_layers["Light"].data.foreach_get("uv", uv)
+                uv.reshape(-1, 2)[np.repeat(thin, n)] = 0
+                me.uv_layers["Light"].data.foreach_set("uv", uv)
         return True
+
+    def _thin(self, o):
+        """Which faces of an object are leaves."""
+        kinds = [self.specs.get(m.name.split(".")[0], {}).get("kind") == "leaf" for m in o.data.materials]
+        return [kinds[p.material_index] for p in o.data.polygons]
+
+    def leaf_light(self, rays=14):
+        """How much of the sky and of the sun every corner of a leaf sees. The
+        sky goes into its colour, the sun into the fourth number beside it:
+        the browser turns the leaf in the wind and does the rest. (The colour is
+        kept as its root: eight bits are too few for dark greens.)"""
+        todo = [o for o in self.objects if any(self._thin(o))]
+        if not todo:
+            return
+        t = time.time()
+        if self.name != "critters":
+            bpy.context.view_layer.update()
+            V, T, clear = triangles([o for o in bpy.context.scene.objects if o.type == "MESH"])
+            hit = BVHTree.FromPolygons(V.tolist(), T[clear < 0.8].tolist(), all_triangles=True).ray_cast      # a pane is in nobody's way
+        up = to_blender(WINDOW).normalized()
+        dirs, weight = [], []
+        for i in range(rays):                   # a spread of directions over the whole ball
+            y = 1 - 2 * (i + 0.5) / rays
+            r, a = math.sqrt(1 - y * y), i * 2.39996
+            d = Vector((r * math.cos(a), r * math.sin(a), y))
+            dirs.append(d)
+            weight.append(0.16 + 0.99 * max(0.0, min(1.0, (d.dot(up) + 0.55) / 1.4)))
+        whole = sum(weight)
+        sun = -to_blender(SUN).normalized()
+        side = sun.orthogonal().normalized()
+        near = [(sun + (side * math.cos(a) + sun.cross(side) * math.sin(a)) * 0.022 * k).normalized() for a, k in ((0, 0), (0.5, 1), (2.6, 1), (4.7, 1))]
+        n = 0
+        for o in todo:
+            me, m = o.data, o.matrix_world
+            thin = self._thin(o)
+            seen = {}
+            for p, leaf in zip(me.polygons, thin):
+                if leaf:
+                    for i in p.vertices:
+                        seen[i] = None
+            for i in seen:
+                if self.name == "critters":     # a wing: the air says how bright it is where it flies
+                    seen[i] = (1.0, 1.0)
+                    continue
+                q = m @ me.vertices[i].co
+                clear = sum(w for d, w in zip(dirs, weight) if hit(q + d * 0.012, d, 14)[0] is None)
+                lit = sum(1 for d in near if hit(q + d * 0.03, d, 60)[0] is None)
+                seen[i] = (0.25 + 0.75 * clear / whole, lit / len(near))
+            col = me.color_attributes["Tint"].data
+            for p, leaf in zip(me.polygons, thin):
+                if leaf:
+                    for li, i in zip(p.loop_indices, p.vertices):
+                        a, b = seen[i]
+                        c = col[li].color
+                        col[li].color = (math.sqrt(c[0] * a), math.sqrt(c[1] * a), math.sqrt(c[2] * a), b)
+            n += len(seen)
+        print(f"[{self.name}] light on {n} corners of leaves in {time.time() - t:.0f}s")
+
+    # ------------------------------------------------------ the others
+
+    def keep(self):
+        """Puts what was built in build/<name>.blend, for whole.py and --with."""
+        os.makedirs(BUILD, exist_ok=True)
+        for o in self.objects:
+            o["module"] = self.name
+        bpy.context.scene["anchors"] = json.dumps(self.anchors)
+        bpy.ops.wm.save_as_mainfile(filepath=os.path.join(BUILD, f"{self.name}.blend"), compress=False, copy=True)
+
+    def company(self, names):
+        """The others, as they were last kept, round this one while it is baked:
+        the front walls open, and the front steps folded away. Not itself: it
+        would lie in its own twin, and the light would start inside it."""
+        self.others = []
+        names = [n for n in names if n != self.name]
+        gone = [n for n in names if not os.path.exists(os.path.join(BUILD, f"{n}.blend"))]
+        if gone:
+            sys.exit(f"[{self.name}] it cannot stand beside {', '.join(gone)}: not in build/, run modules/<name>.py --keep first")
+        for n in names:
+            f = os.path.join(BUILD, f"{n}.blend")
+            with bpy.data.libraries.load(f) as (src, dst):
+                dst.objects = list(src.objects)
+            for o in dst.objects:
+                if o is not None and o.type == "MESH" and o.name.split(".")[0] != "porch":
+                    bpy.context.scene.collection.objects.link(o)
+                    o.select_set(False)
+                    if n == "leaves":
+                        swing_open(o)
+                    self.others.append(o)
 
     def bake(self, draft=False, groups=None):
         t0 = time.time()
@@ -827,26 +985,32 @@ class Module:
             b.margin = 0      # Blender paints the margin of one part over the pieces of the next: _spread lays one for all
             t = time.time()
 
-            def shoot(some):
+            def shoot(some, without):
+                """The light on some of them, as one: for every piece that is baked
+                the whole scene is set up again, with the garden round the house."""
+                one = as_one(some)
+                for o in (*some, *without):
+                    o.hide_render = True
                 bpy.ops.object.select_all(action="DESELECT")
-                for o in some:
-                    o.select_set(True)
-                bpy.context.view_layer.objects.active = some[0]
+                one.select_set(True)
+                bpy.context.view_layer.objects.active = one
                 bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}, uv_layer="Light")
                 px = np.empty(res * res * 4, np.float32)
                 img.pixels.foreach_get(px)
+                bpy.data.meshes.remove(one.data)
+                for o in (*some, *without):
+                    o.hide_render = False
                 return px.reshape(res, res, 4)[::-1].copy()      # alpha: the dots that are really theirs
 
-            goes = [o for o in obs if o["moves"]]
-            stays = [o for o in obs if not o["moves"]]
-            for o in goes:
-                o.hide_render = True
-            a = shoot(stays or goes)
-            for o in goes:
-                o.hide_render = False
-            if goes and stays:
-                gone = shoot(goes)
-                a = np.where(gone[..., 3:] > 0, gone, a)
+            # those that stay together, those that go away, and whoever some lamp spares
+            goes, sets = [o for o in obs if o["moves"]], {}
+            for o in obs:
+                dark = tuple(L["ob"] for L in self.lights if o.name in L["spares"] and L["group"] == group)
+                sets.setdefault((o["moves"], dark), []).append(o)
+            a = np.zeros((res, res, 4), np.float32)
+            for (moves, dark), some in sets.items():
+                got = shoot(some, dark if moves else (*dark, *goes))
+                a = np.where(got[..., 3:] > 0, got, a)
             a = denoise(np.nan_to_num(np.clip(self._spread(a, 3 if draft else 6), 0, 1e3)))
             self._save_map(group, a)
             print(f"[{self.name}] {group} {res} @{spp} in {time.time() - t:.0f}s, peak {self.maps[group]:.2f}")
@@ -948,6 +1112,10 @@ class Module:
 
         vec = lambda s: tuple(float(c) for c in s.split(","))
         self.build()
+        if "--keep" in a:
+            return self.keep()
+        if "--with" in a:
+            self.company(opt("--with").split(","))
         if "--preview" in a:
             self.preview(opt("--preview"), cam=vec(opt("--cam", "0,4.5,15")), look=vec(opt("--look", "0,4.5,0")),
                          fov=float(opt("--fov", "30")), spp=int(opt("--spp", "24")),
@@ -957,7 +1125,50 @@ class Module:
             self._light_uvs()
         else:
             self.bake(draft="--draft" in a, groups=opt("--groups", "").split(",") if "--groups" in a else None)
+        self.leaf_light()
         self.export()
+
+
+def as_one(objects):
+    """A copy of these in one piece. What they were made of stays as it was."""
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objects:
+        twin = o.copy()
+        twin.data = o.data.copy()
+        bpy.context.scene.collection.objects.link(twin)
+        twin.select_set(True)
+        bpy.context.view_layer.objects.active = twin
+    if len(objects) > 1:
+        bpy.ops.object.join()
+    return bpy.context.view_layer.objects.active
+
+
+def triangles(objects):
+    """All the corners of these, all their triangles, and how much light each lets through."""
+    V, T, thin, n = [], [], [], 0
+    for o in objects:
+        me = o.data
+        me.calc_loop_triangles()
+        v = np.empty(len(me.vertices) * 3, np.float32)
+        me.vertices.foreach_get("co", v)
+        m = np.array(o.matrix_world)
+        V.append(v.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3])
+        k = np.empty(len(me.loop_triangles) * 3, np.int32)
+        me.loop_triangles.foreach_get("vertices", k)
+        T.append(k.reshape(-1, 3) + n)
+        mat = np.empty(len(me.loop_triangles), np.int32)
+        me.loop_triangles.foreach_get("material_index", mat)
+        clear = {"leaf": 0.55, "petal": 0.6, "glass": 0.9}
+        let = np.array([clear.get((s.name if s else "").split(".")[0].split("_")[0], 0.0) for s in me.materials] or [0.0])
+        thin.append(let[np.clip(mat, 0, len(let) - 1)])
+        n += len(me.vertices)
+    return np.concatenate(V), np.concatenate(T), np.concatenate(thin)
+
+
+def swing_open(o):
+    """A front wall is modelled shut. This is how the page has it."""
+    o.rotation_mode = "XYZ"
+    o.rotation_euler = (0, 0, math.radians(-132 if "_l" in o.name.split(".")[0] else 138))
 
 
 # ---------------------------------------------------------------- denoise

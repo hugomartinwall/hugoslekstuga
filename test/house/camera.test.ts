@@ -65,7 +65,7 @@ describe("the framing", () => {
 });
 
 describe("the still pictures", () => {
-  const pictures = ["house", "open", "about", "hall", "attic"].flatMap((name) => ["wide", "wider", "widest", "tall"].map((shape) => `${name}-${shape}`));
+  const pictures = ["house", "open", "about", "hall", "attic"].flatMap((name) => ["wide", "wider", "widest", "wide-light", "widest-light", "tall"].map((shape) => `${name}-${shape}`));
 
   it("are all there, and the engine knows how each was taken", () => {
     expect(Object.keys(stills).sort()).toEqual([...pictures].sort());

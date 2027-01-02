@@ -1,8 +1,8 @@
-/* The house: a night sky, cream paint, red planks. Everything that shines is
+/* The house: a green garden, cream paint, red planks. Everything that shines is
    in the picture; the words stay plain and out of its way. */
 
 /* Two voices. Gasoek One, letters like sawn blocks, for names and nothing else
-   (the same letters hang in the sky over the house), and Familjen Grotesk, a
+   (the same letters hang over the garden), and Familjen Grotesk, a
    Swedish grotesque, for everything that is said. The two "until" are what is
    there before them: Arial, made as wide and as high, so that no line moves.
    (The addresses are in lib/house/type.ts too.) */
@@ -41,9 +41,9 @@
 :root {
   --font-block: "House block", "House block until";
   --font-text: "House text", "House text until";
-  --night: #0b1226;
+  --shade: #13200d;
   --cream: #fff3da;
-  --soft: rgb(255 243 218 / 0.78);
+  --soft: rgb(255 243 218 / 0.9);
   --red: #cf4027;
   --red-deep: #8f2412;
   --ochre: #e8a72e;
@@ -58,7 +58,7 @@
 }
 
 html {
-  background: var(--night);
+  background: var(--shade);
   color: var(--cream);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
@@ -131,7 +131,7 @@ a {
   inset: 0;
   z-index: 0;
   overflow: clip;
-  background: linear-gradient(#0a1230, #1b2547 46%, #5b4a5e 58%, #0d1430 72%, #090d1c);
+  background: linear-gradient(#2f4a1c, #6f8a35 46%, #8e9a45 58%, #34501f 72%, #16230f);
 }
 
 /* A phone's browser bars come and go while one scrolls. The picture is as high
@@ -190,6 +190,12 @@ a {
 
 .stage[data-phase="here"] .poster {
   opacity: 0;
+}
+
+/* the graphics card was taken away: what the canvas shows now is a white sheet */
+.stage[data-phase="still"] canvas,
+.stage[data-phase="still"] .poster {
+  transition: none;
 }
 
 /* while the lamps are being lit: a thread of light along the bottom */
@@ -306,7 +312,7 @@ html:not([data-live]) .lighting {
 .caption {
   -webkit-user-select: text;
   user-select: text;
-  text-shadow: 0 1px 2px rgb(5 9 22 / 0.75), 0 0 22px rgb(5 9 22 / 0.8);
+  text-shadow: 0 1px 2px rgb(10 20 6 / 0.75), 0 0 22px rgb(10 20 6 / 0.8);
 }
 
 /* (never wider than the window: somebody may have made the letters twice as big) */
@@ -316,7 +322,7 @@ html:not([data-live]) .lighting {
   font-size: min(17vw, clamp(3.4rem, 1.6rem + 6.6vw, 8.6rem));
   line-height: 0.92;
   letter-spacing: -0.005em;
-  text-shadow: 0 2px 0 #b59a74, 0 4px 0 #8a7150, 0 10px 26px rgb(5 9 22 / 0.7);
+  text-shadow: 0 2px 0 #b59a74, 0 4px 0 #8a7150, 0 10px 26px rgb(10 20 6 / 0.7);
 }
 
 /* one long word cannot break: it stays inside a phone, and off most of the picture */
@@ -346,13 +352,13 @@ html:not([data-live]) .lighting {
   pointer-events: auto;
 }
 
-/* what goes by behind the links is now the sky, now a lamp, now the white of the wave */
+/* what goes by behind the links is now the grass, now a lamp, now the white of the wave */
 .bar::after {
   content: "";
   position: absolute;
   inset: 0 0 -1.4rem;
   z-index: -1;
-  background: linear-gradient(rgb(7 11 26 / 0.5), rgb(7 11 26 / 0.34) 55%, transparent);
+  background: linear-gradient(rgb(13 24 9 / 0.62), rgb(13 24 9 / 0.5) 55%, transparent);
   -webkit-mask-image: linear-gradient(270deg, #000 14rem, transparent 32rem);
   mask-image: linear-gradient(270deg, #000 14rem, transparent 32rem);
 }
@@ -363,7 +369,7 @@ html:not([data-live]) .lighting {
   position: absolute;
   inset: 0 0 -1.7rem;
   z-index: -1;
-  background: linear-gradient(rgb(7 11 26 / 0.97) 66%, transparent);
+  background: linear-gradient(rgb(13 24 9 / 0.97) 66%, transparent);
   -webkit-mask-image: linear-gradient(90deg, #000 38%, transparent 72%);
   mask-image: linear-gradient(90deg, #000 38%, transparent 72%);
 }
@@ -377,13 +383,16 @@ html:not([data-live]) .lighting {
 }
 
 .bar .home {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   margin-right: auto;
   font-family: var(--font-block), sans-serif;
   font-size: 1.25rem;
   line-height: 1;
   text-decoration: none;
   padding: 0.75rem 0;
-  text-shadow: 0 2px 14px rgb(5 9 22 / 0.9);
+  text-shadow: 0 2px 14px rgb(10 20 6 / 0.9);
   opacity: 1;
   transition: opacity 0.35s ease;
 }
@@ -405,7 +414,7 @@ html:not([data-live]) .lighting {
   background: none;
   color: inherit;
   cursor: pointer;
-  filter: drop-shadow(0 1px 6px rgb(5 9 22 / 0.95));
+  filter: drop-shadow(0 1px 6px rgb(10 20 6 / 0.95));
   opacity: 0.8;
   transition: opacity 0.2s ease, color 0.2s ease;
 }
@@ -428,7 +437,7 @@ html:not([data-live]) .lighting {
   font-weight: 600;
   white-space: nowrap;
   text-decoration: none;
-  text-shadow: 0 1px 12px rgb(5 9 22 / 0.95), 0 0 3px rgb(5 9 22 / 0.6);
+  text-shadow: 0 1px 12px rgb(10 20 6 / 0.95), 0 0 3px rgb(10 20 6 / 0.6);
 }
 
 .bar nav a span {
@@ -468,7 +477,7 @@ html:not([data-live]) .lighting {
     inset 0 1px 0 rgb(255 205 170 / 0.55),
     inset 0 -4px 0 rgb(90 14 2 / 0.42),
     0 2px 0 var(--red-deep),
-    0 12px 24px rgb(3 6 16 / 0.5);
+    0 12px 24px rgb(6 12 3 / 0.5);
   transform: translateY(var(--lift));
   transition: transform 0.16s cubic-bezier(0.3, 1.6, 0.5, 1), filter 0.16s ease, box-shadow 0.16s ease;
 }
@@ -484,7 +493,21 @@ html:not([data-live]) .lighting {
     inset 0 1px 0 rgb(255 205 170 / 0.4),
     inset 0 -1px 0 rgb(90 14 2 / 0.4),
     0 1px 0 var(--red-deep),
-    0 4px 10px rgb(3 6 16 / 0.5);
+    0 4px 10px rgb(6 12 3 / 0.5);
+}
+
+/* The ring round what has the focus lies on a band of dark: behind it is now the
+   grass in the sun, now a lamp, and on those the ring alone would be lost. */
+:is(.bar, .lift, .keys, .shelf) :is(a, button):focus-visible {
+  box-shadow: 0 0 0 9px rgb(13 24 9 / 0.85);
+}
+
+.keys .plank:focus-visible {
+  box-shadow:
+    inset 0 1px 0 rgb(255 205 170 / 0.55),
+    inset 0 -4px 0 rgb(90 14 2 / 0.42),
+    0 2px 0 var(--red-deep),
+    0 0 0 9px rgb(13 24 9 / 0.85);
 }
 
 .quiet {
@@ -550,12 +573,58 @@ html:not([data-live]) .lighting {
   max-width: min(27rem, 100%, max(42vw, 18rem));
 }
 
-/* Once the stage reads the page the words come and go with the camera. Until
-   then, and where no script runs, they are simply there. They are never
-   hidden from whoever reads or walks the page without looking at it. */
-html[data-live] .hold .caption {
+/* The meadow is as light as the words are, so they bring their own shade. It
+   goes on below the window: the words take it with them when they leave, and
+   nobody should see it end. */
+.scene:not(:last-of-type) {
+  overflow: clip visible;
+}
+
+@media (orientation: landscape) {
+  .hold .caption {
+    position: relative;
+  }
+
+  .hold::before {
+    --high: min(34rem, 86svh);
+    content: "";
+    position: absolute;
+    inset: auto auto -30svh 0;
+    width: min(56rem, 70%);
+    height: calc(var(--high) + 30svh);
+    background: radial-gradient(100% var(--high) at 0 calc(100% - 30svh), rgb(13 24 9 / 0.66), rgb(13 24 9 / 0.44) 52%, transparent);
+    pointer-events: none;
+  }
+
+  /* (fewer of them, and the carrots grow there) */
+  .scene-first .hold::before {
+    --high: min(22rem, 62svh);
+  }
+}
+
+/* Once the stage reads the page the words come and go with the camera, and
+   their shade with them. Until then, and where no script runs, they are simply
+   there. They are never hidden from whoever reads or walks the page without
+   looking at it. */
+html[data-live] .hold .caption,
+html[data-live] .hold::before {
   opacity: clamp(0, calc((var(--near, 0) - 0.42) * 3.2), 1);
+}
+
+html[data-live] .hold .caption {
   transform: translateY(calc((1 - var(--near, 0)) * 3rem));
+}
+
+/* (at the very top of the page the camera is not quite at its stop, and the
+   words are where they were before the stage read it) */
+html[data-live] .scene-first .caption {
+  transform: translateY(calc(max(0, 0.82 - var(--near, 0)) * 3rem));
+}
+
+/* where no script runs nothing takes the shade away again: it goes out by itself */
+html:not([data-live]) .hold::before {
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 30svh), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 30svh), transparent);
 }
 
 html[data-live] .scene:not([data-here]) .caption {
@@ -589,14 +658,14 @@ html[data-live] .scene:not([data-here]) .caption {
   width: 44px;
   height: 34px;
   /* a dark edge, for when a bright room is behind it */
-  filter: drop-shadow(0 0 1px rgb(5 9 22 / 0.95)) drop-shadow(0 1px 4px rgb(5 9 22 / 0.7));
+  filter: drop-shadow(0 0 1px rgb(10 20 6 / 0.95)) drop-shadow(0 1px 4px rgb(10 20 6 / 0.7));
 }
 
 .lift a::before {
   content: "";
   width: var(--w, 16px);
   height: 22px;
-  background: rgb(255 243 218 / 0.34);
+  background: rgb(255 243 218 / 0.86);
   clip-path: var(--cut, none);
   border-radius: 1px;
   transition: background 0.25s ease, transform 0.25s ease;
@@ -614,7 +683,7 @@ html[data-live] .scene:not([data-here]) .caption {
 }
 
 .lift a:hover::before {
-  background: rgb(255 243 218 / 0.8);
+  background: var(--cream);
 }
 
 .lift a[data-on]::before {
@@ -630,7 +699,7 @@ html[data-live] .scene:not([data-here]) .caption {
   white-space: nowrap;
   font-size: 0.92rem;
   font-weight: 600;
-  background: rgb(9 14 32 / 0.82);
+  background: rgb(17 30 12 / 0.82);
   border-radius: 3px;
   opacity: 0;
   transform: translateX(6px);
@@ -703,6 +772,13 @@ html[data-live] .scene:not([data-here]) .caption {
   line-height: 1.2;
 }
 
+/* (the keyboard does not stop at one that lies under the bar) */
+@media (orientation: landscape) {
+  .shelf a {
+    scroll-margin-top: 5.5rem;
+  }
+}
+
 .shelf b {
   font-weight: 700;
   background: linear-gradient(var(--ochre), var(--ochre)) 0 100% / 0 2px no-repeat;
@@ -727,7 +803,7 @@ html[data-live] .scene:not([data-here]) .caption {
   position: absolute;
   inset: 0 auto 0 0;
   width: min(62rem, 78%);
-  background: linear-gradient(90deg, rgb(7 11 26 / 0.86), rgb(7 11 26 / 0.62) 45%, transparent);
+  background: linear-gradient(90deg, rgb(13 24 9 / 0.86), rgb(13 24 9 / 0.62) 45%, transparent);
   pointer-events: none;
 }
 
@@ -748,12 +824,12 @@ html[data-live] .scene:not([data-here]) .caption {
     object-position: 50% 0;
   }
 
-  /* Under the ground it is night, wherever the camera is. */
+  /* Under the ground it is dark, wherever the camera is. */
   .stage::after {
     content: "";
     position: absolute;
     inset: 60% 0 0;
-    background: linear-gradient(transparent, rgb(7 11 26 / 0.86));
+    background: linear-gradient(transparent, rgb(13 24 9 / 0.86));
     transition: opacity 0.35s ease;
   }
 
@@ -763,24 +839,15 @@ html[data-live] .scene:not([data-here]) .caption {
   }
 
   /* The dark behind the words is at its deepest where the window ends once the
-     browser's own bars have slid away. It goes on below that: the words take
-     it with them when they leave, and nobody should see it end. */
-  .scene:not(:last-of-type) {
-    overflow: clip visible;
-  }
-
+     browser's own bars have slid away, and goes on below that. */
   .hold::before {
     --deep: calc(52svh + 100lvh - 100svh);
     content: "";
     position: absolute;
     inset: auto 0 calc(70svh - 100lvh);
     height: calc(var(--deep) + 30svh);
-    background: linear-gradient(transparent, rgb(7 11 26 / 0.72) calc(var(--deep) * 0.46), rgb(7 11 26 / 0.92) var(--deep));
+    background: linear-gradient(transparent, rgb(13 24 9 / 0.72) calc(var(--deep) * 0.46), rgb(13 24 9 / 0.92) var(--deep));
     pointer-events: none;
-  }
-
-  html[data-live] .hold::before {
-    opacity: clamp(0, calc((var(--near, 0) - 0.42) * 3.2), 1);
   }
 
   .scene-first .hold::before {
@@ -804,7 +871,7 @@ html[data-live] .scene:not([data-here]) .caption {
 
   /* and further in, one of the lamps is a sign as white as they are */
   .bar[data-ground]::before {
-    background: linear-gradient(rgb(7 11 26 / 0.8), rgb(7 11 26 / 0.7) 62%, transparent);
+    background: linear-gradient(rgb(13 24 9 / 0.8), rgb(13 24 9 / 0.7) 62%, transparent);
     -webkit-mask-image: none;
     mask-image: none;
   }
@@ -830,7 +897,7 @@ html[data-live] .scene:not([data-here]) .caption {
   .hall::before {
     inset: 38svh 0 0;
     width: auto;
-    background: linear-gradient(transparent, rgb(7 11 26 / 0.88) 24svh, rgb(7 11 26 / 0.96));
+    background: linear-gradient(transparent, rgb(13 24 9 / 0.88) 24svh, rgb(13 24 9 / 0.96));
   }
 
   /* and on, behind browser bars that one can see through */
@@ -841,7 +908,7 @@ html[data-live] .scene:not([data-here]) .caption {
     z-index: -1;
     inset: 100svh 0 auto;
     height: calc(100lvh - 100svh);
-    background: rgb(7 11 26 / 0.96);
+    background: rgb(13 24 9 / 0.96);
   }
 
   /* the cellar stays in sight above, and the list goes by below it */
@@ -892,7 +959,8 @@ html[data-live] .scene:not([data-here]) .caption {
   }
 }
 
-@media (max-width: 27rem) {
+/* a phone: the name and the links share one line, down to the smallest of them */
+@media (max-width: 30rem) {
   .bar {
     gap: 0;
   }
@@ -905,7 +973,21 @@ html[data-live] .scene:not([data-here]) .caption {
     padding: 0 0.5rem;
     font-size: 0.98rem;
   }
+}
 
+@media (min-width: 22rem) {
+  .bar .home {
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 23rem) {
+  .bar .home {
+    font-size: 0.88rem;
+  }
+}
+
+@media (max-width: 27rem) {
   .shelf {
     gap: 0 1rem;
   }
@@ -941,6 +1023,24 @@ html[data-live] .scene:not([data-here]) .caption {
   }
 }
 
+/* In the still picture the name hangs where the words of a room are, and in a
+   low window there is no room for both. Until the house is there, and the camera
+   can go to that room, the name goes into the dark. */
+@media (max-height: 40rem) and (orientation: landscape) {
+  .stage::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, rgb(13 24 9 / 0.95) 38%, transparent 56%);
+    opacity: 0;
+    transition: opacity 0.5s ease;
+  }
+
+  html:has(.scene[data-here]:not(.scene-first)) .stage:not([data-phase="here"])::after {
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   /* not in the game: it has a switch of its own, which has the last word there */
   :not(.dy, .dy *),
@@ -956,7 +1056,8 @@ html[data-live] .scene:not([data-here]) .caption {
 }
 
 /* the browser's own colours, for whoever needs more contrast. The picture stays
-   as dark as it is, so what lies on it gets a plate, and so does the focus. */
+   as it is, bright in one place and dark in the next, so what lies on it gets a
+   plate, and so does the focus. */
 @media (forced-colors: active) {
   .plank {
     border: 2px solid ButtonText;
@@ -971,6 +1072,12 @@ html[data-live] .scene:not([data-here]) .caption {
 
   .bar .sound {
     opacity: 1;
+  }
+
+  /* the words go by under this one */
+  .bar[data-ground] {
+    background: Canvas;
+    padding-bottom: 0.5rem;
   }
 
   :is(.bar, .lift, .caption) :focus-visible {

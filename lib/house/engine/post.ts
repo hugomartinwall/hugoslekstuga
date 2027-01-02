@@ -4,7 +4,7 @@
  *   1. everything solid            -> scene (half float, with depth)
  *   2. a copy, distance in alpha   -> behind (what water and glass look through)
  *   3. how thick the water is      -> thick
- *   4. water, glass, spray, snow   -> scene
+ *   4. water, glass, spray, pollen -> scene
  *   5. bloom, then a shallow lens  -> half size
  *   6. film: tone, grade, grain    -> screen, edges smoothed
  */
@@ -51,9 +51,7 @@ uniform sampler2D uColor, uDepth; uniform vec2 uNearFar, uTexel; uniform vec4 uF
 float coc(vec2 o){
   float d = texture(uDepth, vUv + o * uTexel).r; float n = uNearFar.x, f = uNearFar.y;
   float z = n * f / (f - d * (f - n));
-  float a = z - uFocus.x; a = max(abs(a) - uFocus.y, 0.) * uFocus.z * sign(a);
-  // the sky keeps its stars
-  return d > .999999 ? min(a, .16) : a;
+  float a = z - uFocus.x; return max(abs(a) - uFocus.y, 0.) * uFocus.z * sign(a);
 }
 void main(){
   // A cord is about as thin as a dot, and only some of the dots it touches
@@ -67,31 +65,42 @@ void main(){
   float y = abs(vUv.y * 2. - 1.);
   float tilt = smoothstep(.62, 1.05, y) * uFocus.w;
   float b = clamp(abs(c) + tilt, 0., 1.);
-  outColor = vec4(min(texture(uColor, vUv).rgb, vec3(24.)), c < 0. ? -b : b);
+  // (2: the picture behind the garden, which is out of focus as it is)
+  bool last = uFocus.z > 0. && c > (uNearFar.y - uFocus.x - uFocus.y) * uFocus.z * .9;
+  outColor = vec4(min(texture(uColor, vUv).rgb, vec3(24.)), last ? 2. : c < 0. ? -b : b);
 }`;
 
 const LENS = /* glsl */ `${HEAD}
 in vec2 vUv; layout(location = 0) out vec4 outColor;
 uniform sampler2D uColor; uniform vec2 uTexel; uniform float uRadius;
 void main(){
-  vec4 c = texture(uColor, vUv); float own = abs(c.a);
-  vec3 sum = c.rgb; float w = 1.; float far = own;
+  vec4 c = texture(uColor, vUv); bool last = c.a > 1.5; float own = min(abs(c.a), 1.);
   // look no wider than this dot is blurred: all the samples count, and a
-  // snowflake becomes a soft disc instead of three dots
-  float wide = clamp(own + .12, .3, 1.);
-  for (int i = 1; i < 34; i++) {
-    float r = sqrt(float(i) / 33.) * wide, a = float(i) * 2.39996;
-    vec2 o = vec2(cos(a), sin(a)) * r * uRadius;
-    vec4 s = texture(uColor, vUv + o * uTexel);
-    float sc = abs(s.a);
+  // speck becomes a soft disc instead of three dots
+  float wide = last ? .8 : clamp(own + .12, .3, 1.);
+  vec3 sum = vec3(0.), back = last ? c.rgb : vec3(0.);
+  float w = 0., n = last ? 1. : 0., cover = 0., far = own;
+  for (int i = 0; i < 34; i++) {
+    // (what stands before the picture behind the garden is narrow: there most of them are taken close by)
+    float r = last ? (float(i) + .5) / 34. : sqrt(float(i) / 33.), part = (last ? 2. * r : 1.) / 34. * wide * wide, a = float(i) * 2.39996;
+    r *= wide;
+    vec4 s = texture(uColor, vUv + vec2(cos(a), sin(a)) * r * uRadius * uTexel);
+    // that picture is out of focus as it is. It is never spread out again: it fills what the rest leaves open
+    if (s.a > 1.5) { if (!last) { back += s.rgb; n += 1.; } continue; }
+    float sc = min(abs(s.a), 1.);
     // a sample spreads as wide as its own blur; what is sharp stays home
     float reach = s.a > c.a + .05 ? min(sc, own) : sc;
     float k = smoothstep(r - .12, r + .05, reach);
+    far = max(far, k > .1 ? reach : 0.);
+    // and the wider it is spread, the less of it is in one place
+    float d = min(reach, wide); d *= d;
+    cover += k * min(part / max(d, 1e-4), 1.);
     // bright points keep their shape: round, clear discs
-    k *= 1. + dot(s.rgb, vec3(.35));
-    sum += s.rgb * k; w += k; far = max(far, k > .1 ? reach : 0.);
+    k *= part / max(d, .09) * (1. + dot(s.rgb, vec3(.35)));
+    sum += s.rgb * k; w += k;
   }
-  outColor = vec4(sum / w, far);
+  vec3 col = w > 1e-5 ? sum / w : c.rgb;
+  outColor = vec4(n > 0. ? mix(back / n, col, min(cover, 1.)) : col, far);
 }`;
 
 const FILM = /* glsl */ `${HEAD}
@@ -114,7 +123,12 @@ vec3 agx(vec3 c){
 float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main(){
   vec3 c = texture(uColor, vUv).rgb;
-  if (uUseLens > .5) { vec4 l = texture(uLens, vUv); c = mix(c, l.rgb, smoothstep(.04, .28, l.a)); }
+  if (uUseLens > .5) {
+    // (four readings for one: what it is made of was picked in a pattern, and this way nobody sees it)
+    vec2 e = 1.2 / uRes, f = vec2(e.x, -e.y);
+    vec4 l = .25 * (texture(uLens, vUv + e) + texture(uLens, vUv - e) + texture(uLens, vUv + f) + texture(uLens, vUv - f));
+    c = mix(c, l.rgb, smoothstep(.04, .28, l.a));
+  }
   c = mix(c, texture(uBloom, vUv).rgb, uBloomMix);
   vec2 q = vUv * 2. - 1.; q.x *= mix(1., uRes.x / uRes.y, .35);
   c *= mix(1., .52, smoothstep(.55, 1.85, length(q)));
@@ -135,7 +149,7 @@ in vec2 vUv; layout(location = 0) out vec4 outColor;
 uniform sampler2D uColor; uniform vec2 uTexel;
 void main(){
   vec4 m = texture(uColor, vUv);
-  // (at the dot's own corners: a whole dot out, a lone snowflake becomes a cross)
+  // (at the dot's own corners: a whole dot out, a lone speck becomes a cross)
   vec2 h = uTexel * .5;
   float nw = texture(uColor, vUv - h).a, ne = texture(uColor, vUv + vec2(h.x, -h.y)).a;
   float sw = texture(uColor, vUv + vec2(-h.x, h.y)).a, se = texture(uColor, vUv + h).a;
@@ -184,6 +198,9 @@ export function createPost(renderer: THREE.WebGLRenderer, opts: { lens: boolean;
   const behind = rt(false);
   const thick = rt(false);
   const lensIn = rt(false);
+  // how far a dot is out of focus is never a mixture of it and the one beside it: at the edge
+  // of a flower that would be a third thing, and it would be drawn as a line round the flower
+  lensIn.texture.minFilter = lensIn.texture.magFilter = THREE.NearestFilter;
   const lensOut = rt(false);
   const film = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
   const chain = Array.from({ length: opts.levels }, () => ({ down: rt(false), up: rt(false) }));
@@ -206,7 +223,7 @@ export function createPost(renderer: THREE.WebGLRenderer, opts: { lens: boolean;
   const blur = mat(LENS, { uColor: { value: null }, uTexel: v2(), uRadius: { value: 12 } });
   const filmMat = mat(FILM, {
     uColor: { value: null }, uBloom: { value: null }, uLens: { value: null }, uDepth: { value: null }, uRes: v2(), uTime: { value: 0 },
-    uExposure: { value: 1.07 }, uBloomMix: { value: 0.06 }, uUseLens: { value: opts.lens ? 1 : 0 }, uWhite: { value: 0 }, uDark: { value: 0 },
+    uExposure: { value: 1.07 }, uBloomMix: { value: 0.03 }, uUseLens: { value: opts.lens ? 1 : 0 }, uWhite: { value: 0 }, uDark: { value: 0 },
     // so much light that the film turns it into the white of foam: #fff8ec, the first thing one sees in Surferdude
     uWhiteColor: { value: new THREE.Color(10, 7, 4) },
   });
@@ -283,7 +300,7 @@ export function createPost(renderer: THREE.WebGLRenderer, opts: { lens: boolean;
       filmMat.uniforms.uColor.value = scene.texture;
       filmMat.uniforms.uBloom.value = last.texture;
       filmMat.uniforms.uTime.value = time;
-      // the up chain adds five levels together: bring it back to one
+      // (the glow is all its levels added together: that is why so little of it is mixed in)
       run(filmMat, film);
       run(edges, target);
     },

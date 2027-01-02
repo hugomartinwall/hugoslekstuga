@@ -1,4 +1,4 @@
-/** The wooden peg who surfs the sitting room, all night, for nobody. */
+/** The wooden peg who surfs the sitting room, all evening, for nobody. */
 
 import * as THREE from "three";
 import type { LoadedModel } from "./assets";

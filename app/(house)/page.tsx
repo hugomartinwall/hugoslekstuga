@@ -8,7 +8,7 @@ import { tools } from "@/lib/tools";
 export const generateMetadata = withSiteImage(HOME_HEAD);
 
 /**
- * The front page: one house, seen from the snow, then storey by storey on
+ * The front page: one house, seen from the grass, then storey by storey on
  * the way down, and last the attic where the next room is being built. Each
  * section is a place the camera stops at (components/house/Stage.tsx).
  */

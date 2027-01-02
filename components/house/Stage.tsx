@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { preload } from "react-dom";
 import { pathFor } from "@/lib/clusters";
 import type { HouseHandle, Thing } from "@/lib/house/engine/house";
-import type { Sound } from "@/lib/house/engine/sound";
+import type { Ears, Sound } from "@/lib/house/engine/sound";
 import type { Pads, Still } from "@/lib/house/engine/camera";
 import { listening } from "@/lib/house/listening";
 import { FIND_NAMES, ROOM_NAMES } from "@/lib/house/names";
@@ -43,6 +43,8 @@ const HERE: Partial<Record<StopName, RoomName>> = { about: "workshop", hall: "ce
 /** Stops that have a still picture of their own. */
 const POSTERS: Partial<Record<StopName, string>> = { house: "house", about: "about", hall: "hall", attic: "attic" };
 const NONE: Pads = { l: 0, r: 0, t: 0, b: 0 };
+/** What there is to hear where no house is drawn: the evening, and the rooms through their walls. */
+const OUTDOORS: Ears = { surf: 0.22, workshop: 0.22, attic: 0.22, cellar: 0.22, gust: 0, sea: 0, side: 0, into: 0, bee: 0, beeSide: 0 };
 const GAMES = tools.filter((t) => isGameSlug(t.slug)).map((t) => t.slug);
 
 function parse(text: string | null | undefined): Thing | null {
@@ -163,7 +165,11 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
   useEffect(() => {
     let gone = false;
     let house: HouseHandle | null = null;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const reduced = calm.matches;
+    // whoever asks for less motion, or for more, while the house is here gets a house like that
+    const onCalm = () => anew.current();
+    calm.addEventListener("change", onCalm);
     const light = window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 900 || ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) < 4;
     const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
     let tagW = 0;
@@ -174,19 +180,37 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
     // and by the time the rest has arrived the press is over.
     let sound: Sound | null = null;
     let asked = false;
-    let ear = 0;
+    let hears = 0;
     const listen = async () => {
       const on = listening.get();
       if (!on) return sound?.set(false);
       if (sound) return sound.set(true);
       if (asked) return;
       asked = true;
-      const speaker = new AudioContext({ latencyHint: "interactive" });
-      speaker.resume().catch(() => {});
-      const { createSound } = await import("@/lib/house/engine/sound");
-      if (gone) return void speaker.close();
-      sound = createSound(speaker);
+      let speaker: AudioContext | null = null;
+      try {
+        // (a script that was asked for in vain is not asked for again until the whole page is)
+        if (navigator.onLine === false) throw new Error("no line");
+        speaker = new AudioContext({ latencyHint: "interactive" });
+        speaker.resume().catch(() => {});
+        const made = await import("@/lib/house/engine/sound");
+        if (gone) return void speaker.close();
+        sound = made.createSound(speaker);
+      } catch {
+        // it did not come, or this browser makes no sound: then the key does not
+        // go on saying that it is on
+        asked = false;
+        void speaker?.close();
+        if (!gone) listening.set(false);
+        return;
+      }
       sound.set(listening.get());
+      // by the clock, not by the picture: the evening is there to be heard before
+      // the house is, and where there is only a photograph of it
+      hears = window.setInterval(() => {
+        const room = HERE[at.current];
+        sound?.hear(house?.ears() ?? (room ? { ...OUTDOORS, [room]: 1 } : OUTDOORS));
+      }, 100);
     };
     const deaf = listening.subscribe(() => {
       house?.radio(listening.get());
@@ -319,7 +343,6 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
             const x = Math.min(mouse.x, window.innerWidth - tagW - 30);
             const y = mouse.y + tagH + 32 > window.innerHeight ? mouse.y - tagH - 36 : mouse.y;
             if (tag.current) tag.current.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
-            if (sound && house && ++ear % 6 === 0) sound.hear(house.ears());
           },
           onKnock: (what, pitch, force, side) => sound?.knock(what, pitch, force, side),
           onRadio: () => listening.set(!listening.get()),
@@ -340,12 +363,31 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
     let queued = 0;
     let noted = 0;
     let led = false; // by the list
+    // Where somebody is on the page, for when the window gets another height: in
+    // windows from the top, and the item of the list that is being read.
+    let tall = heights().h;
+    let wide = window.innerWidth;
+    let place = 0;
+    let read: HTMLElement | null = null;
+    let put = -1; // how far down it was put the last time, by `onResize` and not by a hand
+    const far = (list: HTMLElement | null) => window.scrollY + (list?.scrollTop ?? 0);
+    const note = (list: HTMLElement | null) => {
+      if (heights().h !== tall) return; // it has changed already: onResize wants to know how it was
+      place = window.scrollY / tall;
+      if (far(list) !== put) read = list && far(list) > 8 ? reading(list) : null;
+    };
+    note(document.querySelector<HTMLElement>("[data-follow]"));
     const onScroll = (e: Event) => {
       const own = e.target;
       if (own instanceof HTMLElement && own.matches("[data-follow]")) {
         // a list that scrolls by itself: the browser forgets where it was, so the page's place in the history keeps it
         window.clearTimeout(noted);
         noted = window.setTimeout(() => history.replaceState({ ...history.state, list: own.scrollTop }, ""), 150);
+      } else if (own === document && document.querySelector(".scene")) {
+        // where the page itself was it does know, but in pixels: how high the window
+        // is says which room that is. (Not too often: Safari counts.)
+        window.clearTimeout(noted);
+        noted = window.setTimeout(() => history.replaceState({ ...history.state, seen: [window.scrollY, heights().h] }, ""), 350);
       }
       if (queued) return;
       queued = requestAnimationFrame(() => {
@@ -353,18 +395,33 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
         sync(house, false);
         const list = document.querySelector<HTMLElement>("[data-follow]");
         const leads = !!list && list.scrollHeight > list.clientHeight + 8;
-        if (leads) house?.wake(reading(list));
+        if (leads) house?.wake(parse(reading(list)?.dataset.wake));
         else if (led) house?.wake(null);
         led = leads;
+        note(list);
       });
     };
-    // A phone that is turned has a page of another height. Whoever was at a room is still at that room.
-    const upright = () => window.innerWidth < window.innerHeight;
-    let was = upright();
+    // Every scene is as high as the window is. So in a window of another height (a
+    // phone that is turned, a laptop that goes to full screen) the whole front page
+    // has another length, and whoever was at a room would be at the next one. Under a
+    // finger only a turned window counts. The bars of a phone's browser change nothing
+    // here (`heights`), but there are apps that show a page in a window of their own,
+    // and make that higher while one scrolls: then the page is not to move by itself.
+    // (Much higher or lower is no bar. Then it shares the screen with another app.)
+    const finger = window.matchMedia("(pointer: coarse)").matches;
     const onResize = (e: Event) => {
-      if (was !== upright()) {
-        was = !was;
-        document.querySelector(".scene[data-here]:not(.scene-first)")?.scrollIntoView({ block: "center" });
+      const { h } = heights();
+      const turned = window.innerWidth !== wide;
+      wide = window.innerWidth;
+      if (h && h !== tall) {
+        const bars = Math.abs(h - tall) < tall * 0.25;
+        tall = h;
+        if (finger && !turned && bars) return onScroll(e);
+        if (document.querySelector(".scene")) window.scrollTo({ top: place * h, behavior: "instant" });
+        else if (read) {
+          read.scrollIntoView({ block: finger ? "center" : "nearest", behavior: "instant" });
+          put = far(read.closest<HTMLElement>("[data-follow]"));
+        }
       }
       onScroll(e);
     };
@@ -455,7 +512,9 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
       document.documentElement.removeAttribute("data-over");
       document.documentElement.removeAttribute("data-live");
       aside(false);
+      calm.removeEventListener("change", onCalm);
       deaf();
+      window.clearInterval(hears);
       sound?.destroy();
       house?.destroy();
       handle.current = null;
@@ -468,7 +527,13 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
     handle.current?.wake(null); // the link that was pointed at is gone
     const list = document.querySelector<HTMLElement>("[data-follow]");
     if (list && history.state?.list) list.scrollTop = history.state.list;
-    const id = requestAnimationFrame(() => sync(handle.current, true));
+    const id = requestAnimationFrame(() => {
+      // back in a window of another height: the same pixels are another room there
+      const [y, was] = history.state?.seen ?? [];
+      const { h } = heights();
+      if (was && was !== h && document.querySelector(".scene")) window.scrollTo({ top: (y / was) * h, behavior: "instant" });
+      sync(handle.current, true);
+    });
     return () => cancelAnimationFrame(id);
   }, [start]);
 
@@ -478,8 +543,11 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
   return (
     <div className="stage" data-phase={phase} aria-hidden="true">
       <picture>
-        {/* a photograph for every common shape of window: the house takes over from it in the same place */}
+        {/* a photograph for every common shape of window: the house takes over from it in the
+            same place. On its side, a phone or a tablet has its own: its house is a lighter one */}
         <source media="(max-aspect-ratio: 1/1)" srcSet={`${poster}-tall.webp`} />
+        <source media="(pointer: coarse) and (max-aspect-ratio: 17/10)" srcSet={`${poster}-wide-light.webp`} />
+        <source media="(pointer: coarse)" srcSet={`${poster}-widest-light.webp`} />
         <source media="(max-aspect-ratio: 17/10)" srcSet={`${poster}-wide.webp`} />
         <source media="(max-aspect-ratio: 193/100)" srcSet={`${poster}-wider.webp`} />
         <img className="poster" src={`${poster}-widest.webp`} alt="" fetchPriority="high" />
@@ -507,10 +575,11 @@ function nameOf(thing: Thing): [string, string] | null {
 }
 
 /** The item of a list that is being read: a third of the way down what one sees of it. */
-function reading(list: HTMLElement): Thing | null {
+function reading(list: HTMLElement): HTMLElement | null {
   const box = list.getBoundingClientRect();
   const over = list.querySelector<HTMLElement>("[data-through]")?.offsetHeight ?? 0;
-  const line = box.top + over + (box.height - over) * 0.34;
+  const top = Math.max(0, box.top + over);
+  const line = top + (Math.min(window.innerHeight, box.bottom) - top) * 0.34;
   let best: HTMLElement | null = null;
   let bestD = Infinity;
   for (const a of list.querySelectorAll<HTMLElement>("[data-wake]")) {
@@ -521,7 +590,7 @@ function reading(list: HTMLElement): Thing | null {
       best = a;
     }
   }
-  return parse(best?.dataset.wake);
+  return best;
 }
 
 /** Read the page: which sections are in view, and how far between them. */

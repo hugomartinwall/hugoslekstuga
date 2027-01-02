@@ -11,7 +11,7 @@
 
 import * as THREE from "three";
 import { blackCubeTexture, blackTexture, type RoomUniforms, type SharedUniforms } from "./baked";
-import { HEAD, NOISE } from "./glsl";
+import { HEAD } from "./glsl";
 import { CALM, ROOM, TABLE_S, TABLE_U, U_TIP, waveTable } from "./wave-shape";
 
 const SHAPE = /* glsl */ `
@@ -111,7 +111,6 @@ uniform sampler2D uBehind, uThick, uFoam, uRipple; uniform vec2 uRes;
 uniform samplerCube uEnv; uniform float uEnvGain; uniform vec3 uBoxMin, uBoxMax, uBoxAt;
 uniform vec3 uLampPos; uniform float uLampGain, uTime, uAwake;
 uniform vec3 uSkyLight;
-${NOISE}
 float ease(float a, float b, float x){ float t = clamp((x - a) / (b - a), 0., 1.); return t * t * (3. - 2. * t); }
 vec3 room(vec3 p, vec3 R, float lod){
   vec3 inv = 1. / (R + sign(R) * 1e-4 + 1e-6);
@@ -203,9 +202,10 @@ void main(){
   float edge = 1.02 - amount;
   float cover = ease(edge, edge + .34, web + (lace.b - .5) * .30 * ease(.3, .9, amount) + amount * .22);
   cover = max(cover, ease(.95, 1.45, amount + (lace2.g - .5) * .8));
+  cover *= 1. - .70 * ease(.05, -.12, arc) * (1. - ease(.30, .70, web));  // what falls is clear water with lace on it: one sees him through it
   if (cut > .5) cover = exp(-vCut.y * 26.) * .42 * (.5 + lace2.r);
   float lam = clamp(dot(N, L) * .55 + .45, 0., 1.);
-  vec3 white = vec3(.93, .97, .95) * (vec3(1., .86, .70) * lampAt * lam * 1.15 + vec3(.05, .11, .11) * (.4 + uAwake) + glow * .35 + uSkyLight * .5);
+  vec3 white = vec3(.93, .97, .95) * (vec3(1., .86, .70) * lampAt * lam * 1.15 + vec3(.05, .11, .11) * (.4 + uAwake) + glow * .35 + uSkyLight * .2 * ease(-1.5, 2.2, vWorld.z));
   white *= .72 + .42 * lace.b;
   col = mix(col, white, clamp(cover, 0., 1.) * .93);
 
