@@ -405,17 +405,19 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
     // finger only a turned window counts. The bars of a phone's browser change nothing
     // here (`heights`), but there are apps that show a page in a window of their own,
     // and make that higher while one scrolls: then the page is not to move by itself.
+    // (Much higher or lower is no bar. Then it shares the screen with another app.)
     const finger = window.matchMedia("(pointer: coarse)").matches;
     const onResize = (e: Event) => {
       const { h } = heights();
       const turned = window.innerWidth !== wide;
       wide = window.innerWidth;
       if (h && h !== tall) {
+        const bars = Math.abs(h - tall) < tall * 0.25;
         tall = h;
-        if (finger && !turned) return onScroll(e);
+        if (finger && !turned && bars) return onScroll(e);
         if (document.querySelector(".scene")) window.scrollTo({ top: place * h, behavior: "instant" });
         else if (read) {
-          read.scrollIntoView({ block: "center", behavior: "instant" });
+          read.scrollIntoView({ block: finger ? "center" : "nearest", behavior: "instant" });
           put = far(read.closest<HTMLElement>("[data-follow]"));
         }
       }
