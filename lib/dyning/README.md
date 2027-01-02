@@ -353,11 +353,13 @@ uses all of them; it has room for 224 rows of uniforms.
 **A good computer gets hot before it gets slow.** A machine that drags says so, and gets
 fewer pixels. A good one gives what it is asked for until its fans run, and nothing in the
 game can hear them. So some limits hold for everybody. No more than about sixty pictures a
-second (`createBeat` in `pace.ts`): a MacBook's own screen asks for a hundred and twenty. No
-more pixels than an eye can use (`MOST`). And nothing is painted only to be covered:
+second (`createBeat` in `pace.ts`, for the drawn sea behind the door as well): a MacBook's own
+screen asks for a hundred and twenty. No more pixels than an eye can use (`MOST`), though an
+ordinary screen gets every one of its dots. And nothing is painted only to be covered:
 `render/order.ts` says who goes before whom. A new thing says nothing and is painted with the
 houses; what is full of holes, like leaves, takes `TURN.plants`; what lies on the water goes
-into `laid` in `render/creatures.ts`, or the sea is painted over it as soon as he goes ashore.
+into `laid` in `render/creatures.ts`, or the sea is painted over it as soon as he goes ashore,
+and wears `ON_WATER`, or it is painted on whoever sticks up out of the sea.
 At sea nineteen twentieths of a picture are the pixel shader in `render/water.ts`, and every
 line of it is paid for three million times. Slow noise is read there with `softly`, one look
 instead of up to sixteen aslant, and what is seen only close by or only in a barrel stands
