@@ -86,8 +86,8 @@ async function worldOf(game: (DyningHandle & { readonly world?: World }) | null)
 /** Four prints, hung by hand: each a little off in its own way, degrees. */
 const TILT: Readonly<Record<Goal, number>> = { plask: 1.3, langdans: -1.1, strupen: -1.9, mormor: 1.7, home: -1.4, shop: 1.2 };
 
-/** A picture of slow water needs no more than this, ms between drawings. */
-const EVERY = 24;
+/** A picture of slow water needs no more than thirty a second, on any screen; ms between drawings. */
+const EVERY = 32;
 /** How long the phone takes to be put down, ms (dyning.css: --dy-put). */
 const PUT = 300;
 

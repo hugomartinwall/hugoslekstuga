@@ -4,6 +4,7 @@
  * where there is none, on the page itself; everything it is told is a
  * plain message, so the two cannot drift apart.
  */
+import { createBeat } from "../pace";
 import { createPainter, type Ctx, type Moment } from "./swells-paint";
 
 export type SwellsWord = { image: ImageBitmap | HTMLCanvasElement | OffscreenCanvas; x: number; y: number; w: number; h: number; base: number; em: number };
@@ -45,6 +46,7 @@ export function runSwells(canvas: HTMLCanvasElement | OffscreenCanvas, tell: (wh
     typeof requestAnimationFrame === "function" ? (f) => requestAnimationFrame(f) : (f) => setTimeout(() => f(performance.now()), 16) as unknown as number;
   const caf: (id: number) => void = typeof cancelAnimationFrame === "function" ? (id) => cancelAnimationFrame(id) : (id) => clearTimeout(id);
 
+  const beat = createBeat();
   const m: Moment = { time: OPENING, dt: 0, level: 0, px: 0, py: 0, vx: 0, vy: 0, touch: 0, word: 0, leave: 0, flat: 0 };
   let w = 0;
   let h = 0;
@@ -138,6 +140,10 @@ export function runSwells(canvas: HTMLCanvasElement | OffscreenCanvas, tell: (wh
   const frame = (now: number): void => {
     id = 0;
     if (ended || asleep || still) return;
+    if (!beat.due(now)) {
+      id = raf(frame);
+      return;
+    }
     const gap = last ? (now - last) / 1000 : 1 / 60;
     last = now;
     judge(gap);
