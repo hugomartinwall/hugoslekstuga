@@ -381,6 +381,11 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
         // a list that scrolls by itself: the browser forgets where it was, so the page's place in the history keeps it
         window.clearTimeout(noted);
         noted = window.setTimeout(() => history.replaceState({ ...history.state, list: own.scrollTop }, ""), 150);
+      } else if (own === document && document.querySelector(".scene")) {
+        // where the page itself was it does know, but in pixels: how high the window
+        // is says which room that is. (Not too often: Safari counts.)
+        window.clearTimeout(noted);
+        noted = window.setTimeout(() => history.replaceState({ ...history.state, seen: [window.scrollY, heights().h] }, ""), 350);
       }
       if (queued) return;
       queued = requestAnimationFrame(() => {
@@ -518,7 +523,13 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
     handle.current?.wake(null); // the link that was pointed at is gone
     const list = document.querySelector<HTMLElement>("[data-follow]");
     if (list && history.state?.list) list.scrollTop = history.state.list;
-    const id = requestAnimationFrame(() => sync(handle.current, true));
+    const id = requestAnimationFrame(() => {
+      // back in a window of another height: the same pixels are another room there
+      const [y, was] = history.state?.seen ?? [];
+      const { h } = heights();
+      if (was && was !== h && document.querySelector(".scene")) window.scrollTo({ top: (y / was) * h, behavior: "instant" });
+      sync(handle.current, true);
+    });
     return () => cancelAnimationFrame(id);
   }, [start]);
 
