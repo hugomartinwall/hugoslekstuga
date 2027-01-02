@@ -48,3 +48,6 @@ next-env.d.ts
 
 # blender and the bakers, run as modules
 __pycache__/
+
+# what the house is put together from while it is being made (kit.py --keep)
+/scripts/house/build/

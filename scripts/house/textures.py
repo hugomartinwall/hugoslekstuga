@@ -5,7 +5,7 @@ Every tileable texture on the site's 3D house is generated here with numpy:
 no downloads, no photographs, nothing to credit. Run once:
 
     python scripts/house/textures.py            # all of them
-    python scripts/house/textures.py wood snow  # just these
+    python scripts/house/textures.py wood earth  # just these
 
 Each surface writes two files to public/house/tex/:
 
@@ -13,7 +13,7 @@ Each surface writes two files to public/house/tex/:
                     tint can push them either way.
     <name>_n.webp   R,G = tangent-space normal xy, B = roughness
 
-One tile covers TILE metres (see SURFACES at the bottom, mirrored in kit.py).
+How many metres one tile covers is said in kit.py (TILE).
 """
 
 import os
@@ -215,17 +215,6 @@ def plaster():
     save("plaster", rgb, big * 2.2 + fine * 0.35, 0.86 + fine * 0.05, 1.6)
 
 
-def snow():
-    """Fine-grained snow: almost white, soft lumps, a sparkle in roughness."""
-    lump = fbm(N, 6, 6, 5, 90)
-    grain = fbm(N, 180, 180, 2, 91)
-    v = 0.93 + lump * 0.03 + grain * 0.025
-    rgb = np.stack([v * 0.985, v * 0.995, np.clip(v * 1.02, 0, 1)], -1)
-    d, i = worley(N, 120, 92)
-    glint = (hash_id(i, 93) > 0.93) * smooth(0.35, 0.05, d[0])
-    save("snow", rgb, lump * 1.6 + grain * 0.5, 0.86 - glint * 0.7, 1.3)
-
-
 def earth():
     """Packed soil with small stones pressed into it."""
     big = fbm(N, 3, 5, 5, 100)
@@ -255,7 +244,7 @@ def stone():
 
 
 def brick():
-    """Running-bond brick, 8 courses by 4 to the tile (0.96 m)."""
+    """Running-bond brick, 12 courses by 4 to the tile (0.96 m)."""
     U = np.arange(N)[None, :] / N
     V = np.arange(N)[:, None] / N
     wob = fbm(N, 8, 8, 3, 120) * 0.004
@@ -311,7 +300,7 @@ def metal():
 
 def foam():
     """Sea foam, used by the wave shader rather than by a material.
-    R = lace, G = streaks, B = fine bubbles, stored in foam_c."""
+    R = lace, G = streaks, B = fine bubbles, stored in foam.webp."""
     warp1 = fbm(N, 5, 5, 4, 150)
     lace = np.zeros((N, N))
     for c, amp, seed in ((9, 1.0, 151), (18, 0.75, 152), (36, 0.5, 153)):
@@ -348,13 +337,12 @@ def ripple():
     print("ripple", img.std(axis=(0, 1)).round(3))
 
 
-# Metres one tile covers. kit.py and the engine read the same numbers.
+# What each surface is called, and who makes it.
 SURFACES = {
     "wood": wood,
     "boards": boards,
     "gloss": gloss,
     "plaster": plaster,
-    "snow": snow,
     "earth": earth,
     "stone": stone,
     "brick": brick,

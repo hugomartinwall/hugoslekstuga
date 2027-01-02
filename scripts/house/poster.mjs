@@ -8,8 +8,8 @@
  *   node scripts/house/poster.mjs [address] [only,these]
  *
  * It drives the development build through `window.__house.dev`. Playwright is
- * not one of the site's dependencies: `npx playwright install chromium` once,
- * or have it installed globally.
+ * not one of the site's dependencies: `npm i --no-save playwright && npx
+ * playwright install chromium` once, or have it installed globally.
  */
 
 import { execSync } from "node:child_process";
@@ -31,7 +31,7 @@ function playwright() {
       // try the next place
     }
   }
-  throw new Error("Playwright is not installed: npx playwright install chromium");
+  throw new Error("Playwright is not installed: npm i --no-save playwright && npx playwright install chromium");
 }
 
 /** The shapes most windows have: a tablet on its side, a MacBook, and a laptop
@@ -57,6 +57,9 @@ const SHAPES = [
   { name: "wide", window: WIDE, size: [1600, 1000] },
   { name: "wider", window: WIDER, size: [1800, 1000] },
   { name: "widest", window: WIDEST, size: [1904, 920] },
+  // a tablet and a phone on their side: they draw a lighter house, with fewer flowers and everything sharp
+  { name: "wide-light", window: WIDE, size: [1600, 1000], finger: true },
+  { name: "widest-light", window: WIDEST, size: [1904, 920], finger: true },
   { name: "tall", window: TALL, size: [860, 1630] },
 ];
 /** what each still picture is of, and how the house is in it */
@@ -69,7 +72,7 @@ const STILLS = [
 ];
 /** file, page, window, how the house is, the size and format it is kept in */
 const PICTURES = [
-  ...STILLS.flatMap((s) => SHAPES.map((k) => ({ file: `public/house/poster/${s.name}-${k.name}.webp`, page: s.page, window: k.window, state: s.state, size: k.size }))),
+  ...STILLS.flatMap((s) => SHAPES.map((k) => ({ file: `public/house/poster/${s.name}-${k.name}.webp`, page: s.page, window: k.window, finger: k.finger, state: s.state, size: k.size }))),
   { file: "app/opengraph-image.jpg", page: "/", window: [1200, 630], state: awake, size: [1200, 630] },
   { file: "app/apple-icon.png", page: "/", window: [512, 512], state: awake, size: [180, 180], look: "surf" },
 ];
@@ -86,7 +89,7 @@ for (const p of PICTURES) {
   if (only && !only.some((o) => p.file.includes(o))) continue;
   const started = Date.now();
   const [width, height] = p.window;
-  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: p.window === TALL ? 2 : Math.min(1.5, 2400 / Math.max(width, height)) });
+  const page = await browser.newPage({ viewport: { width, height }, hasTouch: !!p.finger, isMobile: !!p.finger, deviceScaleFactor: p.window === TALL ? 2 : Math.min(1.5, 2400 / Math.max(width, height)) });
   page.on("pageerror", (e) => console.error(String(e)));
   if (p.window === TALL) {
     await page.addInitScript((low) => {
