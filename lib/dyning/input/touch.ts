@@ -55,8 +55,8 @@ ${KEYS.map((k) => `<div class="dy-tap" data-key="${k}" data-at="rest">${mark(k)}
 /** Something of the page's own is under the finger: not a thumb, then. */
 const isControl = (t: EventTarget | null): boolean => t instanceof Element && t.closest("a,button,input,label,[role=dialog]") !== null;
 
-/** A thumb on the half that looks: on a key, on the view, or first the one and then the other. */
-type Right = { id: number; key: ThumbKey | null; look: boolean; x0: number; y0: number; x: number; y: number; at: number; vx: number; vy: number };
+/** A thumb on the half that looks: on a key, on the view, or first the one and then the other. `at` is the time of the game when it last moved, s, and `when` the browser's, ms. */
+type Right = { id: number; key: ThumbKey | null; look: boolean; x0: number; y0: number; x: number; y: number; at: number; when: number; vx: number; vy: number };
 
 export function createTouch(root: HTMLElement, hooks: TouchHooks): Touch {
   const pad: TouchPad = { steer: 0, lean: 0, crouch: false, active: false };
@@ -174,7 +174,7 @@ export function createTouch(root: HTMLElement, hooks: TouchHooks): Touch {
     const walks = lefty ? x >= w / 2 : x < w / 2;
     const key = under(x, y);
     if (key) {
-      hold.push({ id: e.pointerId, key, look: false, x0: x, y0: y, x, y, at: clock, vx: 0, vy: 0 });
+      hold.push({ id: e.pointerId, key, look: false, x0: x, y0: y, x, y, at: clock, when: e.timeStamp, vx: 0, vy: 0 });
       tapped.add(key);
       puts(key, true);
       glideX = glideY = 0;
@@ -186,7 +186,7 @@ export function createTouch(root: HTMLElement, hooks: TouchHooks): Touch {
       stick.style.transform = `translate(${x}px,${y}px)`;
       nub.style.transform = "";
     } else if (!walks && mode === "foot") {
-      hold.push({ id: e.pointerId, key: null, look: true, x0: x, y0: y, x, y, at: clock, vx: 0, vy: 0 });
+      hold.push({ id: e.pointerId, key: null, look: true, x0: x, y0: y, x, y, at: clock, when: e.timeStamp, vx: 0, vy: 0 });
       glideX = glideY = 0;
     } else if (!walks && right === null) {
       right = e.pointerId;
@@ -252,18 +252,20 @@ export function createTouch(root: HTMLElement, hooks: TouchHooks): Touch {
       r.x = x;
       r.y = y;
       r.at = clock;
+      r.when = e.timeStamp;
       return;
     }
     const dx = x - r.x;
     const dy = y - r.y;
     r.x = x;
     r.y = y;
-    // Several of these can come in one frame, or none: the speed is that of the last few hundredths of a second.
-    const dt = Math.max(1 / 120, clock - r.at);
+    // Several of these can come in one frame, or none, so each is asked for its own time: the speed is that of the last few hundredths of a second.
+    const dt = Math.max(1 / 240, (e.timeStamp - r.when) / 1000);
     const k = 1 - Math.exp(-dt / 0.03);
     r.vx += (dx / dt - r.vx) * k;
     r.vy += (dy / dt - r.vy) * k;
     r.at = clock;
+    r.when = e.timeStamp;
     const g = thumbLook(w, Math.hypot(r.vx, r.vy));
     turnX += dx * g;
     turnY -= dy * g * LOOK.steep;
