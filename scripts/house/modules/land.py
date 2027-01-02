@@ -1,13 +1,18 @@
 """
-The land: the snow the house stands on, the earth it is dug into, and what
-people and animals have left on and in it.
+The land: the garden the house stands in, cut off in front like a cake, and what
+lives in it, lies in it and has been left on it.
 
-    python scripts/house/modules/land.py --preview /tmp/look.png --cam 0,3,16 --look 0,1,0
-    python scripts/house/modules/land.py --draft
-    (--bare leaves the stand-in house and forest out of a preview)
+    python scripts/house/modules/land.py --keep
+    python scripts/house/modules/land.py --preview /tmp/look.png --cam 0,3,16 --look 0,1,0 --with shell,leaves,yard,meadow
+    python scripts/house/modules/land.py --draft --with shell,leaves,yard,meadow,letters
+    (--with: who stands round it, from build/. --only ground,worms: just those pieces)
 
 The house's own ground (x -2.76 .. 2.76) and the cellar window are left open.
-Everything is written in house coordinates: y = 0 is the snow by the door.
+Everything is written in house coordinates: y = 0 is the ground by the door.
+
+Two sizes meet here. What grows, creeps and lies in the earth is as large as it
+is: an earthworm is longer than the mole's armchair is high. What people have
+made is a toy, and so are the people. Where things stand is in garden.py.
 """
 
 import sys, os
@@ -15,300 +20,309 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.dirname(__file__))
 from kit import *
 from land_ground import *
+from mathutils.bvhtree import BVHTree
 from mathutils.noise import noise as mnoise
+import garden as G
+import pegs
+import plants as P
 
 M = Land("land", seed=11)
 R = M.rng
+M.material("land_turf", c="land_turf", n="land_turf_n", color="#ffffff", tile=(2.4, 2.4))
+M.material("land_felt", c="land_felt", n="land_felt_n", color="#ffffff", tile=(1.3, 1.3))
+M.material("land_yard", c="land_yard", n="land_yard_n", color="#ffffff", tile=(2.6, 2.6))
 M.material("land_soil", c="land_soil", n="land_soil_n", color="#ffffff", tile=(2.0, 2.0))
 M.material("land_rock", c="land_rock", n="land_rock_n", color="#ffffff", tile=(3.1, 3.1))
 M.material("land_birch", c="land_birch", n="plaster", color="#ffffff", tile=(0.62, 0.9), rough=0.9)
+M.material("land_water", color="#3d5a44", rough=0.12)  # still and dark: what it shows is the sky
 
 near = lambda x, z, x0, x1, z0, z1: np.hypot(np.maximum(np.maximum(x0 - x, x - x1), 0), np.maximum(np.maximum(z0 - z, z - z1), 0))
+mixed = lambda a, b, t: np.asarray(a) * (1 - np.asarray(t)[..., None]) + np.asarray(b) * np.asarray(t)[..., None]
 
 
-# ================================================================ the snow
+# ================================================================ the garden's floor
 #
-# One function says how high the snow lies; everything that stands in it asks
-# it. First the weather's part, then what feet, skis and animals did to it.
+# garden.py says how high the ground is, and everybody's things stand on that.
+# What is said here is what it is made of: turf where there is grass, sand where
+# people walk, dug earth where something is grown, mud under the spout.
 
-HOLE = (-2.70, 2.70, -2.30)  # just inside the outer walls: left, right, back
-FRONT = 2.02  # from here the snow rolls over the cut
-
-PATH = curve([(-13.6, -13.4), (-12.1, -9.6), (-10.2, -6.5), (-8.35, -4.3), (-6.5, -2.3), (-5.0, -0.4), (-4.12, 1.0), (-3.5, 2.0), (-2.5, 2.9)], 0.12)
-SKI = curve([(17.5, -1.7), (13.5, -2.9), (10.6, -4.3), (8.2, -6.1), (6.2, -8.6), (4.9, -11.8), (4.2, -16)], 0.3)
-HARE = curve([(11.4, -9.5), (11.3, -6.4), (10.9, -3.9), (10.85, -2.0), (10.1, -0.4), (9.35, 0.8), (9.02, 1.35)], 0.2)
-RUNNERS = curve([(8.9, -1.42), (7.9, -1.34), (6.9, -0.98), (6.30, -0.64)], 0.2)  # the sledge came from the woodpile
-ROLLED = [curve(p, 0.15) for p in (  # where the snowman's balls were rolled up
-    [(-11.0, -1.3), (-10.1, -0.8), (-9.4, 0.05), (-8.3, 0.05), (-7.4, -0.15), (-6.95, 0.42)],
-    [(-7.9, -1.45), (-7.0, -1.15), (-6.45, -0.75), (-6.60, -0.1), (-6.50, 0.35)],
-)]
-ANGEL = (-8.42, 0.98, math.radians(12))
-ICE = (4.55, 0.8)
-POOL = (5.28, 1.22)
-WELLS = []  # (x, z, radius, depth): the hollow round a trunk or post
-TREE_WELLS = []  # the same under the spruces, where nobody looks closely
-HEAPS = []  # (x, z, radius, height)
-PRINTS = []  # (x, z, yaw, half length, half width, depth, rim, seg)
+HOLE = G.HOLE  # the house: left, right, back
+FRONT = 2.05  # from here the turf rolls over the cut
+LEFT, RIGHT = G.LEFT, G.RIGHT  # as far as the meadow grows
+ANTS = (10.62, 2.02)  # the door of their nest
+Y = lambda x, z: float(G.height(x, z))
 
 
-def boot(x, z, yaw, depth=0.05, size=1.0, deep=False):
-    """A boot in the path (sole and heel), or a leg sunk into deep snow."""
-    c, s = math.cos(yaw), math.sin(yaw)
-    if deep:
-        PRINTS.append((x, z, yaw, 0.155 * size, 0.088 * size, depth, 0.022, 9))
-        return
-    PRINTS.append((x + c * 0.045 * size, z + s * 0.045 * size, yaw, 0.082 * size, 0.050 * size, depth, 0.008, 9))
-    PRINTS.append((x - c * 0.082 * size, z - s * 0.082 * size, yaw, 0.040 * size, 0.041 * size, depth * 1.15, 0.006, 7))
+def dug_over(x, z):
+    """The vegetable patch, 0..1. It runs out to the cut, where the great carrot
+    and its neighbours hang."""
+    return np.maximum(G.in_plot(x, z, ["patch"]), smooth(1.86, 1.58, np.abs(x + 8.50)) * smooth(0.6, 1.3, z))
 
 
-def walk(line, start=0.0, end=None, step=0.44, side=0.10, back=False, **k):
-    """Left, right, left along a line."""
-    s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(line, axis=0).T))])
-    end = s[-1] if end is None else min(end, s[-1])
-    q, i = start, 0
-    while q < end:
-        x, z = np.interp(q, s, line[:, 0]), np.interp(q, s, line[:, 1])
-        x2, z2 = np.interp(q + 0.1, s, line[:, 0]), np.interp(q + 0.1, s, line[:, 1])
-        a = math.atan2(z2 - z, x2 - x)
-        o = side * (1 if i % 2 else -1) * R.uniform(0.75, 1.3)
-        boot(x - math.sin(a) * o, z + math.cos(a) * o, a + R.gauss(0, 0.13) + (math.pi if back else 0) + (0.12 if i % 2 else -0.12), **k)
-        q += step * R.uniform(0.88, 1.12)
-        i += 1
+def wet(x, z):
+    """Round the washtub, and where it runs over toward the path."""
+    return np.maximum(G.in_plot(x, z, ["tub"], grow=0.10), smooth(1.18, 0.75, np.hypot((x - 4.26) / 0.66, (z - 1.55) / 0.40)))
 
 
-def weather(x, z):
-    """The snow as the wind left it."""
-    dx, dz = np.maximum(np.maximum(-2.76 - x, x - 2.76), 0), np.maximum(-2.4 - z, 0)
-    d = np.hypot(dx, dz)
-    far = smooth(0.8, 7.0, d)
-    y = far * (0.14 * noise(x * 0.17, z * 0.17, 1) + 0.055 * noise(x * 0.47, z * 0.47, 2)) + 0.014 * noise(x * 1.2, z * 1.2, 3)
-    # the meadow climbs toward the forest and ends in low hills, lower to the
-    # right behind the house, where the last light stands
-    y = y + 1.25 * smooth(-3.2, -12.5, z) + 0.60 * smooth(9.5, 15.5, np.abs(x))
-    gap = np.exp(-(((x - 4.4) / 3.6) ** 2))
-    y = y + np.exp(-(((z + 12.9 - 0.9 * noise(x * 0.13, 0, 4)) / 2.1) ** 2)) * (1.6 + 0.8 * noise(x * 0.21, 0, 5)) * (1 - 0.70 * gap)
-    # drifts. The shell brings the first bank against its own stones, and all
-    # that leans on its walls counts on level snow there; the wind's work
-    # begins where the walls stop breaking it
-    n = 0.8 + 0.4 * noise(z * 0.8, x * 0.2, 6)
-    side = np.where(np.abs(x) > 2.6, 1.0, 0.0) * smooth(1.6, -0.4, z)
-    y = y + 0.022 * smooth(1.4, 0.7, d) + side * n * 0.17 * np.exp(-(((dx - np.where(x > 0, 1.75, 1.62)) / 0.42) ** 2))
-    y = y + np.where(z < -2.3, 0.30 * np.exp(-(((dz - 1.5) / 0.7) ** 2)) * np.exp(-((dx / 0.9) ** 2)), 0) * n
-    # wind ripples, where nobody has walked
-    rip = noise(x * 0.75 + z * 0.35, z * 2.5 - x * 0.75, 7) + 0.5 * noise(x * 1.3 + z * 0.8, z * 4.6 - x * 1.2, 8)
-    y = y + 0.021 * rip * smooth(0.9, 2.2, d) * smooth(-0.35, 0.35, noise(x * 0.28, z * 0.28, 9)) * smooth(9.0, 6.0, np.abs(z))
-    return y
-
-
-def angel(x, z):
-    """How deep the snow angel is pressed in, 0..1."""
-    c, s = math.cos(ANGEL[2]) / 1.12, math.sin(ANGEL[2]) / 1.12
-    u, v = (x - ANGEL[0]) * c + (z - ANGEL[1]) * s, (x - ANGEL[0]) * s - (z - ANGEL[1]) * c  # v toward the head
-    au = np.abs(u)
-    d = 0.115 - np.hypot(u, v - 0.44)
-    d = np.maximum(d, 0.15 - np.hypot(u, np.maximum(np.abs(v - 0.03) - 0.26, 0)))
-    r, a = np.hypot(au - 0.09, v - 0.24), np.arctan2(v - 0.24, au - 0.09)
-    d = np.maximum(d, np.minimum(0.50 + 0.03 * np.cos(a * 9) - r, (0.92 - np.abs(a - 0.02)) * r * 0.8))
-    r, a = np.hypot(u, v + 0.18), np.abs(np.arctan2(u, -(v + 0.18)))
-    d = np.maximum(d, np.minimum(0.62 + 0.02 * np.cos(a * 11) - r, (0.60 - a) * r * 0.8))
-    return smooth(0.0, 0.055, d) + 0.25 * np.exp(-(((d + 0.03) / 0.03) ** 2)) * -1
-
-
-def snow_y(x, z, tracks=True):
+def turf_edge(x, z):
+    """Above nought the grass is gone. Feet do not draw a line: it wanders, and
+    the grass comes back in tongues and tufts."""
     x, z = np.broadcast_arrays(np.asarray(x, float), np.asarray(z, float))
-    y = weather(x, z)
-    # the trodden path, its crumbled shoulders
-    d, s = along(PATH, x, z)
-    w = 0.31 + 0.05 * noise(s * 1.1, 0, 21) + 0.04 * noise(s * 3.1, d * 2, 22)
-    deep = 0.150 * smooth(-12, -4, z) + 0.03
-    a = np.abs(d)
-    floor = smooth(w + 0.12, w - 0.05, a)
-    y = y - deep * floor * (1 + 0.18 * noise(x * 4.2, z * 4.2, 23)) + 0.06 * np.exp(-(((a - w - 0.15) / 0.075) ** 2)) * np.clip(0.55 + 0.9 * noise(s * 2.6, d, 24), 0, 1.4)
-    for line in ROLLED:
-        d, s = along(line, x, z)
-        end = s / (np.hypot(*np.diff(line, axis=0).T).sum())
-        y = y - smooth(0.16 + 0.10 * end, 0.10 + 0.08 * end, np.abs(d)) * (0.03 + 0.055 * end)
-    d, s = along(RUNNERS, x, z)
-    y = y - 0.030 * smooth(0.215, 0.185, np.abs(d)) * smooth(0.0, 0.3, s) - 0.018 * smooth(0.10, 0.04, np.abs(np.abs(d) - 0.165)) * smooth(0.0, 0.3, s)
-    y = y - 0.115 * angel(x, z)
-    # the ice's bed, the pool in it, and the bowl the splashing has melted
-    q = np.hypot((x - ICE[0]) / 1.0, (z - ICE[1]) / 0.85)
-    y = y - 0.07 * smooth(1.05, 0.7, q)
-    q = np.hypot((x - POOL[0]) / 0.44, (z - POOL[1]) / 0.33) * (1 + 0.12 * noise(x * 3, z * 3, 25))
-    y = np.where(q < 1.6, y - 0.13 * smooth(1.12, 0.80, q) + 0.02 * np.exp(-(((q - 1.25) / 0.14) ** 2)), y)
-    for wx, wz, r, h in WELLS + TREE_WELLS:
-        q = np.hypot(x - wx, z - wz) / r
-        y = y - h * np.exp(-(q**2) * 1.6) + h * 0.22 * np.exp(-(((q - 1.55) / 0.35) ** 2))
-    for hx, hz, r, h in HEAPS:
-        y = y + h * np.exp(-((np.hypot(x - hx, z - hz) / r) ** 2.4))
-    if tracks:
-        d, _ = along(SKI, x, z)
-        for o in (-0.115, 0.115):
-            g = np.abs(d - o)
-            y = y - 0.055 * np.clip((0.041 - g) / 0.010, 0, 1)
-        for px, pz, yaw, a, b, dep, rim, _ in PRINTS:
-            m = (np.abs(x - px) < a * 1.7) & (np.abs(z - pz) < a * 1.7)
-            if not m.any():
-                continue
-            c, s = math.cos(yaw), math.sin(yaw)
-            u, v = (x[m] - px) * c + (z[m] - pz) * s, -(x[m] - px) * s + (z[m] - pz) * c
-            q = np.hypot(u / a, v / b)
-            y = y.copy()
-            y[m] += -dep * np.clip((1.06 - q) / 0.30, 0, 1) + rim * np.exp(-(((q - 1.24) / 0.16) ** 2))
-    return y
+    u = x + 0.20 * noise(x * 1.1, z * 1.1, 3) + 0.12 * noise(x * 3.1, z * 3.1, 4) + 0.055 * noise(x * 8.3, z * 8.3, 5)
+    v = z + 0.20 * noise(x * 1.1, z * 1.1, 13) + 0.12 * noise(x * 3.1, z * 3.1, 14) + 0.055 * noise(x * 8.3, z * 8.3, 15)
+    ants = np.exp(-(((u - ANTS[0]) / 0.34) ** 2) - ((v - ANTS[1]) / 0.26) ** 2)
+    w = np.maximum.reduce([G.trodden(u, v), dug_over(u, v), wet(u, v), ants])
+    return w - 0.5 + 0.20 * noise(x * 2.3, z * 2.3, 16) * smooth(0.1, 0.4, w) * smooth(1.0, 0.85, w)
 
 
-Y = lambda x, z: float(snow_y(np.array([x]), np.array([z]))[0])
+def dark_edge(x, z):
+    """Above nought the bare ground is dug earth or mud, below it sand."""
+    return np.maximum(dug_over(x, z), wet(x, z)) - 0.5 + 0.22 * noise(x * 2.1, z * 2.1, 6) + 0.14 * noise(x * 6.3, z * 6.3, 7)
 
 
-def ground(x):
-    """The top of the earth in the cut, under the snow."""
-    x = np.asarray(x, float)
-    s = weather(x, np.full_like(x, 1.9))
-    d = np.exp(-(((x + 3.5) / 0.7) ** 2)) * 0.05
-    return 0.75 * s - 0.27 + 0.045 * noise(x * 0.8, 0, 31) - d
+XS = np.linspace(LEFT - 0.4, RIGHT + 0.4, round((RIGHT - LEFT + 0.8) * 100) + 1)  # every centimetre
 
 
-def plan_tracks():
-    """Who has been here since it last snowed."""
-    L = np.hypot(*np.diff(PATH, axis=0).T).sum()
-    walk(PATH, 6.5, L, depth=0.045)
-    walk(offset(PATH, 0.07 * noise(np.arange(len(PATH)) * 0.13, 3, 41)), 8.6, L, back=True, depth=0.05, step=0.47)
-    deep = dict(deep=True, depth=0.10, step=0.46, side=0.10)
-    # to the snowman, round him with the scarf, and back
-    walk(curve([(-4.95, 0.10), (-5.45, 0.40), (-5.85, 1.12), (-6.50, 1.42), (-7.15, 1.10), (-7.25, 0.40)], 0.1), **deep)
-    walk(curve([(-7.42, 1.00), (-7.72, 1.42), (-8.05, 1.75)], 0.1), **deep)
-    # to the birds, who are fed every morning
-    walk(curve([(-6.35, -1.85), (-7.2, -1.62), (-7.95, -1.20)], 0.1), **deep)
-    # right side: the sledge, the snow lantern, the woodpile
-    walk(curve([(3.75, -0.75), (4.6, -0.90), (5.45, -0.98)], 0.1), **deep)
-    walk(curve([(5.55, 0.10), (5.65, 0.60), (5.85, 0.98)], 0.1), **deep)
-    walk(curve([(5.9, -1.15), (6.8, -1.50), (7.8, -1.78), (8.8, -1.72), (9.7, -1.60)], 0.1), **deep)
-    # the hare: hind feet side by side ahead of the front ones, in bounds
-    s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(HARE, axis=0).T))])
-    q = 0.3
-    while q < s[-1] - 0.5:
-        x, z = np.interp(q, s, HARE[:, 0]), np.interp(q, s, HARE[:, 1])
-        x2, z2 = np.interp(q + 0.2, s, HARE[:, 0]), np.interp(q + 0.2, s, HARE[:, 1])
-        a = math.atan2(z2 - z, x2 - x)
-        for f, o, big in ((-0.16, 0.012, 0), (-0.02, -0.015, 0), (0.15, 0.062, 1), (0.15, -0.062, 1)):
-            f += R.uniform(-0.02, 0.02)
-            PRINTS.append((x + math.cos(a) * f - math.sin(a) * o, z + math.sin(a) * f + math.cos(a) * o, a, 0.062 if big else 0.036, 0.030 if big else 0.026, 0.05, 0.006, 6))
-        q += R.uniform(0.62, 0.95)
+def even(a, n):
+    """Averaged over n centimetres, along the cut."""
+    k = np.hanning(n + 2)[1:-1]
+    return np.convolve(np.pad(a, n // 2, mode="edge"), k / k.sum(), "valid")
 
 
-def snow_field():
-    """The white sheet, from the hills to the rounded lip over the cut."""
+BARE = smooth(0.25, 0.75, even(smooth(-0.10, 0.10, turf_edge(XS, 2.10)), 41))
+bare = lambda x: np.interp(x, XS, BARE)  # at the cut: 1 where no grass hangs over it
+THICK = (0.275 + 0.050 * noise(XS * 0.8, 0, 31) + 0.030 * noise(XS * 2.7, 0, 32)) * (1 - 0.50 * even(BARE, 81))  # of the sod, or of what has been trodden hard
+LIE = G.height(XS, 2.2)
+lie = lambda x: np.interp(x, XS, LIE)  # how high the garden is where it is cut
+ground = lambda x: np.interp(x, XS, LIE - THICK)  # the top of the earth in the cut, under the sod
+RIM = ((2.05, 0.0), (2.115, 0.02), (2.170, 0.085), (2.205, 0.20), (2.212, 0.36), (2.192, 0.54), (2.166, 0.72), (2.146, 0.90), (2.150, 1.06))  # the sod from above and round its edge: z, and how far down of its thickness
+CRUMBLED = (2.05, 2.112, 2.150, 2.168, 2.175, 2.176, 2.175, 2.172, 2.150)  # the same where no grass holds the edge
+
+
+def turf_tint(x, z):
+    """Green, but not evenly: yellow where it is dry and by the paths, dark under
+    the tall grass and in the damp shade of the house."""
+    g = np.array([(0.98, 1.0, 0.92)]) * (0.88 + 0.13 * noise(x * 0.6, z * 0.6, 21) + 0.10 * noise(x * 2.3, z * 2.3, 22))[:, None]
+    dry = np.clip(0.5 * smooth(-0.50, 0.0, turf_edge(x, z)) + 0.45 * smooth(0.1, 0.9, noise(x * 0.42, z * 0.42, 23)), 0, 1)
+    g = g * mixed((1, 1, 1), (1.0, 0.86, 0.62), dry)
+    g = g * mixed((1, 1, 1), (0.50, 0.60, 0.42), 0.9 * G.wild(x, z))
+    damp = smooth(1.5, 0.3, G.from_house(x, z)) * smooth(0.5, -1.5, x)
+    return np.clip(g * mixed((1, 1, 1), (0.66, 0.86, 0.56), 0.8 * damp), 0, 1)
+
+
+SAND, SAND2, SAND3, HUMUS = (np.array(srgb(c)) for c in ("#d2b88e", "#b99b73", "#e3cda6", "#8d7557"))
+DUG, CRUST, MUD, MIRE = (np.array(srgb(c)) for c in ("#5d4737", "#87694d", "#54402f", "#372a20"))
+
+
+def sand_tint(x, z):
+    n = np.clip(0.5 + 0.6 * fbm(x * 0.7, z * 0.7, 24), 0, 1)
+    c = mixed(mixed(SAND2, SAND, smooth(0.15, 0.6, n)), SAND3, smooth(0.6, 1.0, n))
+    c = mixed(c, HUMUS, 0.85 * smooth(0.16, 0.0, turf_edge(x, z)))  # by the grass it is earthy
+    c = mixed(c, MUD, 0.75 * smooth(-0.50, -0.05, dark_edge(x, z)))  # and damp by the mud
+    return np.clip(c * (1 + 0.10 * noise(x * 4.1, z * 4.1, 25))[:, None], 0, 1)
+
+
+def dark_tint(x, z):
+    """Dug earth: dry on top, darker in the furrows the rake has left. Mud: the
+    wetter the darker."""
+    wander = 0.10 * noise(x * 0.9, z * 1.3, 26)
+    rake = 0.5 + 0.5 * np.sin((x * 0.16 + z + wander) * 2 * np.pi / 0.115)
+    c = mixed(DUG, CRUST, np.clip(0.25 + 0.45 * rake + 0.5 * noise(x * 1.7, z * 1.7, 27), 0, 1))
+    w = wet(x, z)
+    c = np.where(w[:, None] > 0.02, mixed(MUD, MIRE, smooth(0.3, 0.9, w + 0.35 * noise(x * 2.3, z * 2.3, 28))), c)
+    return np.clip(c * (1 + 0.12 * noise(x * 5.3, z * 5.3, 29))[:, None], 0, 1)
+
+
+FLOORS = (("land_turf", turf_tint), ("land_yard", sand_tint), ("land_soil", dark_tint))
+
+# how much of the light map a metre gets: most of it round the house
+_gx = np.linspace(LEFT, RIGHT, 961)
+_ux = np.concatenate([[0], np.cumsum(1 / (1 + 0.30 * near(_gx, 0, -10.5, 12.0, 0, 0)))[:-1]])
+_gz = np.linspace(-15, FRONT, 401)
+_uz = np.concatenate([[0], np.cumsum(1 / (1 + 0.30 * np.maximum(-3.2 - _gz, 0)))[:-1]]) * (_gz[1] - _gz[0])
+LIP = 0.62  # and so many metres of it are for the front of the sod
+U_ = lambda x: np.interp(x, _gx, _ux) / _ux[-1]
+V_ = lambda z: np.interp(z, _gz, _uz) / (_uz[-1] + LIP)
+
+
+def floor():
+    """One sheet from the hedge to the cut, in three materials."""
     def spacing(x, z):
-        h = 0.215 + 0.078 * near(x, z, -8.8, 9.2, -3.2, 2.2)
-        d = np.abs(along(PATH, x, z)[0])
-        h = np.minimum(h, 0.120 + 0.20 * np.maximum(d - 0.45, 0) + 0.032 * np.maximum(-1.5 - z, 0))
-        wall = np.hypot(np.maximum(np.abs(x) - 2.76, 0), np.maximum(-2.4 - z, 0))
-        h = np.minimum(h, 0.13 + 0.12 * np.maximum(wall - 0.6, 0) + 0.3 * np.maximum(-2.4 - z, 0))
-        h = np.minimum(h, 0.058 + 0.5 * np.maximum(np.hypot(x - ANGEL[0], z - ANGEL[1]) - 0.88, 0))
-        h = np.minimum(h, 0.06 + 0.3 * np.maximum(np.hypot(x - POOL[0], z - POOL[1]) - 0.6, 0))
-        for line in ROLLED:
-            h = np.minimum(h, 0.12 + 0.2 * np.maximum(np.abs(along(line, x, z)[0]) - 0.25, 0))
-        h = np.minimum(h, 0.075 + 0.35 * np.maximum(np.abs(along(RUNNERS, x, z)[0]) - 0.22, 0))
-        for wx, wz, r, _ in WELLS + HEAPS:
-            h = np.minimum(h, max(0.07, r * 0.42) + 0.4 * np.maximum(np.hypot(x - wx, z - wz) - r * 1.8, 0))
-        return np.clip(h, 0.05, 0.80)
+        out = near(x, z, -10.5, 11.5, -2.2, 2.2)
+        h = 0.33 + 0.090 * out
+        h = np.minimum(h, 0.115 + 0.065 * out + 0.66 * np.maximum(np.abs(turf_edge(x, z)) - 0.14, 0))
+        return np.clip(h, 0.09, 1.25)
 
-    ms = Mesher((-16, 16, -15, FRONT), spacing, seed=4)
-
-    def run(a, b):
-        """Points from a to b at the local spacing."""
-        out, p, b = [np.array(a, float)], np.array(a, float), np.array(b, float)
-        while True:
-            left = np.hypot(*(b - p))
-            h = float(spacing(p[:1], p[1:])[0])
-            if left < h * 1.5:
-                return out
-            p = p + (b - p) / left * h
-            out.append(p)
-
-    # the front edge has its own even beat, because the lip hangs on it
-    def beat(x0, x1):
-        out = [x0]
-        while out[-1] < x1:
-            x = out[-1]
-            out.append(x + (0.11 if -8.4 < x < 9.0 else 0.32))
-        out[-1] = x1
-        return out
-
-    left, right = beat(-16, -2.80), beat(2.80, 16)
+    ms = Mesher((LEFT, RIGHT, -15, FRONT), spacing, seed=4)
     l, r, b = HOLE
-    ring = [(x, FRONT) for x in left] + run((l, FRONT), (l, b)) + run((l, b), (r, b)) + run((r, b), (r, FRONT)) + [(r, FRONT)] + [(x, FRONT) for x in right]
-    ring += run((16, FRONT), (16, -15))[1:] + run((16, -15), (-16, -15)) + run((-16, -15), (-16, FRONT))
+    ring = [(x, FRONT) for x in BEAT[0]] + [(l, z) for z in np.linspace(FRONT, b, 22)] + [(x, b) for x in np.linspace(l, r, 20)[1:-1]] + [(r, z) for z in np.linspace(b, FRONT, 22)]
+    ring += [(x, FRONT) for x in BEAT[1]] + [(RIGHT, z) for z in np.linspace(FRONT, -15, 16)[1:]] + [(x, -15) for x in np.linspace(RIGHT, LEFT, 30)[1:]] + [(LEFT, z) for z in np.linspace(-15, FRONT, 16)[1:-1]]
     ms.add(ring, line=True, closed=True)
-    for o in (-0.115, 0.115):
-        for e in (-0.042, -0.030, 0.030, 0.042):
-            q = offset(SKI, o + e)
-            ms.add(q, line=True, keep=(np.abs(q[:, 0]) < 15.9) & (q[:, 1] > -14.9))
-    for x, z, yaw, a, bb, *_, seg in PRINTS:
-        if z < FRONT - 0.12 and abs(x) < 15.6:
-            if seg > 8:
-                ms.rings((x, z), yaw, (a, bb), (1.42, 1.07, 0.74, 0), seg)
-            else:
-                ms.rings((x, z), yaw, (a, bb), (1.36, 1.05, 0.70, 0) if seg > 6 else (1.3, 0.82, 0), seg)
-    poly = [tuple(p) for p in ring]
-    v, f = ms.build(lambda x, z: in_poly(poly, x, z))
+    inside = lambda q: (q[:, 1] < FRONT - 0.05) & ~((q[:, 0] > l - 0.06) & (q[:, 0] < r + 0.06) & (q[:, 1] > b - 0.06))
+    for f, box, apart in ((turf_edge, (-13.9, 13.9, -1.6, 2.1), 0.085), (turf_edge, (-12.5, 9.0, -5.5, -1.6), 0.17), (dark_edge, (-10.8, 6.2, -0.6, 2.1), 0.10)):
+        ms.trace(f, box, 0.05, apart, lambda q: inside(q) & ((f is turf_edge) | (turf_edge(q[:, 0], q[:, 1]) > 0.08)))
+    v, f = ms.build(lambda x, z: in_poly(ring, x, z))
     used, f = compact(v, f)
     v = v[used]
-    y = snow_y(v[:, 0], v[:, 1])
+    x, z = v.T
+    y = G.height(x, z)
+    c = v[f].mean(1)
+    kind = np.where(turf_edge(c[:, 0], c[:, 1]) < 0, 0, np.where(dark_edge(c[:, 0], c[:, 1]) < 0, 1, 2))
+    for k, (mat, tint) in enumerate(FLOORS):
+        used, g = compact(v, f[kind == k])
+        a, b = x[used], z[used]
+        t = TILE[M.specs[mat]["c"]][0]
+        uv = np.stack([(a + 0.5 * noise(a * 0.19, b * 0.19, 60)) / t, (-b + 0.5 * noise(a * 0.19, b * 0.19, 61)) / t], 1).tolist()
+        g = g[:, ::-1].tolist()  # (x, z) turns the other way than (x, y)
+        M.mesh(np.stack([a, y[used], b], 1).tolist(), g, mat, uvs=[[uv[i] for i in t] for t in g], tint=[tuple(q) for q in tint(a, b)], smooth=True, soft=True, luv=list(zip(U_(a), V_(b))))
 
-    # how much of the atlas a metre gets: most of it round the house
-    gx = np.linspace(-16, 16, 641)
-    ux = np.concatenate([[0], np.cumsum(1 / (1 + 0.32 * near(gx, 0, -8.5, 9.0, 0, 0)))[:-1]])
-    gz = np.linspace(-15, FRONT, 401)
-    uz = np.concatenate([[0], np.cumsum(1 / (1 + 0.34 * np.maximum(-4.0 - gz, 0)))[:-1]]) * (gz[1] - gz[0])
-    lip_len = 0.78
-    U = lambda x: np.interp(x, gx, ux) / ux[-1]
-    V = lambda z: np.interp(z, gz, uz) / (uz[-1] + lip_len)
 
-    verts = [(a, c, b) for (a, b), c in zip(v, y)]
-    luv = list(zip(U(v[:, 0]), V(v[:, 1])))
-    # trodden snow is a little greyer, the deep prints bluer
-    dp = np.abs(along(PATH, v[:, 0], v[:, 1])[0])
-    packed = smooth(0.44, 0.16, dp) * smooth(-9, -3, v[:, 1])
-    g = 0.985 - 0.10 * smooth(0.42, 0.1, dp) * smooth(-9, -3, v[:, 1]) + 0.02 * noise(v[:, 0] * 2, v[:, 1] * 2, 42)
-    g = g * (1 - 2.0 * np.clip(snow_y(v[:, 0], v[:, 1], False) - y, 0, 0.11))
-    wet = smooth(0.62, 0.40, np.hypot(v[:, 0] - POOL[0], (v[:, 1] - POOL[1]) * 1.3))
-    tint = [(min(1, a * (1 - 0.42 * w)), min(1, a * (1.005 - 0.22 * w - 0.015 * p)), min(1, a * (1.015 - 0.12 * w - 0.065 * p))) for a, w, p in zip(g, wet, packed)]
-    faces = [tuple(t[::-1]) for t in f.tolist()]  # (x, z) turns the other way than (x, y)
+def beat(x0, x1):
+    """Where the front edge has its points: close together where one looks."""
+    out = [x0]
+    while out[-1] < x1:
+        x = out[-1]
+        out.append(x + (0.12 if abs(x) < 11.4 else 0.22 if abs(x) < 13.5 else 0.40 if abs(x) < 18.5 else 1.2))
+    return np.array(out[:-2] + [x1])
 
-    # the lip: down the front in a rounded nose and back in under itself
-    index = {(round(a, 4)): i for i, (a, b) in enumerate(v) if abs(b - FRONT) < 1e-6}
-    for xs in (left, right):
-        x = np.array(xs)
-        top = snow_y(x, np.full_like(x, FRONT))
-        low = ground(x) - 0.015 - 0.03 * np.maximum(0, noise(x * 1.7, 0, 43))
-        end = smooth(2.86, 3.25, np.abs(x))
-        nose = (0.055 + 0.075 * smooth(-0.5, 0.6, noise(x * 0.62, 0, 44)) + 0.022 * noise(x * 2.7, 0, 45)) * (0.35 + 0.65 * end)
-        # here and there a piece of the cornice has dropped off
-        bite = smooth(0.35, 0.62, noise(x * 0.83, 0, 46)) * end
-        nose = np.clip(nose * (1 - 0.75 * bite), 0.012, 0.145)
-        prev = [index[round(a, 4)] for a in xs]
-        arc = 0.0
-        prof = [(0.36, 0.985), (0.66, 0.90), (0.88, 0.72), (1.0, 0.46), (0.97, 0.24), (0.80, 0.07), (0.45, 0.0), (-0.05, 0.05)]
-        for k, (fz, fy) in enumerate(prof):
-            h = top - low
-            wob = 0.010 * noise(x * 3.3, k * 0.7, 47) + 0.006 * noise(x * 7.1, k * 1.9, 48)
-            zz = FRONT + (2.2 + nose - FRONT) * fz + wob * (k > 1)
-            yy = low + h * fy + (0.012 * noise(x * 4.0, k * 1.3, 49) if k > 1 else 0) - (0.03 * bite * (0 < fy < 0.8))
-            row = []
-            arc += (0.1, 0.09, 0.09, 0.08, 0.08, 0.08, 0.09, 0.12)[k]
-            shade = (1, 0.995, 0.985, 0.94, 0.985, 0.95, 0.90, 0.80)[k]
-            for i in range(len(x)):
-                row.append(len(verts))
-                verts.append((x[i], yy[i], zz[i]))
-                luv.append((float(U(x[i])), (uz[-1] + arc) / (uz[-1] + lip_len)))
-                tint.append((shade * 0.985, shade * 0.995, min(1, shade * 1.02)))
-            for i in range(len(x) - 1):
-                faces.append((prev[i], row[i], row[i + 1], prev[i + 1]))
-            prev = row
-    M.mesh(verts, faces, "snow", tint=tint, smooth=True, soft=True, luv=luv, jitter=False)
-    print(f"  snow: {sum(len(q) - 2 for q in faces)} triangles")
+
+BEAT = beat(LEFT, -2.80), -beat(-RIGHT, -2.80)[::-1]
+
+
+def rim():
+    """A slice of lawn: the sod in the cut, its edge rounded above and worn back
+    below, and where no grass grows the bare earth going over the edge."""
+    for x in BEAT:
+        T, b = np.interp(x, XS, THICK), bare(x)
+        end = smooth(2.84, 3.15, np.abs(x))  # by the house it stands in line with the stones
+        out = (0.030 * noise(x * 0.9, 0, 44) + 0.022 * noise(x * 3.1, 0, 45)) * end
+        gone = smooth(0.36, 0.60, noise(x * 0.71, 0, 46)) * end * (1 - b)  # here a piece has dropped off
+        door = np.exp(-(((x - ANTS[0]) / 0.10) ** 2))
+        rows = []
+        for k, (z, d) in enumerate(RIM):
+            low = smooth(1, 4, k)
+            zz = (z + low * (out - 0.065 * gone)) * (1 - b) + CRUMBLED[k] * b + low * (0.014 * noise(x * 4.3, k * 0.8, 47) + 0.007 * noise(x * 9.7, k * 1.7, 48)) - 0.13 * low * door * (k < 8)
+            yy = G.height(x, np.minimum(zz, 2.2)) - T * (d + 0.05 * low * noise(x * 3.7, k * 0.9, 49))
+            rows.append(np.stack([x, yy, zz], 1))
+        g = np.array(rows)
+        arc = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(g, axis=0), axis=2).mean(1))])
+        n, m = len(x), len(rows)
+        luv = [(float(U_(q)), float((_uz[-1] + a) / (_uz[-1] + LIP))) for a in arc for q in x]
+        felt = np.array([srgb(c) for c in ("#c9c489", "#c9c489", "#c9c489", "#cfc592", "#ead9b6", "#d9c29f", "#b79d7e", "#8a7258", "#5f4d3c")])
+        cols = {"land_felt": np.repeat(felt[:, None], n, 1) * (1 + 0.16 * noise(np.tile(x, (m, 1)) * 1.9, np.arange(m)[:, None] * 0.5, 50))[..., None]}
+        for mat, tint in FLOORS:
+            cols[mat] = tint(np.tile(x, m), np.repeat(np.minimum(g[:, 0, 2], 2.19), n)).reshape(m, n, 3)
+            if mat != "land_turf":  # further down it is the earth that lies under it
+                under = BEDS[0][3](np.tile(x, m), g[..., 1].ravel()).reshape(m, n, 3)
+                cols[mat] = mixed(cols[mat], under * (1.5 if mat == "land_yard" else 1.0), np.repeat(smooth(1.5, 6.5, np.arange(m))[:, None], n, 1))
+        mid = (x[1:] + x[:-1]) / 2
+        dark = dark_edge(mid, 2.07)
+        faces = {}
+        for k in range(m - 1):
+            sod = bare(mid + 0.16 * noise(mid * 0.9, k * 0.9, 53)) < 0.5  # the one ends in the other raggedly
+            for i in range(n - 1):
+                mat = ("land_turf" if k < 2 else "land_felt") if sod[i] else "land_yard" if dark[i] < 0 else "land_soil"
+                faces.setdefault(mat, []).append((k * n + i, (k + 1) * n + i, (k + 1) * n + i + 1, k * n + i + 1))
+        for mat, fs in faces.items():
+            t = TILE[M.specs[mat]["c"]][0]
+            uv = [(q / t + 0.13 * noise(q * 0.3, 0, 51), -(FRONT + a) / t) for a in arc for q in x]
+            used = sorted({i for f in fs for i in f})
+            new = {i: k for k, i in enumerate(used)}
+            v, c = g.reshape(-1, 3), np.clip(cols[mat].reshape(-1, 3), 0, 1)
+            M.mesh([tuple(v[i]) for i in used], [tuple(new[i] for i in f) for f in fs], mat, uvs=[[tuple(map(float, uv[i])) for i in f] for f in fs], tint=[tuple(c[i]) for i in used], smooth=True, soft=True, luv=[luv[i] for i in used])
+
+
+LAWN = (("#3a6a20", "#8cb33c"), ("#3f7023", "#a2bd48"), ("#31601f", "#77a336"), ("#4a7026", "#b5bd58"))  # as in meadow.py
+STRAW = ("#7d6a3c", "#d3be84")
+
+
+def over_rim(x, z):
+    """A place on the sod, or on its rounded edge: how high it is there."""
+    return Y(x, min(z, 2.2)) - float(np.interp(x, XS, THICK)) * float(np.interp(z, [q for q, _ in RIM[:5]], [d for _, d in RIM[:5]]))
+
+
+def grass():
+    """What leans out over the edge, so that one never sees where the knife went."""
+    g, o = random.Random(31), P.Plant()
+
+    def put(x, z, h, w, lean, curl, yaw, col, seg, fold=0.0):
+        k = g.uniform(0.75, 1.15)
+        a, b = P.paint(col[0]) * k * 0.55, P.paint(col[1]) * k
+        o.put(P.blade(h, w, lean, curl, yaw, a, b, seg=seg, fold=fold, twist=g.gauss(0, 0.35)), (x, over_rim(x, z) - 0.03, z))
+
+    x = LEFT + 4  # further out the garden melts into the picture behind it
+    while x < RIGHT - 3:
+        if abs(x) < 2.88:
+            x = 2.88
+        full = (1 - float(bare(x))) * (1.0 if -11.5 < x < 12 else 0.58 if -18 < x < 16 else 0.22) * (0.50 + 0.50 * float(smooth(-0.5, 0.5, noise(x * 1.9, 0, 52))))
+        x += 0.0112 / max(full, 0.04) * g.uniform(0.3, 1.7)
+        if g.random() > full * 6 or abs(x) < 2.86:
+            continue
+        col = STRAW if g.random() < 0.17 else g.choice(LAWN)
+        q = g.random()
+        yaw = -math.pi / 2 + g.gauss(0, 0.62)
+        low = 0.5 if G.SNAIL[-1][0] - 0.5 < x < G.SNAIL[0][0] + 0.4 else 1.0  # one wants to see who creeps along here
+        if q < 0.50:  # hangs
+            put(x, g.uniform(2.09, 2.212), g.uniform(0.28, 0.86), g.uniform(0.026, 0.050), g.uniform(0.55, 1.20), g.uniform(1.3, 2.4), yaw, col, 4)
+        elif q < 0.74:  # leans out
+            put(x, g.uniform(2.06, 2.20), g.uniform(0.26, 0.66) * low, g.uniform(0.034, 0.058), g.uniform(0.15, 0.65), g.uniform(0.7, 1.5), yaw, col, 3, 0.28 if g.random() < 0.5 else 0.0)
+        else:
+            put(x, g.uniform(2.05, 2.18), g.uniform(0.12, 0.34) * low, g.uniform(0.026, 0.050), g.uniform(-0.2, 0.5), g.uniform(0.2, 0.9), g.uniform(0, 6.28), col, 2)
+    M.grow(o)
+
+
+def fringe():
+    """And along the paths the grass leans over the sand."""
+    g, o = random.Random(32), P.Plant()
+    q = np.concatenate([border(turf_edge, (-12.9, 12.9, -0.9, 2.06), 0.05, 0.20), border(turf_edge, (-9.5, 7.0, -3.4, -0.9), 0.05, 0.42)])
+    l, r, b = HOLE
+    e = 1e-3
+    for x, z in q.tolist():
+        if (l - 0.1 < x < r + 0.1 and z > b - 0.1) or g.random() < 0.15:
+            continue
+        d = float(turf_edge(x, z))
+        nx, nz = float(turf_edge(x + e, z)) - d, float(turf_edge(x, z + e)) - d
+        yaw = math.atan2(-nz, nx)
+        for _ in range(g.randint(2, 5)):
+            c = STRAW if g.random() < 0.2 else g.choice(LAWN)
+            k = g.uniform(0.7, 1.1)
+            a = yaw + g.gauss(0, 0.8)
+            px, pz = x - math.cos(yaw) * g.uniform(0, 0.10) + g.gauss(0, 0.05), z + math.sin(yaw) * g.uniform(0, 0.10) + g.gauss(0, 0.05)
+            o.put(P.blade(g.uniform(0.12, 0.36), g.uniform(0.034, 0.056), g.uniform(0.2, 1.0), g.uniform(0.5, 1.5), a, P.paint(c[0]) * k * 0.55, P.paint(c[1]) * k, seg=2, fold=0), (px, Y(px, pz) - 0.015, pz))
+    M.grow(o)
+
+
+def hair(o, pts, w, tint):
+    """The finest roots: a ribbon a few millimetres wide, turned to us."""
+    n, c = len(pts), P.paint(tint)
+    v = []
+    for i, p in enumerate(pts[:-1]):
+        d = (pts[min(i + 1, n - 1)] - pts[max(i - 1, 0)]).normalized()
+        s = Vector((d.y, -d.x, 0))
+        s = (s.normalized() if s.length > 0.05 else Vector((1, 0, 0))) * w * (1 - 0.55 * i / (n - 1)) / 2
+        v += [p - s, p + s]
+    v.append(pts[-1])
+    f = [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(n - 2)] + [(2 * n - 4, 2 * n - 3, 2 * n - 2)]
+    o.add(v, f, [c * (1.05 - 0.3 * min(1, i / len(v))) for i in range(len(v))], "petal")
+
+
+def threads():
+    """Roots as fine as hair hang out of the sod and feel their way down."""
+    g, o = random.Random(33), P.Plant()
+    tone = ("#a58c64", "#8d7450", "#6f593e", "#b9a077", "#57452f")
+    for _ in range(360):
+        x = g.uniform(-10.5, 11.8) if g.random() < 0.80 else g.uniform(-19.5, 16)
+        b = float(bare(x))
+        if abs(x) < 2.92 or g.random() < b * 0.6:
+            continue
+        y = float(ground(x)) + g.uniform(-0.03, 0.10)
+        long = g.uniform(0.05, 0.16) if g.random() < 0.55 else g.uniform(0.16, 0.48)
+        if abs(x) < 4.75:
+            long = min(long, y + 0.44)
+        z, dx = (2.168 if y > float(ground(x)) + 0.02 else cz(x, y) + 0.006) + g.uniform(0, 0.02), g.gauss(0, 0.14) * long
+        pts = [Vector((x + dx * t + 0.05 * long * math.sin(t * 5 + x * 9), y - long * t, max(z + 0.03 * math.sin(t * 2.6), cz(x + dx * t, y - long * t) + 0.005))) for t in (0, 0.35, 0.7, 1)]
+        hair(o, pts, g.uniform(0.007, 0.014), g.choice(tone))
+    M.grow(o)
 
 
 # ================================================================ the earth
@@ -317,6 +331,9 @@ def snow_field():
 # little to the left, the hard ones standing out, the soft ones worn back.
 
 BOTTOM = -9.0
+_cx = np.concatenate([[0], np.cumsum(1 / (1 + 0.32 * near(_gx, 0, -8.0, 8.0, 0, 0)))[:-1]])
+CU = lambda x: np.interp(x, _gx, _cx) / _cx[-1]  # where a place in the cut finds its light, across and up
+CV = lambda y: (np.maximum(y, BOTTOM) - BOTTOM) / (0.6 - BOTTOM)
 # a hair inside the bricks and the footing: whoever looks through a gap here sees the sky under the house
 CELLAR = [(-4.6, -3.45), (4.6, -3.45), (4.6, -0.506), (2.79, -0.506), (2.79, 0.6), (-2.79, 0.6), (-2.79, -0.506), (-4.6, -0.506)]
 DENTS = []  # (x, y, rx, ry, depth): a find is dug free, a stone pushes out (-)
@@ -339,25 +356,48 @@ def burrow(line, r):
 MOLE = (7.30, -1.70)  # middle of the floor
 NEST = (-6.42, -1.56)
 DIG = (-5.12, -6.74)
-_mole = [room(MOLE[0], MOLE[1], 0.68, 0.66), burrow([(6.75, -1.52), (6.45, -1.50), (6.2, -1.30), (6.02, -1.02), (5.72, -0.92)], 0.085),
-         burrow([(7.85, -1.5), (8.15, -1.44), (8.38, -1.12), (8.30, -0.72), (8.42, -0.40), (8.45, -0.1)], 0.10)]
-CAVES = [  # inside(x, y), depth, how soon the wall turns into the back
-    (lambda x, y: np.maximum.reduce([f(x, y) for f in _mole]), 0.62, 0.17, ("#c0a07a", "#a98a68")),
-    (room(NEST[0], NEST[1], 0.30, 0.42), 0.34, 0.16, ("#b39470", "#9c7f60")),
-    (room(DIG[0], DIG[1], 0.36, 1.42), 0.62, 0.20, ("#d9ccb0", "#c9bb9d")),
+GRUB = (-11.15, -1.16)
+CHAMBERS = {"guard": (10.22, -0.86, 0.40, 0.27), "queen": (11.20, -1.24, 0.47, 0.30), "nursery": (10.22, -1.76, 0.54, 0.32)}  # the ants': middle, floor, half width, height
+RUNS = [[(ANTS[0], -0.06), (10.60, -0.30), (10.44, -0.52), (10.30, -0.70)], [(10.50, -0.80), (10.72, -0.90), (10.86, -1.06), (10.98, -1.16)], [(10.04, -0.80), (9.84, -1.02), (9.90, -1.32), (10.06, -1.52)],
+        [(11.44, -1.16), (11.74, -1.24), (11.84, -1.50), (11.66, -1.74)], [(10.62, -1.68), (10.92, -1.80), (11.08, -2.00)]]
+WORMS = {  # a tunnel each, and the worm in it
+    "long": ([(5.94, -0.66), (6.16, -0.50), (6.52, -0.50), (6.90, -0.70), (7.32, -0.78), (7.62, -0.66), (7.80, -0.46), (7.82, -0.28)], 0.090),
+    "shy": ([(-6.10, -0.94), (-6.30, -0.78), (-6.56, -0.72), (-6.74, -0.66)], 0.098),
+}
+CAVES = [  # where it is, inside(x, y), depth, how soon the wall turns into the back, its earth
+    ((5.5, 8.6, -1.75, -0.05), [burrow([(6.80, -1.53), (6.45, -1.50), (6.2, -1.34), (6.02, -1.12), (5.74, -1.04)], 0.085), burrow([(7.80, -1.52), (8.15, -1.44), (8.36, -1.12), (8.28, -0.76), (8.30, -0.44), (8.26, -0.12)], 0.10)], 0.17, 0.10, "land_soil", ("#b08c69", "#947150")),
+    ((6.5, 8.1, -1.8, -0.9), [room(*MOLE, 0.68, 0.66)], 0.62, 0.17, "land_soil", ("#c0a07a", "#a98a68")),
+    ((-6.8, -6.0, -1.7, -1.0), [room(*NEST, 0.30, 0.42)], 0.34, 0.16, "land_soil", ("#b39470", "#9c7f60")),
+    ((-5.6, -4.7, -6.9, -5.2), [room(*DIG, 0.36, 1.42)], 0.62, 0.20, "land_rock", ("#d9ccb0", "#c9bb9d")),
+    ((9.6, 12.1, -2.2, 0.1), [room(*c) for c in CHAMBERS.values()] + [burrow(r, 0.070) for r in RUNS], 0.30, 0.10, "land_yard", ("#d8b488", "#c9a072", "#b98f66")),
+    ((5.7, 8.2, -0.95, -0.1), [burrow(*WORMS["long"])], 0.15, 0.09, "land_soil", ("#8a6a50", "#6f5543")),
+    ((-6.95, -5.95, -1.1, -0.5), [burrow(*WORMS["shy"])], 0.19, 0.09, "land_soil", ("#8a6a50", "#6f5543")),
+    ((-11.6, -10.7, -1.3, -0.7), [room(*GRUB, 0.30, 0.36)], 0.26, 0.13, "land_soil", ("#a5805e", "#8d6b4e")),
 ]
+
+
+def inside(cave, x, y):
+    """How far inside a cave a point is: metres, below nought outside."""
+    box, rooms = cave[:2]
+    x, y = np.broadcast_arrays(np.asarray(x, float), np.asarray(y, float))
+    d = -near(x, y, *box) - 0.05
+    m = d > -0.5
+    if m.any():
+        d = d.copy()
+        d[m] = np.maximum.reduce([f(x[m], y[m]) for f in rooms])
+    return d
 
 
 def dug(x, y):
     """Which cave a point is in (-1 none), and how deep the floor lies there."""
     k, d = np.full(np.shape(x), -1), np.zeros(np.shape(x))
-    for i, (inside, depth, w, _) in enumerate(CAVES):
-        s = inside(x, y)
+    for i, cave in enumerate(CAVES):
+        s = inside(cave, x, y)
         m = s > 0
         k = np.where(m, i, k)
-        e = np.clip(np.minimum(s / w, 1.0), 0, 1)
-        shallow = np.clip(s.max() / w, 0.5, 1) if np.size(s) > 1 else 1
-        d = np.where(m, depth * np.sqrt(np.clip(1 - (1 - e) ** 2, 0, 1)) * shallow, d)
+        e = np.clip(s / cave[3], 0, 1)
+        shallow = np.clip(s.max() / cave[3], 0.5, 1)
+        d = np.where(m, cave[2] * np.sqrt(np.clip(1 - (1 - e) ** 2, 0, 1)) * shallow, d)
     return k, d
 
 
@@ -366,8 +406,14 @@ def bed(depth, tilt, amp, f, seed, follow=0.0, tongue=0.0):
         x = np.asarray(x, float)
         fault = 0.34 * smooth(9.30, 9.42, x) if depth > 1.5 else 0.0  # the hill has slipped here once
         t = tongue * np.maximum(0, noise(x * 1.55, 0, seed + 60)) ** 1.5
-        return -depth + follow * (ground(x) + 0.27) + tilt * x + amp * fbm(x * f, 0, seed) + fault - t
+        return -depth + follow * lie(x) + tilt * x + amp * fbm(x * f, 0, seed) + fault - t
     return y
+
+
+def topsoil(x):
+    """The dark earth under the sod. Where vegetables are grown it goes as deep
+    as a spade does."""
+    return bed(0.50, 0, 0.035, 1.3, 1, 1.0)(x) - 0.24 * dug_over(x, np.full(np.shape(x), 2.1))
 
 
 def dune(i):
@@ -382,37 +428,63 @@ def dune(i):
     return y
 
 
-def shade(base, *more, var=0.10, f=1.0, seed=0, band=0.0, bf=4.0, ba=0.0):
-    """A bed's colour: blotches between a few tones, and laminae if banded."""
+def shade(base, *more, var=0.10, seed=0):
+    """A bed's colour: blotches between a few tones."""
     cols = np.array([srgb(c) for c in (base,) + more])
 
     def tint(x, y):
-        n = np.clip(0.5 + 0.75 * fbm(x * 0.55 * f, y * 1.5 * f, seed, 4), 0, 0.999) * (len(cols) - 1)
+        n = np.clip(0.5 + 0.75 * fbm(x * 0.55, y * 1.5, seed, 4), 0, 0.999) * (len(cols) - 1)
         i = n.astype(int)
         t = (n - i)[:, None]
         c = cols[i] * (1 - t) + cols[np.minimum(i + 1, len(cols) - 1)] * t
         k = 1 + var * noise(x * 3.1, y * 3.1, seed + 1) + var * 0.7 * noise(x * 7.3, y * 7.3, seed + 2)
-        if band:
-            k = k + band * np.sin((y * math.cos(ba) + x * math.sin(ba)) * bf * 6.28 + 2.2 * noise(x * 0.8, y * 0.8, seed + 3))
         return np.clip(c * k[:, None], 0.0, 1.0)
     return tint
 
 
+def ash(x, y):
+    """What the rain has washed pale. Under the patch the spade has mixed it in."""
+    k = smooth(0.1, 0.7, dug_over(x, np.full(np.shape(x), 2.1)))
+    return mixed(shade("#cdc5b9", "#b3a99c", seed=2)(x, y), shade("#6a4a38", "#7c563e", seed=2)(x, y), k)
+
+
+def folds(x, y):
+    """The oldest rock was soft once. Its bands dip steeply and lie in folds:
+    how far along them a point is, and how far across."""
+    a = 0.55
+    u, v = x * math.cos(a) + y * math.sin(a), y * math.cos(a) - x * math.sin(a)
+    return u, v + 0.55 * np.sin(u * 0.62 + 0.8) + 0.25 * np.sin(u * 1.27 + 2.0)
+
+
+def gneiss(x, y):
+    """Its colour: grey and pale red by turns, along the bands."""
+    u, v = folds(x, y)
+    k = 0.5 + 0.5 * np.sin(v * 1.5 + 1.1 * noise(u * 0.17, v * 0.4, 38))
+    c = mixed(mixed(srgb("#8f8a89"), srgb("#b5a59c"), smooth(0.0, 0.6, k)), srgb("#d0b2a2"), smooth(0.6, 1.0, k))
+    return np.clip(c * (1 + 0.08 * noise(u * 0.9, v * 2.1, 39))[:, None], 0, 1)
+
+
+def gneiss_uv(x, y):
+    """And the surface of bedded stone, drawn out and laid the same way."""
+    u, v = folds(x, y)
+    return np.stack([u / 4.6, v / 1.9], 1)
+
+
 BEDS = [  # name, bottom edge, material, colours, how far it stands out
-    ("turf", bed(0.50, 0, 0.035, 1.3, 1, 1.0), "land_soil", shade("#5b493c", "#6f5846", "#4c3e34", seed=1), 0.050),
-    ("ash", bed(0.60, 0, 0.03, 1.1, 2, 1.0, 0.20), "land_soil", shade("#cdc5b9", "#b3a99c", seed=2), -0.010),
+    ("topsoil", topsoil, "land_soil", shade("#624730", "#77573c", "#523b2a", seed=1), 0.030),
+    ("ash", bed(0.60, 0, 0.03, 1.1, 2, 1.0, 0.20), "land_soil", ash, -0.010),
     ("rust", bed(1.02, 0.004, 0.06, 0.8, 3, 0.8, 0.10), "land_soil", shade("#a86a48", "#c48a5e", "#9a5b40", seed=3), 0.012),
     ("till", bed(1.84, 0.012, 0.09, 0.45, 4, 0.4), "land_soil", shade("#c3a37b", "#ab8c69", "#d0b088", seed=4), -0.005),
     ("gravel", bed(2.12, 0.018, 0.08, 0.5, 5, 0.2), "land_soil", shade("#b0a698", "#bdb09c", "#988d80", seed=5), 0.030),
     *[(f"sand{i}", dune(i), "plaster", shade(*c, seed=6 + i, var=0.06), o) for i, (c, o) in enumerate((
-        (("#e6c594", "#dcb680"), -0.058), (("#c99b68", "#d3a873"), -0.040), (("#ead0a4", "#e0bd8a"), -0.066), (("#c2935f", "#d0a26c"), -0.036), (("#e2bf8c", "#d6ad78"), -0.060)))],
-    ("sand5", bed(2.74, 0.024, 0.06, 0.4, 7), "plaster", shade("#b98a58", "#cc9f6c", seed=7), -0.045),
+        (("#e3c290", "#dcb783"), -0.058), (("#d3aa78", "#dab383"), -0.040), (("#e6cb9e", "#dfbd8b"), -0.066), (("#cfa472", "#d8b07e"), -0.036), (("#e0be8d", "#d8b180"), -0.060)))],
+    ("sand5", bed(2.74, 0.024, 0.06, 0.4, 7), "plaster", shade("#c89a66", "#d2a672", seed=7), -0.045),
 ]
 
 
-def varves(n=10):
-    """Clay from the ice sheet's lake: one pale summer and one dark winter for
-    every year the ice took to leave, no two of them alike."""
+def varves(n=8):
+    """Clay from the lake the ice sheet left: one pale layer for every thaw and
+    a dark one for the quiet half of the year, no two of them alike."""
     r = random.Random(4)
     top, low = bed(2.74, 0.024, 0.06, 0.4, 7), bed(3.42, 0.030, 0.07, 0.3, 8)
     w = [v for _ in range(n) for v in (r.uniform(0.6, 1.7), r.uniform(0.28, 0.75))]
@@ -420,9 +492,9 @@ def varves(n=10):
     for i, k in enumerate(cut):
         def edge(x, k=k, i=i):
             return top(x) * (1 - k) + low(x) * k + (0.010 * noise(x * 1.7, i * 3.3, 71) + 0.006 * noise(x * 4.1, i * 1.7, 72)) * (i < 2 * n - 1)
-        winter = i % 2
-        cols = ("#958d80", "#887f73", "#a0988a") if winter else ("#c8bfab", "#d2c8b2", "#bbb29f")
-        yield f"clay{i}", edge, "plaster", shade(*cols, var=0.05, seed=10 + i), r.uniform(0.0, 0.003) if winter else r.uniform(-0.013, -0.009)
+        quiet = i % 2
+        cols = ("#958d80", "#887f73", "#a0988a") if quiet else ("#c8bfab", "#d2c8b2", "#bbb29f")
+        yield f"clay{i}", edge, "plaster", shade(*cols, var=0.05, seed=10 + i), -0.006
 
 
 BEDS += [
@@ -435,152 +507,136 @@ BEDS += [
     ("lime 3", bed(6.45, 0.047, 0.06, 0.3, 14), "land_rock", shade("#e6dbc0", "#d9ccad", "#d2c6a8", seed=35), 0.050),
     ("lime 4", bed(6.88, 0.048, 0.06, 0.3, 15), "land_rock", shade("#cdc0a4", "#dacdaf", seed=36), 0.075),
     ("shale", bed(7.14, 0.050, 0.05, 0.5, 16), "land_rock", shade("#66656d", "#757178", seed=37), -0.055),
-    ("gneiss", None, "land_rock", shade("#a7a2a4", "#bda69f", "#908f97", "#c6aaa1", f=1.6, seed=38, band=0.10, bf=2.2, ba=0.5), 0.045),
+    ("gneiss", None, "land_rock", gneiss, 0.045),
 ]
+OUT = np.array([b[4] for b in BEDS])
+EDGES = np.array([b[1](XS) for b in BEDS[:-1]])  # every bed's lower edge, top first: looked up, because everything asks
+for _k in range(1, len(EDGES)):
+    EDGES[_k] = np.minimum(EDGES[_k], EDGES[_k - 1] - 0.022)  # they never cross
 
 
 def bed_edges(x):
-    """All the beds' lower edges at x, top first, never crossing."""
-    out, last = [], None
-    for _, f, *_ in BEDS[:-1]:
-        y = f(x)
-        if last is not None:
-            y = np.minimum(y, last - 0.022)
-        out.append(y)
-        last = y
-    return np.array(out)
+    q = np.clip((np.asarray(x, float) - XS[0]) * 100, 0, len(XS) - 1.001)
+    i = q.astype(int)
+    return EDGES[:, i] * (1 - (q - i)) + EDGES[:, i + 1] * (q - i)
 
 
 def bed_of(x, y):
     return (bed_edges(x) > np.asarray(y)).sum(0)
 
 
+def quiet(x, y):
+    """1 where the vegetables hang: behind them the cut is flat."""
+    k = np.zeros(np.broadcast(np.asarray(x, float), np.asarray(y, float)).shape)
+    for n, (rx, w, top, low) in G.ROOTS.items():
+        if n != "dandelion":
+            k = np.maximum(k, smooth(0.34, 0.06, near(x, y, rx - w, rx + w, low, top)))
+    return k
+
+
 def relief(x, y):
     """The cut's surface before a bed's own hardness is added."""
-    z = 2.2 + 0.052 * noise(x * 0.5, y * 0.65, 51) + 0.030 * noise(x * 1.6, y * 1.9, 52) + 0.013 * noise(x * 4.7, y * 5.1, 53)
-    z = z - 0.20 * smooth(0.13, -0.03, ground(x) - y)  # it draws back under the snow
-    for dx, dy, rx, ry, d in DENTS:
-        z = z - d * np.exp(-(((x - dx) / rx) ** 2 + ((y - dy) / ry) ** 2) ** 1.5)
-    return z
+    d = ground(x) - y  # how far under the sod
+    k = smooth(-0.02, 0.45, d)
+    z = 2.2 + (0.052 * noise(x * 0.5, y * 0.65, 51) + 0.030 * noise(x * 1.6, y * 1.9, 52)) * k + 0.013 * noise(x * 4.7, y * 5.1, 53)
+    z = z - 0.055 * (1 - k) - 0.17 * smooth(0.0, -0.06, d)  # the sod leans out over it
+    for dx, dy, rx, ry, e in DENTS:
+        z = z - e * np.exp(-(((x - dx) / rx) ** 2 + ((y - dy) / ry) ** 2) ** 1.5)
+    q = quiet(x, y) * smooth(-0.05, 0.05, d)
+    return z * (1 - q) + 2.165 * q
 
 
-def cut_z(x, y):
-    """How far out the cut stands at a point (for things sitting in it)."""
-    x, y = np.atleast_1d(np.asarray(x, float)), np.atleast_1d(np.asarray(y, float))
-    out = np.array([b[4] for b in BEDS])[bed_of(x, y)]
-    return float((np.minimum(relief(x, y) + out, 2.33))[0])
+def stands(z, x, y, k):
+    """The relief z where bed k is: the hard ones stand out of it."""
+    return np.minimum(z + OUT[k] * (1 - 0.9 * quiet(x, y)), 2.33)
 
 
 def earth():
-    M.zone = "cut"
-
     def spacing(x, y):
-        h = 0.152 + 0.046 * near(x, y, -7.8, 7.8, -7.0, 0.2)
-        h = np.minimum(h, 0.128 + 0.05 * near(x, y, -5.0, 5.0, -3.8, 0))
+        h = 0.235 + 0.060 * near(x, y, -7.4, 7.4, -6.9, 0.2) + 0.035 * np.maximum(-7.0 - y, 0)
+        h = np.minimum(h, 0.190 + 0.05 * near(x, y, -5.0, 5.0, -3.8, 0))
         for dx, dy, rx, ry, _ in DENTS:
-            h = np.minimum(h, np.maximum(0.045, 0.55 * min(rx, ry)) + 0.6 * np.maximum(np.hypot((x - dx) / rx, (y - dy) / ry) - 1.6, 0) * min(rx, ry))
-        for inside, _, w, _ in CAVES:
-            q = inside(x, y)
-            h = np.minimum(h, np.where(q > -0.05, np.where(q < 0.06, 0.046, 0.12), 0.07 + 0.6 * np.maximum(-q - 0.05, 0)))
-        return np.clip(h, 0.035, 0.34)
+            m = near(x, y, dx - 2 * rx, dx + 2 * rx, dy - 2 * ry, dy + 2 * ry) < 0.4
+            if m.any():
+                h[m] = np.minimum(h[m], np.maximum(0.050, 0.55 * min(rx, ry)) + 0.6 * np.maximum(np.hypot((x[m] - dx) / rx, (y[m] - dy) / ry) - 1.6, 0) * min(rx, ry))
+        for cave in CAVES:
+            q = inside(cave, x, y)
+            fine = 0.050 if cave[2] > 0.2 else 0.060
+            h = np.minimum(h, np.where(q > -0.05, np.where(q < 0.06, fine, 0.12), fine + 0.03 + 0.6 * np.maximum(-q - 0.05, 0)))
+        return np.clip(h, 0.042, 0.52) * (1 + 1.4 * smooth(14.5, 21.0, np.abs(x)))
 
-    top = lambda x: ground(x) + 0.10
-    ms = Mesher((-16, 16, BOTTOM, 1.0), spacing, seed=6)
-    xs = [-16.0]
-    while xs[-1] < 16:
-        xs.append(xs[-1] + (0.168 if -8.2 < xs[-1] < 8.2 else 0.42))
-    xs = sorted([x for x in xs[:-1] if not 9.1 < x < 9.6] + [9.12, 9.24, 9.30, 9.33, 9.36, 9.39, 9.42, 9.5, 16.0])  # the fault is a clean break
-    xs = np.array(xs)
+    top = lambda x: ground(x) + 0.12
+    ms = Mesher((LEFT, RIGHT, BOTTOM, 1.0), spacing, seed=6)
+    xs = [LEFT]
+    while xs[-1] < RIGHT:
+        xs.append(xs[-1] + (0.33 if abs(xs[-1]) < 8.2 else 0.40 if abs(xs[-1]) < 12 else 0.62 if abs(xs[-1]) < 15.5 else 0.9 if abs(xs[-1]) < 19.5 else 2.0))
+    xs = np.array(sorted([x for x in xs[:-1] if not 9.1 < x < 9.6] + [9.12, 9.24, 9.30, 9.33, 9.36, 9.39, 9.42, 9.5, RIGHT]))  # the fault is a clean break
     ms.add(np.stack([xs, top(xs)], 1), line=True)
     ms.add(np.stack([xs[::2], np.full(len(xs[::2]), BOTTOM)], 1), line=True)
-    ms.add([(-16, y) for y in np.arange(BOTTOM + 0.3, 0.1, 0.3)] + [(16, y) for y in np.arange(BOTTOM + 0.3, 0.1, 0.3)])
+    ms.add([(x, y) for x in (LEFT, RIGHT) for y in np.arange(BOTTOM + 0.5, 0.1, 0.5)])
     holes = [CELLAR] + HOLES
     for p in holes:
         q = np.array(p + p[:1], float)
         ln = np.hypot(*np.diff(q, axis=0).T)
         ring = np.concatenate([np.linspace(q[i], q[i + 1], max(1, round(ln[i] / 0.10)), endpoint=False) for i in range(len(p))])
         ms.add(ring, line=True, closed=True, keep=ring[:, 1] < top(ring[:, 0]) - 0.01)
-    E = bed_edges(xs)
-    for k in range(len(E)):
-        out = np.ones(len(xs), bool)
+    fine = np.unique(np.concatenate([xs, np.arange(-12, 12.5, 0.07)]))
+    coarse, other = np.isin(fine, xs), np.arange(len(fine)) % 2 == 0
+    for E in bed_edges(fine):
+        in_ = np.max([inside(cave, fine, E) for cave in CAVES], axis=0)
+        bent = (np.abs(E - np.interp(fine, xs, E[coarse])) > 0.010) & other
+        x, e, in_ = (q[coarse | bent | (in_ > -0.16)] for q in (fine, E, in_))  # close together where it bends, or a cave cuts it off
+        out = in_ < -0.022
         for p in holes:
             q = np.array(p, float)
             c = q.mean(0)
-            out &= ~in_poly([tuple(c + (a - c) * (1 + 0.05 / max(0.3, np.hypot(*(a - c))))) for a in q], xs, E[k])
-        for inside, *_ in CAVES:
-            out &= inside(xs, E[k]) < -0.03
-        ms.add(np.stack([xs, E[k]], 1), line=True, keep=out)
+            out &= ~in_poly([tuple(c + (a - c) * (1 + 0.05 / max(0.3, np.hypot(*(a - c))))) for a in q], x, e)
+        ms.add(np.stack([x, e], 1), line=True, keep=out)
 
-    def inside(x, y):
+    def within(x, y):
         m = (y < top(x) - 1e-6) & (y > BOTTOM)
         for p in holes:
             m &= ~in_poly(p, x, y)
         return m
 
-    # the rim of each cave, walked by marching outward from its lattice
-    for ins, *_ in CAVES:
-        gx, gy = np.meshgrid(np.arange(-9, 9.5, 0.03), np.arange(-7.2, 0.0, 0.03))
-        q = ins(gx, gy)
-        m = np.abs(q) < 0.03
-        x, y = gx[m], gy[m]
-        for _ in range(4):  # slide onto the line where the distance is nought
-            e = 1e-3
-            d = ins(x, y)
-            nx, ny = (ins(x + e, y) - d) / e, (ins(x, y + e) - d) / e
-            n = np.maximum(nx * nx + ny * ny, 0.2)
-            x, y = x - d * nx / n, y - d * ny / n
-        keep, got = [], KDTree(1)
-        pts = [(a, b) for a, b in zip(x, y) if abs(float(ins(np.array([a]), np.array([b]))[0])) < 2e-3 and b < float(ground(a)) + 0.05]
-        for q in pts:
-            if all((q[0] - k[0]) ** 2 + (q[1] - k[1]) ** 2 > 0.034**2 for k in keep):
-                keep.append(q)
-        ms.add(keep)
+    for cave in CAVES:  # each has a crisp mouth
+        ms.trace(lambda x, y: inside(cave, x, y), cave[0], 0.03, 0.045 if cave[2] > 0.2 else 0.055, lambda q: q[:, 1] < ground(q[:, 0]) + 0.05)
 
-    v, f = ms.build(inside)
+    v, f = ms.build(within)
     mid = v[f].mean(1)
     kind = bed_of(mid[:, 0], mid[:, 1])
     base = relief(v[:, 0], v[:, 1])
     cave, _ = dug(mid[:, 0], mid[:, 1])
     into, sunk = dug(v[:, 0], v[:, 1])
-    into = np.where(np.max([c[0](v[:, 0], v[:, 1]) for c in CAVES], axis=0) > 0.012, into, -1)
+    into = np.where(np.max([inside(c, v[:, 0], v[:, 1]) for c in CAVES], axis=0) > 0.012, into, -1)
     cave = np.where(cave < 0, into[f].max(1), cave)  # no scrap of earth hangs over a mouth
     kind = np.where(cave >= 0, len(BEDS) + cave, kind)
-    height = lambda i, k: base[i] - sunk[i] if k >= len(BEDS) else np.minimum(base[i] + BEDS[k][4] - 0, 2.33)
+    height = lambda i, k: base[i] - sunk[i] if k >= len(BEDS) else float(stands(base[i], *v[i], k))
 
-    gx = np.linspace(-16, 16, 641)
-    ux = np.concatenate([[0], np.cumsum(1 / (1 + 0.30 * near(gx, 0, -7.8, 7.8, 0, 0)))[:-1]])
-    U = np.interp(v[:, 0], gx, ux) / ux[-1]
-    W = (v[:, 1] - BOTTOM) / (0.6 - BOTTOM)
-    total = 0
-    for k, (name, _, mat, tint, out) in enumerate(BEDS):
+    U, W = CU(v[:, 0]), CV(v[:, 1])
+    for k, (name, _, mat, tint, _) in enumerate(BEDS):
         mine = f[kind == k]
         if not len(mine):
             continue
         used, g = compact(v, mine)
         q = v[used]
-        z = np.minimum(base[used] + out, 2.33)
+        z = stands(base[used], q[:, 0], q[:, 1], k)
         t = tint(q[:, 0], q[:, 1])
-        if name == "turf":  # frozen: rime along the top of it
-            rime = smooth(0.10, 0.0, ground(q[:, 0]) - q[:, 1])[:, None] * 0.6
-            t = t * (1 - rime) + np.array([0.55, 0.60, 0.68]) * rime
         # the texture lies along the bed, pulled about so that no crack repeats
         tu, tv = TILE[M.specs[mat]["c"]]
         px = (q[:, 0] + 0.45 * noise(q[:, 0] * 0.21, q[:, 1] * 0.3, 80 + k)) / tu + R.random()
         py = (q[:, 1] - 0.04 * q[:, 0] + 0.16 * noise(q[:, 0] * 0.33, q[:, 1] * 0.5, 81 + k)) / tv + R.random()
-        uv = list(zip(px, py))
+        uv = list(zip(px, py)) if name != "gneiss" else gneiss_uv(*q.T).tolist()
         M.mesh([(a, b, c) for (a, b), c in zip(q, z)], g.tolist(), mat, uvs=[[uv[i] for i in t] for t in g.tolist()], tint=[tuple(c) for c in t],
                smooth=True, soft=True, luv=list(zip(U[used], W[used])))
-        total += len(g)
-    for k, (_, depth, _, cols) in enumerate(CAVES):
+    for k, (_, _, _, _, mat, cols) in enumerate(CAVES):
         mine = f[kind == len(BEDS) + k]
         used, g = compact(v, mine)
         q = v[used]
-        z = base[used] - sunk[used]
         t = shade(*cols, seed=90 + k)(q[:, 0], q[:, 1]) * (0.80 + 0.2 * smooth(0, 0.1, sunk[used]))[:, None]
         M.zone = "small"
-        M.mesh([(a, b, c) for (a, b), c in zip(q, z)], g.tolist(), "land_soil" if k < 2 else "land_rock", tint=[tuple(c) for c in t], smooth=True, soft=True)
+        M.mesh([(a, b, c) for (a, b), c in zip(q, base[used] - sunk[used])], g.tolist(), mat, tint=[tuple(c) for c in t], smooth=True, soft=True)
         M.zone = "cut"
-        total += len(g)
     # where one bed ends and a harder or softer one begins there is a step
     seen, steps = {}, {}
     for t, k in zip(f.tolist(), kind.tolist()):
@@ -588,24 +644,77 @@ def earth():
             o = seen.pop((b, a), None)
             if o is None:
                 seen[(a, b)] = k
-            elif o != k:
+            elif o != k and min(o, k) < len(BEDS):
                 steps.setdefault(BEDS[min(o, k)][2], []).append((a, b, k, o))
     for mat, es in steps.items():
         vs, fs, ts, lu = [], [], [], []
         for a, b, k, o in es:
             za, zb = [height(i, k) for i in (a, b)], [height(i, o) for i in (a, b)]
-            if abs(za[0] - zb[0]) + abs(za[1] - zb[1]) < 0.008:
+            if abs(za[0] - zb[0]) + abs(za[1] - zb[1]) < 0.010:
                 continue
             n = len(vs)
             vs += [(*v[a], za[0]), (*v[b], za[1]), (*v[b], zb[1]), (*v[a], zb[0])]
             fs.append((n + 1, n, n + 3, n + 2))
-            c = tuple(BEDS[min(o, k)][3](v[a][:1], v[a][1:])[0] * 0.72)
-            ts += [c] * 4
+            ts += [tuple(BEDS[min(o, k)][3](v[a][:1], v[a][1:])[0] * 0.72)] * 4
             lu += [(U[a], W[a]), (U[b], W[b]), (U[b], W[b]), (U[a], W[a])]
         if fs:
             M.mesh(vs, fs, mat, tint=ts, luv=lu)
-            total += len(fs) * 2
-    print(f"  earth: {total} triangles")
+
+
+BELOW = -26.0  # as far down as a phone sees, and whoever looks along the cut from the side
+
+
+def beyond():
+    """The meadow ends, the garden does not. Whoever turns the house looks along
+    the cut, and a tall window looks far down below the cellar. There the earth
+    goes on in a few large pieces that nobody ever sees sharp. They begin just
+    behind the last of the real ones and have no light of their own: they take
+    what falls on those, so that nobody sees where the one becomes the other.
+    (What of it melts into the picture behind the garden is for gone() to say,
+    in lib/house/engine/glsl.ts.)"""
+    plain = {"sand5": shade("#dcb886", "#d3ac7a", seed=7), "clay15": shade("#b8af9e", "#a69e8f", seed=10)}
+    rows = [k for k, b in enumerate(BEDS) if b[0] in plain or not b[0].startswith(("sand", "clay"))]  # many thin beds are one here
+
+    def sheet(x, y, z, mat, tint, size, light, look=(0, 0, 1), old=False):
+        """y: a row of heights for every z, from the back to the front or from above down."""
+        y, z = np.array(y, float), np.array(z, float)
+        m, n = y.shape
+        q = np.stack([np.tile(x, m), y.ravel(), np.repeat(z, n)], 1)
+        down = np.concatenate([[0], np.cumsum(np.hypot(np.diff(y[:, 0]), np.diff(z)))])
+        uv = [(i / size, -j / size) for j in down for i in x] if not old else gneiss_uv(q[:, 0], q[:, 1]).tolist()
+        fs = [(k * n + i, (k + 1) * n + i, (k + 1) * n + i + 1, k * n + i + 1) for k in range(m - 1) for i in range(n - 1)]
+        t = np.clip(tint(*q.T) * (1 - 0.5 * smooth(BOTTOM, BELOW, q[:, 1]))[:, None], 0, 1)
+        M.mesh(q.tolist(), fs, mat, uvs=[[uv[i] for i in f] for f in fs], tint=[tuple(c) for c in t], smooth=True, soft=True, grid=(n, False), luv=[(float(a), float(b)) for a, b in light], look=look)
+
+    size = lambda mat: TILE[M.specs[mat]["c"]][0]
+    green = lambda x, y, z: turf_tint(x, z) * np.where(near(x, 0, LEFT, RIGHT, 0, 0) > 1, 1.5, 1.0)[:, None]  # no tall grass shades it
+    felt = lambda x, y, z: mixed(srgb("#8a7258"), srgb("#cfc592"), smooth(2.15, 2.20, z))
+    for end, out in ((LEFT, (-54, -22, -8, 0.3)), (RIGHT, (-0.3, 8, 24))):
+        x = end + np.array(out, float)
+        n, last = len(x), -1 if end < 0 else 0  # where it meets the real one
+        up = 0.05 * np.maximum(near(x, 0, LEFT, RIGHT, 0, 0), 0)  # the garden climbs on
+        lip = RIM[1:8:2]
+        z = [-15, -7, -2, FRONT] + [q for q, _ in lip]
+        y = np.array([G.height(end, min(q, 2.2)) for q in z]) - 0.05 - float(lie(end) - ground(end)) * np.array([0, 0, 0, 0] + [d for _, d in lip])
+        over = np.concatenate([[0, 0, 0, 0], np.cumsum(np.hypot(np.diff(y[3:]), np.diff(z[3:])))])  # how far round the edge
+        light = [(U_(end * 0.98), (_uz[-1] + min(d, LIP)) / (_uz[-1] + LIP)) for d in over for _ in x]
+        y = y[:, None] + up
+        M.zone = "ground"
+        sheet(x, y[:6], z[:6], "land_turf", green, size("land_turf"), light[: 6 * n], look=(0, 1, 0.1))
+        sheet(x, y[5:], z[5:], "land_felt", felt, size("land_felt"), light[5 * n :])
+        M.zone = "cut"
+        top = float(ground(end)) + 0.05 + up
+        for k in rows:
+            name, edge, mat, tint, _ = BEDS[k]
+            low = np.minimum(edge(x) + up * smooth(-6, 0, edge(np.array([end]))), top - 0.04) if edge else np.full(n, BELOW)
+            z = [float(relief(end, max(float(q[last]), BOTTOM))) - 0.06 for q in (top, low)]
+            light = [(CU(end * 0.98), CV(float(q[last]))) for q in (top, low) for _ in x]
+            tint = plain.get(name, tint)
+            sheet(x, (top, low), z, mat, lambda x, y, z: tint(x, y), size(mat), light, old=not edge)
+            top = low
+    x = np.array([LEFT - 0.5, -22, -16, -12, *range(-9, 10), 12, 15, RIGHT + 0.5])
+    y = (BOTTOM + 0.15, -10, -11.3, -12.8, -15, -19, BELOW)
+    sheet(x, [[q] * len(x) for q in y], [2.06] * len(y), "land_rock", lambda x, y, z: gneiss(x, y), 1, [(CU(q), CV(BOTTOM + 0.35)) for _ in y for q in x], old=True)
 
 
 # ---------------------------------------------------------------- shapes in the cut
@@ -616,21 +725,38 @@ _table = {}
 
 def cz(x, y):
     """How far out the cut stands here. Looked up, because everything asks."""
+    n = round((RIGHT - LEFT) * 40)
     if not _table:
-        gx, gy = np.linspace(-16, 16, 1281), np.linspace(BOTTOM, 0.3, 373)
-        e = bed_edges(gx)
-        X, Q = np.meshgrid(gx, gy)
-        k = (e[:, None, :] > Q[None]).sum(0)
-        _table["z"] = np.minimum(relief(X, Q) + np.array([b[4] for b in BEDS])[k], 2.33)
-    i = int(np.clip(round((x + 16) * 40), 0, 1280))
+        X, Q = np.meshgrid(np.linspace(LEFT, RIGHT, n + 1), np.linspace(BOTTOM, 0.3, 373))
+        _table["z"] = stands(relief(X, Q), X, Q, bed_of(X, Q))
+    i = int(np.clip(round((x - LEFT) * 40), 0, n))
     j = int(np.clip(round((y - BOTTOM) / (0.3 - BOTTOM) * 372), 0, 372))
     return float(_table["z"][j, i])
 
 
-def taken(x, y, r=0.0):
+def on_earth(x, y):
+    """The same, asked of the earth as it was made: its pieces are larger than
+    what cz knows of, and small things notice."""
+    if "earth" not in _table:
+        p = M.parts["static"]
+        faces = [f for q in M.made.get("static", ()) if q["who"] == "earth" for f in p.faces[q["a"]:q["b"]]]
+        _table["earth"] = BVHTree.FromPolygons([tuple(v) for v in p.verts], faces) if faces else None
+    at = _table["earth"] and _table["earth"].ray_cast(Vector((x, y, 4)), Vector((0, 0, -1)))[0]
+    return at.z if at else cz(x, y)
+
+
+def taken(x, y, r=0.0, roots=True):
+    """Whether something of our own lies here, or the house, or the yard's
+    vegetables. roots: the great roots count as well."""
     if abs(x) < 4.62 + r and -3.47 - r < y:
         return True
-    if any(float(c[0](np.array([x]), np.array([y]))[0]) > -r - 0.03 for c in CAVES):
+    if any(abs(x - a) < w + 0.07 + r and low - 0.10 - r < y for n, (a, w, _, low) in G.ROOTS.items() if n != "dandelion"):
+        return True
+    for cave in CAVES:
+        x0, x1, y0, y1 = cave[0]
+        if x0 - r < x < x1 + r and y0 - r < y < y1 + r and float(inside(cave, np.array([x]), np.array([y]))[0]) > -r - 0.03:
+            return True
+    if roots and any(math.hypot(x - a, y - b) < w + r for a, b, w in THICKETS):
         return True
     return any(((x - a) / (rx + r)) ** 2 + ((y - b) / (ry + r)) ** 2 < 1 for a, b, rx, ry in BUSY)
 
@@ -650,8 +776,8 @@ def stone(x, y, r, mat=None, tint=None, squash=None, proud=0.45, facets=3, seg=N
     if mat is None:
         mat, own = lithic(r)
         tint = tint or own
-    seg = seg or (6 if r < 0.045 else 8 if r < 0.09 else 10 if r < 0.16 else 14)
-    rings = rings or (2 if r < 0.06 else 3 if r < 0.16 else 5)
+    seg = seg or (5 if r < 0.040 else 6 if r < 0.075 else 8 if r < 0.16 else 12)
+    rings = rings or (2 if r < 0.075 else 3 if r < 0.16 else 5)
     squash = squash or R.uniform(0.58, 0.92)
     turn = R.gauss(0, 14) if turn is None else turn
     o = Vector((R.random() * 90, R.random() * 90, R.random() * 90))
@@ -673,16 +799,33 @@ def stone(x, y, r, mat=None, tint=None, squash=None, proud=0.45, facets=3, seg=N
             vs.append((v.x * r, v.y * r * squash, v.z * r * deep))
     for i in range(rings):
         for j in range(seg):
-            k = (j + 1) % seg
-            p, q = i * seg + j, i * seg + k
-            if i == rings - 1:
-                fs.append((p, q, rings * seg))
-            else:
-                u, w = p + seg, q + seg
-                fs += [(p, q, w, u)] if i % 2 == 0 else [(p, q, w, u)]
+            p, q = i * seg + j, i * seg + (j + 1) % seg
+            fs.append((p, q, rings * seg) if i == rings - 1 else (p, q, q + seg, p + seg))
     z = cz(x, y) if z is None else z
     with M.at((x, y, z - r * deep * (0.62 - proud)), (0, 0, turn)):
         M.mesh(vs, fs, mat, tint=tint, smooth=True, grid=(seg, True))
+
+
+def pebble(x, z, r, turn, tint, mat="stone", squash=0.42, sink=0.35, seg=12, flat=False):
+    """A stone the sea once rolled round, lying where it was trodden into the
+    ground: life size, so the children can sit on it. flat: one to stand on.
+    Returns how high its top is."""
+    o = Vector((R.random() * 90, R.random() * 90, R.random() * 90))
+    h, long = r * squash, R.uniform(0.66, 0.92)
+    vs, fs, prof = [], [], ((1.0, -0.45), (1.02, 0.02), (0.93, 0.50), (0.74, 0.85), (0.46, 0.98), (0, 1.0)) if flat else ((1.02, -0.45), (1.0, 0.05), (0.86, 0.55), (0.56, 0.88), (0, 1.0)) if r > 0.05 else ((1.0, -0.2), (0.80, 0.6), (0, 1.0))
+    for i, (q, y) in enumerate(prof):
+        for j in range(seg if q else 1):
+            a = 2 * math.pi * (j + 0.5 * (i % 2)) / seg
+            d = Vector((math.cos(a) * q, y, math.sin(a) * q))
+            k = 1 + 0.16 * mnoise(d * 1.2 + o)
+            vs.append((d.x * r * k, y * h * (1 + 0.18 * mnoise(d * 1.5 + o)), d.z * r * long * k))
+    for i in range(len(prof) - 1):
+        for j in range(seg):
+            p, q = i * seg + j, i * seg + (j + 1) % seg
+            fs.append((p, (i + 1) * seg, q) if i == len(prof) - 2 else (p, p + seg, q + seg, q))
+    with M.at((x, Y(x, z) + h * (0.45 - sink), z), (R.gauss(0, 5), turn, R.gauss(0, 5))):
+        M.mesh(vs, fs, mat, tint=tint, smooth=True, grid=(seg, True))
+        return (M.stack[-1] @ Vector(vs[-1])).y
 
 
 def poly_offset(pts, d):
@@ -720,23 +863,23 @@ def cutout(pts, thick, mat, bevel=0.006, tint=None, back=True, edge=None, at=(0,
         M.mesh(vs, side, mat, tint=edge or tint)
 
 
-def tapered(x, y, r, length, lean=0.0, tint="#e6c09c", kids=2, seg=6, step=0.12, wild=0.24, sink=0.25, stop=None):
+def tapered(x, y, r, length, lean=0.0, tint="#e6c09c", kids=2, seg=6, step=0.12, wild=0.24, sink=0.25, z=0.0, mat="old_timber"):
     """A root that feels its way down the cut, in and out of the earth."""
     a = -math.pi / 2 + lean
     pts, rad, n = [], [], max(3, int(length / step))
     forks = sorted(R.sample(range(2, n), min(kids, n - 2))) if kids else []
     for i in range(n + 1):
         t = i / n
-        if (stop and stop(x, y)) or (i > 2 and taken(x, y, 0.02)):
+        if i > 2 and taken(x, y, 0.02, roots=False):
             break
-        pts.append((x, y, cz(x, y) + r * (1 - t) * (0.5 - sink) + 0.022 * math.sin(i * 1.3 + r * 90)))
+        pts.append((x, y, cz(x, y) + z * (1 - t) ** 3 + r * (1 - t) * (0.5 - sink) + 0.022 * math.sin(i * 1.3 + r * 90)))
         rad.append(max(r * (1 - t) ** 0.75, 0.0032))
         if i in forks:
-            tapered(x, y, rad[-1] * R.uniform(0.45, 0.7), length * (1 - t) * R.uniform(0.5, 0.95), a + math.pi / 2 + R.choice((-1, 1)) * R.uniform(0.4, 0.95), tint, max(0, kids - 1), max(4, seg - 1), step, wild)
+            tapered(x, y, rad[-1] * R.uniform(0.45, 0.7), length * (1 - t) * R.uniform(0.5, 0.95), a + math.pi / 2 + R.choice((-1, 1)) * R.uniform(0.4, 0.95), tint, max(0, kids - 1), max(4, seg - 1), step, wild, mat=mat)
         a += R.gauss(0, wild) - 0.16 * (a + math.pi / 2 - lean * (1 - t))
         x, y = x + math.cos(a) * step, y + math.sin(a) * step
     if len(pts) > 2:
-        M.tube(pts, rad, "old_timber", seg=seg, tint=tint, caps=False)
+        M.tube(pts, rad, mat, seg=seg, tint=tint, caps=False)
 
 
 # ---------------------------------------------------------------- stones and roots
@@ -748,7 +891,7 @@ def rubble():
     old = ["#c08468", "#b06f55", "#cf9a7c", "#a96a54", "#d8ab90", "#9f6f60"]
 
     def brick(x, y, w, h, turn, z=2.17, d=0.13):
-        M.box((w, h, d), (x, y, z + R.uniform(-0.012, 0.02)), "plaster", rot=(R.gauss(0, 3), R.gauss(0, 5), turn), bevel=0.008, tint=R.choice(old), skip="k", vary=0.1)
+        M.box((w, h, d), (x, y, z + R.uniform(-0.012, 0.02)), "plaster", rot=(R.gauss(0, 3), R.gauss(0, 5), turn), bevel=0, tint=R.choice(old), skip="k", vary=0.1)
 
     for s in (-1, 1):
         y = -3.40
@@ -763,9 +906,9 @@ def rubble():
                         brick(s * (4.60 + w + 0.13), y + 0.035, 0.24, 0.066, R.gauss(0, 4), z=2.15)
                     y += 0.078
             else:
-                r = R.uniform(0.085, 0.15)
+                r = R.uniform(0.095, 0.16)
                 sq = R.uniform(0.6, 0.8)
-                stone(s * (4.595 + r * 0.93), y + r * sq, r, squash=sq, proud=0.55, facets=4, turn=R.gauss(0, 8), z=2.19, seg=10, rings=3)
+                stone(s * (4.595 + r * 0.93), y + r * sq, r, squash=sq, proud=0.55, facets=4, turn=R.gauss(0, 8), z=2.19, seg=9, rings=3)
                 if r < 0.115:
                     q = R.uniform(0.04, 0.065)
                     stone(s * (4.60 + r * 1.9 + q), y + R.uniform(0.02, 0.10), q, proud=0.4)
@@ -773,11 +916,11 @@ def rubble():
     # the footing: broad flat stones, wedged with small ones and broken brick
     x = -4.72
     while x < 4.7:
-        r = R.uniform(0.15, 0.26)
+        r = R.uniform(0.17, 0.27)
         sq = R.uniform(0.38, 0.55)
-        stone(x + r, -3.455 - r * sq * 0.92, r, squash=sq, proud=0.52, facets=5, turn=R.gauss(0, 4), z=2.18, seg=11, rings=3)
+        stone(x + r, -3.455 - r * sq * 0.92, r, squash=sq, proud=0.52, facets=5, turn=R.gauss(0, 4), z=2.18, seg=9, rings=3)
         x += r * 1.93
-        if R.random() < 0.6:
+        if R.random() < 0.5 and x < 4.7:
             stone(x + R.uniform(-0.03, 0.03), -3.52 - R.uniform(0.05, 0.14), R.uniform(0.035, 0.06), proud=0.4, z=2.19)
         if R.random() < 0.28:
             brick(x + 0.12, -3.50, 0.24, 0.066, R.gauss(0, 5), z=2.18)
@@ -798,24 +941,24 @@ def plan_stones():
         got = tries = 0
         while got < n and tries < n * 14:
             tries += 1
-            x = r.uniform(x0, x1) if r.random() < 0.8 else r.uniform(-15.5, 15.5)
-            e = bed_edges(np.array([x]))[:, 0]
+            x = r.uniform(x0, x1) if r.random() < 0.72 else r.uniform(LEFT + 2, RIGHT - 1)
+            e = bed_edges(x)
             hi, lo = e[i - 1] if i else float(ground(x)), e[i] if i < len(e) else BOTTOM
             rad = r0 + (r1 - r0) * r.random() ** power
             y = r.uniform(lo + rad * 0.5, hi - rad * 0.5) if hi - lo > rad else (hi + lo) / 2
-            if taken(x, y, rad * 0.8) or any(math.hypot(x - a, y - b) < (rad + c) * 0.86 for a, b, c, _ in out):
+            if any(math.hypot(x - a, y - b) < (rad + c) * 0.86 for a, b, c, _ in out) or taken(x, y, rad * 0.8):
                 continue
             out.append((x, y, rad, k))
             got += 1
     strew(3, "boulder clay", 0.26, 0.36, 1.0, facets=5)
-    strew(16, "boulder clay", 0.09, 0.2, 1.6, facets=4)
+    strew(15, "boulder clay", 0.09, 0.2, 1.6, facets=4)
     strew(8, "till", 0.12, 0.21, 1.4, facets=4)
-    strew(48, "till", 0.030, 0.10, 1.7)
-    strew(20, "rust", 0.022, 0.075, 1.8)
-    strew(125, "gravel", 0.020, 0.064, 1.4, facets=0, proud=0.62)
-    strew(9, "turf", 0.02, 0.05, 1.5)
-    strew(48, "boulder clay", 0.024, 0.085, 1.5)
-    strew(9, "sand5", 0.018, 0.04, 1.2, facets=0)
+    strew(36, "till", 0.032, 0.10, 1.7)
+    strew(17, "rust", 0.024, 0.075, 1.8)
+    strew(72, "gravel", 0.022, 0.066, 1.4, facets=0, proud=0.62)
+    strew(9, "topsoil", 0.02, 0.05, 1.5)
+    strew(30, "boulder clay", 0.026, 0.085, 1.5)
+    strew(7, "sand5", 0.020, 0.04, 1.2, facets=0)
     STONES.extend(out)
     for x, y, rad, _ in out:
         if rad > 0.085:
@@ -827,33 +970,150 @@ STONES = []
 
 def stones():
     for x, y, r, k in STONES:
-        stone(x, y, r, **k)
+        stone(x, y, r, z=on_earth(x, y), **k)
     # a lens of beach pebbles under the cellar: once there was a shore here
-    for _ in range(74):
+    for _ in range(52):
         a, q = R.random() * 6.28, R.random() ** 0.6
         x, y = 2.55 + math.cos(a) * q * 0.86, -3.98 + math.sin(a) * q * 0.12 + 0.03 * math.cos(a) * q
-        stone(x, y, R.uniform(0.020, 0.048), proud=0.7, facets=0, seg=6, rings=2, mat="land_rock", tint=R.choice(ROCK + ["#efe6d2", "#b98270"]), z=cz(x, y) - 0.006)
+        stone(x, y, R.uniform(0.022, 0.050), proud=0.7, facets=0, seg=5, rings=2, mat="land_rock", tint=R.choice(ROCK + ["#efe6d2", "#b98270"]), z=cz(x, y) - 0.006)
 
 
-def roots():
-    """What the trees above hold on to."""
-    bark = ["#f0c9a4", "#d9b18e", "#ffdcb8"]
-    for x, r, n, lean in ((-10.55, 0.050, 1.9, 0.25), (-10.2, 0.034, 1.5, 0.7), (-10.85, 0.036, 1.6, -0.4), (9.05, 0.056, 2.3, -0.30), (9.3, 0.036, 1.7, 0.3), (8.75, 0.032, 1.3, -0.95),
-                          (-7.4, 0.020, 0.9, 0.1), (-5.05, 0.018, 0.95, -0.15), (5.35, 0.020, 1.0, 0.25), (6.35, 0.013, 0.6, 0.0), (-12.6, 0.055, 1.9, 0.3), (13.1, 0.055, 2.0, -0.25), (12.0, 0.040, 1.6, 0.3)):
-        tapered(x, float(ground(x)) + 0.02, r, n, lean, R.choice(bark), kids=2 if r > 0.03 else 1)
-    # the mat of the grass
-    for _ in range(118):
-        x = R.uniform(-9.3, 9.3) if R.random() < 0.86 else R.uniform(-15, 15)
-        if abs(x) < 2.95:
-            continue
-        g = float(ground(x))
-        y0, n = g - R.uniform(0.0, 0.13), R.uniform(0.05, 0.19)
-        if abs(x) < 4.7 and y0 - n < -0.40:
-            n = 0.03
-        dx = R.gauss(0, 0.035)
-        z = cz(x, y0)
-        M.tube([(x, y0, z + 0.004), (x + dx * 0.5, y0 - n * 0.5, cz(x, y0 - n * 0.5) + 0.010), (x + dx, y0 - n, cz(x, y0 - n) + 0.002)],
-               [0.0042, 0.0032, 0.0012], "plaster", seg=3, caps=False, smooth_path=2, tint=R.choice(("#c9b591", "#ad9874", "#9c8465", "#d6c8a8")))
+# The old apple tree stands just outside the picture, to the right. These are
+# its roots: a line in the cut, how thick it begins and how it ends.
+APPLE = (
+    ([(19.0, -0.42), (17.7, -0.50), (16.4, -0.62), (15.2, -0.82), (14.2, -1.30), (13.3, -1.98), (12.4, -2.46), (11.4, -2.66), (10.4, -3.00), (9.5, -3.22), (8.75, -3.16), (8.1, -3.38)], 0.34, 0.035),
+    ([(14.5, -1.16), (14.0, -2.1), (13.55, -3.1), (13.05, -3.9), (12.75, -4.8), (12.1, -5.5)], 0.19, 0.03),
+    ([(15.3, -0.80), (14.5, -0.58), (13.7, -0.72), (13.0, -0.56), (12.45, -0.68)], 0.12, 0.022),
+    ([(12.7, -2.34), (12.2, -3.0), (11.9, -3.7), (11.2, -4.25), (10.9, -4.9)], 0.115, 0.02),
+    ([(10.7, -2.90), (10.3, -3.55), (9.7, -3.95), (9.35, -4.6)], 0.070, 0.014),
+)
+TAP = [(-12.38, 0.04), (-12.37, -0.5), (-12.46, -1.1), (-12.41, -1.8), (-12.52, -2.5), (-12.42, -3.10)]  # the dandelion's
+THICKETS = []  # points along them with their thickness: nothing else lies there
+for _line, _a, _b in (*APPLE, (TAP, 0.17, 0.02)):
+    _q = curve(_line, 0.16)
+    THICKETS += [(x, y, _a + (_b - _a) * (i / (len(_q) - 1)) ** 0.8) for i, (x, y) in enumerate(_q.tolist())]
+
+
+def limb(line, r0, r1, tint, seg=8, step=0.15, out=0.25, seed=0, rings=0.0, top=None, rise=0.0, mat="old_timber"):
+    """A root as thick as an arm or a leg. Only the side that shows is made;
+    the rest of it is in the earth. out: how much of it stands before the cut.
+    rings: the wrinkles round a tap root. rise: it begins inside the earth, and
+    takes so many metres to come out."""
+    line = curve(line, step)
+    n, tu, tv = len(line), *TILE["boards"]
+    way = np.gradient(line, axis=0)
+    way /= np.hypot(*way.T)[:, None]
+    dark, pale = np.array(srgb(tint)) * 0.72, np.array(srgb(tint))
+    vs, ts, uv, run = [], [], [], 0.0
+    for i, ((x, y), (dx, dy)) in enumerate(zip(line.tolist(), way.tolist())):
+        t = i / (n - 1)
+        r = r0 + (r1 - r0) * t**0.8
+        r *= 1 + 0.10 * float(noise(i * step * 1.1, 0, seed + 40)) + rings * (i % 2)
+        z = cz(x, y) - r * (1 - 2 * out) if top is None or y < float(ground(x)) else top
+        if run < rise:
+            z -= (2 * r * out + 0.02) * (1 - run / rise)
+        run += step if i else 0
+        for j in range(seg + 1):
+            a = math.radians(-122 + 244 * j / seg)
+            k = 1 + 0.15 * float(noise(j * 0.8, i * step * 0.9, seed + 41)) + 0.08 * float(noise(j * 1.7, i * step * 2.6, seed + 42))
+            vs.append((x - dy * math.sin(a) * r * k, y + dx * math.sin(a) * r * k, z + math.cos(a) * r * k))
+            ts.append(tuple(np.clip((dark + (pale - dark) * np.clip(0.55 + 2.6 * (k - 1), 0, 1)) * (1 - 0.25 * rings * 8 * (i % 2)), 0, 1)))
+            uv.append((a * r / tu, run / tv))
+    m = seg + 1
+    fs = [(i * m + j, i * m + j + 1, (i + 1) * m + j + 1, (i + 1) * m + j) for i in range(n - 1) for j in range(seg)]
+    M.mesh(vs, fs, mat, uvs=[[uv[i] for i in f] for f in fs], tint=ts, smooth=True, soft=True, grid=(m, False), look=(0, 0, 1))
+    return line
+
+
+def apple_roots():
+    for k, (line, a, b) in enumerate(APPLE):
+        L = limb(line, a, b, ("#d9a67e", "#cf9c78", "#c9946c")[k % 3], seg=8 if a > 0.3 else 6 if a > 0.1 else 5, step=0.19 if a > 0.1 else 0.15, seed=k * 3, out=0.27, rise=2.6 if k == 0 else 0)
+        n = len(L)
+        for i in range(3, n - 1, 8 if a > 0.3 else 6):  # and what they feel their way with
+            t = i / n
+            r = (a + (b - a) * t) * R.uniform(0.16, 0.30)
+            x, y = L[i]
+            tapered(x, y - (a + (b - a) * t) * 0.5, max(0.014, min(r, 0.05)), R.uniform(0.5, 1.3), R.uniform(-0.7, 0.7), "#d3a27c", kids=1, seg=4, z=-0.02)
+
+
+def small_roots():
+    """What the grass and the clover hold on to, further down than one thinks."""
+    for x, r, n, lean in ((-10.55, 0.022, 1.1, 0.25), (-10.2, 0.016, 0.8, 0.6), (9.15, 0.020, 1.1, -0.30), (-5.05, 0.015, 0.8, -0.15), (5.36, 0.018, 0.9, 0.25), (8.72, 0.014, 0.7, 0.1), (-13.9, 0.024, 1.1, 0.3), (-11.9, 0.018, 0.9, -0.2)):
+        tapered(x, float(ground(x)) + 0.01, r, n, lean, R.choice(("#dcb68e", "#cba178")), kids=1, seg=4)
+
+
+def tap_root():
+    """A dandelion goes as far down as it is high, and a little further."""
+    line = limb(TAP, 0.150, 0.014, "#b58a5c", seg=8, step=0.105, out=0.36, seed=20, rings=0.045, top=2.10, mat="plaster")
+    for i in (7, 11, 15, 20, 24):
+        x, y = line[min(i, len(line) - 1)]
+        s = 1 if i % 2 else -1
+        tapered(x + s * 0.05, y, R.uniform(0.016, 0.026), R.uniform(0.5, 1.0), s * R.uniform(0.6, 1.1), "#b08a60", kids=1, seg=5, mat="plaster")
+
+
+ACORN = (-14.72, -0.72)
+
+
+def acorn():
+    """A jay put it there for later and forgot. It has plans of its own."""
+    x, y = ACORN
+    a = Vector((math.cos(0.38), math.sin(0.38), 0))  # where its point is
+    with M.at((x, y, cz(x, y) + 0.030)):
+        rows = ((0.0, -0.200, "#f2dcb0"), (0.078, -0.196, "#ecd2a0"), (0.088, -0.184, "#a8703a"), (0.131, -0.120, "#c98d4a"), (0.147, -0.025, "#dca05a"), (0.138, 0.070, "#d2964e"), (0.104, 0.145, "#bb7f3e"), (0.050, 0.196, "#8f5c2c"), (0.0, 0.226, "#6b431f"))
+        n, vs, ts = 14, [], []
+        for r, q, c in rows:
+            for j in range(n if r else 1):
+                b = math.tau * j / n
+                vs.append(a * q + Vector((-a.y, a.x, 0)) * math.cos(b) * r + Vector((0, 0, 1)) * math.sin(b) * r)
+                ts.append(tuple(np.array(srgb(c)) * (1.0 if j % 2 or abs(q) > 0.19 else 0.80)))  # its stripes
+        m = len(rows) - 2
+        ring_ = lambda i, j: 1 + (i - 1) * n + j % n
+        fs = [(0, ring_(1, j), ring_(1, j + 1)) for j in range(n)] + [(ring_(i, j), ring_(i + 1, j), ring_(i + 1, j + 1), ring_(i, j + 1)) for i in range(1, m) for j in range(n)] + [(ring_(m, j), len(vs) - 1, ring_(m, j + 1)) for j in range(n)]
+        M.mesh(vs, fs, "white_gloss", tint=ts, smooth=True)
+        tip = a * 0.20
+        root = [tip - a * 0.035, tip + a * 0.050, tip + Vector((0.105, -0.015, 0.010)), tip + Vector((0.130, -0.130, 0.006)), tip + Vector((0.095, -0.290, 0)), tip + Vector((0.135, -0.450, -0.006)), tip + Vector((0.100, -0.620, -0.012))]
+        M.tube(root, [0.026, 0.034, 0.033, 0.026, 0.019, 0.012, 0.004], "plaster", seg=7, tint="#f0dcb2", smooth_path=1, caps=False)
+        for k, d in ((4, 1), (5, -1), (5, 1)):
+            M.tube([root[k], root[k] + Vector((d * 0.050, -0.030, 0.012)), root[k] + Vector((d * 0.115, -0.095, 0))], [0.008, 0.006, 0.002], "plaster", seg=4, tint="#e6cfa2", caps=False)
+        shoot = [tip + a * 0.020, tip + Vector((0.030, 0.075, 0.012)), tip + Vector((0.018, 0.165, 0.012)), tip + Vector((0.034, 0.235, 0.016))]
+        M.tube(shoot, [0.016, 0.018, 0.014, 0.011], "plaster", seg=6, tint="#c98a72", smooth_path=1, caps=False)
+        for dx, t, h in ((0.0, -14, 1.0), (-0.012, 30, 0.72)):  # its leaves, folded for the way up
+            M.lathe([(0.008, -0.012), (0.019, 0.022 * h), (0.016, 0.060 * h), (0, 0.100 * h)], tuple(shoot[-1] + Vector((dx, 0, 0))), "plaster", seg=6, rot=(8, 0, t), tint=["#c98a72", "#b9714f", "#a98a4a", "#8f9a48"])
+
+
+def dandelion():
+    """It stands on the very edge, above its root and hard by the stone of the
+    shell house: a few leaves hang over, the others lie in the grass away from it.
+    Its stalks keep low, as they do where the grass is cut. The flower wanted the
+    evening sun and had to go round the stone for it."""
+    g, o = random.Random(35), P.Plant()
+    x, z = TAP[0][0], 2.10
+    for i, (way, long, rise, fall, n) in enumerate(((-34, 1.20, 0.24, 0.66, 7), (-140, 1.25, 0.26, 0.64, 7), (-84, 0.80, 0.30, 0.90, 5), (4, 1.45, 0.22, 0.22, 7), (22, 1.15, 0.32, 0.20, 5), (-14, 0.95, 0.42, 0.34, 5), (-112, 0.90, 0.34, 0.80, 5), (74, 0.50, 0.66, 0.05, 4), (38, 0.60, 0.62, 0.05, 4))):
+        o.put(P.toothed(long, 0.36 * min(1, 0.4 + 0.5 * long), rise, fall, n), (0, 0.01 * i, 0), P.turn("y", math.radians(way)))
+
+    def stalk(line, r=0.042, n=9):
+        line = np.array(line, float)
+        q = np.linspace(0, len(line) - 1, n)
+        line = np.stack([np.interp(q, range(len(line)), c) for c in line.T], 1)
+        line[1:-1] = (line[:-2] + 2 * line[1:-1] + line[2:]) / 4
+        o.put(P.tube(line, np.linspace(r, 0.8 * r, n), 6, "#a2937a", "#9db163"))
+        return line[-1]
+
+    cup = lambda r, h: P.dome(r, h, "#4f7a2e", "#6b9a42", 3, 8, mat="leaf")
+    top, head = stalk([(-0.02, 0.02, 0.01), (-0.14, 0.12, 0.17), (-0.42, 0.13, 0.35), (-0.80, 0.11, 0.38), (-1.10, 0.16, 0.22), (-1.27, 0.46, 0.05), (-1.34, 0.98, 0.0)], n=13), P.Plant()
+    for ring, (n, long, up) in enumerate(((21, 0.36, 0.05), (17, 0.28, 0.40), (13, 0.20, 0.8), (7, 0.12, 1.15))):
+        for i in range(n):
+            head.put(P.petal(long * g.uniform(0.9, 1.05), 0.056, 0.05, 0.1, "#e89a08", "#ffd21c", 2, 0.2, 0.0), (0, 0.02 * ring, 0), P.turn("y", 2 * math.pi * i / n + ring) @ P.turn("z", up))
+    head.put(cup(0.10, 0.16), how=P.turn("x", math.pi))
+    o.put(head, top, P.toward((-0.15, 1, 0.75)))
+    bud = stalk([(0.04, 0.02, 0), (0.30, 0.14, 0.02), (0.52, 0.22, 0.03), (0.66, 0.44, 0.04)], 0.036)
+    o.put(cup(0.095, 0.22), bud, P.toward((0.25, 1, 0.2)))
+    o.put(cup(0.095, 0.08), bud, P.toward((-0.25, -1, -0.2)))
+    for i in range(8):
+        o.put(P.leaf(0.15, 0.05, "#5f8a3a", "#86a95a", 0.1, 0.9, 2), bud, P.turn("y", 0.785 * i) @ P.turn("z", -0.5))
+    for i in range(6):
+        o.put(P.petal(0.13, 0.05, 0.0, 0.0, "#e89a08", "#ffd21c", 1, 0.2, 0.0), bud + np.array([0.035, 0.15, 0.03]), P.turn("y", 1.05 * i) @ P.turn("z", 1.2))
+    M.grow(o, at=(x, Y(x, z) + 0.01, z))
 
 
 # ================================================================ what the earth has kept
@@ -862,13 +1122,13 @@ def roots():
 # leaves it, and has an anchor "find:<name>" for whoever wants to point at it.
 
 FINDS = {  # name: x, y, half width and height of its scoop, depth of the scoop
-    "mitten": (-5.62, -0.43, 0.20, 0.17, 0.05),
-    "marble": (5.62, -0.86, 0.10, 0.10, 0.03),
-    "car": (-7.62, -1.36, 0.27, 0.18, 0.06),
+    "sandal": (-5.62, -0.49, 0.22, 0.17, 0.05),
+    "marble": (5.62, -0.96, 0.10, 0.10, 0.03),
+    "car": (7.42, -2.44, 0.27, 0.18, 0.06),
     "key": (-5.42, -1.36, 0.10, 0.22, 0.04),
     "horse": (5.62, -2.36, 0.27, 0.27, 0.05),
     "bottle": (-5.78, -2.38, 0.28, 0.17, 0.05),
-    "pipe": (-7.20, -2.56, 0.30, 0.09, 0.02),
+    "pipe": (-6.36, -2.98, 0.30, 0.09, 0.02),
     "comb": (-1.95, -4.02, 0.30, 0.17, 0.05),
     "ammonite": (-1.70, -5.20, 0.28, 0.27, 0.05),
     "geode": (1.05, -5.98, 0.36, 0.34, 0.0),
@@ -879,7 +1139,8 @@ for _n, (_x, _y, _a, _b, _d) in FINDS.items():
     BUSY.append((_x, _y, _a * 1.08, _b * 1.12))
     if _d:
         DENTS.append((_x, _y, _a, _b, _d))
-BUSY += [(2.55, -3.98, 0.9, 0.16), (-5.0, -5.0, 0.26, 1.7), (-8.85, -0.98, 0.80, 0.16)]
+BUSY += [(2.55, -3.98, 0.9, 0.16), (-5.0, -5.0, 0.26, 1.7), (ACORN[0] + 0.12, ACORN[1] - 0.12, 0.38, 0.52)]  # the beach, the rope ladder, and somebody's acorn
+DENTS.append((*ACORN, 0.26, 0.22, 0.05))
 geode_lump = lambda t: 1 + 0.10 * math.sin(2 * t + 1) + 0.06 * math.sin(3 * t + 2.2)
 _x, _y, _a, _b, _ = FINDS["geode"]
 HOLES.append([(_x + math.cos(t + 0.209) * _a * 0.80 * geode_lump(t), _y + math.sin(t + 0.209) * _b * 0.80 * geode_lump(t)) for t in [k * 6.2832 / 18 for k in range(18)]])  # it is hollow
@@ -898,25 +1159,45 @@ def found(name, dz=0.0, turn=0.0, tilt=0.0, lean=0.0, scale=1.0):
 def ring(r, w, at, mat, tint=None, seg=20, thick=6, rot=(0, 0, 0), squash=1.0, arc=360):
     """A round bar bent to a ring, facing z."""
     n = max(4, round(seg * arc / 360))
-    P = [(math.cos(math.radians(arc * i / n)) * r, math.sin(math.radians(arc * i / n)) * r * squash, 0) for i in range(n + 1)]
+    line = [(math.cos(math.radians(arc * i / n)) * r, math.sin(math.radians(arc * i / n)) * r * squash, 0) for i in range(n + 1)]
     with M.at(at, rot):
-        M.tube(P, w, mat, seg=thick, tint=tint, caps=arc < 360)
+        M.tube(line, w, mat, seg=thick, tint=tint, caps=arc < 360)
 
 
-def mitten():
-    red, cream = "#d8412f", "#fff4e2"
-    with found("mitten", 0.0, turn=158, lean=-8):
-        # knitted: bands of pattern round the hand, a ribbed cuff
-        prof, tint = [], []
-        for y, r, c in ((-0.094, 0.0, "#8f7f6c"), (-0.098, 0.046, "#b9a78e"), (-0.115, 0.052, cream), (-0.112, 0.056, cream), (-0.088, 0.054, cream), (-0.086, 0.057, red), (-0.062, 0.055, red), (-0.058, 0.060, cream), (-0.050, 0.061, cream), (-0.046, 0.062, red),
-                        (-0.02, 0.066, red), (-0.014, 0.0665, cream), (0.004, 0.0670, cream), (0.010, 0.0672, red), (0.034, 0.067, red), (0.040, 0.0665, cream), (0.054, 0.0655, cream), (0.060, 0.064, red),
-                        (0.10, 0.054, red), (0.125, 0.036, red), (0.137, 0.016, red), (0.140, 0.0, red)):
-            prof.append((r, y)); tint.append(c)
-        with M.at(scale=(1, 1, 0.42)):
-            M.lathe(prof, (0, 0, 0), "cloth", seg=20, tint=tint)
-        with M.at((0.060, -0.012, 0.004), (0, 0, -34), (1, 1, 0.75)):
-            M.lathe([(0.024, -0.02), (0.027, 0.01), (0.027, 0.045), (0.019, 0.066), (0, 0.073)], (0, 0, 0), "cloth", seg=10, tint=red)
-        M.tube([(0, -0.112, 0.0), (0.012, -0.135, 0.004), (0.002, -0.150, 0.004), (-0.012, -0.136, 0.0), (0, -0.112, 0)], 0.0045, "cloth", seg=5, tint=cream, smooth_path=2)
+SOLE = [(-0.046, -0.108), (-0.026, -0.128), (0.004, -0.130), (0.028, -0.116), (0.036, -0.086), (0.032, -0.046), (0.030, -0.006), (0.040, 0.040), (0.054, 0.080), (0.052, 0.116), (0.034, 0.140), (0.006, 0.148), (-0.022, 0.138), (-0.042, 0.110), (-0.050, 0.070), (-0.046, 0.026), (-0.042, -0.016), (-0.048, -0.060)]
+
+
+def strap(a, b, high, w, tint, n=7, lean=0.0):
+    """A band of leather from one edge of the sole over the foot to the other."""
+    a, b = Vector(a), Vector(b)
+    along_ = Vector((-(b - a).y, (b - a).x, 0)).normalized()
+    vs = []
+    for i in range(n + 1):
+        t = i / n
+        p = a.lerp(b, t) + Vector((0, lean * math.sin(math.pi * t), high * math.sin(math.pi * t) ** 0.7))
+        out = Vector(((b - a).normalized().x * (t - 0.5) * 1.6, (b - a).normalized().y * (t - 0.5) * 1.6, 0.6)).normalized() * 0.004
+        vs += [p - along_ * w / 2, p - along_ * w * 0.42 + out, p + along_ * w * 0.42 + out, p + along_ * w / 2, p + along_ * w * 0.42 - out, p - along_ * w * 0.42 - out]
+    M.mesh(vs, [(i * 6 + j, i * 6 + (j + 1) % 6, (i + 1) * 6 + (j + 1) % 6, (i + 1) * 6 + j) for i in range(n) for j in range(6)], "cloth", tint=tint, smooth=True, grid=(6, True))
+
+
+def sandal_shape(leather="#a8642f", worn="#dcae78"):
+    """One sandal, seen from above: the sole with the print of a foot in it,
+    two straps over the toes and one round the heel."""
+    cutout(SOLE, 0.020, "plaster", bevel=0.005, tint=worn, edge="#6b4226")
+    for x, y, r in ((-0.030, 0.112, 0.0145), (-0.006, 0.124, 0.0105), (0.013, 0.120, 0.0095), (0.028, 0.109, 0.0085), (0.038, 0.094, 0.0075)):  # who has worn it all summer
+        M.mesh([(x + math.cos(k * 0.785) * r, y + math.sin(k * 0.785) * r * 1.25, 0.0108) for k in range(8)], [tuple(range(8))], "plaster", tint="#a87a4c")
+    M.mesh([(x * 0.62 - 0.004, y * 0.30 - 0.084, 0.0108) for x, y in SOLE], [tuple(range(len(SOLE)))[::-1]], "plaster", tint="#b0804f", look=(0, 0, 1))
+    strap((-0.050, 0.060, 0.002), (0.052, 0.088, 0.002), 0.052, 0.026, leather)
+    strap((-0.047, 0.014, 0.002), (0.038, 0.030, 0.002), 0.058, 0.026, leather)
+    M.tube([(-0.046, -0.050, 0.004), (-0.048, -0.074, 0.050), (-0.030, -0.122, 0.058), (0.006, -0.132, 0.058), (0.034, -0.100, 0.055), (0.038, -0.050, 0.044), (0.010, -0.018, 0.062), (-0.026, -0.022, 0.060), (-0.046, -0.050, 0.046)], 0.0065, "cloth", seg=5, tint=leather, smooth_path=2)
+    ring(0.0125, 0.0028, (0.030, -0.030, 0.056), "brass", seg=9, thick=5, rot=(10, 30, 20))
+
+
+def sandal():
+    """Somebody small ran home on one foot. The other one has been found too:
+    ask the ants."""
+    with found("sandal", 0.016, turn=-62, lean=-10, tilt=8):
+        sandal_shape()
 
 
 def marble():
@@ -944,14 +1225,14 @@ def marble():
 
 def toy_car():
     body, trim = "#5fa39a", "#f3e3bf"
-    with found("car", 0.02, turn=-13, lean=22, tilt=6):
+    with found("car", 0.045, turn=-13, lean=22, tilt=6):
         w = 0.125
         low = [(-0.185, -0.028), (0.178, -0.028), (0.186, 0.010), (0.170, 0.034), (0.088, 0.042), (-0.120, 0.046), (-0.178, 0.036), (-0.190, 0.008)]
         cutout(low, w, "white_gloss", bevel=0.012, tint=body)
         cab = [(-0.112, 0.040), (0.074, 0.038), (0.040, 0.096), (0.020, 0.104), (-0.066, 0.104), (-0.086, 0.096)]
         cutout(cab, w * 0.82, "white_gloss", bevel=0.010, tint=trim)
         for x0, x1 in ((-0.082, -0.018), (-0.006, 0.050)):
-            for z in (w * 0.41 + 0.001,):
+            for z in (w * 0.41 + 0.003,):
                 M.mesh([(x0, 0.050, z), (x1, 0.050, z), (x1 - 0.018 * (x1 > 0), 0.088, z), (x0 + 0.012 * (x0 < -0.05), 0.088, z)], [(0, 1, 2, 3)], "white_gloss", tint="#28343c")
         M.box((0.012, 0.018, w * 0.96), (0.184, -0.012, 0), "tin", bevel=0.004)
         for z in (-0.036, 0.036):
@@ -960,12 +1241,13 @@ def toy_car():
             for z in (w / 2 + 0.004, -w / 2 - 0.004):
                 if x > 0 and z > 0:
                     continue  # one wheel lies a little way off
-                M.lathe([(0, 0.013), (0.014, 0.014), (0.017, 0.010), (0.036, 0.011), (0.040, 0.006), (0.040, -0.010), (0, -0.010)][::-1], (x, -0.032, z), "white_gloss", seg=14, rot=(90, 0, 0), tint=["#2a2a2c"] * 4 + ["#c94a34"] * 3)
+                M.lathe([(0, 0.013), (0.014, 0.014), (0.017, 0.010), (0.036, 0.011), (0.040, 0.006), (0.040, -0.010), (0, -0.010)][::-1], (x, -0.032, z), "white_gloss", seg=14, rot=(90, 0, 0), tint=["#2a2a2c"] * 4 + ["#f0c24a"] * 3)
         # rust where the paint has gone
         for x, y, q in ((-0.150, 0.012, 0.022), (0.05, -0.012, 0.028), (0.135, 0.020, 0.018), (-0.03, 0.024, 0.016)):
             pts = [(x + q * math.cos(k * 0.9) * R.uniform(0.6, 1.2), y + q * 0.6 * math.sin(k * 0.9) * R.uniform(0.6, 1.2), w / 2 + 0.0008) for k in range(7)]
             M.mesh(pts, [tuple(range(7))], "plaster", tint=R.choice(("#8a4a2a", "#a35c33")))
-        M.lathe([(0, -0.012), (0.040, -0.010), (0.040, 0.006), (0.036, 0.011), (0.017, 0.010), (0.014, 0.014), (0, 0.013)], (0.215, -0.085, 0.045), "white_gloss", seg=14, rot=(76, 24, 0), tint=["#2a2a2c"] * 4 + ["#c94a34"] * 3)
+    x, y = 7.645, -2.585  # and here it is
+    M.lathe([(0, -0.012), (0.040, -0.010), (0.040, 0.006), (0.036, 0.011), (0.017, 0.010), (0.014, 0.014), (0, 0.013)], (x, y, cz(x, y) + 0.012), "white_gloss", seg=14, rot=(76, 14, 0), tint=["#2a2a2c"] * 4 + ["#f0c24a"] * 3)
 
 
 def rusty_key():
@@ -1039,7 +1321,7 @@ def comb():
             M.box((0.30 if y0 < 0.02 else 0.19, 0.0026, 0.001), (0, (y0 + y1) / 2, 0.0157), "plaster", bevel=0, tint=dark)
 
 
-def ammonite(r, at, turns=3.1, tint=("#a8774c", "#6f4a32"), steps=30, turn=0, seg=8):
+def ammonite(r, at, turns=3.1, tint=("#a8774c", "#6f4a32"), steps=22, turn=0, seg=7):
     """A coiled shell, ribbed, half out of the rock."""
     vs, fs, ts = [], [], []
     n = int(turns * steps)
@@ -1070,13 +1352,13 @@ def ammonite(r, at, turns=3.1, tint=("#a8774c", "#6f4a32"), steps=30, turn=0, se
 def straight_shell(x, y, n, r, turn):
     """The chambered cousin of the ammonite, as in every red limestone floor."""
     prof, tint = [], []
-    for i in range(13):
-        t = i / 12
+    for i in range(10):
+        t = i / 9
         q = r * (0.12 + 0.88 * t)
         prof += [(q, -n / 2 + n * t), (q * 0.93, -n / 2 + n * t + n * 0.010)]
         tint += ["#efe2c4", "#8d6f58"]
     with M.at((x, y, cz(x, y) - r * 0.25), (0, 0, turn), (1, 1, 0.8)):
-        M.lathe([(0, prof[0][1])] + prof + [(0, prof[-1][1])], (0, 0, 0), "plaster", seg=8, tint=[tint[0]] + tint + ["#bfa98a"], rot=(0, -90, 0), arc=180)
+        M.lathe([(0, prof[0][1])] + prof + [(0, prof[-1][1])], (0, 0, 0), "plaster", seg=6, tint=[tint[0]] + tint + ["#bfa98a"], rot=(0, -90, 0), arc=180)
 
 
 def geode():
@@ -1102,7 +1384,7 @@ def geode():
     with M.at((x, y, z), (0, 0, 12)):
         M.mesh(vs, fs, "white_gloss", tint=ts, smooth=True)
         M.light("lamp", (0.05, 0.10, 0.50), watts=3.5, color="#ffd2a0", radius=0.03)
-        for i in range(64):  # crystals grow in from the wall, all toward the middle
+        for i in range(46):  # crystals grow in from the wall, all toward the middle
             t, q = rg.random() * 6.283, 0.80 * math.sqrt(rg.uniform(0.05, 0.80))
             u, v = math.cos(t) * a * q * 0.9, math.sin(t) * b * q * 0.9
             d = -0.26 * math.sqrt(max(0.02, 1 - (q / 0.76) ** 2)) if q < 0.75 else 0.03
@@ -1111,7 +1393,7 @@ def geode():
             r, h = rg.uniform(0.012, 0.030), rg.uniform(0.05, 0.12)
             c = rg.choice(("#b9a2ea", "#d9ccf7", "#9d82dc", "#efe8ff", "#8569c9"))
             with M.at((u, v, d), [math.degrees(w) for w in e]):
-                M.lathe([(r * 0.9, -0.02), (r, h * 0.66), (0, h)], (0, 0, 0), "white_gloss", seg=6, tint=[c, c, "#ffffff"])
+                M.lathe([(r * 0.9, -0.02), (r, h * 0.66), (0, h)], (0, 0, 0), "white_gloss", seg=5, tint=[c, c, "#ffffff"])
 
 
 # The old site was made of pixels and had one inhabitant. Same rows as
@@ -1151,7 +1433,7 @@ def mascot():
         flat = [[], []]
         for r, c in sorted(halo):
             n = len(flat[0])
-            flat[0] += [(x0 + (c + a) * cell, y0 - (r + b) * cell, z0 + 0.0012) for a, b in ((0, 1), (1, 1), (1, 0), (0, 0))]
+            flat[0] += [(x0 + (c + a) * cell, y0 - (r + b) * cell, z0 + 0.004) for a, b in ((0, 1), (1, 1), (1, 0), (0, 0))]
             flat[1].append((n, n + 1, n + 2, n + 3))
         M.mesh(*flat, "land_rock", tint="#c9b48e")
         # bone turned to stone: umber, here greyer, there rusty where iron got in
@@ -1201,10 +1483,10 @@ def mascot():
 
 def swimmer():
     """A real one, for comparison: a long-necked thing from the warm sea that
-    lay here before the snow. It swims left, as if it had somewhere to be."""
+    lay here long before the garden. It swims left, as if it had somewhere to be."""
     bone = ["#8f6646", "#7c5539", "#a1764f", "#6e4a33"]
     with found("swimmer", 0.0, turn=3, scale=1.16):
-        spine = curve([(-1.10, 0.20), (-0.98, 0.16), (-0.86, 0.02), (-0.66, -0.08), (-0.42, -0.02), (-0.16, 0.06), (0.16, 0.05), (0.42, -0.04), (0.68, -0.13), (0.94, -0.10), (1.14, 0.0)], 0.062)
+        spine = curve([(-1.10, 0.20), (-0.98, 0.16), (-0.86, 0.02), (-0.66, -0.08), (-0.42, -0.02), (-0.16, 0.06), (0.16, 0.05), (0.42, -0.04), (0.68, -0.13), (0.94, -0.10), (1.14, 0.0)], 0.070)
         n = len(spine)
         hx, hy, *_ = FINDS["swimmer"]
         zz = lambda x, y: (cz(hx + x * 1.16, hy + y * 1.16) - cz(hx, hy)) / 1.16
@@ -1214,21 +1496,22 @@ def swimmer():
             d = spine[min(i + 1, n - 1)] - spine[max(i - 1, 0)]
             a = math.degrees(math.atan2(d[1], d[0]))
             with M.at((x, y, zz(x, y) + 0.004), (0, 0, a)):
-                M.lathe([(r * 0.80, -0.024), (r * 1.08, -0.019), (r * 0.78, 0), (r * 1.08, 0.019), (r * 0.80, 0.024)], (0, 0, 0), "plaster", seg=7, rot=(0, 0, 90), tint=R.choice(bone))
+                M.lathe([(r * 1.06, -0.022), (r * 0.76, 0), (r * 1.06, 0.022)], (0, 0, 0), "plaster", seg=6, rot=(0, 0, 90), tint=R.choice(bone))
                 if 0.16 < t < 0.92:  # the spine's thorns
                     M.box((0.012, r * 1.5, 0.012), (0.004, r * 1.5, 0), "plaster", rot=(0, 0, 12), bevel=0, tint=R.choice(bone), skip="bk")
         for i, t in enumerate(np.linspace(0.36, 0.68, 13)):
             k = int(t * (n - 1))
             x, y = spine[k]
             ln = 0.27 * math.sin(math.pi * (0.14 + 0.80 * i / 12)) ** 0.8
-            P = [(x, y - 0.02), (x + 0.030, y - ln * 0.36), (x + 0.052, y - ln * 0.72), (x + 0.034, y - ln)]
-            M.tube([(a, b, zz(a, b) + 0.012) for a, b in P], [0.0095, 0.0085, 0.0075, 0.004], "plaster", seg=5, tint=R.choice(bone), smooth_path=2, caps=False)
+            rib = [(x, y - 0.02), (x + 0.030, y - ln * 0.36), (x + 0.052, y - ln * 0.72), (x + 0.034, y - ln)]
+            M.tube([(a, b, zz(a, b) + 0.012) for a, b in rib], [0.0095, 0.0085, 0.0075, 0.004], "plaster", seg=4, tint=R.choice(bone), smooth_path=1, caps=False)
+
         def paddle(x, y, a, size):
             c, s = math.cos(a), math.sin(a)
-            for row in range(8):
-                u = 0.05 + row * 0.052
+            for row in range(6):
+                u = 0.05 + row * 0.062
                 w = 0.105 * math.sin(math.pi * min(1, 0.30 + row / 8 * 0.72)) + 0.012
-                m = 1 if row == 0 else 2 if row == 1 else 5 if row < 6 else 4
+                m = 1 if row == 0 else 2 if row == 1 else 5
                 for j in range(m):
                     v = (j - (m - 1) / 2) * w * 1.7 / m - 0.05 * (row / 8) ** 2
                     px, py = x + (u * c - v * s) * size, y + (u * s + v * c) * size
@@ -1244,7 +1527,7 @@ def swimmer():
         with M.at((x - 0.03, y + 0.015, zz(x, y) + 0.014), (0, 0, 152)):
             top = [(-0.045, -0.012), (0.01, -0.020), (0.075, -0.010), (0.135, 0.000), (0.130, 0.012), (0.07, 0.024), (0.015, 0.046), (-0.040, 0.036)]
             with M.at(rot=(0, 0, 0), scale=(1, -1, 1)):
-                cutout(top[::1], 0.034, "plaster", bevel=0.008, tint="#9a7049", back=False)
+                cutout(top, 0.034, "plaster", bevel=0.008, tint="#9a7049", back=False)
                 jaw = [(-0.040, -0.036), (0.03, -0.040), (0.118, -0.018), (0.112, -0.009), (0.03, -0.022), (-0.040, -0.018)]
                 cutout(jaw, 0.026, "plaster", bevel=0.005, tint="#855d3e", back=False)
                 M.lathe([(0.010, 0), (0.007, 0.003), (0, 0.003)], (0.018, 0.014, 0.0165), "plaster", seg=8, rot=(90, 0, 0), tint="#4a3426")
@@ -1252,57 +1535,54 @@ def swimmer():
                     M.box((0.004, 0.012, 0.004), (0.036 + i * 0.014, -0.016, 0.008), "plaster", bevel=0, tint="#fff1d6", skip="t")
 
 
+def ammonites():
+    with found("ammonite", 0.0):
+        ammonite(0.21, (0, 0, 0.012), turn=40)
+    ammonite(0.10, (-1.24, -5.42, cz(-1.24, -5.42)), turns=2.6, tint=("#c79a6a", "#8c6446"), steps=18, turn=190, seg=6)
+    ammonite(0.13, (3.62, -5.18, cz(3.62, -5.18)), turns=2.8, tint=("#b98a5c", "#7c573c"), steps=18, turn=-60, seg=6)
+
+
+def shells():
+    for q in ((-3.05, -4.83, 0.62, 0.036, 97), (2.25, -4.60, 0.50, 0.030, 82), (4.35, -4.55, 0.44, 0.028, -84), (-0.35, -4.78, 0.36, 0.024, 101)):
+        straight_shell(*q)
+
+
 # ================================================================ who lives and works down there
 
 
-def peg(at, turn=0, scale=1.0, body=("#c9883e", "#f2dfb8", "#b5472f"), lean=0, face=(0, 0), skin="#ffffff", bands=None):
-    """A peg person: one turned body in painted bands and a round head. Draws
-    the body and leaves the bench standing at the neck, for hat and head."""
-    a, b, c = body
-    prof = [(0, 0), (0.160, 0), (0.172, 0.012), (0.174, 0.05), (0.168, 0.10), (0.166, 0.104), (0.150, 0.26), (0.1495, 0.264), (0.1475, 0.30), (0.147, 0.304), (0.137, 0.46), (0.139, 0.56), (0.128, 0.63), (0.092, 0.69), (0.062, 0.715), (0.058, 0.74), (0, 0.745)]
-    tint = [c, c, c, c, c, a, a, b, b, a, a, a, a, a, a, skin, skin]
-    with M.at(at, (0, turn, lean), scale):
-        M.lathe(prof, (0, 0, 0), "white_gloss", seg=20, tint=bands or tint)
-
-
-def head(at, turn=0, tilt=0, r=0.150, skin="#ffffff", asleep=False, z=0):
-    """Two dots for eyes, a breath of pink on the cheeks."""
-    with M.at(at, (tilt, turn, z)):
-        M.ball(r, (0, 0, 0), "skin", seg=18, rings=12, squash=0.97, tint=skin)
-        for s in (-1, 1):
-            if not asleep:
-                M.ball(0.0165, (s * 0.052, 0.012, r * 0.93), "black_gloss", seg=8, rings=6)
-            with M.at((0, 0, 0), (8, s * 40, 0)):
-                M.lathe([(0.029, r * 0.968), (0.021, r * 0.991), (0.011, r * 0.999), (0, r * 1.002)], (0, 0, 0), "plaster", seg=10, rot=(90, 0, 0), tint=["#ecc49c", "#eeaa92", "#ea9288", "#e88a84"])
-
-
-def arm(a, b, r=0.021, tint="#c9883e", hand="#ffffff", bend=None):
-    """A dowel from shoulder to hand."""
-    pts = [a, bend, b] if bend else [a, b]
-    M.tube(pts, r, "white_gloss", seg=7, tint=tint, smooth_path=3 if bend else 0)
-    M.ball(r * 1.7, b, "skin", seg=8, rings=6, tint=hand)
+def storm_lantern(x, y, z, turn=0.0, watts=5):
+    """A small paraffin lamp in its cage, as the diggers carry them."""
+    pale = "#c9b8a0"
+    with M.at((x, y, z), (0, turn, -4)):
+        ring(0.034, 0.0030, (0, 0.074, 0), "iron", seg=8, thick=3, tint="#ffffff")
+        M.lathe([(0, -0.070), (0.036, -0.070), (0.040, -0.062), (0.038, -0.046), (0.020, -0.038), (0, -0.038)], (0, 0, 0), "tin", seg=9, tint=pale)
+        M.lathe([(0.032, 0.036), (0.034, 0.042), (0.016, 0.060), (0.014, 0.070), (0, 0.072)], (0, 0, 0), "tin", seg=9, tint=pale)
+        M.lathe([(0.019, -0.039), (0.029, -0.008), (0.028, 0.012), (0.019, 0.037)], (0, 0, 0), "glass", seg=9)
+        M.lathe([(0, -0.036), (0.008, -0.026), (0.011, -0.012), (0.006, 0.008), (0, 0.022)], (0, 0, 0), "bulb", seg=7)
+        for q in (-1, 1):
+            M.tube([(q * 0.030, -0.050, 0), (q * 0.044, -0.030, 0), (q * 0.044, 0.030, 0), (q * 0.028, 0.044, 0)], 0.0032, "tin", seg=3, tint=pale, caps=False)
+    M.light("lamp", (x, y - 0.005, z + 0.060), watts=watts, color="#ffb35c", radius=0.02)
 
 
 def digger():
     """Someone small with a brush and all the time in the world."""
     x, floor = DIG[0] + 0.03, DIG[1] + 0.012
     z = 2.02
-    coat = ("#6f8f6a", "#e9d8ae", "#5a4632")
+    coat = ("#4f7fa6", "#f0dfb4", "#5a4632")
     with M.at((x, floor, z), (0, -34, 0)):
-        peg((0, 0, 0), body=coat)
+        pegs.peg(M, body=coat)
         with M.at((0, 0.885, 0), (6, -14, 0)):
-            head((0, 0, 0))
-            # a sun hat, for a place that has never seen the sun
-            M.lathe([(0.152, 0.055), (0.262, 0.030), (0.268, 0.038), (0.158, 0.075), (0.150, 0.120), (0.110, 0.170), (0.050, 0.188), (0, 0.190)], (0, 0, 0), "cloth", seg=22, rot=(-7, 0, 5), tint=["#d8c79c", "#cbb88b", "#e6d6ad", "#8b5e3c", "#e6d6ad", "#e6d6ad", "#e6d6ad", "#e6d6ad"])
-        M.lathe([(0.082, 0.695), (0.112, 0.672), (0.108, 0.640), (0.140, 0.612)], (0, 0, 0), "cloth", seg=16, tint="#c8553a")  # a neckerchief
-        arm((0.135, 0.58, 0.02), (0.20, 0.36, 0.10), tint=coat[0])
+            pegs.head(M, (0, 0, 0))
+            pegs.straw_hat(M, band="#8b5e3c")  # for a place that has never seen the sun
+        M.lathe([(0.082, 0.695), (0.112, 0.672), (0.108, 0.640), (0.140, 0.612)], (0, 0, 0), "cloth", seg=12, tint="#e8b23c")  # a neckerchief
+        pegs.arm(M, (0.135, 0.58, 0.02), (0.20, 0.36, 0.10), tint=coat[0])
         with M.at((0.20, 0.35, 0.10), (12, 0, -8)):  # a lens, in case it is a very small dinosaur
-            ring(0.045, 0.007, (0, -0.085, 0.0), "brass", seg=16, thick=6)
+            ring(0.045, 0.007, (0, -0.085, 0.0), "brass", seg=12, thick=4)
             M.cyl(0.008, 0.07, (0, -0.012, 0), "walnut", seg=7)
-            M.lathe([(0.042, -0.002), (0.030, 0.003), (0, 0.004)], (0, -0.085, 0), "glass", seg=14, rot=(90, 0, 0))
+            M.lathe([(0.042, -0.002), (0.030, 0.003), (0, 0.004)], (0, -0.085, 0), "glass", seg=12, rot=(90, 0, 0))
     with M.part("digger_arm", origin=(x - 0.14, floor + 0.59, z + 0.07)):
         sh, ha = (x - 0.13, floor + 0.585, z + 0.07), (x - 0.40, floor + 0.60, z + 0.27)
-        arm(sh, ha, tint=coat[0])
+        pegs.arm(M, sh, ha, tint=coat[0])
         d = Vector((-0.94, 0.20, 0.12)).normalized()
         p = Vector(ha)
         M.tube([p - d * 0.05, p + d * 0.10], [0.009, 0.007], "pine", seg=7)
@@ -1312,18 +1592,10 @@ def digger():
     lx, ly = DIG[0] - 0.475, floor + 0.86
     lz = cz(lx, ly) + 0.062
     M.tube([(lx, ly + 0.112, lz - 0.10), (lx, ly + 0.106, lz), (lx, ly + 0.122, lz + 0.012)], 0.006, "iron", seg=5, tint="#ffffff")
-    with M.at((lx, ly, lz), (0, 16, -4)):
-        ring(0.034, 0.0030, (0, 0.074, 0), "iron", seg=12, thick=4, tint="#ffffff")
-        M.lathe([(0, -0.070), (0.036, -0.070), (0.040, -0.062), (0.038, -0.046), (0.020, -0.038), (0, -0.038)], (0, 0, 0), "tin", seg=12, tint="#c9b8a0")
-        M.lathe([(0.032, 0.036), (0.034, 0.042), (0.016, 0.060), (0.014, 0.070), (0, 0.072)], (0, 0, 0), "tin", seg=12, tint="#c9b8a0")
-        M.lathe([(0.019, -0.039), (0.029, -0.008), (0.028, 0.012), (0.019, 0.037)], (0, 0, 0), "glass", seg=12)
-        M.lathe([(0, -0.036), (0.008, -0.026), (0.011, -0.012), (0.006, 0.008), (0, 0.022)], (0, 0, 0), "bulb", seg=7)
-        for q in (-1, 1):
-            M.tube([(q * 0.030, -0.050, 0), (q * 0.044, -0.030, 0), (q * 0.044, 0.030, 0), (q * 0.028, 0.044, 0)], 0.0032, "tin", seg=4, tint="#c9b8a0", caps=False)
-    M.light("lamp", (lx, ly - 0.005, lz + 0.060), watts=5, color="#ffb35c", radius=0.02)
+    storm_lantern(lx, ly, lz, 16)
     # a bucket of sand and a small spade
     with M.at((DIG[0] - 0.22, floor, 2.16), (0, 20, 3)):
-        M.lathe([(0.058, 0), (0.074, 0.12), (0.078, 0.122), (0.070, 0.118), (0.066, 0.095), (0, 0.112)], (0, 0, 0), "tin", seg=14, tint=["#ffffff"] * 4 + ["#a08a62"] * 2)
+        M.lathe([(0.058, 0), (0.074, 0.12), (0.078, 0.122), (0.070, 0.118), (0.066, 0.095), (0, 0.112)], (0, 0, 0), "tin", seg=11, tint=["#ffffff"] * 4 + ["#a08a62"] * 2)
     with M.at((DIG[0] + 0.285, floor + 0.005, 2.12), (-9, 14, 7)):
         M.cyl(0.011, 0.44, (0, 0.34, 0), "pine", seg=7)
         M.box((0.085, 0.13, 0.008), (0, 0.075, 0), "tin", bevel=0.003)
@@ -1334,7 +1606,7 @@ def rope_ladder():
     """The quick way down from the cellar."""
     x, z = -4.93, 2.335
     top, low = -3.60, -5.62
-    n = 24
+    n = 16
     swing = lambda t: (0.03 * math.sin(t * 2.6) - 0.05 * t, 0.02 * math.sin(t * 5))
     for s in (-1, 1):
         pts = []
@@ -1342,55 +1614,56 @@ def rope_ladder():
             t = i / n
             a, b = swing(t)
             pts.append((x + s * 0.125 + a, top + (low - top) * t, z + b))
+        pts[0] = (pts[0][0], top + 0.018, z - 0.022)
         M.tube(pts, 0.0085, "cloth", seg=5, tint="#d8bd8c")
+        M.ball(0.0165, (x + s * 0.125, top - 0.016, z - 0.008), "cloth", seg=6, rings=4, tint="#d8bd8c")
         with M.at((x + s * 0.125, top + 0.03, z - 0.05)):  # tied to an iron ring in the wall
-            ring(0.028, 0.006, (0, 0, 0.03), "iron", seg=12, thick=5, tint="#ffffff")
+            ring(0.028, 0.006, (0, 0, 0.03), "iron", seg=10, thick=4, tint="#ffffff")
+            M.tube([(0, 0.026, 0.045), (0, 0.030, cz(x + s * 0.125, top + 0.06) - z - 0.02)], 0.0065, "iron", seg=4, tint="#ffffff")
     for i in range(10):
         t = (i + 0.6) / 10
         a, b = swing(t)
-        M.lathe([(0, -0.15), (0.0135, -0.15), (0.0145, 0), (0.0135, 0.15), (0, 0.15)], (x + a, top + (low - top) * t, z + b), "pine", seg=8, rot=(0, R.gauss(0, 4), 90 + R.gauss(0, 2.4)))
+        M.lathe([(0, -0.15), (0.0135, -0.15), (0.0145, 0), (0.0135, 0.15), (0, 0.15)], (x + a, top + (low - top) * t, z + b), "pine", seg=6, rot=(0, R.gauss(0, 4), 90 + R.gauss(0, 2.4)))
 
 
-LAMPS = []
+DIG_LAMPS = [(-5.08, -0.98, 16), (-5.22, -2.02, 16), (-6.86, -1.98, 16), (-5.30, -3.20, 16), (-7.05, -4.72, 24), (-5.62, -4.98, 24), (-3.1, -4.22, 18), (-0.75, -4.55, 20), (1.75, -5.05, 22), (4.30, -4.10, 17), (6.10, -4.72, 28), (5.10, -1.86, 16), (5.12, -0.62, 12), (6.58, -2.06, 15)]  # x, y, watts
+BUSY += [(x, y - 0.12, 0.11, 0.10) for x, y, _ in DIG_LAMPS]  # each hangs free
 
 
 def dig_lamps():
     """A string of small lamps on a cloth-covered cable, pegged down the cut.
     They keep the diggers company and let us see what they have found."""
-    #        x      y      watts  peg above
-    spots = [(-5.08, -0.98, 16), (-5.22, -2.02, 16), (-6.86, -1.98, 16), (-5.30, -3.20, 16), (-7.05, -4.72, 24), (-5.62, -4.98, 24), (-3.1, -4.22, 18), (-0.75, -4.55, 20), (1.75, -5.05, 22), (4.30, -4.10, 17), (6.10, -4.72, 28), (5.10, -1.86, 16), (5.12, -0.62, 12)]
     cable = "#6b3b30"
 
     def sag(a, b, drop):
-        n = max(4, int(math.dist(a, b) / 0.22))
-        P = []
+        n = max(4, int(math.dist(a, b) / 0.32))
+        line = []
         for i in range(n + 1):
             t = i / n
-            P.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - drop * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t + 0.012 * math.sin(math.pi * t)))
-        M.tube(P, 0.0078, "cloth", seg=4, tint=cable, caps=False)
+            line.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - drop * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t + 0.012 * math.sin(math.pi * t)))
+        M.tube(line, 0.0078, "cloth", seg=3, tint=cable, caps=False)
 
-    pegs = []
-    for i, (x, y, w) in enumerate(spots):
+    hooks = []
+    for i, (x, y, w) in enumerate(DIG_LAMPS):
         z = cz(x, y)
-        M.tube([(x, y + 0.012, z - 0.04), (x, y + 0.004, z + 0.10), (x, y + 0.020, z + 0.115)], 0.0070, "iron", seg=5, tint="#ffffff")
-        pegs.append((x, y, z + 0.10))
+        M.tube([(x, y + 0.012, z - 0.04), (x, y + 0.004, z + 0.10), (x, y + 0.020, z + 0.115)], 0.0070, "iron", seg=3, tint="#ffffff", caps=False)
+        hooks.append((x, y, z + 0.10))
         with M.at((x, y - 0.045, z + 0.10), (R.gauss(0, 4), 0, R.gauss(0, 5))):
-            M.cyl(0.0060, 0.05, (0, 0.022, 0), "cloth", seg=5, tint=cable, caps=False)
-            M.lathe([(0.013, -0.006), (0.017, -0.044), (0.089, -0.078), (0.090, -0.084), (0.018, -0.052)][::-1], (0, 0, 0), "white_gloss", seg=11, tint=["#fdf6e6"] * 2 + ["#2f6f63"] * 3)
-            M.ball(0.030, (0, -0.082, 0), "bulb", seg=7, rings=4, squash=1.15)
+            M.cyl(0.0060, 0.05, (0, 0.022, 0), "cloth", seg=3, tint=cable, caps=False)
+            M.lathe([(0.013, -0.006), (0.017, -0.044), (0.089, -0.078), (0.090, -0.084), (0.018, -0.052)][::-1], (0, 0, 0), "white_gloss", seg=9, tint=["#fdf6e6"] * 2 + ["#3a6f9a"] * 3)
+            M.ball(0.030, (0, -0.082, 0), "bulb", seg=6, rings=3, squash=1.15)
         M.light("lamp", (x, y - 0.15, z + 0.19), watts=w, color="#ffb765", radius=0.05)
-        LAMPS.append((x, y - 0.13, z + 0.10))
         M.anchor(f"diglamp:{i}", (x, y - 0.127, z + 0.10))
-    order = [(0, 1, 0.05), (1, 2, 0.16), (1, 3, 0.03), (3, 4, 0.20), (3, 5, 0.04), (3, 6, 0.24), (6, 7, 0.22), (7, 8, 0.24), (8, 9, 0.22), (9, 10, 0.16), (9, 11, -0.03), (11, 12, 0.03)]
+    order = [(0, 1, 0.05), (1, 2, 0.16), (1, 3, 0.03), (3, 4, 0.20), (3, 5, 0.04), (3, 6, 0.24), (6, 7, 0.22), (7, 8, 0.24), (8, 9, 0.22), (9, 10, 0.16), (9, 11, -0.03), (11, 12, 0.03), (11, 13, 0.10)]
     for a, b, d in order:
         if (a, b) == (9, 11):
-            sag(pegs[9], (4.93, -3.62, cz(4.93, -3.62) + 0.09), 0.05)
-            sag((4.93, -3.62, cz(4.93, -3.62) + 0.09), pegs[11], 0.0)
+            sag(hooks[9], (4.93, -3.62, cz(4.93, -3.62) + 0.09), 0.05)
+            sag((4.93, -3.62, cz(4.93, -3.62) + 0.09), hooks[11], 0.0)
         else:
-            sag(pegs[a], pegs[b], d)
+            sag(hooks[a], hooks[b], d)
     # it comes from the house
     g = float(ground(-5.0))
-    M.tube([(-4.86, g + 0.02, 2.12), (-4.95, g - 0.10, 2.26), (-5.06, -0.75, cz(-5.06, -0.75) + 0.05), pegs[0]], 0.0075, "cloth", seg=5, tint=cable, smooth_path=4)
+    M.tube([(-4.84, g + 0.30, 2.10), (-4.90, g + 0.16, 2.235), (-4.97, g - 0.10, 2.24), (-5.06, -0.75, cz(-5.06, -0.75) + 0.05), hooks[0]], 0.0075, "cloth", seg=5, tint=cable, smooth_path=4)
 
 
 def mole():
@@ -1405,119 +1678,88 @@ def mole():
         M.box((w - 0.004, 0.018, 0.56), (x + w / 2, floor + 0.012, 1.93), "pine", vary=0.12, skip="bk", tint="#e8c79c")
         x += w
     with M.at((cx - 0.06, floor + 0.0225, 2.02), (0, 6, 0)):  # a rag rug
-        for i, c in enumerate(("#b8483a", "#e8d2a4", "#4f7a78", "#e8d2a4", "#b8483a", "#d9a23f", "#4f7a78")):
+        for i, c in enumerate(("#c86a3a", "#e8d2a4", "#4f7a98", "#e8d2a4", "#d9a23f", "#4f7a98", "#c86a3a")):
             M.box((0.066, 0.008, 0.27), (-0.20 + i * 0.066, 0.003, R.uniform(-0.006, 0.006)), "cloth", tint=c, bevel=0.003, skip="b")
     # the armchair
     with M.at((cx + 0.235, floor + 0.02, 1.95), (0, -30, 0)):
-        green = "#6f9a72"
-        M.cushion((0.27, 0.10, 0.24), (0, 0.105, 0.01), "cloth", tint=green, div=3)
-        M.cushion((0.29, 0.34, 0.085), (0, 0.235, -0.115), "cloth", tint=green, rot=(-9, 0, 0), div=3)
+        blue = "#5f8aa8"
+        M.cushion((0.27, 0.10, 0.24), (0, 0.105, 0.01), "cloth", tint=blue, div=3)
+        M.cushion((0.29, 0.34, 0.085), (0, 0.235, -0.115), "cloth", tint=blue, rot=(-9, 0, 0), div=3)
         for s in (-1, 1):
-            M.cushion((0.075, 0.15, 0.26), (s * 0.150, 0.150, 0.005), "cloth", tint=green, div=3)
+            M.cushion((0.075, 0.15, 0.26), (s * 0.150, 0.150, 0.005), "cloth", tint=blue, div=3)
             M.cyl(0.013, 0.06, (s * 0.11, 0.03, 0.09), "walnut", seg=7)
-        M.cushion((0.13, 0.11, 0.04), (0.055, 0.215, -0.06), "cloth", tint="#e3b04b", rot=(-12, 8, 14), div=3)
+        M.cushion((0.13, 0.11, 0.04), (0.055, 0.215, -0.06), "cloth", tint="#f0d9a0", rot=(-12, 8, 14), div=3)
         # its owner, feet up
-        M.lathe([(0, 0), (0.075, 0.004), (0.092, 0.05), (0.088, 0.11), (0.070, 0.17), (0.046, 0.205), (0, 0.21)], (0, 0.145, -0.005), "white_gloss", seg=14, tint=[velvet] * 7, rot=(-8, 0, 0))
-        M.lathe([(0.084, 0.062), (0.092, 0.10), (0.084, 0.135)], (0, 0.145, -0.004), "cloth", seg=14, tint="#b8483a", rot=(-8, 0, 0))  # a waistcoat
+        M.lathe([(0, 0), (0.075, 0.004), (0.092, 0.05), (0.088, 0.11), (0.070, 0.17), (0.046, 0.205), (0, 0.21)], (0, 0.145, -0.005), "white_gloss", seg=10, tint=[velvet] * 7, rot=(-8, 0, 0))
+        M.lathe([(0.084, 0.062), (0.092, 0.10), (0.084, 0.135)], (0, 0.145, -0.004), "cloth", seg=10, tint="#e0a63c", rot=(-8, 0, 0))  # a waistcoat
         for s in (-1, 1):
-            M.tube([(s * 0.045, 0.165, 0.06), (s * 0.052, 0.172, 0.13), (s * 0.055, 0.170, 0.155)], [0.026, 0.022, 0.018], "white_gloss", seg=7, tint=velvet)
-            M.ball(0.024, (s * 0.056, 0.180, 0.168), "white_gloss", seg=8, rings=6, tint=pink, squash=1.25)
-            M.tube([(s * 0.072, 0.300, 0.02), (s * 0.095, 0.262, 0.075), (s * 0.052, 0.258, 0.112)], [0.021, 0.019, 0.016], "white_gloss", seg=7, tint=velvet, smooth_path=2)
-            M.ball(0.021, (s * 0.050, 0.262, 0.118), "white_gloss", seg=8, rings=6, tint=pink)
+            M.tube([(s * 0.045, 0.165, 0.06), (s * 0.052, 0.172, 0.13), (s * 0.055, 0.170, 0.155)], [0.026, 0.022, 0.018], "white_gloss", seg=6, tint=velvet)
+            M.ball(0.024, (s * 0.056, 0.180, 0.168), "white_gloss", seg=7, rings=4, tint=pink, squash=1.25)
+            M.tube([(s * 0.072, 0.300, 0.02), (s * 0.095, 0.262, 0.075), (s * 0.052, 0.258, 0.112)], [0.021, 0.019, 0.016], "white_gloss", seg=6, tint=velvet, smooth_path=1)
+            M.ball(0.021, (s * 0.050, 0.262, 0.118), "white_gloss", seg=7, rings=4, tint=pink)
         # the book
         with M.at((0, 0.276, 0.128), (-38, 0, 0)):
             for s in (-1, 1):
                 with M.at((0, 0, 0), (0, s * 16, 0)):
-                    M.box((0.074, 0.096, 0.004), (s * 0.037, 0, -0.005), "white_gloss", tint="#2f5f8f", bevel=0.001)
-                    M.box((0.069, 0.090, 0.008), (s * 0.036, 0, 0.001), "plaster", tint="#fff6e2", bevel=0.002)
+                    M.box((0.074, 0.096, 0.004), (s * 0.037, 0, -0.005), "white_gloss", tint="#b8553a", bevel=0)
+                    M.box((0.069, 0.090, 0.008), (s * 0.036, 0, 0.001), "plaster", tint="#fff6e2", bevel=0)
                     for k in range(5):
                         M.box((0.050, 0.004, 0.0006), (s * 0.037, 0.030 - k * 0.014, 0.0055), "plaster", tint="#8d8478", bevel=0, skip="k")
         M.anchor("mole", (0, 0.40, 0.03))
         with M.part("mole_head", origin=(0, 0.345, -0.012)):
             with M.at((0, 0.385, 0.0), (18, 0, 0)):
-                M.lathe([(0, -0.070), (0.045, -0.056), (0.066, -0.020), (0.066, 0.020), (0.050, 0.060), (0.028, 0.092), (0.016, 0.108)], (0, 0, 0.0), "white_gloss", seg=14, rot=(90, 0, 0), tint=velvet)
-                M.ball(0.018, (0, 0, 0.113), "white_gloss", seg=9, rings=7, tint=pink)
+                M.lathe([(0, -0.070), (0.045, -0.056), (0.066, -0.020), (0.066, 0.020), (0.050, 0.060), (0.028, 0.092), (0.016, 0.108)], (0, 0, 0.0), "white_gloss", seg=11, rot=(90, 0, 0), tint=velvet)
+                M.ball(0.018, (0, 0, 0.113), "white_gloss", seg=7, rings=5, tint=pink)
                 for s in (-1, 1):
-                    ring(0.0195, 0.0028, (s * 0.0245, 0.047, 0.069), "brass", seg=14, thick=5, rot=(-38, s * 14, 0))
+                    ring(0.0195, 0.0028, (s * 0.0245, 0.047, 0.069), "brass", seg=10, thick=3, rot=(-38, s * 14, 0))
                     M.ball(0.0062, (s * 0.024, 0.044, 0.058), "black_gloss", seg=6, rings=5)
                     M.tube([(s * 0.012, -0.004, 0.105), (s * 0.055, 0.004, 0.100)], 0.0012, "plaster", seg=3, tint="#d8cfc6", caps=False)
     # a shelf made of a root and full of whatever moles read
     with M.at((cx - 0.40, floor + 0.02, back + 0.10), (0, 14, 0)):
         for y in (0.005, 0.155, 0.300):
-            M.box((0.26, 0.014, 0.10), (0, y + 0.007, 0), "walnut", tint="#ffffff", bevel=0.003)
+            M.box((0.26, 0.014, 0.10), (0, y + 0.007, 0), "walnut", tint="#ffffff", bevel=0)
         for s in (-1, 1):
-            M.box((0.014, 0.34, 0.10), (s * 0.132, 0.17, 0), "walnut", tint="#ffffff", bevel=0.003)
-        cols = ["#b8483a", "#2f5f8f", "#d9a23f", "#4f7a58", "#e8d2a4", "#7a4a68", "#3f7f7a", "#c96f3a"]
+            M.box((0.014, 0.34, 0.10), (s * 0.132, 0.17, 0), "walnut", tint="#ffffff", bevel=0)
+        cols = ["#b85a3a", "#2f5f8f", "#d9a23f", "#5f8a98", "#e8d2a4", "#7a4a68", "#3f7f7a", "#c96f3a"]
         for y, n in ((0.020, 9), (0.170, 7)):
             x = -0.118
             for i in range(n):
                 w, h = R.uniform(0.014, 0.026), R.uniform(0.085, 0.120)
                 if x + w > 0.115:
                     break
-                M.box((w, h, 0.07), (x + w / 2, y + h / 2, 0.005), "white_gloss", tint=R.choice(cols), bevel=0.002, skip="bk", rot=(0, 0, -13 if i == n - 1 else R.gauss(0, 1)))
+                M.box((w, h, 0.07), (x + w / 2, y + h / 2, 0.005), "white_gloss", tint=R.choice(cols), bevel=0, skip="bk", rot=(0, 0, -13 if i == n - 1 else R.gauss(0, 1)))
                 x += w + 0.002
         M.lathe([(0.020, 0), (0.028, 0.02), (0.024, 0.045), (0.016, 0.055), (0.019, 0.062)], (0.075, 0.314, 0), "white_gloss", seg=10, tint="#4f8f9a")
         M.tube([(0.075, 0.37, 0), (0.079, 0.42, 0.006), (0.092, 0.45, 0.012)], 0.003, "plaster", seg=4, tint="#9ab87a")
         M.ball(0.020, (0.096, 0.462, 0.014), "white_gloss", seg=8, rings=5, squash=0.6, tint="#f0c94a")
     # an ancestor, and the lamp
-    M.picture((0.105, 0.13), (cx - 0.05, floor + 0.43, back + 0.045), "plaster", frame="brass", border=0.014, depth=0.014, rot=(0, 0, -4))
-    with M.at((cx - 0.05, floor + 0.43, back + 0.053), (0, 0, -4)):
+    M.picture((0.105, 0.13), (cx - 0.05, floor + 0.43, back - 0.010), "plaster", frame="brass", border=0.014, depth=0.014, rot=(0, 0, -4))
+    with M.at((cx - 0.05, floor + 0.43, back - 0.002), (0, 0, -4)):
         M.lathe([(0.040, -0.06), (0.036, -0.02), (0.020, 0.0)], (0, 0, -0.03), "white_gloss", seg=10, tint=velvet)
-        M.ball(0.026, (0, 0.018, 0.0), "white_gloss", seg=10, rings=7, tint=velvet)
-        M.ball(0.008, (0, 0.010, 0.026), "white_gloss", seg=6, rings=5, tint=pink)
+        M.ball(0.026, (0, 0.018, 0.0), "white_gloss", seg=8, rings=5, tint=velvet)
+        M.ball(0.008, (0, 0.010, 0.026), "white_gloss", seg=5, rings=4, tint=pink)
     with M.part("mole_lamp", origin=(cx + 0.02, floor + 0.655, 2.03)):
         M.tube([(cx + 0.02, floor + 0.66, 2.03), (cx + 0.02, floor + 0.535, 2.03)], 0.004, "cloth", seg=4, tint="#6b3b30")
-        M.lathe([(0.012, 0.045), (0.020, 0.030), (0.070, -0.012), (0.074, -0.018), (0.066, -0.013), (0.014, 0.024)][::-1], (cx + 0.02, floor + 0.505, 2.03), "white_gloss", seg=16, tint=["#fff4dc"] * 2 + ["#c8553a"] * 4)
-        M.ball(0.021, (cx + 0.02, floor + 0.497, 2.03), "bulb", seg=10, rings=7)
+        M.lathe([(0.012, 0.045), (0.020, 0.030), (0.070, -0.012), (0.074, -0.018), (0.066, -0.013), (0.014, 0.024)][::-1], (cx + 0.02, floor + 0.505, 2.03), "white_gloss", seg=12, tint=["#fff4dc"] * 2 + ["#c8553a"] * 4)
+        M.ball(0.021, (cx + 0.02, floor + 0.497, 2.03), "bulb", seg=8, rings=5)
     M.light("lamp", (cx + 0.02, floor + 0.445, 2.04), watts=6, color="#ffbe74", radius=0.03)
     M.anchor("mole_lamp", (cx + 0.02, floor + 0.49, 2.03))
     # boots by the way out, a jar of worms, a bucket for the leak
     for s in (0, 1):
         with M.at((cx + 0.50 + s * 0.055, floor + 0.02, 1.98 + s * 0.02), (0, 24 + s * 9, 0), 0.8):
-            M.lathe([(0.026, 0), (0.027, 0.05), (0.030, 0.11), (0.026, 0.108), (0, 0.10)], (0, 0, 0), "white_gloss", seg=9, tint="#e0a030")
-            M.ball(0.027, (0, 0.016, 0.026), "white_gloss", seg=9, rings=6, squash=0.62, tint="#e0a030")
+            M.lathe([(0.026, 0), (0.027, 0.05), (0.030, 0.11), (0.026, 0.108), (0, 0.10)], (0, 0, 0), "white_gloss", seg=7, tint="#e0a030")
+            M.ball(0.027, (0, 0.016, 0.026), "white_gloss", seg=7, rings=4, squash=0.62, tint="#e0a030")
     with M.at((cx - 0.02, floor + 0.022, 1.80)):
-        M.cyl(0.055, 0.008, (0, 0.10, 0), "pine", seg=14)
+        M.cyl(0.055, 0.008, (0, 0.10, 0), "pine", seg=10)
         M.cyl(0.010, 0.10, (0, 0.05, 0), "pine", seg=7)
         M.lathe([(0.013, 0), (0.017, 0.030), (0.0145, 0.030), (0, 0.024)], (0.012, 0.104, 0.012), "white_gloss", seg=10, tint=["#fff6e6", "#fff6e6", "#fff6e6", "#6b3f28"])
         ring(0.008, 0.0024, (0.031, 0.119, 0.012), "white_gloss", seg=8, thick=4, tint="#fff6e6")
 
 
-def molehill():
-    """What the neighbours see of him: this morning's earth on top of the snow."""
-    x, z = HILL
-    dark = ("#7b6350", "#6a5444", "#8c725c")
-
-    def spot(a, q):  # q 0..1 on the heap, more is beside it
-        px, pz = x + math.cos(a) * q * 0.27, z + math.sin(a) * q * 0.21
-        up = max(0.0, 1 - q**1.7)
-        return px, Y(px, pz) + 0.165 * up + 0.030 * mnoise((px * 11, pz * 11, 2)) * min(1, up * 3), pz
-
-    seg, vs, ts = 18, [], []
-    for q in (1.16, 0.98, 0.80, 0.60, 0.38, 0.17):
-        for j in range(seg):
-            px, py, pz = spot(6.2832 * (j + 0.5 * (q < 0.9)) / seg, q * (1 + 0.10 * math.sin(j * 2.1)))
-            vs.append((px, py - (0.03 if q > 1.1 else 0), pz))
-            ts.append(tuple(np.array(srgb(dark[0])) * (0.95 + 0.35 * mnoise((px * 14, pz * 14, 6)))))
-    vs.append(spot(0, 0))
-    ts.append(srgb(dark[1]))
-    M.mesh(vs, [(k * seg + j, (k + 1) * seg + j, (k + 1) * seg + (j + 1) % seg, k * seg + (j + 1) % seg) for k in range(5) for j in range(seg)] + [(5 * seg + j, len(vs) - 1, 5 * seg + (j + 1) % seg) for j in range(seg)],
-           "land_soil", tint=ts, smooth=True, soft=True, grid=(seg, True), look=(0, 1, 0))
-    for i in range(36):
-        a, q = R.random() * 6.283, R.random() ** 0.7 * 1.02 if i < 26 else R.uniform(1.12, 1.9)
-        r = R.uniform(0.026, 0.056) * (1.1 - 0.5 * min(q, 1.3))
-        px, py, pz = spot(a, q)
-        with M.at((px, py + 0.12 * r, pz), (R.uniform(-60, 60), R.uniform(0, 360), 0)):
-            M.lathe([(0, -0.7 * r), (0.8 * r, -0.35 * r), (r * R.uniform(0.85, 1.1), 0.1 * r), (0.6 * r, 0.6 * r), (0, 0.72 * r)], (0, 0, 0), "land_soil", seg=6, tint=R.choice(dark))
-
-
-HILL = (8.42, 1.72)
-
-
 def dormouse():
-    """Asleep since September. Do not knock."""
+    """It is nocturnal, and it is still evening. Do not knock."""
     x, y = NEST
-    leaves = ["#f0a050", "#ffc765", "#e07a45", "#cfa05a", "#f7cf7a", "#d9623f", "#ffe09a"]
+    leaves = ["#d9c07a", "#b9a45e", "#8fa04e", "#cdb676", "#a8b45c", "#e6d49a", "#7d8f45"]
     base = y + 0.03
     for i in range(74):
         a = math.pi * (0.02 + 0.96 * R.random()) + math.pi
@@ -1540,19 +1782,19 @@ def dormouse():
                     M.lathe([(0.021, -0.003), (0.023, 0.001), (0.015, 0.005), (0, 0.004)], (s * 0.036, 0.040, -0.012), "white_gloss", seg=9, rot=(70, s * 24, 0), tint=[fur, fur, "#e9b49a", "#e9b49a"])
                     M.tube([(s * 0.018, 0.022, 0.044), (s * 0.026, 0.016, 0.040), (s * 0.034, 0.020, 0.030)], 0.0022, "black_gloss", seg=4, caps=False)
             # and the tail for a blanket
-            P, W = [], []
+            tail, fat = [], []
             for i in range(11):
                 a = math.radians(-28 - i * 17)
-                P.append((0.020 + math.cos(a) * 0.098, -0.012 + math.sin(a) * 0.080, 0.058 + 0.022 * math.sin(i * 0.31)))
-                W.append(0.020 + 0.014 * math.sin(math.pi * (0.12 + i / 13)))
-            M.tube(P, W, "white_gloss", seg=8, tint="#eab27a", smooth_path=2)
+                tail.append((0.020 + math.cos(a) * 0.098, -0.012 + math.sin(a) * 0.080, 0.058 + 0.022 * math.sin(i * 0.31)))
+                fat.append(0.020 + 0.014 * math.sin(math.pi * (0.12 + i / 13)))
+            M.tube(tail, fat, "white_gloss", seg=8, tint="#eab27a", smooth_path=2)
             for s in (0, 1):
                 M.ball(0.014, (-0.030 + s * 0.030, -0.066, 0.092), "white_gloss", seg=7, rings=5, tint=cream)
-    # stores for spring
-    for i, (dx, dy) in enumerate(((0.165, 0.018), (0.200, 0.022), (0.182, 0.052), (0.215, 0.055))):
-        with M.at((x + dx, y + 0.012 + dy, 2.13 + 0.02 * (i % 2)), (20, 0, R.uniform(-60, 60))):
-            M.lathe([(0, -0.024), (0.010, -0.018), (0.0145, 0), (0.0135, 0.010)], (0, 0, 0), "white_gloss", seg=8, tint="#b9823f")
-            M.lathe([(0.0165, 0.008), (0.0165, 0.013), (0.009, 0.022), (0.002, 0.024), (0.002, 0.030)], (0, 0, 0), "plaster", seg=8, tint="#7a5a38")
+    # for when it wakes up: a wild strawberry, as large as itself, and two nuts
+    M.grow(P.berry(random.Random(3), 0.066), (x + 0.205, y + 0.160, 2.165), turn=20, lean=(8, 10), mat="white_gloss")
+    for dx, dz, t in ((0.145, 0.055, 20), (0.118, 0.092, -50)):
+        with M.at((x + dx, y + 0.034, 2.13 + dz), (20, 0, t)):
+            M.lathe([(0, -0.034), (0.020, -0.026), (0.030, -0.004), (0.026, 0.016), (0, 0.034)], (0, 0, 0), "white_gloss", seg=9, tint=["#e0c08a", "#d9b074", "#b9793c", "#a8682f", "#8f5626"])
     M.anchor("dormouse", (x - 0.02, base + 0.2, 2.15))
     # somebody hung up a night light: a thimble on a thread, with a spark in it
     lx, ly, lz = x + 0.105, y + 0.300, 2.135
@@ -1562,197 +1804,183 @@ def dormouse():
     M.light("lamp", (lx - 0.01, ly - 0.035, lz + 0.02), watts=1.6, color="#ffb765", radius=0.015)
 
 
-def ice_lenses():
-    """Where water stood in the ground when the frost came down to it: dull
-    blue lenses, with the white in the middle where the last air was caught."""
-    for x, y, w, h, tip in ((-8.85, -0.98, 1.30, 0.105, -1.5), (-8.50, -0.83, 0.66, 0.050, -2.0), (10.55, -1.02, 1.10, 0.090, 1.0), (10.80, -1.15, 0.55, 0.045, 1.5)):
-        n, m = 18, 5
-        vs, ts = [], []
+# ---------------------------------------------------------------- and those who were here first
+
+
+def worm(line, r, tail=0.55, seed=0):
+    """An earthworm, in life size: ringed from end to end, with a pale saddle a
+    third of the way down. line: where its middle goes, the head first."""
+    L = [Vector(p) for p in line]
+    s = [0.0]
+    for a, b in zip(L[:-1], L[1:]):
+        s.append(s[-1] + (b - a).length)
+    n, seg = round(s[-1] / 0.040), 8
+    at = [Vector([float(np.interp(q, s, [p[k] for p in L])) for k in range(3)]) for q in np.linspace(0, s[-1], n + 1)]
+    for _ in range(3):  # no elbows
+        at = [at[0]] + [(at[i - 1] + at[i] * 2 + at[i + 1]) / 4 for i in range(1, n)] + [at[-1]]
+    back, belly, band, old = (np.array(srgb(c)) for c in ("#a8604f", "#e2a68f", "#e8b08a", "#c98272"))
+    vs, ts, fs = [], [], []
+    for i, p in enumerate(at):
+        t = i / n
+        d = (at[min(i + 1, n)] - at[max(i - 1, 0)]).normalized()
+        up = Vector((0, 1, 0)) if abs(d.y) < 0.9 else Vector((1, 0, 0))
+        a = d.cross(up).normalized()
+        up = a.cross(d).normalized()
+        q = r * min(1, (0.16 + 9 * t) ** 0.6) * (1 if t < tail else 1 - 0.55 * ((t - tail) / (1 - tail)) ** 2)
+        saddle = 0.25 < t < 0.335
+        q *= 1.16 if saddle else 1.035 if i % 2 else 0.965
+        for j in range(seg):
+            b = 2 * math.pi * j / seg
+            vs.append(p + (a * math.cos(b) + up * math.sin(b)) * max(q, 0.006))
+            k = 0.5 + 0.5 * math.sin(b)
+            c = (back + (old - back) * t) * k + belly * (1 - k)
+            ts.append(tuple((band if saddle else c) * (1.0 if i % 2 or saddle else 0.80)))
+    for i in range(n):
+        for j in range(seg):
+            k = (j + 1) % seg
+            fs.append((i * seg + j, i * seg + k, (i + 1) * seg + k, (i + 1) * seg + j))
+    fs += [tuple(range(seg - 1, -1, -1)), tuple(n * seg + j for j in range(seg))]
+    M.mesh(vs, fs, "white_gloss", tint=ts, smooth=True, soft=True, grid=(seg, True))
+
+
+def worms():
+    """One on its way, and one that only wants to know who is knocking."""
+    def lie_in(name, t0, t1, n=30):  # a worm's middle, on the floor of its tunnel
+        q = curve(WORMS[name][0], 0.05)
+        out = []
         for i in range(n + 1):
-            s = i / n * 2 - 1
-            px = x + s * w / 2
-            py = y + math.sin(math.radians(tip)) * s * w / 2 + 0.012 * mnoise((px * 3, y, 1))
-            k = max(0.0, 1 - abs(s) ** 2.2) ** 0.7 * (1 + 0.35 * mnoise((px * 4.3, y * 3, 5)))
-            for j in range(m + 1):
-                a = math.pi * (j / m - 0.5)
-                vs.append((px, py + math.sin(a) * k * h / 2, cz(px, py) - 0.010 + math.cos(a) * (0.010 + 0.026 * k)))
-                air = max(0.0, 1 - abs(j / m - 0.5) * 3.4) * (0.55 + 0.45 * mnoise((px * 9, y, 3))) * k
-                ts.append(tuple(p + (q - p) * air for p, q in zip((0.16, 0.25, 0.31), (0.50, 0.60, 0.66))))
-        M.mesh(vs, [(i * (m + 1) + j, (i + 1) * (m + 1) + j, (i + 1) * (m + 1) + j + 1, i * (m + 1) + j + 1) for i in range(n) for j in range(m)], "plaster", tint=ts, smooth=True, soft=True, grid=(m + 1, False))
+            x, y = q[int(round((t0 + (t1 - t0) * i / n) * (len(q) - 1)))]
+            out.append((x, y + 0.016 * math.sin(i * 0.9), float(relief(x, y)) - (0.15 if name == "long" else 0.19) + 0.068 + 0.012 * math.sin(i * 0.55)))
+        return out
+    worm(lie_in("long", 0.93, 0.05), 0.050)
+    x, y = WORMS["shy"][0][-1]
+    worm([(x - 0.24, y + 0.145, 2.345), (x - 0.205, y + 0.085, 2.352), (x - 0.145, y + 0.045, 2.325), (x - 0.060, y + 0.020, 2.255), (x + 0.03, y + 0.0, 2.15)] + lie_in("shy", 0.80, 0.0, 12), 0.050, tail=0.9)
+    M.anchor("earthworm", (x - 0.16, y + 0.08, 2.36))
 
 
-# ================================================================ on the snow
+def ant(at, rot=(0, 0, 0), scale=1.0, queen=False, seed=0):
+    """As large as it is: longer than a digger's hand. Walks along +x."""
+    red, dark = "#9a4a2e", "#3a2622"
+    g = random.Random(seed)
+    with M.at(at, rot, scale):
+        for p, r, squash, long, c in (((0.047, 0.034, 0), 0.0185, 0.95, 1.05, dark), ((0.012, 0.032, 0), 0.0135, 1.0, 1.9, red), ((-0.045, 0.034, 0) if not queen else (-0.068, 0.038, 0), 0.0245 if not queen else 0.033, 0.92, 1.45 if not queen else 1.9, dark)):
+            with M.at(p, (0, 0, 0), (long, squash, 1)):
+                M.ball(r, (0, 0, 0), "white_gloss", seg=6, rings=4 if not queen else 6, tint=c)
+        for s in (-1, 1):
+            for k, (x0, x1) in enumerate(((0.022, 0.058), (0.010, 0.006), (0.000, -0.052))):
+                lift = 0.010 if (k + (s > 0)) % 2 else 0.0
+                x1 += g.uniform(-0.008, 0.008)
+                M.tube([(x0, 0.030, s * 0.010), ((x0 * 2 + x1) / 3, 0.050 + lift, s * 0.034), (x1, lift, s * 0.060)], 0.0036, "white_gloss", seg=3, tint=dark, caps=False)
+            M.tube([(0.058, 0.042, s * 0.008), (0.098, 0.048 + 0.012 * g.random(), s * 0.026)], 0.0034, "white_gloss", seg=3, tint=dark, caps=False)
 
 
-def pillow(at, rx, rz, h, seg=12, power=2.6, rot=(0, 0, 0), droop=0.010, rings=4, rough=0.16):
-    """Snow that has settled on something: round at power 2, square at 6."""
-    o = R.random() * 90
-    prof = [(0.95, -droop), (1.0, 0.24 * h), (0.90, 0.74 * h), (0.55, 1.0 * h)] if rings == 4 else [(0.95, -droop), (1.0, 0.22 * h), (0.94, 0.58 * h), (0.76, 0.90 * h), (0.42, 1.03 * h)]
-    vs = []
-    for k, y in prof:
-        for i in range(seg):
-            a = 2 * math.pi * i / seg
-            c, s = math.cos(a), math.sin(a)
-            q = (abs(c) ** power + abs(s) ** power) ** (-1 / power) * (1 + rough * 0.4 * mnoise((c * 1.3, s * 1.3, o)))
-            vs.append((c * q * k * rx, y * (1 + rough * 1.3 * mnoise((c * k * 1.5, s * k * 1.5, o + 5))) if y > 0 else y, s * q * k * rz))
-    vs.append((0, h * (1.04 + rough * mnoise((0, 0, o + 5))), 0))
-    fs = []
-    for j in range(len(prof)):
-        for i in range(seg):
-            k = (i + 1) % seg
-            fs.append((j * seg + i, len(vs) - 1, j * seg + k) if j == len(prof) - 1 else (j * seg + i, (j + 1) * seg + i, (j + 1) * seg + k, j * seg + k))
-    with M.at(at, rot):
-        M.mesh(vs, fs, "snow", smooth=True, soft=True, grid=(seg, True))
+def pupa(at, rot, scale=1.0):
+    """What people call ants' eggs."""
+    with M.at(at, rot, scale):
+        M.lathe([(0, -0.044), (0.019, -0.024), (0.0215, 0.010), (0, 0.044)], (0, 0, 0), "white_gloss", seg=6, tint=["#e9d9b4", "#fff6e2", "#fffaf0", "#f3e6c6"])
 
 
-def ridge(a, b, w, h, n=None, end=0.06, gaps=0.0):
-    """Snow along a rail or a branch, thinner at the ends, here and there
-    shaken off."""
-    a, b = Vector(a), Vector(b)
-    L = (b - a).length
-    d = (b - a) / L
-    side = d.cross(Vector((0, 1, 0))).normalized()
-    up = side.cross(d).normalized()
-    n = n or max(3, round(L / 0.16))
-    o = R.random() * 90
-    vs, fs = [], []
-    on = [gaps == 0 or mnoise((i / n * L * 1.7, o, 9)) > gaps - 1 for i in range(n + 1)]
+def ants():
+    """A town of its own under the lawn: a guard room, the queen, and a nursery
+    with a cradle in it that somebody small ran out of."""
+    g = random.Random(5)
+    for n, spots in {"guard": ((-0.55, 20), (0.35, 200)), "queen": ((-0.66, -20), (0.72, 190)), "nursery": ((-0.74, 10), (0.16, 150), (0.80, 215))}.items():
+        cx, fl, a, _ = CHAMBERS[n]
+        for i, (q, t) in enumerate(spots):
+            ant((cx + a * q, fl + 0.012, 2.10 + g.uniform(-0.03, 0.04)), (0, t, 0), g.uniform(1.25, 1.45), seed=i)
+    cx, fl, a, _ = CHAMBERS["queen"]
+    ant((cx + 0.13, fl + 0.014, 2.03), (0, 168, 0), 2.1, queen=True, seed=9)
+    for i in range(7):
+        pupa((cx - 0.20 + 0.030 * (i % 4) + g.uniform(-0.01, 0.01), fl + 0.018 + 0.020 * (i // 4), 2.06 + g.uniform(-0.03, 0.03)), (g.uniform(-30, 30), 0, 90 + g.uniform(-50, 50)), 0.55)
+    # on the run, up and down the walls
+    for i, (k, t) in enumerate(((0, 0.50), (1, 0.45), (2, 0.55), (3, 0.40), (4, 0.55))):
+        q = curve(RUNS[k], 0.03)
+        j = int(t * (len(q) - 1))
+        (x, y), d = q[j], q[min(j + 1, len(q) - 1)] - q[j - 1]
+        ant((x, y, on_earth(x, y) + 0.010), (90, 0, math.degrees(math.atan2(d[1], d[0])) + (180 if i % 2 else 0)), 1.25, seed=20 + i)
+    # the nursery
+    cx, fl, a, _ = CHAMBERS["nursery"]
+    with M.at((cx - 0.13, fl + 0.024, 2.075), (-62, 0, 0)):
+        with M.at((0, 0, 0), (0, 0, 78), 1.12):
+            sandal_shape()
+            for x, y, t in ((-0.012, -0.066, 70), (0.012, -0.090, 20), (0.002, 0.100, 84), (0.016, 0.116, 60), (-0.018, 0.120, 110)):
+                pupa((x, y, 0.026), (0, 0, t), 0.82)
+    for i in range(11):
+        row, k = (0, i) if i < 5 else (1, i - 5) if i < 9 else (2, i - 9)
+        pupa((cx + 0.16 + 0.044 * k + 0.021 * row, fl + 0.022 + 0.036 * row, 2.06 + 0.03 * (k % 2) + g.uniform(-0.01, 0.01)), (90 + g.uniform(-25, 25), g.uniform(-25, 25), 0), 1.0)
+    # the door: what they have carried up, grain by grain
+    dx, dz = ANTS
+    heap = ((0.045, 0.004), (0.060, 0.014), (0.095, 0.042), (0.165, 0.030), (0.265, -0.012))  # how far from the hole, and how high
+
+    def spot(b, q):
+        x, z = dx + math.cos(b) * q * 1.15, min(dz + math.sin(b) * q * 0.75, 2.13)
+        return x, over_rim(x, z) + float(np.interp(q, *zip(*heap))), z
+
+    n = 11
+    vs = [spot(math.tau * (k + 0.5 * (i % 2)) / n, q * (1 + 0.10 * math.sin(k * 2.3 + i))) for i, (q, _) in enumerate(heap) for k in range(n)]
+    M.mesh(vs, [(i * n + k, i * n + (k + 1) % n, (i + 1) * n + (k + 1) % n, (i + 1) * n + k) for i in range(len(heap) - 1) for k in range(n)], "land_soil", tint=["#4a382a"] * n + ["#c9a474"] * (3 * n) + ["#a98a5e"] * n, smooth=True, soft=True, grid=(n, True), look=(0, 1, 0))
+    M.mesh(vs[:n], [tuple(range(n))], "land_soil", tint="#1d140d", look=(0, 1, 0))  # and down there it is dark
+    for i in range(30):
+        x, y, z = spot(g.random() * math.tau, 0.07 + 0.20 * g.random() ** 0.8)
+        r = g.uniform(0.012, 0.024)
+        M.lathe([(0, -r), (r, 0), (0, r)], (x, y + 0.3 * r, z), "land_soil", seg=5, tint=g.choice(("#e0c090", "#c9a474", "#b8895c", "#f0d8ac")), rot=(g.uniform(-50, 50), g.uniform(0, 360), 0))
+    for x, z, t in ((dx - 0.30, 2.03, 20), (dx + 0.34, 1.98, 200)):
+        ant((x, over_rim(x, z) + 0.012, z), (0, t, 0), 1.3, seed=int(x * 100))
+    M.anchor("ants", (CHAMBERS["guard"][0] + 0.4, CHAMBERS["guard"][1] - 0.2, 2.2))
+    # the children have let down a light to see how they live
+    x, y = 10.80, -1.44
+    zl = max(cz(x, y + 0.3 * k) for k in range(4)) + 0.085
+    yt = over_rim(x - 0.10, 2.12)
+    storm_lantern(x, y, zl, -12, watts=12)
+    M.light("lamp", (x, y + 0.15, 3.15), watts=34, color="#ffbd70", radius=0.12)  # what it looks like to them
+    M.tube([(x, y + 0.105, zl), (x - 0.006, y + 0.6, zl - 0.01), (x - 0.03, yt - 0.10, 2.262), (x - 0.06, yt + 0.025, 2.165), (x - 0.10, yt + 0.045, 2.05)], 0.0042, "cloth", seg=4, tint="#e8d9b8", caps=False)
+    M.tube([(x - 0.10, yt - 0.10, 2.045), (x - 0.115, yt + 0.16, 2.03)], [0.014, 0.012], "pine", seg=6)
+
+
+def grub():
+    """The cockchafer's child: four years in the dark for three weeks in May."""
+    x, y = GRUB[0], GRUB[1] + 0.150
+    n, seg = 15, 9
+    white, head_, end = np.array(srgb("#f4e6c8")), "#b9682f", np.array(srgb("#b9a68c"))
+    vs, ts, fs = [], [], []
     for i in range(n + 1):
         t = i / n
-        q = min(t, 1 - t) * L
-        e = math.sqrt(max(0.0, 1 - (1 - q / end) ** 2)) if q < end else 1
-        if not all(on[max(i - 1, 0) : i + 2]):
-            e *= 0.3
-        k = h * (0.75 + 0.5 * mnoise((t * L * 2.6, o, 0))) * e
-        ww = w * (0.35 + 0.65 * e) * (1 + 0.2 * mnoise((t * L * 3, o, 4)))
-        p = a + (b - a) * t
-        vs += [p + side * u * ww + up * v * k for u, v in ((-0.44, -0.42), (-0.42, 0.62), (0.34, 0.74), (0.44, -0.42))]
+        a = math.radians(-58 + 262 * t)
+        r = 0.054 * (0.72 + 0.50 * math.sin(math.pi * (0.10 + 0.84 * t))) * (1.05 if i % 2 else 0.94) * (1 if t < 0.97 else 0.6)
+        c, out = Vector((x + math.cos(a) * 0.098, y + math.sin(a) * 0.092, 2.095)), Vector((math.cos(a), math.sin(a), 0))
+        for j in range(seg):
+            b = 2 * math.pi * j / seg
+            vs.append(c + out * math.cos(b) * r + Vector((0, 0, math.sin(b) * r)))
+            ts.append(tuple((white + (end - white) * max(0, t - 0.72) * 2.6) * (1 if i % 2 else 0.86)))
     for i in range(n):
-        if on[i] and on[i + 1]:
-            fs += [(i * 4 + j, i * 4 + j + 1, i * 4 + j + 5, i * 4 + j + 4) for j in range(3)]
-            if i == 0 or not on[i - 1]:
-                fs.append((i * 4 + 3, i * 4 + 2, i * 4 + 1, i * 4))
-            if i == n - 1 or not on[min(n, i + 2)]:
-                fs.append(tuple(i * 4 + 4 + j for j in range(4)))
-    if fs:
-        M.mesh(vs, fs, "snow", smooth=True, soft=True, grid=(4, False), look=(0, 1, 0))
+        for j in range(seg):
+            k = (j + 1) % seg
+            fs.append((i * seg + j, (i + 1) * seg + j, (i + 1) * seg + k, i * seg + k))
+    fs += [tuple(range(seg)), tuple(n * seg + j for j in range(seg - 1, -1, -1))]
+    M.mesh(vs, fs, "white_gloss", tint=ts, smooth=True, soft=True, grid=(seg, True))
+    a = math.radians(-66)
+    h = Vector((x + math.cos(a) * 0.098, y + math.sin(a) * 0.092, 2.100))
+    M.ball(0.036, h, "white_gloss", seg=10, rings=7, tint=head_)
+    for s in (-1, 1):
+        M.ball(0.006, h + Vector((-0.014 + s * 0.011, -0.006, 0.033)), "black_gloss", seg=5, rings=4)
+        M.tube([h + Vector((-0.022, -0.018, s * 0.014)), h + Vector((-0.044, -0.020, s * 0.006))], [0.007, 0.002], "white_gloss", seg=4, tint="#6b3a1e")
+    for k in range(3):  # six small legs it has little use for
+        b = math.radians(-42 + k * 17)
+        p = Vector((x + math.cos(b) * 0.058, y + math.sin(b) * 0.055, 2.115))
+        for s in (0, 1):
+            M.tube([p + Vector((0, 0, 0.016 * s)), p + Vector((-0.030, 0.012, 0.022 + 0.014 * s)), p + Vector((-0.048, -0.006, 0.030 + 0.016 * s))], 0.0042, "white_gloss", seg=4, tint="#cf9a5c", caps=False)
 
 
-def post(x, z, h, r=0.045, sink=0.25, seg=6, mat="old_timber", tint="#ffffff", lean=(0, 0), top="cut", cap=True):
-    """A stake in the snow, wearing its hat. Returns its top."""
+# ================================================================ round the house
+
+
+def post(x, z, h, r=0.045, sink=0.25, seg=6, mat="old_timber", tint="#ffffff", lean=(0, 0)):
+    """A stake in the ground. Returns its top."""
     y = Y(x, z)
     dx, dz = lean
     a, b = (x - dx * sink, y - sink, z - dz * sink), (x + dx * h, y + h, z + dz * h)
     M.tube([a, b], [r, r * 0.92], mat, seg=seg, tint=tint)
-    if cap:
-        pillow((b[0], b[1] - 0.004, b[2]), r * 1.25, r * 1.25, r * 1.5, seg=8, power=2)
     return Vector(b)
-
-
-# ---------------------------------------------------------------- birches
-
-BARK = ["#ffffff", "#fff8ee", "#f4efe8"]
-
-
-def hair(P, w, tint, mat="old_timber"):
-    """The finest twigs: a ribbon a few millimetres wide, turned to us."""
-    n = len(P)
-    vs = []
-    for i, p in enumerate(P[:-1]):
-        d = (P[min(i + 1, n - 1)] - P[max(i - 1, 0)]).normalized()
-        o = Vector((d.y, -d.x, 0))
-        o = (o.normalized() if o.length > 0.05 else Vector((1, 0, 0))) * w * (1 - 0.55 * i / (n - 1)) / 2
-        vs += [p - o, p + o]
-    vs.append(P[-1])
-    fs = [(2 * i + 1, 2 * i, 2 * i + 2, 2 * i + 3) for i in range(n - 2)] + [(2 * n - 3, 2 * n - 4, 2 * n - 2)]
-    M.mesh(vs, [f if (vs[f[1]] - vs[f[0]]).cross(vs[f[2]] - vs[f[0]]).z > 0 else f[::-1] for f in fs], mat, tint=tint, smooth=False, grid=(2, False))
-
-
-def tresses(Q, turn, count, g, long=1.0):
-    """What makes a birch a birch: thin twigs that hang straight down from the
-    outer half of every limb."""
-    n = len(Q) - 1
-    for j in range(count):
-        u = 0.30 + 0.70 * ((j + g.random()) / count) ** 0.8
-        i = min(n - 1, int(u * n))
-        q = Q[i].lerp(Q[i + 1], u * n - i)
-        a = turn + g.gauss(0, 0.7)
-        e = Vector((math.cos(a), 0, math.sin(a)))
-        l = g.uniform(0.28, 0.62) * long * (0.75 + 0.5 * u)
-        sway = Vector((g.gauss(0, 0.05), 0, g.gauss(0, 0.05))) * l
-        hair([q, q + e * l * 0.16 + Vector((0, -l * 0.10, 0)), q + e * l * 0.24 + Vector((0, -l * 0.48, 0)) + sway, q + e * l * 0.25 + Vector((0, -l, 0)) + sway * 2.5], 0.0082, g.choice(("#8a5f56", "#7a5048", "#9c7064")))
-
-
-def birch(x, z, h, r, lean=(0.0, 0.0), seed=0, limbs=13, bare=0.32, twigs=10):
-    """A young birch: a thin white trunk that cannot quite keep straight, dark
-    at the foot; limbs that rise and then hang."""
-    g = random.Random(seed)
-    y = Y(x, z)
-    n = max(7, round(h / 0.42))
-    P, W = [], []
-    for i in range(n + 1):
-        t = i / n
-        P.append(Vector((x + lean[0] * h * t**1.5 + 0.06 * h * 0.25 * math.sin(t * 5 + seed), y - 0.15 + (h + 0.15) * t, z + lean[1] * h * t**1.5 + 0.05 * h * 0.25 * math.sin(t * 4.1 + seed * 2))))
-        W.append(r * (1 - t) ** 0.85 + 0.004)
-    foot, bark = Vector(srgb("#75685f")), Vector(srgb(g.choice(BARK)))
-    M.tube(P, W, "land_birch", seg=8, tint=[tuple(foot.lerp(bark, float(smooth(0.03, 0.30, i / n + 0.05 * math.sin(j * 2.4 + seed))))) for i in range(n + 1) for j in range(8)], caps=False)
-    at = lambda t: P[int(t * n)].lerp(P[min(n, int(t * n) + 1)], t * n - int(t * n))
-    turn = g.random() * 6.28
-    for k in range(limbs):
-        t = bare + (0.97 - bare) * (k + g.random() * 0.6) / limbs
-        turn += 2.4 + g.uniform(-0.5, 0.5)
-        L = h * 0.33 * (1 - t) ** 0.5 * g.uniform(0.75, 1.15) + 0.14
-        d = Vector((math.cos(turn), 0, math.sin(turn)))
-        p = at(t)
-        rise = g.uniform(1.0, 1.5)  # up first, then over
-        Q = [p + d * (L * u) + Vector((0, L * (rise * u - 0.85 * u**2.2), 0)) + Vector((g.gauss(0, 0.012), 0, g.gauss(0, 0.012))) for u in (0, 0.28, 0.60, 1.0)]
-        w = min(r * (1 - t) * 0.7 + 0.0035, 0.020)
-        thick = w > 0.011
-        M.tube(Q, [w, w * 0.74, w * 0.46, w * 0.22], "land_birch" if thick else "old_timber", seg=5 if thick else 3, tint="#d8cfc6" if thick else "#94695f", caps=False)
-        tresses(Q, turn, max(4, round(twigs * (0.6 + 0.6 * (1 - t)))), g, 0.75 + 0.09 * h)
-        if thick and g.random() < 0.6:
-            ridge(Q[0] + Vector((0, w, 0)), Q[1] + Vector((0, w * 0.8, 0)), w * 2.3, w * 1.9, n=3)
-    return P, W, at
-
-
-def birches():
-    for x, z, h, r, lean, seed, n in ((-9.75, -2.35, 4.6, 0.064, (0.05, 0.0), 3, 12), (-10.55, 0.75, 3.7, 0.050, (-0.07, 0.02), 5, 10), (-11.6, -0.6, 5.1, 0.068, (0.0, 0.0), 8, 12), (11.35, -1.7, 4.7, 0.060, (0.06, 0.0), 13, 11), (12.0, 0.45, 3.7, 0.050, (0.03, 0.03), 17, 10)):
-        birch(x, z, h, r, lean, seed, limbs=n)
-
-
-SWING = (7.05, 2.42, 0.10)  # where the ropes are tied, between the two
-
-
-def swing_tree():
-    """The old birch with the good branch. Every child who has lived here has
-    been told not to stand on the swing."""
-    P, W, at = birch(8.15, -0.62, 6.2, 0.135, (0.02, 0.0), 23, limbs=14, bare=0.46, twigs=12)
-    hook = Vector(SWING)
-    a = at(0.352)
-    d = Vector((hook.x - a.x, 0, hook.z - a.z)).normalized()
-    end = hook + d * 0.62
-    Q = [a, a.lerp(hook, 0.45) + Vector((0, 0.09, 0)), hook + Vector((0, 0.052, 0)), end + Vector((0, 0.10, 0)), end + d * 0.42 + Vector((0, 0.0, 0.05))]
-    M.tube(Q, [0.066, 0.055, 0.046, 0.030, 0.010], "land_birch", seg=8, tint="#f4efe8", smooth_path=2, caps=False)
-    ridge(Q[1] + Vector((0, 0.052, 0)), Q[2] + Vector((0, 0.044, 0)), 0.085, 0.055, n=5)
-    g = random.Random(8)
-    tresses(Q[2:], math.atan2(d.z, d.x), 13, g, 1.0)
-    half = 0.215
-    seat = 2.42 - 1.90
-    with M.part("swing", origin=SWING):
-        turn = math.degrees(math.atan2(-d.z, d.x))
-        with M.at((hook.x, 0, hook.z), (0, turn, 0)):
-            for q in (-1, 1):
-                M.tube([(q * half, 2.40, 0), (q * (half - 0.006), 1.5, 0.004), (q * (half - 0.002), seat + 0.02, 0)], 0.0095, "cloth", seg=5, tint="#cdb084", caps=False)
-                ring(0.056, 0.0105, (q * half, 2.455, 0), "cloth", tint="#cdb084", seg=12, thick=5, rot=(0, 90, 0))
-                M.ball(0.021, (q * half, seat - 0.030, 0), "cloth", seg=7, rings=5, tint="#cdb084")
-            M.box((0.56, 0.030, 0.185), (0, seat, 0), "old_timber", tint="#ffd9ae", bevel=0.006)
-            pillow((0.0, seat + 0.013, 0), 0.265, 0.088, 0.105, seg=14, power=3.6, rings=5)
-        # its hollow in the snow was dug by feet, last summer and the one before
-
-
-# ---------------------------------------------------------------- fence and gate
-
-GATE = (-7.62, -3.52)
 
 
 def fence_run(line):
@@ -1763,21 +1991,18 @@ def fence_run(line):
     s = np.linspace(0, L, len(line))
     at = lambda q: (float(np.interp(q, s, line[:, 0])), float(np.interp(q, s, line[:, 1])))
     grey = ["#ffffff", "#f0e6da", "#e2d8cc", "#fff0dc"]
-    n = max(1, round(L / 1.02))
-    pairs = [L * i / n for i in range(n + 1)]
-    for q in pairs:
+    n = max(1, round(L / 1.10))
+    for q in [L * i / n for i in range(n + 1)]:
         x, z = at(q)
-        x2, z2 = at(min(q + 0.1, L)) if q < L - 0.05 else at(L)
+        x2, z2 = at(min(q + 0.1, L))
         x1, z1 = at(max(q - 0.1, 0))
         t = Vector((x2 - x1, 0, z2 - z1)).normalized()
         m = Vector((-t.z, 0, t.x))
         for o in (-1, 1):
-            lean = R.uniform(-0.05, 0.05), R.uniform(-0.03, 0.03)
-            post(x + m.x * 0.055 * o, z + m.z * 0.055 * o, R.uniform(1.12, 1.36), 0.026, lean=lean, seg=6, tint=R.choice(grey), cap=False)
-        y = Y(x, z)
-        for h in (0.40, 0.82):  # the withes
-            with M.at((x, y + h, z), (0, math.degrees(math.atan2(-t.z, t.x)), 0)):
-                M.tube([(0.02, 0.03, 0.085), (-0.03, 0.0, 0.088), (-0.02, -0.02, 0.0), (0.0, -0.01, -0.088), (0.03, 0.02, -0.085), (0.02, 0.04, 0.0), (0.02, 0.03, 0.085)], 0.0085, "old_timber", seg=4, tint="#c08a5a")
+            post(x + m.x * 0.055 * o, z + m.z * 0.055 * o, R.uniform(1.12, 1.36), 0.026, lean=(R.uniform(-0.05, 0.05), R.uniform(-0.03, 0.03)), seg=4, tint=R.choice(grey))
+        for h in (0.43, 0.80):  # the withes
+            with M.at((x, Y(x, z) + h, z), (0, math.degrees(math.atan2(-t.z, t.x)), 0)):
+                M.tube([(0.02, 0.03, 0.085), (-0.03, 0.0, 0.088), (0.0, -0.01, -0.088), (0.03, 0.02, -0.085), (0.02, 0.03, 0.085)], 0.0085, "old_timber", seg=3, tint="#c08a5a", caps=False)
     q = -1.35
     while q < L - 0.2:  # every rail leans on the one before
         a, b = max(q, 0.02), min(q + 2.25, L + 0.06)
@@ -1787,12 +2012,8 @@ def fence_run(line):
         ya, yb = Y(xa, za) + ha, Y(xb, zb) + hb
         r = R.uniform(0.024, 0.034)
         o = R.uniform(-0.012, 0.012)
-        M.tube([(xa, ya, za + o), ((xa + xb) / 2, (ya + yb) / 2 - 0.012, (za + zb) / 2 + o), (xb, yb, zb + o)], [r, r * 0.95, r * 0.75], "old_timber", seg=5, tint=R.choice(grey))
-        t0 = 0.10 if ha < 0.12 else 0.0
-        A, B = Vector((xa, ya + r * 0.8, za + o)), Vector((xb, yb + r * 0.8, zb + o))
-        if hb > 0.45:
-            ridge(A.lerp(B, max(t0, 0.30)), A.lerp(B, 0.985), r * 2.0, r * 1.45, n=4, gaps=0.72)
-        q += R.uniform(0.25, 0.36)
+        M.tube([(xa, ya, za + o), (xb, yb, zb + o)], [r, r * 0.75], "old_timber", seg=4, tint=R.choice(grey))
+        q += R.uniform(0.30, 0.42)
 
 
 def fences():
@@ -1800,7 +2021,7 @@ def fences():
     fence_run([(-6.90, -3.46), (-5.4, -3.45), (-3.6, -3.95)])
     fence_run([(3.9, -4.15), (5.6, -3.75), (7.8, -3.50), (10.4, -3.80)])
     # the gate, left ajar by someone with both arms full
-    gx, gz = GATE
+    gx, gz = G.PLOTS["gate"][:2]
     y0 = Y(gx, gz)
     for x, z in ((gx - 0.62, gz - 0.03), (gx + 0.62, gz + 0.03)):
         post(x, z, 1.36, 0.058, seg=8, tint="#fff0dc", sink=0.3)
@@ -1814,29 +2035,22 @@ def fences():
                 M.box((0.085, 0.98, 0.026), (x, 0.44, -0.025), "old_timber", tint="#fff0dc", bevel=0.004)
             L = math.hypot(w - 0.1, 0.78)
             M.box((L, 0.075, 0.022), (w / 2, 0.45, 0.024), "old_timber", rot=(0, 0, math.degrees(math.atan2(0.78, w - 0.1))), tint="#f4eadc", bevel=0.004, grain="x")
-            ridge((0.0, 0.918, -0.008), (w + 0.03, 0.918, -0.008), 0.062, 0.060, n=8)
             for h in (0.24, 0.64):
                 M.box((0.30, 0.030, 0.006), (0.10, h + 0.01, 0.0385), "iron", tint="#ffffff", bevel=0.002)
             ring(0.032, 0.006, (w - 0.05, 0.66, 0.04), "iron", seg=12, thick=5, tint="#ffffff")
 
 
-# ---------------------------------------------------------------- the lantern by the path
-
-LANTERN = (-4.86, 1.18)
-
-
 def lantern():
-    x, z = LANTERN
+    """It is lit before it is needed, because that is the nicest part."""
+    x, z = G.PLOTS["lantern"][:2]
     y = Y(x, z)
     M.box((0.115, 2.05, 0.115), (x, y + 0.80, z), "old_timber", rot=(1.0, 14, -1.6), tint="#ffe2be", bevel=0.010)
-    pillow((x + 0.028, y + 1.815, z - 0.018), 0.080, 0.080, 0.085, seg=12, power=3.2, rings=5)
     top = y + 1.62
     hook = (x + 0.42, top - 0.01, z + 0.10)
     d = Vector((hook[0] - x, 0, hook[2] - z)).normalized()
     f = lambda u, v: (x + d.x * u, top + v, z + d.z * u)
     M.tube([f(0.03, 0.02), f(0.20, 0.035), f(0.40, 0.03), f(0.455, 0.055), f(0.44, 0.085), f(0.41, 0.07)], 0.0095, "iron", seg=6, tint="#ffffff", smooth_path=2)
     M.tube([f(0.05, -0.26), f(0.13, -0.20), f(0.20, -0.08), f(0.27, 0.025)], 0.0080, "iron", seg=6, tint="#ffffff", smooth_path=2)
-    ridge(f(0.07, 0.036), f(0.38, 0.042), 0.030, 0.026, n=5)
     cx, cz_ = f(0.425, 0)[0], f(0.425, 0)[2]
     hang = top + 0.022
     base = hang - 0.44
@@ -1844,7 +2058,6 @@ def lantern():
         with M.at((cx, 0, cz_), (0, 20, 0)):
             ring(0.026, 0.0048, (0, hang - 0.024, 0), "iron", seg=12, thick=5, tint="#ffffff")
             M.lathe([(0.105, 0), (0.112, 0.008), (0.040, 0.075), (0.036, 0.095), (0.020, 0.105), (0, 0.106)], (0, base + 0.285, 0), "iron", seg=4, rot=(0, 45, 0), tint="#ffffff")
-            pillow((0, base + 0.318, 0), 0.066, 0.066, 0.060, seg=10, power=3.0, droop=0.018)
             M.box((0.150, 0.016, 0.150), (0, base + 0.014, 0), "iron", tint="#ffffff", bevel=0.004)
             M.box((0.160, 0.012, 0.160), (0, base + 0.284, 0), "iron", tint="#ffffff", bevel=0.003)
             for a in (-1, 1):
@@ -1860,155 +2073,45 @@ def lantern():
     M.anchor("lantern", (cx, base + 0.145, cz_))
 
 
-# ---------------------------------------------------------------- the snowman
-
-SNOWMAN = (-6.50, 0.62)
+# ---------------------------------------------------------------- the letterbox and the bird bath
 
 
-def snowball(x, y, z, r, squash=0.94, seg=20, rings=12, seed=1.0):
-    """A rolled ball: not round, with a few leaves of its own."""
-    vs, fs = [], []
-    for i in range(rings + 1):
-        f = math.pi * i / rings
-        for j in range(seg):
-            a = math.pi + math.tau * j / seg  # the slit is behind it
-            d = Vector((math.sin(f) * math.sin(a), -math.cos(f), math.sin(f) * math.cos(a)))
-            k = 1 + 0.045 * mnoise(d * 1.6 + Vector((seed, 0, 0))) + 0.022 * mnoise(d * 4.2 + Vector((0, seed, 0)))
-            vs.append((x + d.x * r * k, y + d.y * r * k * squash, z + d.z * r * k))
-    for i in range(rings):
-        for j in range(seg):
-            k = (j + 1) % seg
-            q = (i * seg + j, i * seg + k, (i + 1) * seg + k, (i + 1) * seg + j)
-            fs.append(q[:1] + q[2:] if i == 0 else q[:3] if i == rings - 1 else q)
-    M.mesh(vs, fs, "snow", smooth=True, soft=True, grid=(seg, True))
-
-
-def board_shape(L, W, thick, tint, mat="white_gloss", nu=8, nv=16, rocker=0.05):
-    """A surfboard standing on its tail, deck toward us; tint(s, t) with s
-    across -1..1 and t from tail to nose 0..1."""
-    for side in (1, -1):
-        vs, ts, fs = [], [], []
-        for j in range(nv + 1):
-            t = j / nv
-            w = W / 2 * (max(0.0, math.sin(math.pi * (0.10 + 0.90 * t) ** 0.92)) ** 0.62 if 0 < j < nv else 0.10 if j == 0 else 0.0)
-            if j == 0:
-                w = W * 0.20
-            for i in range(nu + 1):
-                s = i / nu * 2 - 1
-                e = math.sqrt(max(0.0, 1 - s * s))
-                h = thick / 2 * e * (0.55 + 0.45 * math.sin(math.pi * min(1, t + 0.12)))
-                z = rocker * (2.0 * t - 0.8) ** 2 * (1 if t > 0.4 else 0.35)
-                vs.append((s * w, L * t, z + side * h))
-                ts.append(tint_of(tint(s, t) if side > 0 else "#fff3dc"))
-        for j in range(nv):
-            for i in range(nu):
-                q = (j * (nu + 1) + i, j * (nu + 1) + i + 1, (j + 1) * (nu + 1) + i + 1, (j + 1) * (nu + 1) + i)
-                fs.append(q if side > 0 else q[::-1])
-        M.mesh(vs, fs, mat, tint=ts, smooth=True, grid=(nu + 1, False))
-
-
-def snowman():
-    """He was asked what he would do if it never thawed. He bought a board."""
-    x, z = SNOWMAN
-    y = Y(x, z) - 0.03
-    snowball(x, y + 0.30, z, 0.375, 0.90, seed=2)
-    snowball(x + 0.015, y + 0.795, z - 0.005, 0.268, 0.95, seg=18, rings=11, seed=5)
-    hx, hy, hz = x + 0.045, y + 1.165, z + 0.005
-    snowball(hx, hy, hz, 0.186, 0.97, seg=16, rings=10, seed=9)
-    for i in range(9):  # lumps where he stands
-        a = R.random() * 6.283
-        r = R.uniform(0.04, 0.085)
-        px, pz = x + math.cos(a) * 0.55, z + math.sin(a) * 0.50
-        pillow((px, Y(px, pz) - 0.012, pz), r, r * 0.9, r * 0.8, seg=7, power=2)
-    with M.at((hx, hy, hz), (4, -10, -5)):
-        coal = "#ffffff"
+def blue_tit(scale=1.0):
+    """Turned, carved and painted: blue cap, white cheeks, yellow waistcoat.
+    It stands at the origin and faces +x."""
+    blue, sky, yellow, moss, white, ink = "#2f6db4", "#5f9fd6", "#f4cf3e", "#7f9a58", "#fffaf0", "#22303f"
+    with M.at(scale=scale):
+        # the body, back up: the front of the turned piece is its breast
+        n, prof = 12, [(0, -0.078), (0.022, -0.066), (0.040, -0.034), (0.046, 0.004), (0.040, 0.040), (0.026, 0.064), (0, 0.074)]
+        ring_ = [[moss if math.sin(math.tau * j / n + 0.3) > 0.45 else yellow for j in range(n)] for _ in prof]
+        vs = [(r * math.cos(math.tau * j / n) * 0.94, y, r * math.sin(math.tau * j / n)) for r, y in prof for j in range(n)]
+        fs = [(i * n + j, (i + 1) * n + j, (i + 1) * n + (j + 1) % n, i * n + (j + 1) % n) for i in range(len(prof) - 1) for j in range(n)]
+        with M.at((0, 0.056, 0), (0, 90, 0)):
+            with M.at((0, 0, 0), (58, 0, 0)):
+                M.mesh(vs, fs, "white_gloss", tint=[srgb(c) for row in ring_ for c in row], smooth=True, grid=(n, True))
+        M.ball(0.0355, (0.042, 0.103, 0), "white_gloss", seg=12, rings=9, tint=white)
+        with M.at((0.042, 0.103, 0), (0, 0, 14)):  # the cap, and the line through the eye
+            M.lathe([(0.0345, 0.0130), (0.0300, 0.0225), (0.0190, 0.0325), (0, 0.0378)], (0, 0, 0), "white_gloss", seg=12, tint=sky)
+            M.lathe([(0.0364, 0.0015), (0.0372, 0.0055), (0.0360, 0.0095)], (0, 0, 0), "white_gloss", seg=12, tint=ink)
+        M.ball(0.014, (0.066, 0.083, 0), "white_gloss", seg=7, rings=5, tint=ink, squash=0.8)
+        M.lathe([(0.0085, 0), (0.006, 0.010), (0, 0.019)], (0.074, 0.101, 0), "white_gloss", seg=6, rot=(0, 0, -98), tint=ink)
         for s in (-1, 1):
-            stone_ball((s * 0.062, 0.030, 0.168), 0.021, coal)
-        for k in range(6):  # a small, dry smile
-            a = math.radians(-128 + k * 15.5)
-            stone_ball((math.cos(a) * 0.098, 0.030 + math.sin(a) * 0.105, 0.176 - 0.022 * abs(k - 2.5) / 2.5 - 0.004), 0.0095, coal)
-        M.lathe([(0.026, 0), (0.027, 0.012), (0.021, 0.060), (0.0145, 0.115), (0.008, 0.160), (0, 0.172)], (0, -0.006, 0.170), "plaster", seg=9, rot=(82, 0, 8), tint=["#f08a3c", "#f08a3c", "#ea7a2e", "#f08a3c", "#e2702a", "#c9601f"])
-    with M.part("snowman_hat", origin=(hx, hy + 0.10, hz)):
-        with M.at((hx + 0.006, hy + 0.082, hz - 0.004), (-8, 0, -13)):
-            coral, band = "#e8694f", "#f7e6c4"
-            M.lathe([(0.176, 0.030), (0.262, -0.030), (0.268, -0.026), (0.264, -0.018), (0.183, 0.046), (0.180, 0.052), (0.176, 0.082), (0.174, 0.088), (0.156, 0.148), (0.146, 0.158), (0, 0.166)], (0, 0, 0), "cloth", seg=22, tint=[coral, coral, coral, coral, coral, band, band, coral, coral, coral, coral])
-            pillow((0.01, 0.158, 0), 0.115, 0.115, 0.036, seg=11, power=2)
-    # a scarf from somebody's grandmother
-    green, cream = "#2f7a68", "#fff0d2"
-    with M.at((x + 0.030, y + 1.012, z), (5, 0, -5)):
-        n = 26
-        P = [(-math.sin(math.tau * i / n) * 0.182, 0.012 * math.sin(math.tau * i / n * 2), -math.cos(math.tau * i / n) * 0.178) for i in range(n + 1)]
-        vs, fs, ts = [], [], []
-        for i, p in enumerate(P):
-            for j in range(7):
-                a = 6.283 * j / 7
-                o = Vector((p[0], 0, p[2])).normalized()
-                vs.append(Vector(p) + o * math.cos(a) * 0.042 + Vector((0, math.sin(a) * 0.060, 0)))
-                ts.append(srgb(green if (i // 2) % 2 else cream))
-        for i in range(n):
-            for j in range(7):
-                k = (j + 1) % 7
-                fs.append((i * 7 + j, i * 7 + k, (i + 1) * 7 + k, (i + 1) * 7 + j))
-        M.mesh(vs, fs, "cloth", tint=ts, smooth=True, grid=(7, True))
-    def belly(px, py):  # how far forward the snow is there
-        out = 0.0
-        for bx, by, bz, r, q in ((x, y + 0.30, z, 0.375, 0.90), (x + 0.015, y + 0.795, z - 0.005, 0.268, 0.95)):
-            out = max(out, bz - z + math.sqrt(max(0.0, r * r - (px - bx) ** 2 - ((py - by) / q) ** 2)))
-        return out
-    for k, (ox, sway, ln) in enumerate(((-0.075, -0.05, 0.44), (-0.135, -0.27, 0.36))):
-        way = lambda s, t: (x + 0.03 + ox + sway * t**1.4 + (s - 0.5) * 0.105, y + 0.985 - ln * t + 0.05 * k * math.sin(t * 5))
-        # it hangs straight down from wherever the belly holds it out
-        drop = [max([0.205 + 0.028 * min(1, i / 2)] + [belly(*way(s, j / 12)) + 0.013 for j in range(i + 1) for s in (0, 0.5, 1)]) for i in range(13)]
-        f = lambda s, t: (*way(s, t), z + float(np.interp(t * 12, range(13), drop)) + (0.004 + 0.005 * t) * (1 + math.sin(s * 5 + t * 7)) + 0.010 * k * t)
-        rim = ((0, 0), (0.33, 1), (0.67, 1), (1, 0), (0.67, -1), (0.33, -1))  # thin at its edges, so it has no open side
-        vs = [Vector(f(s, i / 12)) + Vector((0, 0, 0.0065 * o)) for i in range(13) for s, o in rim]
-        M.mesh(vs, [(i * 6 + j, (i + 1) * 6 + j, (i + 1) * 6 + (j + 1) % 6, i * 6 + (j + 1) % 6) for i in range(12) for j in range(6)] + [tuple(range(72, 78))], "cloth",
-               tint=[srgb(green if int(i / 12 * 7.99) % 2 else cream) for i in range(13) for _ in rim], smooth=True, grid=(6, True))
-        for q in range(5):
-            a = f(0.1 + q * 0.2, 1.0)
-            M.tube([a, (a[0] + R.gauss(0, 0.006), a[1] - 0.045, a[2])], 0.0045, "cloth", seg=3, tint=cream, caps=False)
-    for q in (0.10, -0.03, -0.15):
-        stone_ball((x + 0.018, y + 0.795 + q, z + 0.262 - abs(q) * 0.12), 0.019, "#ffffff")
-    # the arm that waves, and the arm that holds
-    twig = dict(mat="old_timber", tint="#c79a7a")
-    a = Vector((x - 0.24, y + 0.87, z + 0.02))
-    P = [a, a + Vector((-0.17, 0.07, 0.03)), a + Vector((-0.30, 0.24, 0.05)), a + Vector((-0.37, 0.41, 0.05))]
-    M.tube(P, [0.015, 0.013, 0.010, 0.005], seg=6, smooth_path=2, **twig)
-    M.tube([P[2], P[2] + Vector((-0.11, 0.07, 0.02))], [0.008, 0.003], seg=4, **twig)
-    M.tube([P[2].lerp(P[3], 0.5), P[2].lerp(P[3], 0.5) + Vector((0.07, 0.10, 0.02))], [0.007, 0.003], seg=4, **twig)
-    b = Vector((x + 0.25, y + 0.90, z + 0.05))
-    M.tube([b, b + Vector((0.12, -0.06, 0.10)), b + Vector((0.20, -0.20, 0.20)), b + Vector((0.115, -0.25, 0.265))], [0.015, 0.013, 0.010, 0.006], seg=6, smooth_path=2, **twig)
-    M.tube([b + Vector((0.19, -0.20, 0.20)), b + Vector((0.21, -0.28, 0.25))], [0.008, 0.003], seg=4, **twig)
-
-    def deco(s, t):
-        if abs(s) < 0.10:
-            return "#8a5a34"  # the stringer
-        if 0.62 < t < 0.70 or 0.76 < t < 0.80:
-            return "#e8694f"
-        if t < 0.20:
-            return "#2f8f8a"
-        return "#fff0cf"
-    with M.at((x + 0.375, y + 0.16, z + 0.155), (6, -16, -17)):
-        board_shape(1.22, 0.30, 0.042, deco, nu=10, nv=20)
-        M.box((0.010, 0.07, 0.085), (0, 0.13, -0.050), "white_gloss", tint="#2f8f8a", bevel=0.003)
-    M.anchor("snowman", (hx, hy, hz))
-
-
-def stone_ball(at, r, tint):
-    """Coal: a small black many-sided thing."""
-    with M.at(at, (R.random() * 90, R.random() * 90, 0)):
-        M.lathe([(0, -r), (r * 0.85, -r * 0.45), (r, r * 0.25), (r * 0.55, r * 0.85), (0, r)], (0, 0, 0), "black_gloss", seg=6, tint=tint)
-
-
-# ---------------------------------------------------------------- letterbox, birds, wood, sledge
+            M.ball(0.0052, (0.064, 0.108, s * 0.0265), "black_gloss", seg=6, rings=5)
+            wing = [(-0.082, 0.000), (-0.030, -0.020), (0.022, -0.012), (0.030, 0.006), (0.010, 0.020), (-0.030, 0.018)]
+            with M.at((-0.014, 0.066, s * 0.041), (s * 12, 0, 22), (1, 1, s)):
+                cutout(wing, 0.009, "white_gloss", bevel=0.003, tint=blue, back=False)
+                M.box((0.004, 0.032, 0.002), (0.004, 0.002, 0.0055), "white_gloss", rot=(0, 0, 20), tint=white, bevel=0, skip="k")
+            M.tube([(0.006, 0.018, s * 0.013), (0.008, 0.000, s * 0.014)], 0.0030, "white_gloss", seg=4, tint=ink, caps=False)
+            M.tube([(-0.006, 0.0015, s * 0.014), (0.024, 0.0015, s * 0.016)], 0.0026, "white_gloss", seg=4, tint=ink, caps=False)
+        M.box((0.082, 0.007, 0.026), (-0.094, 0.030, 0), "white_gloss", rot=(0, 0, 22), tint=blue, bevel=0.002)
 
 
 def letterbox():
-    x, z = -5.36, 0.98
+    x, z = G.PLOTS["letterbox"][:2]
     y = Y(x, z)
-    M.box((0.085, 1.24, 0.085), (x, y + 0.36, z), "old_timber", rot=(0, 18, 3.0), tint="#ffe9cc", bevel=0.006)
-    yellow = "#f0b43c"
-    with M.at((x - 0.032, y + 0.975, z + 0.06), (0, 20, 3)):
+    M.box((0.085, 1.44, 0.085), (x, y + 0.46, z), "old_timber", rot=(0, 18, 3.0), tint="#ffe9cc", bevel=0.006)
+    yellow, blue = "#f0b43c", "#2f6fae"
+    with M.at((x - 0.042, y + 1.175, z + 0.06), (0, 20, 3)):
         w, h, d = 0.235, 0.150, 0.40
         n = 9
         prof = [(-w / 2, 0), (w / 2, 0)] + [(math.cos(math.pi * i / n) * w / 2, h + math.sin(math.pi * i / n) * w / 2 * 0.86) for i in range(n + 1)]
@@ -2016,101 +2119,104 @@ def letterbox():
         door = [(px * 0.86, 0.016 + py * 0.90) for px, py in prof]
         cutout(door, 0.014, "white_gloss", bevel=0.004, tint="#fff3d8", at=(0, 0, d / 2 + 0.006), back=False)
         M.box((0.125, 0.012, 0.006), (0, h + 0.052, d / 2 + 0.015), "iron", tint="#ffffff", bevel=0.001)
-        M.text("HUGO", 0.074, (0, h - 0.045, d / 2 + 0.0155), "white_gloss", depth=0.005, tint="#c93f2c")
+        M.text("HUGO", 0.074, (0, h - 0.045, d / 2 + 0.0155), "white_gloss", depth=0.005, tint=blue)
         with M.at((0.016, h + 0.083, d / 2 + 0.018), (12, 0, 11)):  # a letter that did not fit
             M.box((0.115, 0.080, 0.003), (0, 0, 0), "plaster", tint="#e9c48a", bevel=0)
-            M.box((0.022, 0.026, 0.002), (0.040, 0.021, 0.0022), "plaster", tint="#c93f2c", bevel=0, skip="k")
+            M.box((0.022, 0.026, 0.002), (0.040, 0.021, 0.0022), "plaster", tint=blue, bevel=0, skip="k")
             for q in (0.0, -0.014):
                 M.box((0.050, 0.004, 0.001), (-0.010, q, 0.0020), "plaster", tint="#5b4a3a", bevel=0, skip="k")
-        M.box((0.012, 0.19, 0.006), (w / 2 + 0.010, h + 0.10, 0.02), "white_gloss", tint="#c93f2c", bevel=0.001)
-        M.box((0.006, 0.060, 0.085), (w / 2 + 0.010, h + 0.170, 0.055), "white_gloss", tint="#c93f2c", bevel=0.001)
-        pillow((0, h + 0.085, -0.005), 0.108, 0.205, 0.120, seg=16, power=4.0, rings=5, droop=0.02)
-    M.anchor("letterbox", (x, y + 1.2, z + 0.2))
+        M.box((0.012, 0.19, 0.006), (w / 2 + 0.010, h + 0.10, 0.02), "white_gloss", tint=blue, bevel=0.001)
+        M.box((0.006, 0.060, 0.085), (w / 2 + 0.010, h + 0.170, 0.055), "white_gloss", tint=blue, bevel=0.001)
+        top = M.stack[-1] @ Vector((-0.012, h + w / 2 * 0.86, -0.02))
+    M.anchor("letterbox", (x, y + 1.4, z + 0.2))
+    # somebody is knocking, to hear whether there is anything in it
+    with M.part("bird", origin=top):
+        with M.at(top, (0, -20, 0)):
+            blue_tit(1.28)
+    M.anchor("bird", top + Vector((0, 0.12, 0)), axis=[0.342, 0, -0.94])
 
 
-def small_bird(body, breast, cap, scale=1.0, beak="#3a3634"):
-    """Turned and carved, 14 cm, facing +x."""
-    with M.at(scale=scale):
-        M.lathe([(0, -0.072), (0.026, -0.060), (0.045, -0.026), (0.050, 0.012), (0.040, 0.048), (0.020, 0.070), (0, 0.076)], (0, 0.050, 0), "white_gloss", seg=12, rot=(0, 0, -62), tint=[body, body, body, breast, breast, breast, breast])
-        M.ball(0.034, (0.040, 0.094, 0), "white_gloss", seg=12, rings=8, tint=cap)
-        M.lathe([(0.012, 0), (0.007, 0.012), (0, 0.022)], (0.070, 0.092, 0), "white_gloss", seg=6, rot=(0, 0, -96), tint=beak)
-        M.box((0.085, 0.007, 0.028), (-0.088, 0.022, 0), "white_gloss", rot=(0, 0, 20), tint=cap, bevel=0.002)
-        for s in (-1, 1):
-            M.ball(0.0052, (0.052, 0.102, s * 0.028), "black_gloss" if cap != "#22252c" else "white_gloss", seg=5, rings=4)
-            wing = [(-0.075, 0.0), (-0.020, -0.020), (0.030, -0.006), (0.026, 0.016), (-0.020, 0.018)]
-            with M.at((-0.012, 0.056, s * 0.043), (s * 14, 0, 24), (1, 1, s)):
-                cutout(wing, 0.008, "white_gloss", bevel=0.002, tint="#5b6670", back=False)
-            M.tube([(0.004, 0.012, s * 0.012), (0.006, -0.010, s * 0.013)], 0.003, "white_gloss", seg=4, tint=beak, caps=False)
+def cockle(r, deep, water, ribs=13):
+    """Half a cockle, its hollow up, and what it holds. The ribs run from the
+    hinge behind to the rim, so all of it is a fan from there. The inside and the
+    outside are two sheets that meet at the edge. The shell may lean, the water
+    does not."""
+    lean = M.stack[-1].to_3x3()[1]
+    level = lambda a, b: water - (a * lean[0] + b * lean[2]) / lean[1]
+    n = 2 * ribs + 1  # a rib, a groove, a rib
+    lie = [math.radians(80) * (2 * j / (n - 1) - 1) for j in range(n)]
+
+    def at(j, t):
+        """On the inside, along line j: 0 is at the hinge, 1 at the rim."""
+        rib = 1 - j % 2
+        far = 2 * r * math.cos(lie[j]) * t * (1 + 0.045 * rib * t**4)
+        a, b = far * math.sin(lie[j]), far * math.cos(lie[j]) - r
+        return a, -deep * (1 - ((a * a + b * b) / r**2) ** 1.25) + 0.05 * max(0.0, -b / r) ** 3 - 0.020 * rib * t, b * 0.94
+
+    rows = (0.16, 0.34, 0.52, 0.68, 0.83, 0.93, 1.0)
+    years = ("#dca488", "#f6dcc0", "#e2ae8c", "#fff0dc", "#d99f80", "#fbe6ce", "#eab892")  # it grew a little every summer
+    for side in (1, -1):
+        vs, ts = [(0, at(0, 0)[1], -r * 0.94)], [srgb("#e8c4a8")]
+        for t, year in zip(rows, years):
+            for j in range(n):
+                a, h, b = at(j, t)
+                thick = 0.016 * (1 - t**6) * (0 < j < n - 1) * (side < 0)
+                vs.append((a, h - thick, b))
+                ts.append(tuple(np.array(srgb(year if side < 0 else "#fff6ea")) * (1.0 - 0.20 * (j % 2 == (side < 0)))))
+        fs = [(0, 1 + j, 2 + j) for j in range(n - 1)]
+        fs += [(1 + i * n + j, 1 + (i + 1) * n + j, 2 + (i + 1) * n + j, 2 + i * n + j) for i in range(len(rows) - 1) for j in range(n - 1)]
+        M.mesh(vs, fs, "white_gloss", tint=ts, smooth=True, soft=True, luv=None, look=(0, side, 0))
+    # the water goes as far along every rib as the rib lies under it
+    under = lambda a, h, b: h < level(a, b)
+    wet_ = [(j, [t for t in np.linspace(0, 1, 201) if under(*at(j, t))]) for j in range(n)]
+    wet_ = [(j, w[0], w[-1]) for j, w in wet_ if len(w) > 3]
+    vs = [at(j, a + (b - a) * k) for j, a, b in wet_ for k in (0, 0.55, 1)]
+    vs = [(a, level(a, b), b) for a, _, b in vs]
+    fs = [(3 * i + k, 3 * i + k + 1, 3 * i + k + 4, 3 * i + k + 3) for i in range(len(wet_) - 1) for k in (0, 1)]
+    M.mesh(vs, fs, "white_gloss", tint=["#a9cdc2", "#84b5ad", "#cfe3d6"] * len(wet_), look=(0, 1, 0))  # so clear that the shell shines through
+    return level
 
 
-def bird_table():
-    """The only restaurant for miles. Open all winter."""
-    x, z = -8.36, -0.72
+def bird_bath():
+    """A cockle from the beach on a forked stick. The water is changed on
+    Saturdays. Somebody has been in it already, and lost a feather."""
+    x, z = G.PLOTS["birdtable"][:2]
     y = Y(x, z)
-    M.tube([(x + 0.01, y - 0.2, z), (x, y + 0.6, z), (x - 0.012, y + 1.16, z)], [0.040, 0.036, 0.034], "land_birch", seg=8, tint="#ffffff", caps=False)
-    with M.at((x - 0.012, y + 1.16, z), (0, 18, -1.5)):
-        W, D = 0.50, 0.36
-        for i in range(4):
-            M.box((W, 0.016, D / 4 - 0.004), (0, 0.008, -D / 2 + (i + 0.5) * D / 4), "pine", tint="#d8b48c", bevel=0.002, vary=0.08)
-        for sx in (-1, 1):
-            M.box((0.014, 0.036, D + 0.02), (sx * W / 2, 0.022, 0), "pine", tint="#e8c49c", bevel=0.002)
-        for sz in (-1, 1):
-            M.box((W + 0.02, 0.036, 0.014), (0, 0.022, sz * D / 2), "pine", tint="#e8c49c", bevel=0.002)
-        for sx in (-1, 1):
-            for sz in (-1, 1):
-                M.box((0.022, 0.25, 0.022), (sx * (W / 2 - 0.035), 0.135, sz * (D / 2 - 0.03)), "pine", tint="#c99f74", bevel=0.002, skip="tb")
-        for s in (-1, 1):  # the roof, two boards a side
-            for k in range(2):
-                M.box((W + 0.14, 0.012, 0.165), (0, 0.375 - 0.060 - k * 0.090, s * (0.068 + k * 0.135)), "falu_red", rot=(s * 34, 0, 0), bevel=0.002, grain="x", tint="#ffffff", vary=0.08)
-        for sx in (-1, 1):
-            M.mesh([(sx * (W / 2 - 0.02), 0.262, -0.155), (sx * (W / 2 - 0.02), 0.262, 0.155), (sx * (W / 2 - 0.02), 0.365, 0)], [(0, 1, 2) if sx < 0 else (2, 1, 0)], "falu_red", tint="#ffffff")
-        # snow on it, thick as a duvet, slipping a little on this side
-        n, m = 9, 8
-        g = []
-        for i in range(n + 1):
-            u = i / n * 2 - 1
-            e = math.sqrt(max(0, 1 - abs(u) ** 7))
-            for j in range(m + 1):
-                v = j / m * 2 - 1
-                zz = v * (0.222 + 0.03 * (v > 0))
-                roof = 0.368 - abs(zz) * 0.675
-                t = 0.112 * e * math.sqrt(max(0, 1 - abs(v) ** 5)) * (1 + 0.25 * mnoise((u * 2, v * 2, 3)))
-                g.append((u * (W / 2 + 0.066), roof - 0.005 + t + 0.018 * (abs(zz) < 0.03) * e, zz))
-        M.mesh(g, [(i * (m + 1) + j, i * (m + 1) + j + 1, (i + 1) * (m + 1) + j + 1, (i + 1) * (m + 1) + j) for i in range(n) for j in range(m)], "snow", smooth=True, soft=True, grid=(m + 1, False))
-        for i in range(26):  # seed
-            M.box((0.007, 0.004, 0.005), (R.uniform(-0.18, 0.2), 0.019, R.uniform(-0.12, 0.14)), "plaster", rot=(0, R.uniform(0, 90), 0), tint=R.choice(("#c79a5a", "#4a3a2c", "#e3c080")), bevel=0, skip="b")
-        for q in (-0.12, 0.10):  # tallow balls in a net
-            M.tube([(q, 0.29, 0.17), (q, 0.20, 0.17)], 0.0018, "cloth", seg=3, tint="#d84f3a", caps=False)
-            M.ball(0.028, (q, 0.172, 0.17), "plaster", seg=9, rings=6, tint="#d9bd8c")
-        with M.part("bird", origin=(0.155, 0.040, D / 2)):  # the bullfinch, who thinks he owns it
-            with M.at((0.155, 0.045, D / 2), (0, -200, 0)):
-                small_bird("#6f7a84", "#e2523a", "#22252c")
-        M.anchor("bird", (0.155, 0.12, D / 2))
-        with M.at((-0.135, 0.018, -0.02), (0, 28, 0), 0.78):
-            small_bird("#7f9a5a", "#f0d24a", "#3f7fb8")
-    M.anchor("birdtable", (x, y + 1.35, z))
+    top = y + 1.02
+    M.tube([(x + 0.03, y - 0.2, z), (x + 0.012, y + 0.35, z + 0.01), (x - 0.01, y + 0.66, z), (x, top - 0.20, z)], [0.050, 0.044, 0.040, 0.044], "old_timber", seg=8, tint="#f0d9bd", caps=False, smooth_path=2)
+    for a, l, h in ((0.5, 0.25, -0.017), (2.7, 0.24, -0.003), (4.6, 0.23, 0.008)):
+        M.tube([(x, top - 0.23, z), (x + math.cos(a) * 0.10, top - 0.14, z + math.sin(a) * 0.10), (x + math.cos(a) * l, top + h, z + math.sin(a) * l)], [0.030, 0.024, 0.016], "old_timber", seg=6, tint="#e6cdb0", smooth_path=2)
+    M.tube([(x - 0.016, y + 0.50, z + 0.04), (x - 0.10, y + 0.60, z + 0.07), (x - 0.13, y + 0.72, z + 0.06)], [0.016, 0.011, 0.005], "old_timber", seg=5, tint="#e6cdb0", caps=False)
+    o = P.Plant()  # a twig that did not notice it was cut
+    o.put(P.leaf(0.20, 0.11, "#5d8a35", "#9cc055", 0.1, 0.3, 3), (x - 0.13, y + 0.72, z + 0.06), P.turn("y", -2.5) @ P.turn("z", 0.5))
+    o.put(P.leaf(0.16, 0.09, "#5d8a35", "#a8c85f", 0.1, 0.3, 3), (x - 0.12, y + 0.68, z + 0.065), P.turn("y", -1.2) @ P.turn("z", 0.4))
+    M.grow(o)
+    with M.at((x, top + 0.10, z), (3, 24, -2)):
+        level = cockle(0.34, 0.125, -0.050)
+        o = P.Plant()
+        o.put(P.petal(0.15, 0.042, 0.10, 0.02, "#dfe9f2", "#4f8fce", 4, 0.5, 0.0), (0.02, level(0.02, 0.13) + 0.004, 0.13), P.turn("y", 0.5))
+        M.grow(o)
+    M.anchor("birdtable", (x, top + 0.25, z))
 
 
-def log_end(r, seg=9):
-    """The face of a sawn birch: bark, pale wood, a darker heart."""
-    return [(r, "#fff8ee"), (r * 0.93, "#6f5a4c"), (r * 0.90, "#f3cf9c"), (r * 0.55, "#e6b67c"), (r * 0.22, "#c98f58"), (0, "#b87d48")]
+# ---------------------------------------------------------------- wood for the stove
 
 
-def log(at, r, L, rot=(0, 0, 0), seg=9, both=False, tint=None):
-    """A birch log along z, its sawn end toward us."""
-    M.lathe([(r * 1.02, -L / 2), (r * 0.98, L / 2 - 0.003)], at, "land_birch", seg=seg, rot=(90 + rot[0], rot[1], rot[2]), tint=tint or R.choice(BARK)) if False else None
+BARK = ["#ffffff", "#fff8ee", "#f4efe8"]
+
+
+def log(at, r, L, rot=(0, 0, 0), seg=8):
+    """A birch log along z, its sawn end toward us: bark, pale wood, a heart."""
+    e = [(r, "#fff8ee"), (r * 0.93, "#6f5a4c"), (r * 0.90, "#f3cf9c"), (r * 0.50, "#e0ae72"), (0, "#b87d48")]
     with M.at(at, rot):
         with M.at((0, 0, 0), (90, 0, 0)):
-            M.lathe([(r * 1.02, -L / 2), (r, L / 2 - 0.004)], (0, 0, 0), "land_birch", seg=seg, tint=tint or R.choice(BARK))
-            e = log_end(r)
+            M.lathe([(r * 1.02, -L / 2), (r, L / 2 - 0.004)], (0, 0, 0), "land_birch", seg=seg, tint=R.choice(BARK))
             M.lathe([(q, L / 2 - (0.004 if i == 0 else 0)) for i, (q, _) in enumerate(e)], (0, 0, 0), "plaster", seg=seg, tint=[c for _, c in e])
-            if both:
-                M.lathe([(0, -L / 2), (r * 1.02, -L / 2)], (0, 0, 0), "plaster", seg=seg, tint=["#b87d48", "#f3cf9c"])
 
 
 def split_log(at, r, L, rot=(0, 0, 0)):
     """A quarter of a log: bark on the round, pale wood on the two clean faces."""
-    n = 5
+    n = 4
     arc = [(math.cos(math.radians(-45 + 90 * i / n)) * r, math.sin(math.radians(-45 + 90 * i / n)) * r) for i in range(n + 1)]
     ring_ = [(-r * 0.12, 0)] + arc
     m = len(ring_)
@@ -2121,21 +2227,21 @@ def split_log(at, r, L, rot=(0, 0, 0)):
 
 
 def woodpile():
-    """Next winter's warmth, stacked by a person with a system."""
-    x0, z0 = 9.35, -2.25
+    """Stacked by a person with a system, and given a roof."""
+    x0, z0 = G.PLOTS["woodpile"][:2]
     y = Y(x0, z0) - 0.03
-    with M.at((x0, y, z0), (0, -11, 0)):
-        W = 1.62
+    with M.at((x0 - 0.16, y, z0), (0, -7, 0)):
+        W = 1.14
         for sx in (-1, 1):
             for q in (-1, 1):
-                M.tube([(sx * (W / 2 + 0.05), -0.2, q * 0.13), (sx * (W / 2 + 0.05) + sx * 0.03, 1.04, q * 0.13)], [0.030, 0.026], "old_timber", seg=6, tint="#fff0dc")
+                M.tube([(sx * (W / 2 + 0.05), -0.2, q * 0.13), (sx * (W / 2 + 0.05) + sx * 0.03, 0.86 + 0.05 * q, q * 0.13)], [0.030, 0.026], "old_timber", seg=6, tint="#fff0dc")
         for q in (-1, 1):
-            M.tube([(-W / 2 - 0.12, 0.035, q * 0.13), (W / 2 + 0.12, 0.035, q * 0.13)], 0.040, "old_timber", seg=6, tint="#e8dccb")
+            M.tube([(-W / 2 - 0.12, 0.035, q * 0.13), (W / 2 + 0.12, 0.035, q * 0.13)], 0.040, "old_timber", seg=5, tint="#e8dccb")
         # logs settle into the gaps of the row below
         tops = np.full(60, 0.075)
         xs = np.linspace(-W / 2, W / 2, 60)
-        for _ in range(58):
-            r = R.uniform(0.046, 0.088)
+        for _ in range(38):
+            r = R.uniform(0.056, 0.094)
             best = None
             for k in range(16):
                 c = R.uniform(-W / 2 + r, W / 2 - r)
@@ -2144,353 +2250,385 @@ def woodpile():
                 if best is None or yc < best[0]:
                     best = (yc, c, m)
             yc, c, m = best
-            if yc + r > 0.98:
+            if yc + r > 0.74:
                 continue
             tops[m] = np.maximum(tops[m], yc + np.sqrt(np.maximum(r * r - (xs[m] - c) ** 2, 0)))
             dz = R.uniform(-0.025, 0.030)
-            if R.random() < 0.72:
-                log((c, yc, dz), r, 0.42, (0, R.gauss(0, 1.5), R.random() * 360), seg=8 if r < 0.065 else 9)
+            if R.random() < 0.70:
+                log((c, yc, dz), r, 0.42, (0, R.gauss(0, 1.5), R.random() * 360), seg=7)
             else:
                 split_log((c, yc, dz), r * 1.22, 0.42, (0, 0, R.choice((90, 200, -30, 60))))
-        # its snow follows the logs' tops
-        n = 16
-        g = []
-        for i in range(n + 1):
-            u = i / n * 2 - 1
-            h = np.interp(u * W / 2, xs, blur1(tops, 5))
-            h = max(h, np.interp(math.copysign(0.86, u) * W / 2, xs, blur1(tops, 5)) - 0.05)  # it does not run down the end
-            e = math.sqrt(max(0, 1 - abs(u) ** 8))
-            for j, (vz, vy) in enumerate(((-0.235, -0.02), (-0.24, 0.06), (-0.17, 0.125), (0.0, 0.15), (0.16, 0.13), (0.238, 0.07), (0.246, 0.02), (0.228, -0.022))):
-                g.append((u * (W / 2 + 0.05), h - 0.015 + vy * e * (1 + 0.22 * mnoise((u * 3.1, j * 0.6, 7))) , vz * (1 + 0.06 * mnoise((u * 4, j, 2)))))
-        m = 8
-        M.mesh(g, [(i * m + j, i * m + (j + 1) % m, (i + 1) * m + (j + 1) % m, (i + 1) * m + j) for i in range(n) for j in range(m)], "snow", smooth=True, soft=True, grid=(m, True))
-    for x, z, t, ti in ((8.15, -1.95, 25, 8), (10.45, -1.75, -40, 5)):  # two that rolled away
-        split_log((x, Y(x, z) + 0.030, z), 0.085, 0.36, (ti, t, R.uniform(-40, 40)))
-    M.anchor("woodpile", (x0, y + 1.0, z0))
-
-
-def blur1(a, r):
-    k = np.exp(-np.linspace(-2, 2, 2 * r + 1) ** 2)
-    return np.convolve(np.pad(a, r, mode="edge"), k / k.sum(), "valid")
-
-
-def sledge():
-    """On its way in with an armful of birch. It has stopped to look at the
-    snow lantern."""
-    x, z = 5.88, -0.45
-    y = Y(x, z)
-    with M.at((x, y, z), (0, -157, 0)):
-        side = [(-0.42, 0.0), (0.36, 0.0), (0.47, 0.045), (0.53, 0.13), (0.52, 0.215), (0.485, 0.235), (0.475, 0.205), (0.475, 0.13), (0.42, 0.075), (0.33, 0.045), (0.24, 0.05), (0.22, 0.20), (0.16, 0.20), (0.15, 0.05), (-0.20, 0.05), (-0.22, 0.20), (-0.28, 0.20), (-0.30, 0.05), (-0.42, 0.045)]
-        for s in (-1, 1):
-            cutout(side, 0.026, "pine", bevel=0.004, tint="#ffd7a4", at=(0, 0, s * 0.165))
-            M.box((0.80, 0.006, 0.020), (-0.03, -0.002, s * 0.165), "tin", bevel=0.001)
-        for q in (0.19, -0.25):
-            M.box((0.034, 0.026, 0.36), (q, 0.205, 0), "pine", tint="#e8bf8c", bevel=0.004)
-        for k in range(5):
-            M.box((0.86, 0.016, 0.052), (-0.02, 0.227, -0.132 + k * 0.066), "white_gloss" if k in (0, 4) else "pine", tint="#c93f2c" if k in (0, 4) else "#ffdcb0", bevel=0.003, grain="x")
-        M.tube([(0.485, 0.22, -0.165), (0.60, 0.12, -0.10), (0.74, 0.02, 0.02), (0.72, 0.015, 0.14), (0.60, 0.10, 0.17), (0.485, 0.22, 0.165)], 0.0075, "cloth", seg=5, tint="#d9bf94", smooth_path=3, caps=False)
-        for i, (q, h, r) in enumerate(((-0.10, 0.285, 0.056), (0.02, 0.288, 0.060), (0.13, 0.282, 0.052), (-0.04, 0.378, 0.055), (0.075, 0.376, 0.052), (0.015, 0.462, 0.047))):
-            with M.at((-0.03, h, q - 0.015), (0, 90, 0)):
-                log((0, 0, R.uniform(-0.03, 0.03)), r, 0.40, (0, R.gauss(0, 3), R.random() * 360), seg=8, both=True)
-        for q in (-0.13, 0.10):
-            M.tube([(q, 0.235, -0.175), (q, 0.36, -0.165), (q + 0.01, 0.485, -0.02), (q, 0.40, 0.125), (q, 0.235, 0.165)], 0.0065, "cloth", seg=4, tint="#d9bf94", smooth_path=2, caps=False)
-    M.anchor("sledge", (x, y + 0.4, z))
-
-
-GLOW = M.material("land_glow", c="snow", n="snow", color="#ffffff", emit="#ffa04a", gain=0.13, wake=True, lit=True)
-
-
-def snow_lantern():
-    """A pile of snowballs with a candle inside: every child's first building."""
-    x, z = 6.30, 1.32
-    y = Y(x, z) - 0.01
-    r = 0.074
-    a0 = 0.3
-    for k, (q, n) in enumerate(((0.300, 12), (0.262, 11), (0.212, 9), (0.156, 7), (0.092, 4), (0.0, 1))):
-        for i in range(n):
-            a = a0 + 6.283 * i / n + R.gauss(0, 0.03)
-            rr = r * R.uniform(0.93, 1.07)
-            M.ball(rr, (x + math.cos(a) * q, y + 0.06 + k * 0.108 + R.gauss(0, 0.004), z + math.sin(a) * q), GLOW if k < 5 else "snow", seg=8, rings=5, squash=R.uniform(0.90, 1.0), rot=(R.uniform(-40, 40), R.uniform(0, 40), R.uniform(-40, 40)))
-        a0 += 3.1416 / n + 0.12
-    M.lathe([(0.022, 0), (0.021, 0.075), (0, 0.078)], (x, y + 0.01, z), "plaster", seg=8, tint="#fff2d6")
-    M.lathe([(0, -0.02), (0.010, -0.010), (0.0125, 0.004), (0, 0.045)], (x, y + 0.12, z), "bulb", seg=7)
-    M.light("lamp", (x, y + 0.16, z), watts=26, color="#ffac55", radius=0.035)
-    M.anchor("snowlantern", (x, y + 0.14, z))
-    for _ in range(5):  # snowballs left over
-        a, q = R.uniform(-0.6, 3.6), R.uniform(0.5, 0.75)
-        px, pz = x + math.cos(a) * q, min(z + math.sin(a) * q * 0.7, 1.86)
-        M.ball(0.062, (px, Y(px, pz) + 0.035, pz), "snow", seg=8, rings=6)
-
-
-# ---------------------------------------------------------------- the ice
-
-
-def ice():
-    """Where the sea drips out of the first floor it freezes, all winter long:
-    a mound like candle wax, and a pool the falling water keeps open."""
-    g = random.Random(6)
-    x0, z0 = ICE
-    y0 = Y(x0, z0) - 0.03
-    rx, rz = 0.68, 0.56
-    base = lambda t: 0.50 * (1 - t) ** 0.80 + 0.02 * (1 - t)
-    # it has grown by running over and stopping, a tongue at a time
-    tongues = []
-    for i in range(46):
-        t = 0.10 + 0.90 * ((i + 0.5) / 46) ** 0.62
-        a = i * 2.39996 + g.uniform(-0.25, 0.25)
-        long = g.uniform(0.17, 0.30) * (0.65 + 0.5 * t)
-        tongues.append((t, a, long, g.uniform(0.070, 0.125), g.uniform(0.085, 0.165)))
-    nr, na = 17, 46
-    P = np.zeros((nr + 1, na, 3))
-    for i in range(nr + 1):
-        t = i / nr
-        for j in range(na):
-            a = 6.2832 * (j + 0.5 * (i % 2)) / na
-            q = t * (1 + 0.09 * math.sin(3 * a + 1.0) + 0.06 * math.sin(5 * a + 2.0) + 0.03 * math.sin(11 * a))
-            x, z = math.cos(a) * q * rx, math.sin(a) * q * rz
-            hs = [base(min(t, 1))]
-            for tt, ta, long, wide, up in tongues:
-                cx, cz_ = math.cos(ta) * tt * rx * 0.92, math.sin(ta) * tt * rz * 0.92
-                u = ((x - cx) * math.cos(ta) + (z - cz_) * math.sin(ta)) / long
-                v = (-(x - cx) * math.sin(ta) + (z - cz_) * math.cos(ta)) / wide
-                k = 1 - u * u - v * v
-                if k > 0:
-                    hs.append(base(tt) + up * math.sqrt(k) - 0.055 - 0.16 * u * long * 2)
-            m = max(hs)
-            h = m + math.log(sum(math.exp((e - m) * 120) for e in hs)) / 120 - 0.005
-            h -= 0.085 * math.exp(-((t / 0.13) ** 2))  # the bowl the drops have made
-            P[i, j] = (x0 + x, y0 + (h if i < nr else -0.04), z0 + z)
-    fs = [(i * na + j, i * na + (j + 1) % na, (i + 1) * na + (j + 1) % na, (i + 1) * na + j) for i in range(1, nr) for j in range(na)]
-    fs += [(na + j, 0, na + (j + 1) % na) for j in range(na)]
-    fs = [f if (Vector(P.reshape(-1, 3)[f[1]]) - Vector(P.reshape(-1, 3)[f[0]])).cross(Vector(P.reshape(-1, 3)[f[2]]) - Vector(P.reshape(-1, 3)[f[0]])).y > 0 else f[::-1] for f in fs]
-    M.mesh([tuple(q) for q in P.reshape(-1, 3)], fs, "ice", smooth=True, soft=True)
-    for i in range(9):  # drops that froze where they were thrown, one on another
-        a, q = i * 0.75 + g.uniform(-0.2, 0.2), g.uniform(0.98, 1.22)
-        px, pz = x0 + math.cos(a) * q * rx, z0 + math.sin(a) * q * rz
-        if pz < FRONT - 0.1:
-            r, h = g.uniform(0.028, 0.050), g.uniform(0.05, 0.16)
-            M.lathe([(r * 1.5, -0.02), (r, 0.02), (r * 0.72, h * 0.45), (r * 0.86, h * 0.62), (r * 0.55, h * 0.9), (0, h)], (px, Y(px, pz), pz), "ice", seg=8)
-    for _ in range(20):  # where it spits
-        a, q = g.random() * 6.283, g.uniform(1.1, 1.8)
-        px, pz = x0 + math.cos(a) * q * rx, z0 + math.sin(a) * q * rz
-        if pz < FRONT - 0.05 and px > 3.7:
-            r = g.uniform(0.014, 0.040)
-            M.lathe([(r, -0.01), (r * 0.8, r * 0.5), (0, r * 0.75)], (px, Y(px, pz) - 0.002, pz), "ice", seg=6)
-    M.anchor("splash", (x0 + 0.02, float(P[1, :, 1].mean()) + 0.03, z0))
-    # the pool
-    px, pz = POOL
-    n = 22
-    yy = Y(px, pz) + 0.062
-    rim = [(px + math.cos(6.283 * k / n) * 0.40 * (1 + 0.08 * math.sin(3 * k * 6.283 / n + 1)), yy, pz + math.sin(6.283 * k / n) * 0.30 * (1 + 0.08 * math.sin(2 * k * 6.283 / n))) for k in range(n)]
-    M.mesh([(px, yy, pz)] + rim, [(0, 1 + (k + 1) % n, 1 + k) for k in range(n)], "ice", smooth=True)
-    M.anchor("pool", (px, yy, pz), rx=0.40, rz=0.30)
-    overflow(g)
-
-
-def overflow(g):
-    """And one night, at minus twenty, it went over the edge."""
-    cx = 5.07
-    drips = []  # x, how far the sheet reaches down there, length, thickness
-    x = cx - 0.56
-    while x < cx + 0.60:
-        k = max(math.exp(-(((x - c) / w) ** 2)) * q for c, w, q in ((cx - 0.10, 0.13, 1.0), (cx + 0.25, 0.09, 0.72), (cx - 0.40, 0.07, 0.40), (cx + 0.47, 0.06, 0.30)))
-        big = g.random() < 0.40
-        drips.append((x, (0.03 + 0.16 * k) * g.uniform(0.6, 1.2), (0.07 + 0.80 * k * (1 if big else 0.55)) * g.uniform(0.6, 1.1), (0.024 if big else 0.012) + 0.016 * k * (1 if big else 0.4)))
-        x += (0.052 if big else 0.030) + g.uniform(0.0, 0.035)
-    n = 40
-    rows = []
-    prof = ((0.0, 1.66), (0.30, 1.86), (0.62, 2.05), (0.86, 2.17), (1.0, 2.285), (1.0, 2.352), (1.0, 2.372), (1.0, 2.345))
-    for k, (grow, dz) in enumerate(prof):
-        for i in range(n + 1):
-            u = i / n * 2 - 1
-            wide = (0.30, 0.42, 0.52, 0.58, 0.61, 0.60, 0.56, 0.50)[k]
-            x = cx + (0.12 if k < 2 else 0.05 * (1 - grow)) + u * wide * (1 + 0.05 * mnoise((k * 0.8, u, 2)))
-            top = float(snow_y(np.array([x]), np.array([min(dz, FRONT)]))[0])
-            edge = 1 - abs(u) ** 6
-            thin = 1 - 0.75 * abs(u) ** 3  # it wears out toward the ends
-            if k < 4:
-                y = top + 0.020 * edge + 0.012 * mnoise((x * 7, dz * 6, 1)) - 0.012 * (1 - edge)
-            else:
-                y = top + 0.012 * edge + (0, -0.016, -0.066, -0.145)[k - 4] * (0.35 + 0.65 * thin) + 0.010 * mnoise((x * 6, k, 1))
-                if k == 7:
-                    y -= max(d * math.exp(-(((x - q) / (w * 1.2)) ** 2)) for q, d, _, w in drips)
-            z = dz + (0.016 * mnoise((x * 9, k * 0.6, 4)) - 0.030 * abs(u) ** 5) * (k > 3)
-            rows.append((x, y, z))
-    fs = [(k * (n + 1) + i, (k + 1) * (n + 1) + i, (k + 1) * (n + 1) + i + 1, k * (n + 1) + i + 1) for k in range(len(prof) - 1) for i in range(n)]
-    M.mesh(rows, fs, "ice", smooth=True, soft=True)
-    for x, d, L, w in drips:
-        u = abs(x - cx) / 0.50
-        if u > 0.93:
-            continue  # nothing there to hang from
-        top = float(snow_y(np.array([x]), np.array([FRONT]))[0]) + max(-0.105 - d * 0.55, 0.035 - 0.145 * (1 - 0.49 * u**3) - d)
-        q = [(0.0, 1.05), (0.12, 1.0), (0.30, 0.78), (0.42, 0.84), (0.62, 0.55), (0.80, 0.36), (1.0, 0.05)]
-        dx, dz = g.gauss(0, 0.004), g.uniform(-0.006, 0.004)
-        M.tube([(x + dx * t, top - L * t, 2.336 + dz - 0.012 * t) for t, _ in q], [w * k for _, k in q], "ice", seg=6, caps=False)
-
-
-def smooth_(t):
-    return t * t * (3 - 2 * t)
+        for i, (q, t) in enumerate(((-0.155, "#e8dccb"), (0.0, "#fff0dc"), (0.155, "#d8ccbc"))):  # three boards for a roof
+            M.box((W + 0.36, 0.022, 0.168), (0.02 * (i - 1), 0.835 - 0.055 * (i - 1), q), "old_timber", rot=(17, 0, R.gauss(0, 0.8)), tint=t, bevel=0.004, grain="x")
+    # the block, with the axe in it, and what was meant to be finished today
+    bx, bz = x0 + 0.72, z0 + 0.16
+    yb = Y(bx, bz)
+    M.lathe([(0.165, -0.05), (0.150, 0.06), (0.146, 0.285), (0.140, 0.295), (0.120, 0.297), (0.05, 0.296), (0, 0.296)], (bx, yb, bz), "old_timber", seg=12, tint=["#d8c8b4"] * 3 + ["#e8c898", "#f0d2a0", "#dcb47c", "#c89860"])
+    with M.at((bx - 0.02, yb + 0.35, bz + 0.01), (8, 34, 24)):
+        cutout([(-0.085, -0.075), (-0.010, -0.024), (0.045, -0.024), (0.045, 0.022), (-0.010, 0.024), (-0.085, 0.050)], 0.020, "tin", bevel=0.007, tint="#dfe3e6", rot=(0, 0, 78))
+        M.tube([(-0.02, 0.012, 0), (0.16, 0.055, 0), (0.31, 0.050, 0.004), (0.43, 0.075, 0)], [0.013, 0.012, 0.012, 0.015], "pine", seg=6, tint="#ffd9a8", smooth_path=2)
+    for dx, dz, t, ti in ((-0.26, 0.20, 25, 8), (0.20, 0.13, -40, 5)):
+        split_log((bx + dx, Y(bx + dx, bz + dz) + 0.030, bz + dz), 0.085, 0.34, (ti, t, R.uniform(-40, 40)))
+    M.anchor("woodpile", (x0, y + 0.9, z0))
 
 
 # ---------------------------------------------------------------- small company
 
 
+HILL = (8.57, 0.92)  # between the tent and the place where the soapbox car comes to a stop
+
+
 def hare():
-    """It has found the molehill and is waiting for an explanation."""
-    x, z = 8.93, 1.50
-    y = Y(x, z) - 0.015
-    white, grey = "#fff6ec", "#d8c8ba"
+    """It has found the molehill, and a stone to see over the grass from. Now it
+    is waiting for an explanation."""
+    x, z = G.PLOTS["hare"][0] + 0.18, G.PLOTS["hare"][1] - 0.10
+    y = pebble(x + 0.01, z, 0.310, 8, "#f6f2ec", squash=0.74, sink=0.10, seg=16, flat=True) - 0.014
+    brown, pale, dark = "#b98655", "#f2e0c2", "#6e4a2e"
     with M.part("hare", origin=(x, y, z)):
-        with M.at((x, y, z), (0, 196, 0), 1.12):
-            M.lathe([(0, -0.13), (0.060, -0.115), (0.090, -0.05), (0.088, 0.02), (0.066, 0.09), (0.040, 0.125), (0, 0.135)], (-0.02, 0.115, 0), "white_gloss", seg=12, rot=(0, 0, -52), tint=white)
-            M.ball(0.074, (-0.075, 0.082, 0), "white_gloss", seg=12, rings=8, squash=1.0, tint=white)
-            M.lathe([(0, -0.052), (0.036, -0.036), (0.046, -0.004), (0.036, 0.032), (0.020, 0.052), (0, 0.058)], (0.092, 0.236, 0), "white_gloss", seg=11, rot=(0, 0, -78), tint=[white, white, white, white, grey, grey])
+        with M.at((x, y, z), (0, 160, 0), 1.35):
+            M.lathe([(0, -0.13), (0.060, -0.115), (0.090, -0.05), (0.088, 0.02), (0.066, 0.09), (0.040, 0.125), (0, 0.135)], (-0.02, 0.115, 0), "white_gloss", seg=12, rot=(0, 0, -52), tint=[brown, brown, brown, brown, brown, pale, pale])
+            M.ball(0.074, (-0.075, 0.082, 0), "white_gloss", seg=12, rings=8, squash=1.0, tint=brown)
+            M.lathe([(0, -0.052), (0.036, -0.036), (0.046, -0.004), (0.036, 0.032), (0.020, 0.052), (0, 0.058)], (0.092, 0.236, 0), "white_gloss", seg=11, rot=(0, 0, -78), tint=[brown, brown, brown, brown, pale, pale])
             for s in (-1, 1):
                 ear = [(0, 0), (0.012, 0.018), (0.015, 0.060), (0.010, 0.108), (0, 0.128), (-0.010, 0.108), (-0.014, 0.060), (-0.011, 0.018)]
                 with M.at((0.066, 0.262, s * 0.018), (s * 9, s * 58, 14)):
-                    cutout(ear, 0.012, "white_gloss", bevel=0.004, tint=white)
+                    cutout(ear, 0.012, "white_gloss", bevel=0.004, tint=brown)
                     M.mesh([(q * 0.55, 0.012 + w * 0.80, 0.0065) for q, w in ear], [tuple(range(8))], "white_gloss", tint="#e8b4a4")
                     M.lathe([(0.009, 0), (0.006, 0.010), (0, 0.014)], (0, 0.118, 0), "white_gloss", seg=6, tint="#2c2a2c")
                 M.ball(0.0075, (0.108, 0.250, s * 0.0335), "black_gloss", seg=6, rings=5)
-                M.tube([(0.058, 0.130, s * 0.034), (0.072, 0.060, s * 0.036), (0.082, 0.010, s * 0.034)], [0.022, 0.016, 0.014], "white_gloss", seg=7, tint=white)
-                M.ball(0.030, (-0.020, 0.022, s * 0.058), "white_gloss", seg=8, rings=6, squash=0.62, tint=white)
-            M.ball(0.026, (-0.148, 0.075, 0), "white_gloss", seg=8, rings=6, tint=white)
-    M.anchor("hare", (x, y + 0.25, z))
+                M.tube([(0.058, 0.130, s * 0.034), (0.072, 0.060, s * 0.036), (0.082, 0.010, s * 0.034)], [0.022, 0.016, 0.014], "white_gloss", seg=7, tint=[brown] * 14 + [pale] * 7)
+                M.ball(0.030, (-0.020, 0.022, s * 0.058), "white_gloss", seg=8, rings=6, squash=0.62, tint=brown)
+            M.ball(0.026, (-0.148, 0.075, 0), "white_gloss", seg=8, rings=6, tint="#fff8ea")
+            M.ball(0.008, (0.149, 0.228, 0), "white_gloss", seg=6, rings=5, tint=dark)
+    M.anchor("hare", (x, y + 0.32, z))
 
 
-def weeds():
-    """Last summer, standing up through the snow."""
-    for x, z, h in ((-10.6, 0.95, 0.95), (-10.15, 1.35, 0.72), (9.75, 0.35, 0.90), (-3.42, -2.15, 0.62), (7.95, -2.75, 1.00), (3.95, -2.2, 0.85), (-9.0, -3.05, 0.9)):
-        y = Y(x, z)
-        lx = R.uniform(-0.09, 0.09)
-        top = Vector((x + lx, y + h, z))
-        M.tube([(x, y - 0.05, z), (x + lx * 0.35, y + h * 0.55, z), top], [0.0085, 0.007, 0.005], "plaster", seg=4, tint="#a58764", caps=False)
-        for k in range(9):
-            a = 6.283 * k / 9 + R.random()
-            q = R.uniform(0.075, 0.12)
-            e = top + Vector((math.cos(a) * q, 0.055 + R.uniform(-0.01, 0.015), math.sin(a) * q))
-            M.tube([top, e], [0.0035, 0.0022], "plaster", seg=3, tint="#a58764", caps=False)
-            M.lathe([(0.020, 0), (0.021, 0.008), (0, 0.026)], e, "snow", seg=5)
-        for s in (0.5, 0.72):
-            a = R.random() * 6.283
-            p = Vector((x + lx * s, y + h * s, z))
-            e = p + Vector((math.cos(a) * 0.13, 0.11, math.sin(a) * 0.13))
-            M.tube([p, e], [0.005, 0.003], "plaster", seg=3, tint="#a58764", caps=False)
-            M.lathe([(0.026, 0), (0.027, 0.008), (0, 0.028)], e, "snow", seg=5)
-    for _ in range(13):  # tufts of grass by the edge and under the fence
-        x = R.choice((R.uniform(-10.5, -4.6), R.uniform(5.9, 10.8)))
-        z = R.choice((R.uniform(1.3, 1.95), R.uniform(-3.9, -3.3)))
-        if abs(x - POOL[0]) < 0.7 or near(x, z, -6.6, -5.3, 0.2, 1.4) < 0.2 or abs(float(along(PATH, np.array([x]), np.array([z]))[0][0])) < 0.5:
+def molehill():
+    """What the neighbours see of him: this evening's earth, still damp."""
+    x, z = HILL
+    dark = ("#7b6350", "#6a5444", "#8c725c")
+
+    def spot(a, q):  # q 0..1 on the heap, more is beside it
+        px, pz = x + math.cos(a) * q * 0.35, z + math.sin(a) * q * 0.30
+        up = max(0.0, 1 - q * q)
+        return px, Y(px, pz) + 0.40 * up + 0.050 * mnoise((px * 8, pz * 8, 2)) * min(1, up * 3), pz
+
+    seg, vs, ts = 16, [], []
+    for q in (1.16, 0.98, 0.78, 0.56, 0.30):
+        for j in range(seg):
+            px, py, pz = spot(6.2832 * (j + 0.5 * (q < 0.9)) / seg, q * (1 + 0.10 * math.sin(j * 2.1)))
+            vs.append((px, py - (0.03 if q > 1.1 else 0), pz))
+            ts.append(tuple(np.array(srgb(dark[0])) * (0.95 + 0.35 * mnoise((px * 14, pz * 14, 6)))))
+    vs.append(spot(0, 0))
+    ts.append(srgb(dark[1]))
+    k = len(vs) // seg
+    M.mesh(vs, [(i * seg + j, (i + 1) * seg + j, (i + 1) * seg + (j + 1) % seg, i * seg + (j + 1) % seg) for i in range(k - 1) for j in range(seg)] + [((k - 1) * seg + j, len(vs) - 1, (k - 1) * seg + (j + 1) % seg) for j in range(seg)],
+           "land_soil", tint=ts, smooth=True, soft=True, grid=(seg, True), look=(0, 1, 0))
+    for i in range(24):
+        a, q = R.random() * 6.283, R.random() ** 0.7 * 1.02 if i < 16 else R.uniform(1.12, 1.9)
+        px, py, pz = spot(a, q)
+        if px > 8.30:
+            clod(px, py, pz, R.uniform(0.035, 0.078) * (1.1 - 0.5 * min(q, 1.3)), R.choice(dark))
+
+
+def clod(x, y, z, r, tint, mat="land_soil"):
+    """A crumb of earth lying on y."""
+    with M.at((x, y + 0.12 * r, z), (R.uniform(-60, 60), R.uniform(0, 360), 0)):
+        M.lathe([(0, -0.6 * r), (r, -0.25 * r), (r * R.uniform(0.6, 0.9), 0.45 * r), (0, 0.62 * r)], (0, 0, 0), mat, seg=5, tint=tint)
+
+
+def strewn():
+    """What lies about on bare ground: a few pebbles the size of a footstool,
+    grit, and crumbs along the edge of what has been dug."""
+    for x, z, r, t, c, low in ((-3.98, 0.42, 0.29, -30, "#ffe9e0", 0.27), (-4.72, -0.62, 0.36, 40, "#e8e6e6", 0.24), (-5.62, -1.70, 0.30, 10, "#ffffff", 0.26), (-6.72, -2.72, 0.38, 0, "#ffe9e0", 0.24), (3.24, 0.82, 0.28, -15, "#e8e6e6", 0.28),  # to step on, from the gate to the door
+                                (-3.04, 0.58, 0.085, 70, "#ffdccf", 0.42), (-4.16, 1.84, 0.105, 10, "#ffe9e0", 0.42), (3.90, 1.90, 0.095, 40, "#e8e6e6", 0.42), (6.02, 1.56, 0.085, 15, "#ffdccf", 0.42), (9.18, 1.86, 0.155, -20, "#f6f2ec", 0.42), (9.42, 1.60, 0.075, 60, "#ffe9e0", 0.42), (3.15, -1.5, 0.16, 10, "#ffe9e0", 0.42)):
+        pebble(x, z, r, t, c, "stone" if r > 0.1 else "land_rock", squash=low, seg=14 if r > 0.2 else 12, flat=r > 0.2)
+    n = 0
+    while n < 42:  # grit
+        x, z = R.uniform(-13, 13), R.uniform(-1.0, 2.04)
+        if abs(x) < 2.95 or (6.1 < x < 8.3 and z < 1.2) or float(turf_edge(x, z)) < 0.12 or float(dark_edge(x, z)) > 0:
             continue
-        y = Y(x, z)
-        for _ in range(9):
-            a, h = R.random() * 6.283, R.uniform(0.14, 0.32)
-            dx, dz = math.cos(a) * h * 0.55, math.sin(a) * h * 0.4
-            w = 0.0045
-            P = [(x + dx * 0.05, y - 0.02, z), (x + dx * 0.35, y + h * 0.62, z + dz * 0.35), (x + dx, y + h * 0.86, z + dz)]
-            M.mesh([(P[0][0] - w, P[0][1], P[0][2]), (P[0][0] + w, P[0][1], P[0][2]), (P[1][0] + w * 0.8, P[1][1], P[1][2]), (P[1][0] - w * 0.8, P[1][1], P[1][2]), P[2]], [(0, 1, 2, 3), (3, 2, 4)], "plaster", look=(0, 0, 1), tint=R.choice(("#d9bd84", "#c4a468", "#e6cf9a")))
+        r = R.uniform(0.016, 0.040)
+        pebble(x, z, r, R.uniform(0, 360), R.choice(ROCK), "land_rock", squash=0.6, seg=6, sink=0.2)
+        n += 1
+    q = border(dark_edge, (-10.4, 5.9, -0.3, 2.06), 0.05, 0.16)
+    for x, z in q[turf_edge(q[:, 0], q[:, 1]) > 0.0].tolist():
+        if R.random() < 0.55:
+            px, pz = x + R.gauss(0, 0.06), min(z + R.gauss(0, 0.06), 2.05)
+            clod(px, Y(px, pz), pz, R.uniform(0.018, 0.045), R.choice(("#9a7c5e", "#a88a69", "#86694f")))
+    for _ in range(20):  # and where the patch is cut, it crumbles
+        x = R.uniform(-10.0, -7.05)
+        z = R.uniform(2.0, 2.15)
+        clod(x, over_rim(x, z), z, R.uniform(0.018, 0.046), R.choice(("#9a7c5e", "#a88a69", "#86694f")))
 
 
-# ================================================================ stand-ins
+# ================================================================ under the spout
+#
+# The sitting room is full of sea, and what it has too much of runs out through
+# a spout at x 4.4, y 2.945. Somebody has put a washtub there. Then the children
+# came by.
+
+TUB = (4.87, 0.99)
+RIM_R, DEEP, WATER = 0.655, 0.47, 0.405  # its rim, how high it is, how high the water stands in it
+STAND = float(G.height(*TUB)) + 0.20  # it stands on two beams, clear of the grass
+WHEEL = (4.985, STAND + 0.80, 0.80)  # the axle
+WHEEL_R = 0.45
 
 
-WINDOWS = ((-1, 0.80, 1.58), (1, -0.95, 1.62))  # the shell's side windows: side, z, y; 0.92 x 1.08
+def fall(y):
+    """Where the falling water is at this height: its x, and how wide it is."""
+    t = math.sqrt(max(0.0, 2.945 - y) / 4.905)
+    return 4.4 + 0.3 * t, 0.40 * (1 - 0.54 * min(1.0, (2.945 - y) / 2.945))
 
 
-def standins():
-    """The house as a plain box, so that it shades the snow in the bake. Its
-    side windows are cut out and barred, to throw their pattern on the snow."""
-    red, ochre, grey = (0.30, 0.06, 0.03), (0.62, 0.36, 0.08), (0.35, 0.34, 0.33)
-    M.standin(*block(-2.9, 2.9, -0.5, 0.2, -2.4, 2.19), grey)
-    M.standin(*block(-2.76, 2.76, 0.2, 2.75, -2.36, 2.2, skip="flr"), red)
-    for side, wz, wy in WINDOWS:
-        x, z0, z1, y0, y1 = side * 2.76, wz - 0.46, wz + 0.46, wy - 0.54, wy + 0.54
-        rects = [(-2.36, z0, 0.2, 2.75), (z1, 2.2, 0.2, 2.75), (z0, z1, 0.2, y0), (z0, z1, y1, 2.75), (wz - 0.045, wz + 0.045, y0, y1)]
-        rects += [(z0, z1, y - 0.016, y + 0.016) for y in (y0 + 0.37, y0 + 0.72)]
-        for a, b, c, d in rects:
-            M.standin([(x, c, a), (x, c, b), (x, d, b), (x, d, a)], [(0, 1, 2, 3)], red)
-    M.standin(*block(-3.06, 4.16, 2.75, 6.65, -2.36, 2.2, skip="f"), ochre)
-    roof = [(-3.35, 7.15, 2.35), (0, 10.15, 2.35), (3.35, 7.15, 2.35), (-3.35, 7.15, -2.5), (0, 10.15, -2.5), (3.35, 7.15, -2.5), (-2.8, 6.65, 2.2), (2.8, 6.65, 2.2), (-2.8, 6.65, -2.4), (2.8, 6.65, -2.4)]
-    M.standin(roof, [(0, 1, 4, 3), (1, 2, 5, 4), (3, 4, 5), (6, 0, 3, 8), (2, 7, 9, 5), (3, 5, 9, 8)], (0.6, 0.62, 0.66))
-    M.standin(*block(-4.6, 4.6, -3.45, -0.46, -2.7, 2.1, skip="f"), (0.10, 0.05, 0.035))
-    grown_trees() if "--trees" in sys.argv or "--preview" not in sys.argv else plain_trees()
+def tub():
+    """Zinc, dented, and older than the house. It has washed four generations
+    and a dog."""
+    x, z = TUB
+    y = STAND
+    for q, t in ((-0.34, "#f0dfc8"), (0.30, "#ffe9cc")):
+        M.box((1.16, 0.145, 0.150), (x + 0.03 * q, y - 0.0725, z + q), "old_timber", rot=(0, 3 * q, 0), tint=t, bevel=0.010, grain="x")
+        for s in (-1, 1):  # a brick under each end
+            M.box((0.24, 0.085, 0.125), (x + s * 0.44, y - 0.182, z + q), "plaster", rot=(0, 90 + R.gauss(0, 7), 0), tint=R.choice(("#b8735a", "#c68a6c", "#a9654f")), bevel=0)
+    seg = 30
+    outer = [(0.560, 0.0), (0.575, 0.018), (0.602, 0.150), (0.616, 0.160), (0.616, 0.176), (0.607, 0.186), (0.630, 0.310), (0.643, 0.320), (0.643, 0.336), (0.634, 0.346), (0.646, 0.440), (0.664, 0.452), (0.668, 0.466), (0.658, 0.476), (0.646, 0.468)]
+    inner = [(0.637, 0.445), (0.615, 0.330), (0.590, 0.165), (0.566, 0.055), (0.0, 0.050)]
+    dents = ((2.10, 0.26, 0.24, 0.10, 0.060), (1.25, 0.13, 0.20, 0.09, 0.045), (0.45, 0.34, 0.16, 0.10, 0.038), (5.3, 0.30, 0.3, 0.12, 0.05), (2.75, 0.42, 0.20, 0.07, 0.026))  # where round it, how high, how large, how deep
+
+    def dent(a, h):
+        return sum(k * math.exp(-((((a - b + math.pi) % math.tau - math.pi) / w) ** 2) - ((h - m) / e) ** 2) for b, m, w, e, k in dents)
+
+    def skin(rows):
+        vs, ts = [], []
+        for i, (r, h) in enumerate(rows):
+            for j in range(seg):
+                a = math.tau * j / seg
+                # there are few rows inside: pushed in a little further there, it never comes out through the outside
+                q = r - dent(a, h) * (r > 0.1) * (1.0 if i < len(outer) else 1.6) + 0.006 * math.sin(a * 2 + 1)
+                vs.append((x + math.cos(a) * q, y + h, z + math.sin(a) * q))
+                low = 1 - float(smooth(0.0, 0.16, h))
+                n = 0.90 + 0.10 * mnoise((math.cos(a) * 2.2, h * 5, math.sin(a) * 2.2))
+                ts.append(tuple(np.clip(mixed(srgb("#f4f7f8"), srgb("#a89478"), np.array(0.55 * low)) * n, 0, 1)))  # earth has splashed up on it
+        fs = [(i * seg + j, (i + 1) * seg + j, (i + 1) * seg + (j + 1) % seg, i * seg + (j + 1) % seg) for i in range(len(rows) - 1) for j in range(seg)]
+        M.mesh(vs, fs, "tin", tint=ts, smooth=True, grid=(seg, True))
+
+    skin(outer + inner)
+    for s in (-1, 1):  # two ears to carry it by
+        with M.at((x + s * 0.641, y + 0.375, z), (0, 90 - 90 * s, 0)):
+            M.box((0.012, 0.050, 0.150), (0.002, 0, 0), "tin", bevel=0.003, tint="#dfe4e6")
+            M.tube([(0.010, 0.006, -0.055), (0.030, 0.000, -0.064), (0.046, -0.050, -0.055), (0.046, -0.058, 0.055), (0.030, 0.000, 0.064), (0.010, 0.006, 0.055)], 0.0085, "tin", seg=6, smooth_path=2, tint="#e6eaec")
+    # the water: a little of the pond, a little of the sky
+    rows, vs, ts = (0.0, 0.26, 0.47, 0.626), [], []
+    for q in rows:
+        for j in range(seg if q else 1):
+            a = math.tau * j / seg
+            r = q - 1.6 * dent(a, WATER) * (q > 0.6)
+            vs.append((x + math.cos(a) * r, y + WATER, z + math.sin(a) * r))
+            ts.append(tuple(mixed(srgb("#c6dccb"), srgb("#ffffff"), np.array(q / 0.63))))
+    fs = [(0, 1 + (j + 1) % seg, 1 + j) for j in range(seg)]
+    fs += [(1 + i * seg + j, 1 + i * seg + (j + 1) % seg, 1 + (i + 1) * seg + (j + 1) % seg, 1 + (i + 1) * seg + j) for i in range(len(rows) - 2) for j in range(seg)]
+    M.mesh(vs, fs, "land_water", tint=ts, smooth=True, look=(0, 1, 0))
+    M.anchor("pool", (x, y + WATER + 0.002, z), rx=0.60, rz=0.60)
+    for a, q, t in ((2.3, 0.50, 20), (2.0, 0.40, 80), (0.05, 0.50, 140)):  # what has blown in
+        px, pz = x + math.cos(a) * q, z + math.sin(a) * q
+        M.grow(P.leaf(0.085, 0.050, "#8a9a45", "#cfc46a", 0.05, 0.05, 3), (px, y + WATER + 0.004, pz), turn=t)
 
 
-def plain_trees():
-    """Trees as three stacked cones: enough for a quick look."""
-    tall, wide = {"a": 8.6, "b": 6.8, "c": 5.2}, {"a": 1.75, "b": 1.75, "c": 1.35}
-    for x, y, z, kind, scale, turn in TREES:
-        vs, fs = [], []
-        for k, (lo, hi, w) in enumerate(((0.05, 0.50, 1.0), (0.32, 0.76, 0.72), (0.60, 1.0, 0.42))):
+def spoon(a, r0, r1, tint, wide=0.082):
+    """A wooden spoon whose handle is in the hub: it points away at the angle a,
+    and its hollow looks back the way the wheel has come from."""
+    with M.at((0, 0, 0), (0, 0, math.degrees(a))):
+        M.tube([(r0, 0, 0), ((r0 + r1) / 2, 0.006, 0), (r1 - 0.145, 0.0, 0)], [0.0125, 0.0115, 0.0135], "pine", seg=6, tint=tint, caps=False)
+        long, seg, rings = 0.078, 10, 3
+        for side in (1, -1):  # its back, and its hollow
+            vs, k = [], 1.0 if side > 0 else 0.86
+            for i in range(rings + 1):
+                q = math.pi / 2 * i / rings
+                for j in range(seg if i < rings else 1):
+                    b = math.tau * j / seg
+                    vs.append((r1 - 0.078 + math.cos(b) * math.cos(q) * long * k, math.sin(q) * 0.046 * k + (0.0015 if side < 0 else 0), math.sin(b) * math.cos(q) * wide * k))
+            fs = [(i * seg + j, rings * seg, i * seg + (j + 1) % seg) if i == rings - 1 else (i * seg + j, (i + 1) * seg + j, (i + 1) * seg + (j + 1) % seg, i * seg + (j + 1) % seg) for i in range(rings) for j in range(seg)]
+            M.mesh(vs, fs if side > 0 else [f[::-1] for f in fs], "pine", tint=tint if side > 0 else "#f0cd9c", smooth=True, luv=None)
+        ring_ = [(r1 - 0.078 + math.cos(math.tau * j / seg) * long * k, 0.0008 * (k < 1), math.sin(math.tau * j / seg) * wide * k) for k in (1.0, 0.86) for j in range(seg)]
+        M.mesh(ring_, [(j, (j + 1) % seg, seg + (j + 1) % seg, seg + j) for j in range(seg)], "pine", tint=tint, look=None)
+
+
+def water_wheel():
+    """Eight wooden spoons, a cotton reel and a whole afternoon. The sea comes
+    down on the left of it and off it goes."""
+    gx, gz = TUB
+    y0, (wx, wy, wz) = STAND, WHEEL
+    # two boards across the tub, and a pair of sticks on each, tied at the top
+    for z, dx, t in ((wz - 0.25, 0.01, "#e8cda6"), (wz + 0.25, -0.02, "#f4dcb6")):
+        half = math.sqrt(max(0.05, RIM_R**2 - (z - gz) ** 2)) + 0.10
+        M.box((2 * half, 0.024, 0.088), (gx + dx, y0 + DEEP + 0.016, z), "raw_timber", rot=(0, R.gauss(0, 1.2), R.gauss(0, 0.5)), tint=t, bevel=0.004, grain="x")
+        s = 1 if z > wz else -1
+        for q in (-1, 1):
+            a = Vector((wx + q * 0.235, y0 + DEEP + 0.020, z + s * 0.006 * q))
+            b = Vector((wx, wy - 0.020, z + s * 0.006 * q))
+            M.tube([a, b + (b - a).normalized() * 0.085], [0.0175, 0.0150], "old_timber", seg=6, tint="#f0d3b0")
+            M.ball(0.020, a + Vector((0, 0.004, 0)), "cloth", seg=6, rings=4, tint="#e8c24a", squash=0.7)  # string holds the foot
+        for k in range(2):
+            ring(0.029, 0.0062, (wx, wy - 0.044 + k * 0.012, z), "cloth", tint="#e8c24a", seg=9, thick=4, rot=(84, 0, k * 22 - 20), squash=1.15)
+        M.tube([(wx - 0.012, wy - 0.040, z + s * 0.026), (wx - 0.030, wy - 0.085, z + s * 0.034), (wx - 0.022, wy - 0.125, z + s * 0.036)], 0.0036, "cloth", seg=4, tint="#e8c24a", caps=False)
+    with M.part("wheel", origin=(wx, wy, wz)):
+        with M.at((wx, wy, wz)):
+            M.cyl(0.0125, 0.64, (0, 0, 0), "pine", seg=8, rot=(90, 0, 0), tint="#ffe2b8")
+            reel = [(0.012, -0.125), (0.082, -0.125), (0.084, -0.110), (0.050, -0.082), (0.050, 0.082), (0.084, 0.110), (0.082, 0.125), (0.012, 0.125)]
+            M.lathe(reel, (0, 0, 0), "pine", seg=16, rot=(90, 0, 0), tint="#f0c890")
+            M.lathe([(0.052, -0.072), (0.060, -0.060), (0.0605, 0.060), (0.052, 0.072)], (0, 0, 0), "cloth", seg=16, rot=(90, 0, 0), tint="#3f86bd")  # there is thread left on it
+            for k in range(8):
+                spoon(math.radians(45 * k + 12), 0.052, WHEEL_R, ("#f3d3a4", "#e6bd86", "#f7dcb4", "#dcae78")[k % 4])
+            ring(0.262, 0.0080, (0, 0, 0.014), "old_timber", seg=26, thick=4, tint="#f0c494")  # a willow twig keeps them apart
+            for k in range(8):
+                a = math.radians(45 * k + 12)
+                M.ball(0.019, (math.cos(a) * 0.262, math.sin(a) * 0.262, 0), "cloth", seg=5, rings=4, tint="#e8c24a")
+            # one of them has a red dot, so that one can count how often it goes round
+            a = math.radians(45 * 1 + 12)
+            M.ball(0.017, (math.cos(a) * (WHEEL_R - 0.078) - math.sin(a) * 0.046, math.sin(a) * (WHEEL_R - 0.078) + math.cos(a) * 0.046, 0), "white_gloss", seg=7, rings=5, tint="#f0704e", squash=0.8)
+    M.anchor("wheel", (wx, wy, wz), axis=[0, 0, 1], r=WHEEL_R)
+    # where the sheet of water meets the rim
+    y = wy
+    while math.hypot(fall(y)[0] - wx, y - wy) < WHEEL_R - 0.02:
+        y += 0.005
+    M.anchor("splash", (round(fall(y)[0], 4), round(y, 4), 0.80))
+
+
+def duck():
+    """Painted, and proud of it. It has the water between the boat and her feet
+    to itself: as far as r goes it can turn and drift and touches nobody."""
+    x, z = TUB[0] + 0.140, TUB[1] + 0.380
+    y = STAND + WATER
+    yellow, blue, orange = "#f6c63c", "#3f86bd", "#ee8a35"
+    with M.part("duck", origin=(x, y, z)):
+        with M.at((x, y, z), (0, -170, 0), 0.9):
+            # the body: a boat of a bird, its tail in the air
+            rows, seg = 9, 12
+            vs, ts = [], []
+            for i in range(rows):
+                t = i / (rows - 1)
+                px = -0.150 + 0.262 * t
+                w = 0.074 * math.sin(math.pi * (0.06 + 0.88 * t**0.85)) ** 0.75
+                mid = 0.016 + 0.072 * (1 - t) ** 3.2 + 0.010 * t
+                for j in range(seg):
+                    a = math.tau * j / seg
+                    vs.append((px, mid + math.sin(a) * w * (0.78 if math.sin(a) < 0 else 0.84), math.cos(a) * w))
+                    ts.append(srgb(yellow))
             n = len(vs)
-            vs += [(math.cos(a * 0.6283) * wide[kind] * w * (0.86 if a % 2 else 1.06), tall[kind] * lo, math.sin(a * 0.6283) * wide[kind] * w * (0.86 if a % 2 else 1.06)) for a in range(10)] + [(0, tall[kind] * hi, 0)]
-            fs += [(n + a, n + 10, n + (a + 1) % 10) for a in range(10)]
-        M.standin(vs, fs, (0.16, 0.19, 0.19), at=(x, y, z), scale=scale)
+            vs += [(-0.168, 0.106, 0), (0.118, 0.026, 0)]
+            ts += [srgb("#ffe9a8"), srgb(yellow)]
+            fs = [(i * seg + j, i * seg + (j + 1) % seg, (i + 1) * seg + (j + 1) % seg, (i + 1) * seg + j) for i in range(rows - 1) for j in range(seg)]
+            fs += [(n, (j + 1) % seg, j) for j in range(seg)] + [(n + 1, (rows - 1) * seg + j, (rows - 1) * seg + (j + 1) % seg) for j in range(seg)]
+            M.mesh(vs, fs, "white_gloss", tint=ts, smooth=True)
+            M.lathe([(0.046, 0), (0.036, 0.030), (0.032, 0.050)], (0.066, 0.056, 0), "white_gloss", seg=10, rot=(0, 0, -12), tint=yellow)
+            M.lathe([(0.0395, -0.004), (0.0400, 0.006), (0.0365, 0.014)], (0.069, 0.077, 0), "white_gloss", seg=10, rot=(0, 0, -12), tint="#fff6e0")  # its collar
+            M.ball(0.050, (0.084, 0.142, 0), "white_gloss", seg=13, rings=9, tint=yellow)
+            M.lathe([(0.0230, 0), (0.0185, 0.018), (0.0165, 0.032), (0, 0.040)], (0.124, 0.134, 0), "white_gloss", seg=9, rot=(0, 0, -94), tint=orange)
+            for s in (-1, 1):
+                M.ball(0.0075, (0.113, 0.157, s * 0.033), "black_gloss", seg=6, rings=5)
+                wing = [(-0.090, 0.028), (-0.060, -0.006), (-0.010, -0.022), (0.034, -0.012), (0.044, 0.010), (0.020, 0.028), (-0.030, 0.026)]
+                with M.at((-0.020, 0.040, s * 0.068), (s * -6, s * 4, 0), (1, 1, s)):
+                    cutout(wing, 0.012, "white_gloss", bevel=0.004, tint=blue, back=False)
+                    for k in range(3):
+                        M.tube([(-0.066 + k * 0.022, 0.014 - 0.004 * k, 0.0072), (-0.044 + k * 0.022, 0.000 - 0.004 * k, 0.0072)], 0.0022, "white_gloss", seg=3, tint="#fff6e0", caps=False)
+    M.anchor("duck", (x, y, z), r=0.07)
 
 
-def grown_trees():
-    """The real ones: for the bake, and with --trees to look at."""
-    import spruce
-
-    kinds = {k: spruce.raw(k) for k in "abc"}
-    for x, y, z, kind, scale, turn in TREES:
-        for i, (verts, faces, color) in enumerate(kinds[kind]):
-            M.standin(verts, faces, color, at=(x, y, z), turn=math.degrees(turn), scale=scale, share=f"tree {kind}{i}")
-
-
-# ================================================================ the forest
-
-
-def forest():
-    """Where the spruces of modules/spruce.py stand: a loose wood to the left
-    and right and along the hills, and a gap behind the house to the right,
-    where the last of the light comes through."""
-    g = random.Random(12)
-    chosen = [  # the ones that make the picture
-        (-13.0, -1.8, "a", 0.92), (-14.6, 0.55, "b", 0.95), (-11.7, -5.9, "b", 1.02), (-9.9, -9.0, "a", 1.00), (-14.9, -4.6, "c", 1.05),
-        (13.6, -3.9, "a", 1.00), (14.5, 0.10, "b", 0.98), (11.9, -6.9, "b", 0.96), (15.2, -2.1, "c", 0.95), (9.0, -9.7, "c", 1.08),
-        (-6.2, -10.4, "b", 1.06), (-3.7, -11.6, "a", 0.98), (-1.6, -10.3, "c", 0.94), (-12.7, 1.25, "c", 0.62), (13.2, 1.35, "c", 0.55),
-        (-7.6, -8.7, "c", 0.70), (10.7, -10.9, "a", 1.04), (-0.2, -12.6, "b", 0.92)]
-    spots = [(x, z, k, s) for x, z, k, s in chosen]
-    tries = 0
-    while len(spots) < 45 and tries < 6000:
-        tries += 1
-        x, z = g.uniform(-15.7, 15.7), g.uniform(-14.6, 1.2)
-        out = max(abs(x) - 11.3, -8.6 - z)  # how far into the wood
-        if out < 0 or g.random() > 0.35 + 0.4 * out:
-            continue
-        if 0.9 - 0.12 * (z + 8) < x < 8.2 - 0.25 * (z + 9):  # the gap
-            continue
-        p = np.array([x]), np.array([z])
-        if abs(along(PATH, *p)[0][0]) < 1.25 or abs(along(SKI, *p)[0][0]) < 1.35 or abs(along(HARE, *p)[0][0]) < 0.6:
-            continue
-        if min(math.hypot(x - a, z - b) for a, b, *_ in spots) < 1.75:
-            continue
-        spots.append((x, z, g.choice("aabbbc"), g.uniform(0.72, 1.12)))
-    for i, (x, z, kind, scale) in enumerate(spots):
-        turn = g.uniform(0, 6.283)
-        y = float(weather(np.array([x]), np.array([z]))[0]) - 0.06
-        TREES.append((x, y, z, kind, scale, turn))
-        TREE_WELLS.append((x, z, 0.75 * scale, 0.20 * scale))
-        M.anchor(f"tree:{i}", (x, y, z), kind=kind, scale=round(scale, 3), turn=round(turn, 3))
-    print(f"  forest: {len(spots)} trees")
+def bather():
+    """She was told to wash her feet before bed. Nobody said how long it takes."""
+    seat = (TUB[0] + 0.515, STAND + DEEP + 0.028, WHEEL[2] + 0.25)
+    pink, white, blue = "#f0899a", "#fff3e0", "#3f78b8"
+    s = 0.72
+    pegs.sitting(M, seat, turn=-38, scale=s, body=(pink, white, blue), lean=2, tilt=4, knees=10, shoes="#ffe0bc")
+    with M.at(seat, (4, -38, 2), s):
+        pegs.head(M, (0, 0.585, 0.012), turn=-10, tilt=9, hair="bun", tint="#8a5230")
+        pegs.arm(M, (-0.125, 0.29, 0.03), (-0.165, 0.10, 0.17), tint=pink, bend=(-0.185, 0.19, 0.07))
+        pegs.arm(M, (0.125, 0.29, 0.03), (0.155, 0.085, 0.13), tint=pink, bend=(0.19, 0.18, 0.05))
+    # she climbed up by a stump, and there her shoes wait, side by side, as they were taught
+    sx, sz = 5.57, 1.47
+    log((sx, Y(sx, sz) + 0.13, sz), 0.118, 0.34, (-90, 0, 0), seg=10)
+    for k, (dx, t) in enumerate(((-0.05, 12), (0.05, -6))):
+        with M.at((sx + dx, Y(sx, sz) + 0.301, sz - 0.02 + 0.015 * k), (0, t, 0)):
+            M.lathe([(0, 0), (0.030, 0), (0.033, 0.010), (0.030, 0.030), (0.024, 0.032), (0.020, 0.012), (0, 0.010)], (0, 0, 0), "white_gloss", seg=10, tint=["#6b4226", "#6b4226", "#e8b23c", "#e8b23c", "#e8b23c", "#8a5a34", "#8a5a34"])
+            M.ball(0.030, (0, 0.017, 0.038), "white_gloss", seg=10, rings=7, squash=0.62, tint="#e8b23c")
 
 
-TREES = []  # x, y, z, kind, scale, turn in radians
+def watering_can():
+    """Enamel, with a chip for every summer."""
+    x, z = 5.74, 0.90
+    y = Y(x, z) - 0.004
+    sky, white = "#6fb0d6", "#fff8ec"
+    with M.at((x, y, z), (0, -28, 0)):
+        M.lathe([(0, 0), (0.108, 0), (0.113, 0.006), (0.113, 0.014), (0.109, 0.020), (0.104, 0.150), (0.100, 0.192), (0.104, 0.198), (0.102, 0.204), (0.094, 0.200), (0.096, 0.150), (0, 0.140)], (0, 0, 0), "white_gloss", seg=20, tint=[white, white, "#2f5f8f", "#2f5f8f", sky, sky, sky, "#2f5f8f", "#2f5f8f", white, white, "#2a3a34"])
+        M.tube([(0.095, 0.045, 0), (0.150, 0.075, 0), (0.205, 0.160, 0), (0.262, 0.238, 0)], [0.026, 0.021, 0.016, 0.0145], "white_gloss", seg=8, tint=sky, smooth_path=3)
+        M.lathe([(0.014, 0), (0.040, 0.036), (0.042, 0.040), (0, 0.047)], (0.258, 0.232, 0), "white_gloss", seg=14, rot=(0, 0, -40), tint=[sky, sky, "#2f5f8f", white])
+        for k in range(7):
+            a = k * 1.047 if k else 0
+            q = 0.024 if k else 0
+            with M.at((0.258, 0.232, 0), (0, 0, -40)):
+                M.ball(0.0034, (math.cos(a) * q, 0.0465 - 0.10 * q, math.sin(a) * q), "black_gloss", seg=5, rings=3, squash=0.4)
+        M.tube([(-0.104, 0.165, 0), (-0.168, 0.168, 0), (-0.176, 0.090, 0), (-0.109, 0.040, 0)], 0.0105, "white_gloss", seg=7, tint=sky, smooth_path=4)
+        M.tube([(-0.070, 0.200, 0), (-0.055, 0.285, 0), (0.030, 0.300, 0), (0.088, 0.200, 0)], 0.0105, "white_gloss", seg=7, tint=sky, smooth_path=4)
+        for a, h, q in ((0.9, 0.055, 0.015), (1.9, 0.120, 0.010), (2.4, 0.030, 0.012), (1.35, 0.165, 0.008)):  # the chips
+            r = 0.1085 - 0.03 * h
+            with M.at((math.cos(a) * r, h, math.sin(a) * r), (0, 90 - math.degrees(a), 0)):
+                M.mesh([(math.cos(k * 1.047) * q * (1 + 0.3 * (k % 2)), math.sin(k * 1.047) * q, 0.0016) for k in range(6)], [tuple(range(6))], "iron", tint="#8a6a58")
+
+
+def puddle():
+    """What the tub could not hold. The sky is in it."""
+    for cx, cz_, rx, rz, seed in ((4.24, 1.60, 0.42, 0.20, 3), (3.74, 1.42, 0.12, 0.07, 8)):
+        n, vs = 24, [(cx, Y(cx, cz_) + 0.006, cz_)]
+        for q in (0.6, 1.0):
+            for i in range(n):
+                a = math.tau * i / n
+                k = q * (1 + 0.34 * mnoise((math.cos(a) * 1.5, math.sin(a) * 1.5, seed)) + 0.12 * mnoise((math.cos(a) * 4, math.sin(a) * 4, seed)))
+                px, pz = cx + math.cos(a) * rx * k, cz_ + math.sin(a) * rz * k
+                vs.append((px, Y(px, pz) + (0.006 if q < 1 else -0.001), pz))
+        fs = [(0, 1 + (i + 1) % n, 1 + i) for i in range(n)] + [(1 + i, 1 + (i + 1) % n, 1 + n + (i + 1) % n, 1 + n + i) for i in range(n)]
+        M.mesh(vs, fs, "land_water", tint=["#c9b9a2"] * (1 + n) + ["#7a6247"] * n, smooth=True, look=(0, 1, 0))
+
+
+def bark_boat():
+    """Pine bark, a stick and a piece of a shirt. It has been to the other side
+    and back."""
+    x, z = TUB[0] - 0.27, TUB[1] + 0.335
+    with M.at((x, STAND + WATER, z), (3, 14, -2)):
+        # from above: a point in front, blunt behind. Three times: below, along the edge, and on deck
+        line = [(0.215, 0), (0.150, 0.042), (0.060, 0.070), (-0.060, 0.076), (-0.150, 0.062), (-0.185, 0.040)]
+        line += [(a, -b) for a, b in line[:0:-1]]
+        n, rows = len(line), ((0.74, -0.030), (1.0, 0.020), (0.97, 0.048), (0.84, 0.052))
+        vs = [(a * k * (1 + 0.03 * mnoise((a * 30, b * 30, i))), y + 0.10 * max(0, a) ** 2, b * k) for i, (k, y) in enumerate(rows) for a, b in line]
+        fs = [(i * n + j, i * n + (j + 1) % n, (i + 1) * n + (j + 1) % n, (i + 1) * n + j) for i in range(3) for j in range(n)] + [tuple(range(3 * n, 4 * n))]
+        M.mesh(vs, [f[::-1] for f in fs[:-1]] + [fs[-1][::-1]], "old_timber", tint="#d08a5a", look=None)
+        M.tube([(0.030, 0.045, 0), (0.034, 0.250, 0), (0.030, 0.455, 0.004)], [0.0085, 0.0075, 0.0055], "pine", seg=5, tint="#f0cf9c")
+        # the wind comes over the house
+        sail = lambda s, t: (0.036 + 0.052 * math.sin(math.pi * s) * (0.6 + 0.4 * t), 0.120 + 0.275 * t, (s - 0.5) * (0.27 - 0.05 * t))
+        with M.at((0, 0, 0), (0, -38, 0)):
+            for t in (0, 1):  # tied at its corners to a stick above and a stick below
+                M.tube([(0.034, 0.120 + 0.275 * t, s * (0.155 - 0.025 * t)) for s in (-1, 1)], 0.0055, "pine", seg=4, tint="#f0cf9c")
+            for t0, t1, c in ((0.0, 0.34, "#fff6e2"), (0.34, 0.64, "#3f86bd"), (0.64, 1.0, "#fff6e2")):
+                M.sheet(lambda s, t: sail(s, t0 + (t1 - t0) * t), 5, 1, "cloth", tint=c, two_sided=True)
+        flag = [(0.034, 0.452, 0.004), (0.034, 0.400, 0.004), (0.150, 0.428, 0.034)]
+        M.mesh(flag + [(a + 0.0006, b, c - 0.0020) for a, b, c in flag], [(0, 1, 2), (5, 4, 3)], "cloth", tint="#f2b53a")
 
 
 # ================================================================ light
 
 
+WINDOWS = ((-1, 0.80, 1.58), (1, -0.95, 1.62))  # the shell's side windows: side, z, y; 0.92 x 1.08
+
+
 def lights():
     # the workshop's side windows, from a lamp inside: the bars of the window
-    # lie on the snow
+    # lie on the grass
     for side, wz, wy in WINDOWS:
         M.light("lamp", (side * 1.25, 2.62, wz), watts=170, color="#ffc27a", radius=0.045, kind="SPOT", look=(side * 4.6, 0, wz), angle=88)
         M.light("lamp", (side * 2.80, wy, wz), watts=16, color="#ffb766", kind="AREA", size=(0.8, 1.0), look=(side * 6, wy - 1.2, wz))
-    # what the shell hangs on its walls: the lamp over the firewood, and the
-    # lantern under the storey that sticks out
-    M.light("lamp", (-3.0, 2.22, -1.16), watts=24, color="#ffc27a", radius=0.05)
+    # what the shell hangs on its walls: the lamp over the lean-to, the one by the
+    # green door, and the lantern under the storey that sticks out
+    M.light("lamp", (-2.968, 2.275, -1.38), watts=24, color="#ffc27a", radius=0.05)
+    M.light("lamp", (4.265, 4.93, 0.80), watts=26, color="#ffc27a", radius=0.035)
     M.light("lamp", (3.63, 2.07, 1.93), watts=26, color="#ffb765", radius=0.05)
     # the open rooms, on the edge below them
     M.light("lamp", (0, 3.0, 3.2), watts=60, color="#ffb870", kind="AREA", size=(5.4, 1.2), look=(0, 0, 2.0))
@@ -2505,59 +2643,42 @@ def lights():
 
 
 def finish():
-    """The kit's finish, with the stand-ins put up before and taken down after."""
+    """The kit's finish, and several pictures from one build:
+    --preview dir/x.png --views "front:0,3,20:0,1,0:30;edge:5,1,7:6,0,2:25"."""
     a = sys.argv[1:]
+    if "--views" not in a or "--keep" in a:
+        return M.finish()
     opt = lambda n, d=None: a[a.index(n) + 1] if n in a else d
     vec = lambda s: tuple(float(c) for c in s.split(","))
     M.build()
-    if "--bare" not in a:
-        standins()
-    if "--preview" in a:
-        views = [(opt("--preview"), opt("--cam", "0,3.5,17"), opt("--look", "0,1.5,0"), opt("--fov", "30"))]
-        if "--views" in a:  # several from one build: "name:cam:look:fov;..." beside the --preview file
-            views = [(os.path.join(os.path.dirname(opt("--preview")), v.split(":")[0] + ".png"), *v.split(":")[1:]) for v in opt("--views").split(";")]
-        for path, cam, look, fov in views:
-            M.preview(path, cam=vec(cam), look=vec(look), fov=float(fov), spp=int(opt("--spp", "14")), size=tuple(int(c) for c in opt("--size", "900x620").split("x")))
-        return
-    if "--no-bake" in a:
-        M._light_uvs()
-    else:
-        M.bake(draft="--draft" in a, groups=opt("--groups", "").split(",") if "--groups" in a else None)
-    M.drop_standins()
-    M.export()
+    if "--with" in a:
+        M.company(opt("--with").split(","))
+    for v in opt("--views").split(";"):
+        name, cam, look, fov, *size = v.split(":")
+        M.preview(os.path.join(os.path.dirname(opt("--preview")), name + ".png"), cam=vec(cam), look=vec(look), fov=float(fov), spp=int(opt("--spp", "14")), size=tuple(int(c) for c in (size[0] if size else opt("--size", "900x620")).split("x")))
 
 
-def ammonites():
-    with found("ammonite", 0.0):
-        ammonite(0.21, (0, 0, 0.012), turn=40)
-    ammonite(0.10, (-1.24, -5.42, cz(-1.24, -5.42)), turns=2.6, tint=("#c79a6a", "#8c6446"), steps=22, turn=190, seg=6)
-    ammonite(0.13, (3.62, -5.18, cz(3.62, -5.18)), turns=2.8, tint=("#b98a5c", "#7c573c"), steps=22, turn=-60, seg=6)
-
-
-def shells():
-    for q in ((-3.05, -4.83, 0.62, 0.036, 97), (2.25, -4.60, 0.50, 0.030, 82), (4.35, -4.55, 0.44, 0.028, -84), (-0.35, -4.78, 0.36, 0.024, 101)):
-        straight_shell(*q)
-
-
-HEAPS += [(HILL[0], HILL[1], 0.40, 0.045), (SNOWMAN[0], SNOWMAN[1], 0.50, 0.05)]
-WELLS += [(LANTERN[0], LANTERN[1], 0.20, 0.05), (8.15, -0.62, 0.36, 0.14), (-8.36, -0.72, 0.17, 0.04), (7.05, 0.10, 0.55, 0.10), (-5.36, 0.98, 0.17, 0.04)]
-
-# --only snow,ice,fences: just those pieces (or zones), for a quick look
+# --only ground,worms: just those pieces (or zones), for a quick look
 PLAN = (
-    ("snow", (forest, plan_tracks, plan_stones, snow_field)),
+    ("ground", (floor, rim)),
     ("cut", (earth,)),
-    ("finds", (rubble, stones, mitten, marble, toy_car, rusty_key, wooden_horse, bottle, clay_pipe, comb, geode, mascot, swimmer, ammonites, shells, mole, molehill, dormouse, ice_lenses, digger, rope_ladder, dig_lamps)),
-    ("near", (snowman, lantern, snow_lantern, ice, bird_table, letterbox, woodpile, sledge, hare)),
-    ("thin", (roots, fences, birches, swing_tree, weeds)),
+    ("far", (beyond,)),
+    ("finds", (rubble, stones, sandal, marble, toy_car, rusty_key, wooden_horse, bottle, clay_pipe, comb, geode, mascot, swimmer, ammonites, shells)),
+    ("below", (digger, rope_ladder, dig_lamps, mole, dormouse, worms, ants, grub)),
+    ("near", (lantern, letterbox, bird_bath, hare, molehill, strewn)),
+    ("wet", (tub, water_wheel, duck, bather, watering_can, puddle, bark_boat)),
+    ("behind", (fences, woodpile)),
+    ("thin", (apple_roots, small_roots, tap_root, acorn, dandelion, threads, fringe, grass)),
 )
 only = set(sys.argv[sys.argv.index("--only") + 1].split(",")) if "--only" in sys.argv else None
-M.indoors = {"mole", "dormouse", "digger", "geode"}
-M.outdoors = {f.__name__ for _, makers in PLAN for f in makers} - {"earth", "mole", "dormouse", "digger", "geode"}
-M.fine = dict(mole=1.7, dormouse=1.8, digger=1.5, snowman=1.5, letterbox=1.5, hare=1.5, lantern=1.4, bird_table=1.4, sledge=1.3, snow_lantern=1.3, mitten=1.6, marble=1.8, toy_car=1.6, rusty_key=1.6,
-              wooden_horse=1.6, bottle=1.6, clay_pipe=1.6, comb=1.5, geode=1.4, mascot=1.3, ammonites=1.2, stones=0.7, rubble=0.8, roots=0.5, fences=0.65, birches=0.6, swing_tree=0.8, weeds=0.5, rope_ladder=0.7)
+M.indoors = {"mole", "dormouse", "digger", "geode", "ants"}
+M.outdoors = {f.__name__ for _, makers in PLAN for f in makers} - {"earth"} - M.indoors
+M.fine = dict(mole=1.7, dormouse=1.8, digger=1.5, sandal=1.6, marble=1.8, toy_car=1.6, rusty_key=1.6, wooden_horse=1.6, bottle=1.6, clay_pipe=1.6, comb=1.5, geode=1.4, mascot=1.3, ammonites=1.2, stones=0.7, rubble=0.8, rope_ladder=0.7,
+              worms=1.3, ants=1.5, grub=1.5, lantern=1.4, letterbox=1.5, bird_bath=1.5, hare=1.5, tub=1.2, water_wheel=1.5, duck=1.8, bather=1.6, watering_can=1.5, bark_boat=1.5, fences=0.6, woodpile=0.9, acorn=1.5, apple_roots=0.7, small_roots=0.5)
+plan_stones()
 for part, makers in PLAN:
     for make in makers:
-        if only and part != "snow" and part not in only and make.__name__ not in only:
+        if only and part not in only and make.__name__ not in only:
             continue
         M.zone, M.maker = part if part in M.ZONES else "small", make.__name__
         R.seed(make.__name__)

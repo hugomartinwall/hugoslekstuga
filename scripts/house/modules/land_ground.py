@@ -2,21 +2,20 @@
 What a landscape needs on top of the kit's bench (used by land.py):
 
 * noise that takes whole arrays, and a mesher that puts triangles where the
-  detail is: fine under a footprint, coarse in the far meadow
-* light-map room dealt out by hand. The snow and the cut earth are two sheets
-  of hundreds of square metres and get a zone each; everything else, some
-  twenty thousand small faces, shares the third. Blender's own packer leaves
+  detail is: fine along a path's edge, coarse far back under the meadow
+* light-map room dealt out by hand. The garden's floor and the cut earth are two
+  sheets of hundreds of square metres and get a zone each; everything else, tens
+  of thousands of small faces, shares the third. Blender's own packer leaves
   that zone nearly empty (its margin is a share of the map, and there are
   thousands of pieces), so here tubes and turned things are slit open and laid
-  flat, and everything is packed on a grid of whole texels.
+  flat, and everything is packed on a grid of whole texels. Grass and petals
+  have no place in it: the browser lights them.
 * a cleaner for the baked maps that knows where one thing ends and the next
-  begins, so that a white trunk is not smeared with the black beside it.
+  begins, so that a white shell is not smeared with the black beside it.
 * scales: every closed shape is weighed as it comes in, and turned if its
   volume is negative. A preview shows both sides of a face, but the bake and the
   browser know only the front (and the kit winds its tubes inward). Sheets
   weigh nothing; for those, --fronts paints every back magenta.
-* stand-ins: a plain house and trees that shade the snow while it is baked,
-  and are thrown away before the export.
 """
 
 import math
@@ -31,7 +30,7 @@ from mathutils.kdtree import KDTree
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import kit  # noqa: E402
-from kit import Module, srgb, to_blender  # noqa: E402
+from kit import Module, srgb  # noqa: E402
 
 # ---------------------------------------------------------------- numbers
 
@@ -103,13 +102,6 @@ def along(line, x, y):
     return (d[i, k] * side).reshape(x.shape), (acc[k] + t[i, k] * ln[k]).reshape(x.shape)
 
 
-def offset(line, d):
-    """A polyline moved sideways by d (left +)."""
-    t = np.gradient(line, axis=0)
-    t /= np.hypot(t[:, 0], t[:, 1])[:, None]
-    return line + np.stack([-t[:, 1], t[:, 0]], 1) * np.asarray(d).reshape(-1, 1)
-
-
 # ---------------------------------------------------------------- the mesher
 
 
@@ -135,16 +127,14 @@ class Mesher:
                 if ok[i] and ok[j]:
                     self.edges.append((int(idx[i]), int(idx[j])))
 
-    def rings(self, at, yaw, half, rings, seg):
-        """Concentric ellipses round a point: a footprint, a hollow."""
-        c, s = math.cos(yaw), math.sin(yaw)
-        for k, q in enumerate(rings):
-            if q == 0:
-                self.add([at])
-                continue
-            a = np.arange(seg) / seg * 2 * np.pi + k * np.pi / seg
-            u, v = np.cos(a) * half[0] * q, np.sin(a) * half[1] * q
-            self.add(np.stack([at[0] + u * c - v * s, at[1] + u * s + v * c], 1))
+    def trace(self, f, box, step, apart, keep=None):
+        """The line where f is nought, as a crisp edge."""
+        q = border(f, box, step, apart)
+        if keep is not None:
+            q = q[keep(q)]
+        n = len(self.pts)
+        self.pts.extend(map(tuple, q))
+        self.edges.extend((n + i, n + j) for i, j in chain(q, f, apart))
 
     def build(self, inside, fill=0.62):
         x0, x1, y0, y1 = self.box
@@ -162,7 +152,7 @@ class Mesher:
             y = y0 + j * h * 0.866 + self.rng.uniform(-0.22, 0.22, i.shape) * h
             x, y = x.ravel(), y.ravel()
             want = np.round(np.log(np.maximum(self.spacing(x, y), h0) / h0) / np.log(step))
-            m = want == lv
+            m = (want == lv) & (x > x0) & (x < x1) & (y > y0) & (y < y1)
             if m.any():
                 bg.append(np.stack([x[m], y[m], np.full(m.sum(), h)], 1))
         bg = np.concatenate(bg)
@@ -200,6 +190,54 @@ def in_poly(poly, x, y):
         c = ((ay > y) != (by > y)) & (x < (bx - ax) * (y - ay) / ((by - ay) or 1e-12) + ax)
         res ^= c
     return res
+
+
+def thin(pts, d):
+    """As many of these points as can lie at least d apart."""
+    keep, cells = [], {}
+    for x, z in np.asarray(pts, float).tolist():
+        i, j = math.floor(x / d), math.floor(z / d)
+        if all((x - a) ** 2 + (z - b) ** 2 >= d * d for u in (-1, 0, 1) for v in (-1, 0, 1) for a, b in cells.get((i + u, j + v), ())):
+            keep.append((x, z))
+            cells.setdefault((i, j), []).append((x, z))
+    return np.array(keep).reshape(-1, 2)
+
+
+def border(f, box, step, apart, reach=0.06):
+    """Points along the line where f(x, y) is nought: looked for on a lattice,
+    then slid on to it."""
+    gx, gy = np.meshgrid(np.arange(box[0], box[1], step), np.arange(box[2], box[3], step))
+    q = f(gx, gy)
+    m = np.abs(q) < reach
+    x, y = gx[m], gy[m]
+    for _ in range(5):
+        e = 1e-3
+        d = f(x, y)
+        nx, ny = (f(x + e, y) - d) / e, (f(x, y + e) - d) / e
+        n = np.maximum(nx * nx + ny * ny, 0.2)
+        k = np.clip(d / n, -step, step)
+        x, y = x - k * nx, y - k * ny
+    ok = np.abs(f(x, y)) < 4e-3
+    return thin(np.stack([x[ok], y[ok]], 1), apart)
+
+
+def chain(q, f, apart):
+    """Which points of a border are neighbours along it: pairs of them, nearest
+    first, and none with more than two."""
+    kd = KDTree(len(q))
+    for i, (x, y) in enumerate(q.tolist()):
+        kd.insert((x, y, 0), i)
+    kd.balance()
+    pairs = sorted((d, i, j) for i, (x, y) in enumerate(q.tolist()) for _, j, d in kd.find_range((x, y, 0), 2.1 * apart) if i < j)
+    a, b = np.array([p[1] for p in pairs], int), np.array([p[2] for p in pairs], int)
+    mid = np.abs(f((q[a, 0] + q[b, 0]) / 2, (q[a, 1] + q[b, 1]) / 2)) if len(pairs) else []
+    ends, out = [0] * len(q), []
+    for (d, i, j), m in zip(pairs, mid):
+        if ends[i] < 2 and ends[j] < 2 and m < 0.30 * apart:
+            ends[i] += 1
+            ends[j] += 1
+            out.append((i, j))
+    return out
 
 
 def compact(v, f):
@@ -371,11 +409,11 @@ CELLS = 512  # the atlas is dealt out in cells: 4 texels wide, 1 on a phone's sm
 
 class Land(Module):
     # name -> the zone's rectangle in the atlas, in cells (from the bottom left)
-    ZONES = {"snow": (0, 336, 512, 176), "cut": (0, 212, 512, 124), "small": (0, 0, 512, 212)}
+    ZONES = {"ground": (0, 332, 512, 180), "cut": (0, 212, 512, 120), "small": (0, 0, 512, 212)}
 
     def __init__(self, name, **k):
         self.zone, self.maker, self.fine = "small", "", {}  # fine: maker -> how much sharper than the rest its light is
-        self.made, self.softs, self.extras, self.turned, self._grid, self._tube, self.group = {}, {}, [], {}, None, False, ""
+        self.made, self.softs, self.turned, self._grid, self._tube, self.group = {}, {}, {}, None, False, ""
         self.looking = "--preview" in sys.argv
         super().__init__(name, **k)
 
@@ -384,7 +422,7 @@ class Land(Module):
         luv: one (u, v) per vertex, 0..1 within the zone, for the two sheets.
         grid: (columns, closed): the vertices are rows round a tube, or along a
         ribbon; one more at the end is its tip.
-        soft: no crease anywhere, however steep (snow, earth, dough).
+        soft: no crease anywhere, however steep (earth, turf, dough).
         look: which way a sheet faces, in the house: it is turned if it does not."""
         p = self._part
         n, v = len(p.faces), len(p.verts)
@@ -400,7 +438,8 @@ class Land(Module):
             if sum(_normal([p.verts[i] for i in f]).dot(to) for f in p.faces[n:]) < 0:
                 for q in (p.faces, p.uvs, p.tints):
                     q[n:] = [e[::-1] for e in q[n:]]
-        self.made.setdefault(p.name, []).append(dict(a=n, b=len(p.faces), va=v, vb=len(p.verts), zone=self.zone, who=self.maker, grid=grid, luv=luv))
+        leaf = self.specs[mat].get("kind") == "leaf"
+        self.made.setdefault(p.name, []).append(dict(a=n, b=len(p.faces), va=v, vb=len(p.verts), zone=self.zone, who=self.maker, grid=grid, luv=luv, leaf=leaf))
         if soft:
             self.softs.setdefault(p.name, []).append((n, len(p.faces)))
 
@@ -433,39 +472,22 @@ class Land(Module):
             me.update()
 
     def _material(self, name):
-        """Ice and glass. The kit makes both clear, so their light maps would
-        be black; ice is baked as a pale solid. While looking, both get enough
-        body to be judged."""
+        """Glass and water. The kit makes both clear; while looking, they get
+        enough body to be judged."""
         m = super()._material(name)
-        kind = self.specs[name].get("kind")
-        if self.specs[name].get("lit"):  # glows a little, but takes light like anything else
+        if self.specs[name].get("kind") == "glass" and self.looking:
             nt = m.node_tree
             out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
-            dif = next(n for n in nt.nodes if n.type == "BSDF_DIFFUSE")
-            last = dif
-            if self.looking:
-                last = nt.nodes.new("ShaderNodeAddShader")
-                nt.links.new(dif.outputs[0], last.inputs[0])
-                nt.links.new(next(n for n in nt.nodes if n.type == "EMISSION").outputs[0], last.inputs[1])
-            nt.links.new(last.outputs[0], out.inputs[0])
-        if kind == "ice" or (kind == "glass" and self.looking):
-            nt = m.node_tree
-            out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
-            dif, trl, mix = (nt.nodes.new(t) for t in ("ShaderNodeBsdfDiffuse", "ShaderNodeBsdfTranslucent", "ShaderNodeMixShader"))
+            dif, trl, mix, thin_ = (nt.nodes.new(t) for t in ("ShaderNodeBsdfDiffuse", "ShaderNodeBsdfTranslucent", "ShaderNodeMixShader", "ShaderNodeMixShader"))
             c = (*srgb(self.specs[name].get("color", "#cfeaf5")), 1)
             dif.inputs[0].default_value = trl.inputs[0].default_value = c
-            mix.inputs[0].default_value = 0.35 if self.looking else 0.0
+            mix.inputs[0].default_value, thin_.inputs[0].default_value = 0.35, 0.22
             nt.links.new(dif.outputs[0], mix.inputs[1])
             nt.links.new(trl.outputs[0], mix.inputs[2])
-            last = mix
-            if kind == "glass":
-                last = nt.nodes.new("ShaderNodeMixShader")
-                last.inputs[0].default_value = 0.22
-                tr = next(n for n in nt.nodes if n.type == "BSDF_TRANSPARENT")
-                nt.links.new(tr.outputs[0], last.inputs[1])
-                nt.links.new(mix.outputs[0], last.inputs[2])
-            nt.links.new(last.outputs[0], out.inputs[0])
-        if "--fronts" in sys.argv:
+            nt.links.new(next(n for n in nt.nodes if n.type == "BSDF_TRANSPARENT").outputs[0], thin_.inputs[1])
+            nt.links.new(mix.outputs[0], thin_.inputs[2])
+            nt.links.new(thin_.outputs[0], out.inputs[0])
+        if "--fronts" in sys.argv and self.specs[name].get("kind") != "leaf":  # a leaf has two
             nt = m.node_tree
             out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
             was = out.inputs[0].links[0].from_socket
@@ -499,7 +521,7 @@ class Land(Module):
         for o in obs:
             L, p = lay[o.name], self.parts[o.name]
             for r in self.made[o.name]:
-                if r["luv"] is not None:
+                if r["luv"] is not None or r["leaf"]:
                     continue
                 if r["grid"] is None:
                     L["plain"][r["a"] : r["b"]] = True
@@ -584,7 +606,10 @@ class Land(Module):
                 n = L["first"][r["a"]]
                 uv[n : n + len(q)] = (q * (zw - 1, zh - 1) + (zx + 0.5, zy + 0.5)) / CELLS
             me.uv_layers["Light"].data.foreach_set("uv", uv.astype(np.float32).ravel())
-            self.corners.append((L["first"], L["count"], uv))
+            solid = np.ones(len(me.polygons), bool)
+            for r in self.made[o.name]:
+                solid[r["a"] : r["b"]] = not r["leaf"]
+            self.corners.append((L["first"][solid], L["count"][solid], uv))
         self._texels = {}
         return True
 
@@ -674,47 +699,9 @@ class Land(Module):
         c[1:-1] = (c[:-2] + 2 * c[1:-1] + c[2:]) / 4
         return out
 
-    # ------------------------------------------------ stand-ins
-
-    def standin(self, verts, faces, color=(0.5, 0.5, 0.5), name="standin", at=(0, 0, 0), turn=0.0, scale=1.0, share=None):
-        """Something that only casts shade and bounces light. Never exported.
-        share: a name for a shape that is put up many times."""
-        key = f"standin{tuple(round(c, 3) for c in color)}"
-        m = bpy.data.materials.get(key)
-        if not m:
-            m = bpy.data.materials.new(key)
-            m.use_nodes = True
-            nt = m.node_tree
-            nt.nodes.clear()
-            out, bsdf = nt.nodes.new("ShaderNodeOutputMaterial"), nt.nodes.new("ShaderNodeBsdfDiffuse")
-            bsdf.inputs[0].default_value = (*color, 1)
-            nt.links.new(bsdf.outputs[0], out.inputs[0])
-        me = bpy.data.meshes.get(share) if share else None
-        if not me:
-            me = bpy.data.meshes.new(share or name)
-            me.from_pydata([to_blender(v) for v in verts], [], [list(f) for f in faces])
-            me.materials.append(m)
-        ob = bpy.data.objects.new(name, me)
-        ob.location, ob.rotation_euler, ob.scale = to_blender(at), (0, 0, math.radians(turn)), (scale,) * 3
-        bpy.context.scene.collection.objects.link(ob)
-        self.extras.append(ob)
-        return ob
-
-    def drop_standins(self):
-        for o in self.extras:
-            bpy.data.objects.remove(o, do_unlink=True)
-        self.extras = []
-
 
 def tally(m, what, box={"n": 0}):
     """Prints how many triangles were spent since the last call."""
     n = sum(len(f) - 2 for p in m.parts.values() for f in p.faces)
     print(f"  {what}: {n - box['n']}")
     box["n"] = n
-
-
-def block(x0, x1, y0, y1, z0, z1, skip=""):
-    """Verts and faces of a plain box; skip as in Module.box."""
-    v = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0), (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]
-    f = {"k": (0, 3, 2, 1), "f": (4, 5, 6, 7), "b": (0, 1, 5, 4), "t": (3, 7, 6, 2), "l": (0, 4, 7, 3), "r": (1, 2, 6, 5)}
-    return v, [q for k, q in f.items() if k not in skip]
