@@ -528,8 +528,11 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
   return (
     <div className="stage" data-phase={phase} aria-hidden="true">
       <picture>
-        {/* a photograph for every common shape of window: the house takes over from it in the same place */}
+        {/* a photograph for every common shape of window: the house takes over from it in the
+            same place. On its side, a phone or a tablet has its own: its house is a lighter one */}
         <source media="(max-aspect-ratio: 1/1)" srcSet={`${poster}-tall.webp`} />
+        <source media="(pointer: coarse) and (max-aspect-ratio: 17/10)" srcSet={`${poster}-wide-light.webp`} />
+        <source media="(pointer: coarse)" srcSet={`${poster}-widest-light.webp`} />
         <source media="(max-aspect-ratio: 17/10)" srcSet={`${poster}-wide.webp`} />
         <source media="(max-aspect-ratio: 193/100)" srcSet={`${poster}-wider.webp`} />
         <img className="poster" src={`${poster}-widest.webp`} alt="" fetchPriority="high" />
