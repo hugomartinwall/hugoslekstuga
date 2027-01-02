@@ -61,9 +61,14 @@ describe("the pages and the stage agree", () => {
     expect(text).toContain(`href="${MEMORY_HALL}"`);
   });
 
-  it("the stage knows every class and attribute the stylesheet draws", () => {
-    const css = read("app/(house)/house.css");
-    for (const c of [".stage", ".poster", ".lighting", ".tag", ".cover"]) expect(css).toContain(c);
+  it("somebody has every class and attribute the stylesheet draws", () => {
+    const within = (dir: string): string[] => readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? within(`${dir}/${f.name}`) : [`${dir}/${f.name}`]));
+    const all = ["app/(house)", "components/house"].flatMap(within).concat("app/global-not-found.tsx").filter((f) => f.endsWith(".tsx")).map(read).join("\n");
+    const css = read("app/(house)/house.css").replace(/\/\*[\s\S]*?\*\//g, "");
+    const rules = [...css.matchAll(/([^{};]+)\{/g)].map(([, s]) => s).filter((s) => !s.trim().startsWith("@"));
+    const names = new Set(rules.flatMap((s) => [...s.matchAll(/\.([a-z][\w-]*)|\[(data-[\w-]+)/g)].map(([, c, a]) => c ?? a)));
+    expect(names.size).toBeGreaterThan(30);
+    expect([...names].filter((n) => !new RegExp(`(?<![\\w-])${n}(?![\\w-])`).test(all))).toEqual([]);
   });
 
   it("borrows nothing from the archive's look", () => {
@@ -84,6 +89,7 @@ describe("what the workshop delivered", () => {
       expect(existsSync(join(dir, `${m.name}.glb.gz`)), m.name).toBe(true);
       for (const [name, s] of Object.entries(m.materials))
         for (const f of [s.c, s.n]) if (f) expect(existsSync(join(dir, "tex", `${f}.webp`)), `${m.name}: ${name} wants ${f}`).toBe(true);
+      for (const light of Object.keys(m.maps ?? {})) for (const f of [`${m.name}_${light}.webp`, `${m.name}_${light}.s.webp`]) expect(existsSync(join(dir, f)), f).toBe(true);
     }
   });
 
@@ -105,12 +111,12 @@ describe("what the workshop delivered", () => {
   });
 
   it("is light enough for a phone", () => {
-    // what a phone fetches before the whole house stands: the models, the
-    // half-size light, and the surfaces, at half size where there is one
+    // what a phone fetches before the whole house stands: the models, where the
+    // grass stands, the half-size light, and the surfaces, at half size where there is one
     const sum = (files: string[]) => files.reduce((n, f) => n + weigh(f), 0);
     const tex = readdirSync(join(dir, "tex")).filter((f) => f.endsWith(".webp"));
     const surfaces = tex.filter((f) => f.endsWith(".s.webp") || !tex.includes(f.replace(".webp", ".s.webp")));
-    const phone = sum(models.map((m) => `${m.name}.glb.gz`)) + sum(readdirSync(dir).filter((f) => f.endsWith(".s.webp"))) + sum(surfaces.map((f) => `tex/${f}`));
+    const phone = sum([...models.map((m) => `${m.name}.glb.gz`), "meadow.bin.gz"]) + sum(readdirSync(dir).filter((f) => f.endsWith(".s.webp"))) + sum(surfaces.map((f) => `tex/${f}`));
     expect(phone / 1e6).toBeLessThan(16);
   });
 });

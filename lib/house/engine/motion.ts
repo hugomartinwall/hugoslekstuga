@@ -49,13 +49,15 @@ export class Pendulum {
     public drag = 0.35,
     /** How much of the wind it feels. */
     public wind = 0,
+    /** How hard the earth pulls. More of it makes a long thing swing like a small one. */
+    public pull = 9.81,
   ) {}
   push(x: number, z: number): void {
     this.vx += x / this.length;
     this.vz += z / this.length;
   }
   step(dt: number, windX: number, windZ: number): void {
-    const g = 9.81 / this.length;
+    const g = this.pull / this.length;
     let left = Math.min(dt, 0.1);
     while (left > 1e-6) {
       const h = Math.min(left, MAX_STEP);
@@ -87,6 +89,19 @@ export function drift(t: number, seed: number): number {
 export function gust(t: number): number {
   const slow = Math.max(0, Math.sin(t * 0.23) * Math.sin(t * 0.091 + 1.3));
   return 0.25 * drift(t * 0.7, 0.3) + slow * slow * 0.9;
+}
+
+/**
+ * How far the breeze takes a plant, at `h` metres above its root. Stiff at the
+ * foot, loose at the top. The meadow's shader has the same lines (SWAY in
+ * glsl.ts), so that what sits on a flower moves with it.
+ */
+export function sway(x: number, z: number, h: number, t: number, out: { x: number; z: number }): void {
+  const k = (h * h) / (h + 2.5);
+  const roll = Math.sin(t * 0.8 - x * 0.22 + z * 0.31); // one wave after the other through all of it
+  const own = Math.sin(t * 1.9 + x * 1.7 + z * 2.3); // and each a little by itself
+  out.x = k * (0.022 * roll + 0.011 * own);
+  out.z = k * 0.010 * Math.sin(t * 1.3 + x * 0.9 - z * 1.1);
 }
 
 export const clamp = (x: number, a: number, b: number): number => (x < a ? a : x > b ? b : x);

@@ -1,17 +1,17 @@
 /**
- * Everything one looks through, or that shines by itself: glass, ice, the
- * water that runs out under the door, the old games' screens, and the
- * turquoise light behind the closed French door.
+ * Everything one looks through, or that shines by itself: glass, the water that
+ * runs out under the door, the old games' screens, and the turquoise light behind
+ * the closed French door.
  */
 
 import * as THREE from "three";
-import { blackCubeTexture, blackTexture, type LightMaps, type MaterialSpec, type RoomUniforms, type SharedUniforms } from "./baked";
-import { HEAD, NOISE } from "./glsl";
+import { blackCubeTexture, blackTexture, type MaterialSpec, type RoomUniforms, type SharedUniforms } from "./baked";
+import { AIR, HEAD } from "./glsl";
 
 const VERT = /* glsl */ `${HEAD}
 in vec3 position; in vec3 normal; in vec2 uv; in vec2 uv1; in vec4 color;
 uniform mat4 modelMatrix, viewMatrix, projectionMatrix;
-out vec3 vWorld, vNormalW, vTint; out vec2 vUv, vUv1; out float vDist;
+out vec3 vWorld; centroid out vec3 vNormalW, vTint; out vec2 vUv, vUv1; out float vDist;
 void main(){
   vec4 w = modelMatrix * vec4(position, 1.);
   vWorld = w.xyz; vNormalW = normalize(mat3(modelMatrix) * normal); vTint = color.rgb; vUv = uv; vUv1 = uv1;
@@ -23,7 +23,7 @@ const SEEN = /* glsl */ `
 uniform vec3 cameraPosition; uniform mat4 viewMatrix;
 uniform sampler2D uBehind; uniform vec2 uRes;
 uniform samplerCube uEnv; uniform float uEnvGain; uniform vec3 uBoxMin, uBoxMax, uBoxAt, uLampPos;
-uniform float uLampGain, uAuxGain, uTime; uniform vec3 uSkyLight, uKeyLight, uKeyDir, uAuxColor;
+uniform float uLampGain, uAuxGain, uNear, uTime; uniform vec3 uSkyLight, uKeyLight, uKeyDir, uAuxColor;
 vec3 mirrored(vec3 p, vec3 R, float lod){
   vec3 inv = 1. / (R + sign(R) * 1e-4 + 1e-6);
   vec3 a = (uBoxMax - p) * inv, b = (uBoxMin - p) * inv; vec3 m = max(a, b);
@@ -38,56 +38,32 @@ vec3 behindAt(vec2 off, float dist){
 `;
 
 const GLASS = /* glsl */ `${HEAD}
-in vec3 vWorld, vNormalW, vTint; in vec2 vUv, vUv1; in float vDist;
+in vec3 vWorld; centroid in vec3 vNormalW, vTint; in vec2 vUv, vUv1; in float vDist;
 layout(location = 0) out vec4 outColor; uniform vec3 uColor;
 ${SEEN}
+#ifdef OUTDOORS
+${AIR}
+#endif
 void main(){
   vec3 N = normalize(vNormalW), V = normalize(cameraPosition - vWorld); if (dot(N, V) < 0.) N = -N;
   float NV = clamp(dot(N, V), 0., 1.);
   float F = .045 + .955 * pow(1. - NV, 5.);
-  vec2 off = -(mat3(viewMatrix) * N).xy * .020 * (1. - NV * NV) * 12. / max(vDist, 4.);
+  // (glass that curves moves what is behind it. A flat pane does not: it would show the edges of a picture twice)
+  float curved = smoothstep(0., .004, length(fwidth(vNormalW)));
+  vec2 off = -(mat3(viewMatrix) * N).xy * .020 * (1. - NV * NV) * 12. / max(vDist, 4.) * curved;
   vec3 col = behindAt(off, vDist) * mix(vec3(1.), uColor, .5) * (1. - .10 * (1. - NV));
   vec3 L = normalize(uLampPos - vWorld), H = normalize(L + V);
   col = mix(col, mirrored(vWorld, reflect(-V, N), .6), F);
-  col += vec3(1., .82, .58) * pow(max(dot(N, H), 0.), 700.) * 7. * uLampGain;
-  outColor = vec4(col, 1.);
-}
-`;
-
-const ICE = /* glsl */ `${HEAD}
-in vec3 vWorld, vNormalW, vTint; in vec2 vUv, vUv1; in float vDist;
-layout(location = 0) out vec4 outColor; uniform vec3 uColor;
-uniform sampler2D uLamp, uAux, uSky, uKey, uFoam; uniform vec4 uPeaks;
-${NOISE}
-${SEEN}
-float lin(float s){ return s * s * (s * .3 + .7); }
-void main(){
-  vec3 N = normalize(vNormalW), V = normalize(cameraPosition - vWorld); if (dot(N, V) < 0.) N = -N;
-  vec3 q = vWorld * vec3(9., 3.2, 9.);
-  vec3 w = vec3(vnoise(q.xy + q.z), vnoise(q.yz + 7. + q.x), vnoise(q.zx + 3. + q.y)) - .5;
-  N = normalize(N + w * .75);
-  float NV = clamp(dot(N, V), 0., 1.);
-  vec2 off = -(mat3(viewMatrix) * N).xy * .030 * 12. / max(vDist, 4.);
-  vec3 through = behindAt(off, vDist) * vec3(.50, .78, .90);
-  #ifdef LIGHTMAP
-  vec3 irr = texture(uLamp, vUv1).rgb * uPeaks.x * uLampGain + uAuxColor * lin(texture(uAux, vUv1).r) * uPeaks.y * uAuxGain
-           + uSkyLight * lin(texture(uSky, vUv1).r) * uPeaks.z + uKeyLight * lin(texture(uKey, vUv1).r) * uPeaks.w;
-  #else
-  vec3 irr = uSkyLight * .8 + uKeyLight * .5;
+  col += vec3(1., .82, .58) * pow(max(dot(N, H), 0.), 700.) * 7. * uLampGain * uNear;
+  #ifdef OUTDOORS
+  col += uKeyLight * pow(max(dot(N, normalize(uKeyDir + V)), 0.), 500.) * 6. * air(vWorld).x;
   #endif
-  // ice takes the light in and gives it back from inside
-  float crack = smoothstep(.45, .9, texture(uFoam, vUv * 1.7 + w.xy * .1).r);
-  vec3 inside = (irr * 1.15 + uSkyLight * .35) * uColor * (.45 + .4 * crack);
-  float F = .03 + .97 * pow(1. - NV, 4.);
-  vec3 col = mix(through, inside, .42 + .25 * crack) + inside * pow(1. - NV, 2.) * .8;
-  col = mix(col, mirrored(vWorld, reflect(-V, N), 1.5), F * .6);
-  col += (uKeyLight * 3. + irr) * pow(max(dot(N, normalize(uKeyDir + V)), 0.), 120.) * 2.2;
   outColor = vec4(col, 1.);
 }
 `;
 
 const GLOW = /* glsl */ `${HEAD}
-in vec3 vWorld, vNormalW, vTint; in vec2 vUv, vUv1; in float vDist;
+in vec3 vWorld; centroid in vec3 vNormalW, vTint; in vec2 vUv, vUv1; in float vDist;
 layout(location = 0) out vec4 outColor;
 uniform vec3 uEmit; uniform sampler2D uFoam; uniform float uTime, uLampGain;
 void main(){
@@ -101,7 +77,7 @@ void main(){
 `;
 
 const SCREEN = /* glsl */ `${HEAD}
-in vec3 vWorld, vNormalW, vTint; in vec2 vUv, vUv1; in float vDist;
+in vec3 vWorld; centroid in vec3 vNormalW, vTint; in vec2 vUv, vUv1; in float vDist;
 layout(location = 0) out vec4 outColor;
 uniform vec3 cameraPosition; uniform sampler2D uPicture; uniform float uRow, uOn, uTime, uEnvGain; uniform samplerCube uEnv; uniform vec3 uBoxAt;
 void main(){
@@ -137,28 +113,8 @@ export function lookUniforms(): Record<string, THREE.IUniform> {
   return { uBehind: { value: blackTexture() }, uRes: { value: new THREE.Vector2(1, 1) } };
 }
 
-export function glassMaterial(o: Common, spec: MaterialSpec) {
-  return raw(GLASS, { ...o.shared, ...o.room, ...o.look, uColor: { value: linear(spec.color) } });
-}
-
-export function iceMaterial(o: Common, spec: MaterialSpec, maps: LightMaps | null) {
-  const p = maps?.peaks ?? {};
-  return raw(
-    ICE,
-    {
-      ...o.shared,
-      ...o.room,
-      ...o.look,
-      uColor: { value: linear(spec.color) },
-      uLamp: { value: maps?.lamp ?? blackTexture() },
-      uAux: { value: maps?.aux ?? blackTexture() },
-      uSky: { value: maps?.sky ?? blackTexture() },
-      uKey: { value: maps?.key ?? blackTexture() },
-      uPeaks: { value: new THREE.Vector4(p.lamp ?? 0, p.aux ?? 0, p.sky ?? 0, p.key ?? 0) },
-    },
-    {},
-    maps ? { LIGHTMAP: 1 } : {},
-  );
+export function glassMaterial(o: Common, spec: MaterialSpec, outdoors: boolean) {
+  return raw(GLASS, { ...o.shared, ...o.room, ...o.look, uColor: { value: linear(spec.color) } }, {}, outdoors ? { OUTDOORS: 1 } : {});
 }
 
 export function glowMaterial(o: Common, spec: MaterialSpec) {
@@ -194,6 +150,7 @@ const SPILL = /* glsl */ `${HEAD}
 in vec3 vWorld; in vec2 vP; in float vDist; in vec3 vN;
 layout(location = 0) out vec4 outColor; uniform sampler2D uFoam;
 ${SEEN}
+${AIR}
 void main(){
   float s = vP.x, w = vP.y;
   // falling water stretches: the pattern runs faster and longer further down
@@ -209,16 +166,17 @@ void main(){
   vec2 off = -(mat3(viewMatrix) * N).xy * .016 * 12. / max(vDist, 4.);
   vec3 col = behindAt(off, vDist) * vec3(.72, .93, .95);
   float F = .03 + .97 * pow(1. - clamp(dot(N, V), 0., 1.), 5.);
-  vec3 light = uSkyLight * 1.3 + uKeyLight * 1.5 + vec3(.10, .55, .50) * uAuxGain * mix(.9, .25, s) + vec3(1., .72, .42) * .18 * uLampGain;
+  vec2 day = air(vWorld);
+  vec3 light = uSkyLight * day.y * .8 + uKeyLight * day.x * .30 + vec3(.10, .55, .50) * uAuxGain * mix(.9, .25, s) + vec3(1., .72, .42) * .18 * uLampGain;
   col = mix(col, light * .9, F * .6 + .10);
   float white = smoothstep(.42, .80, lace * .55 + strands * .5 + s * .20);
   col = mix(col, light * 1.25, white * .78);
-  col += (uKeyLight * 5. + vec3(.12, .5, .45) * uAuxGain * (1. - s)) * pow(max(dot(N, normalize(uKeyDir + V)), 0.), 60.);
+  col += (uKeyLight * day.x * .9 + vec3(.12, .5, .45) * uAuxGain * (1. - s)) * pow(max(dot(N, normalize(uKeyDir + V)), 0.), 60.);
   outColor = vec4(col * cover, cover);
 }
 `;
 
-/** The water that runs out under the high green door and falls to the ice. */
+/** The water that runs out under the high green door and falls into the tub. */
 export function createSpill(o: Common, spout: { x: number; y: number; z0: number; z1: number }) {
   const nu = 40;
   const nv = 14;

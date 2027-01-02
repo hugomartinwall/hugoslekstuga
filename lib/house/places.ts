@@ -9,7 +9,7 @@ import type { Stop } from "./engine/camera";
 export type StopName = "house" | "surf" | "workshop" | "cellar" | "attic" | "about" | "hall";
 
 export const STOPS: Record<StopName, Stop> = {
-  /** All of it: the forest, the house, and the cellar glowing in the ground. */
+  /** All of it: the garden, the house, and the cellar glowing in the ground. */
   house: {
     box: [-6.4, 7.6, -4.5, 11.7],
     z: 2.2,

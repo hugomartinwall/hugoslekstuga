@@ -214,10 +214,17 @@ export function createLoader({ base, stamps = {}, small, anisotropy, onStep }: L
   return {
     model,
     surfaces,
-    async extra(file: string, kind: "color" | "data") {
-      const t = await count(image(at(`tex/${file}.webp`), kind, true));
+    /** `far`: false for a picture that is only ever seen larger than it is. */
+    async extra(file: string, kind: "color" | "data", far = true) {
+      const t = await count(image(at(small && stamps[`tex/${file}.s.webp`] ? `tex/${file}.s.webp` : `tex/${file}.webp`), kind, true));
+      if (!far) {
+        t.generateMipmaps = false;
+        t.minFilter = THREE.LinearFilter;
+      }
       return t;
     },
+    /** A file of plain numbers, zipped. */
+    numbers: (file: string) => count(unzipped(at(file))),
     /** Nothing more is fetched. What is here stays. */
     halt() {
       stop.abort();

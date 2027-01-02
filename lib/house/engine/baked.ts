@@ -2,13 +2,14 @@
  * The one material nearly everything in the house wears: a tiling surface
  * from public/house/tex, tinted, lit by the light Cycles baked for it.
  *
- * Four light maps are added up, each with its own knob, so a room's lamps
- * can come on with all their bounced light, and the moon can move from night
- * to dusk, without a single live shadow being computed.
+ * Four light maps are added up, each with its own knob, so a room's lamps can
+ * come on with all their bounced light, without a single live shadow being
+ * computed. What goes about, or flaps in the wind, is not in a map: it asks the
+ * block of light in the air (meadow.ts) how much of the sun there is where it is.
  */
 
 import * as THREE from "three";
-import { HEAD, LIGHTS, NOISE } from "./glsl";
+import { AIR, HEAD, LIGHTS } from "./glsl";
 
 export type MaterialSpec = {
   /** Files in public/house/tex, without .webp: colour, and relief. */
@@ -38,7 +39,10 @@ export type RoomUniforms = {
   uLampTint: { value: THREE.Color };
   uAuxGain: { value: number };
   uAuxColor: { value: THREE.Color };
+  /** The one lamp that has a highlight, and lights what was not baked. */
   uLampPos: { value: THREE.Vector3 };
+  /** How much of that one is on, where others are on beside it (0..1). */
+  uNear: { value: number };
   uEnv: { value: THREE.CubeTexture | null };
   uEnvGain: { value: number };
   uBoxMin: { value: THREE.Vector3 };
@@ -50,44 +54,34 @@ export type SharedUniforms = Record<string, THREE.IUniform>;
 
 const VERT = /* glsl */ `${HEAD}
 in vec3 position; in vec3 normal; in vec2 uv; in vec2 uv1; in vec4 color;
-#ifdef PLANTED
-in mat4 instanceMatrix;
-#endif
 uniform mat4 modelMatrix, viewMatrix, projectionMatrix; uniform mat3 normalMatrix;
-uniform float uTime;
-out vec3 vWorld, vNormalW, vTint; out vec2 vUv, vUv1;
+// (centroid: on what is thinner than a dot, no guess from beside it)
+out vec3 vWorld; centroid out vec3 vNormalW, vTint; out vec2 vUv, vUv1;
 void main(){
-  mat4 m = modelMatrix;
-  #ifdef PLANTED
-  m = modelMatrix * instanceMatrix;
-  #endif
-  vec4 w = m * vec4(position, 1.);
-  #ifdef PLANTED
-  // the tops of the trees lean a little in the wind
-  float k = max(position.y, 0.);
-  w.x += sin(uTime * .7 + w.x * .8 + w.z) * k * k * .0009;
-  #endif
-  vWorld = w.xyz; vNormalW = normalize(mat3(m) * normal);
+  vec4 w = modelMatrix * vec4(position, 1.);
+  vWorld = w.xyz; vNormalW = normalize(mat3(modelMatrix) * normal);
   vTint = color.rgb; vUv = uv; vUv1 = uv1;
   gl_Position = projectionMatrix * viewMatrix * w;
 }
 `;
 
 const FRAG = /* glsl */ `${HEAD}
-in vec3 vWorld, vNormalW, vTint; in vec2 vUv, vUv1;
+in vec3 vWorld; centroid in vec3 vNormalW, vTint; in vec2 vUv, vUv1;
 layout(location = 0) out vec4 outColor;
 uniform vec3 cameraPosition;
 uniform vec3 uColor; uniform float uRough;
 uniform sampler2D uMapC, uMapN;
 uniform sampler2D uLamp, uAux, uSky, uKey;
 uniform vec4 uPeaks;                       // lamp aux sky key
-uniform float uLampGain, uAuxGain; uniform vec3 uLampTint, uAuxColor; uniform vec3 uLampPos;
+uniform float uLampGain, uAuxGain, uNear; uniform vec3 uLampTint, uAuxColor; uniform vec3 uLampPos;
 uniform samplerCube uEnv; uniform float uEnvGain; uniform vec3 uBoxMin, uBoxMax, uBoxAt;
 uniform vec3 uEmit; uniform float uWake;
 uniform vec4 uTorch; uniform vec3 uTorchColor;   // the visitor's own light: xyz, strength
 uniform sampler2D uFoam; uniform vec4 uSea;      // calm height, strength, time, awake
-${NOISE}
 ${LIGHTS}
+#ifndef LIGHTMAP
+${AIR}
+#endif
 float lin(float s){ return s * s * (s * .3 + .7) ; }
 vec3 bump(vec3 N, vec3 p, vec2 uv, vec3 t){
   vec3 dx = dFdx(p), dy = dFdy(p); vec2 ux = dFdx(uv), uy = dFdy(uv);
@@ -119,11 +113,17 @@ void main(){
   N = bump(Ng, vWorld, vUv, normalize(vec3((nt.xy * 2. - 1.) * BUMP, 1.)));
   rough = clamp(nt.z * uRough, .06, 1.);
   #endif
+  // what turns away within one dot has its highlight spread over that dot: an
+  // eye, a bell or a nail head far away shines, and does not spark
+  vec3 bx = dFdx(Ng), by = dFdy(Ng); float r2 = rough * rough;
+  rough = sqrt(sqrt(min(r2 * r2 + min(.5 * (dot(bx, bx) + dot(by, by)), .18), 1.)));
 
   vec3 toLamp = uLampPos - vWorld; vec3 L = normalize(toLamp);
-  vec3 irr;
+  // (they share a light map: the one that can go out by itself has the two metres round it)
+  float lamps = uLampGain * mix(uNear, 1., smoothstep(1.7, 2.1, length(toLamp)));
+  vec3 irr; float sunny = 0.;
   #ifdef LIGHTMAP
-  vec3 lamp = texture(uLamp, vUv1).rgb * uPeaks.x * uLampGain * uLampTint;
+  vec3 lamp = texture(uLamp, vUv1).rgb * uPeaks.x * lamps * uLampTint;
   float aux = lin(texture(uAux, vUv1).r) * uPeaks.y * uAuxGain;
   float sky = lin(texture(uSky, vUv1).r) * uPeaks.z;
   float key = lin(texture(uKey, vUv1).r) * uPeaks.w;
@@ -131,12 +131,15 @@ void main(){
   lamp *= clamp(1. + 1.2 * (dot(N, L) - dot(Ng, L)), .3, 1.9);
   key *= clamp(1. + 1.4 * (dot(N, uKeyDir) - dot(Ng, uKeyDir)), .2, 2.);
   irr = lamp + uAuxColor * aux + uSkyLight * sky + uKeyLight * key;
+  sunny = clamp(key / max(dot(Ng, uKeyDir), .12), 0., 1.);
   #else
-  // not baked: open sky, the moon and one lamp, with the shade in the tint
+  // not baked: one lamp, and what there is of the day, with the shade in the tint
   float up = N.y * .5 + .5;
   float fall = 1. / (1. + dot(toLamp, toLamp) * .35);
-  irr = uSkyLight * (.35 + .65 * up) + uKeyLight * max(dot(N, uKeyDir), 0.)
-      + vec3(1., .72, .45) * uLampGain * fall * (max(dot(N, L), 0.) * 2.4 + .35);
+  vec2 day = vWorld.y > -.3 ? air(vWorld) : vec2(0., .2);
+  sunny = day.x;
+  irr = uSkyLight * day.y * (.35 + .65 * up) + uKeyLight * day.x * max(dot(N, uKeyDir), 0.)
+      + vec3(1., .72, .45) * uLampGain * uNear * fall * (max(dot(N, L), 0.) * 2.4 + .35);
   #endif
 
   // the lantern in the visitor's hand
@@ -178,7 +181,7 @@ void main(){
   float seen = clamp(dot(irr, vec3(.4)) * 2.2, 0., 1.);
   col += env * F * seen;
 
-  // a live highlight from the lamp and from the moon
+  // a live highlight from the lamp, and one from the sun where the sun gets to
   vec3 H = normalize(L + V); float al = max(rough * rough, .004);
   float nh = max(dot(N, H), 0.); float dd = nh * nh * (al * al - 1.) + 1.;
   float D = al * al / (3.14159 * dd * dd);
@@ -187,19 +190,15 @@ void main(){
   #else
   float vis = 1.;
   #endif
-  col += vec3(1., .78, .5) * F * min(D, 60.) * max(dot(N, L), 0.) * vis * uLampGain * 2.2 / (1. + dot(toLamp, toLamp) * .5);
-
-  #ifdef SNOW
-  // grains that catch the moon as you move
-  vec2 g = vWorld.xz * 95. + vWorld.y * 60.; vec2 gi = floor(g);
-  vec3 gn = normalize(vec3(hash22(gi) - .5, .35).xzy);
-  float gs = pow(max(dot(gn, normalize(uKeyDir + V)), 0.), 90.) * step(.55, hash12(gi + 3.));
-  col += (uKeyLight * 5. + irr * 1.2) * gs * smoothstep(.5, .1, length(fract(g) - .5));
-  // snow lets light through itself: shadows are never quite dark
-  col += albedo * uSkyLight * .10;
+  col += vec3(1., .78, .5) * F * min(D, 60.) * max(dot(N, L), 0.) * vis * uLampGain * uNear * 2.2 / (1. + dot(toLamp, toLamp) * .5);
+  #ifdef OUTDOORS
+  vec3 Hs = normalize(uKeyDir + V); float ns = max(dot(N, Hs), 0.); float as = max(al, .012);
+  float ds = ns * ns * (as * as - 1.) + 1.;
+  vec3 Fs = F0 + (max(vec3(gl), F0) - F0) * pow(1. - max(dot(V, Hs), 0.), 5.);
+  col += uKeyLight * Fs * min(as * as / (3.14159 * ds * ds), 24.) * sunny * max(dot(N, uKeyDir), 0.) * .5;
   #endif
 
-  col += uEmit * mix(1., uLampGain, uWake);
+  col += uEmit * mix(1., lamps, uWake);
   #ifndef HUNG
   col = fogged(col, vWorld, cameraPosition);
   #endif
@@ -243,7 +242,8 @@ export function roomUniforms(): RoomUniforms {
     uLampTint: { value: new THREE.Color(1, 1, 1) },
     uAuxGain: { value: 1 },
     uAuxColor: { value: new THREE.Color(1, 1, 1) },
-    uLampPos: { value: new THREE.Vector3(0, 3, 2) },
+    uLampPos: { value: new THREE.Vector3(0, -1e3, 0) }, // (nowhere near: a place without a lamp)
+    uNear: { value: 1 },
     uEnv: { value: blackCubeTexture() },
     uEnvGain: { value: 1 },
     uBoxMin: { value: new THREE.Vector3(-60, -20, -60) },
@@ -260,9 +260,9 @@ export type BakedOptions = {
   room: RoomUniforms;
   shared: SharedUniforms;
   sea?: boolean;
-  /** Drawn many times over from one model, leaning a little in the wind: the trees. */
-  planted?: boolean;
-  /** The name over the house: the mist the world ends in does not reach it. */
+  /** It stands in the garden, where the sun is. */
+  outdoors?: boolean;
+  /** The name over the house: it does not fade into the picture behind the garden. */
   hung?: boolean;
 };
 
@@ -276,10 +276,8 @@ export function bakedMaterial(o: BakedOptions): THREE.RawShaderMaterial {
   if (maps) defines.LIGHTMAP = 1;
   if (spec.metal) defines.METAL = 1;
   if (o.sea) defines.SEA = 1;
-  // three gives a raw shader no USE_INSTANCING of its own accord
-  if (o.planted) defines.PLANTED = 1;
   if (o.hung) defines.HUNG = 1;
-  if (spec.c === "snow_c") defines.SNOW = 1;
+  if (o.outdoors) defines.OUTDOORS = 1;
   const emit = new THREE.Color(0, 0, 0);
   if (spec.emit) emit.setRGB(spec.emit[0], spec.emit[1], spec.emit[2]).multiplyScalar(spec.gain ?? 1);
   const p = maps?.peaks ?? {};
