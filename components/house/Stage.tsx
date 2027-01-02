@@ -189,6 +189,8 @@ function House({ start, again, rebuild, leave, stayed, visit }: HouseProps) {
       asked = true;
       let speaker: AudioContext | null = null;
       try {
+        // (a script that was asked for in vain is not asked for again until the whole page is)
+        if (navigator.onLine === false) throw new Error("no line");
         speaker = new AudioContext({ latencyHint: "interactive" });
         speaker.resume().catch(() => {});
         const made = await import("@/lib/house/engine/sound");
