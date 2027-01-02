@@ -557,7 +557,7 @@ niche(facing_us(CHIM[2]), *CN)
 # the walls' own thickness, at the cut
 for sx in (-1, 1):
     y, j = FLOOR - 0.15, 0
-    M.box((WALL, SPRING - FLOOR + 0.15, 0.03), (sx * (X1 + WALL / 2), (SPRING + FLOOR - 0.15) / 2, ZF - 0.031), "plaster", tint=MORTAR, bevel=0)
+    M.box((WALL, SPRING - FLOOR + 0.15, 0.03), (sx * (X1 + WALL / 2), (SPRING + FLOOR - 0.15) / 2, ZF - 0.031), "plaster", tint=MORTAR, bevel=0, skip="r" if sx < 0 else "l")
     while y < SPRING + 0.03:
         cuts = [0, 0.16] if j % 2 else [0, 0.045 if sx > 0 else 0.115, 0.16]
         for a, b in zip(cuts, cuts[1:]):
@@ -1039,7 +1039,7 @@ relic("sjokort", -3.15, FLOOR + 0.70, -1.42, -14)
 plate("sjokort", (-3.12, FLOOR + 0.36, -1.142), (0, 3, 0))
 column(-2.50, -0.62)
 relic("breathe", -2.50, FLOOR + 0.96, -0.62, 8, wood="black_gloss")
-plate("breathe", (-2.462, FLOOR + 0.9325, -0.394), (0, -9, 0), 0.17)
+plate("breathe", (-2.462, FLOOR + 0.9325, -0.388), (0, -9, 0), 0.17)
 y = big_blocks(0.19, -1.72)
 relic("pixla", 0.19, y, -1.72, 12)
 plate("pixla", (0.20, y - 0.05, -1.506), (0, 3, 0), 0.17)
@@ -1208,7 +1208,7 @@ stair()
 
 def carpet(x0=-3.55, x1=3.55, z0=0.60, z1=1.42, w=0.025):
     """A long rag runner: every weft is a strip torn from somebody's old dress."""
-    bands = {0: "#c9b48a", 1: "#c9b48a", 3: "#1f1c1d", 6: "#3d5a49", 7: "#3d5a49", 8: "#3d5a49", 11: "#1f1c1d", 13: "#c9b48a", 14: "#c9b48a", 30: "#1f1c1d", 31: "#b9812f", 32: "#1f1c1d"}
+    bands = {0: "#c9b48a", 1: "#c9b48a", 3: "#1f1c1d", 6: "#4b6686", 7: "#4b6686", 8: "#4b6686", 11: "#1f1c1d", 13: "#c9b48a", 14: "#c9b48a", 30: "#1f1c1d", 31: "#b9812f", 32: "#1f1c1d"}
     n, ts = round((x1 - x0) / w), (0, 0, 0.18, 0.36, 0.52, 0.68, 0.84, 1, 1)
     ruck = lambda x, t: 0.052 * math.exp(-(((x - 1.72 - 0.16 * (t - 0.4)) / 0.055) ** 2)) * (0.25 + 0.75 * t) + 0.02 * math.exp(-(((x - 1.90 - 0.10 * t) / 0.05) ** 2)) * t
     m, skirt = len(ts), lambda j: j in (0, len(ts) - 1)
@@ -1571,11 +1571,20 @@ def lost_and_found(x, z, yaw):
             M.mesh([(-0.02, 0.41, 0.006), (0.02, 0.41, 0.006), (0, 0.455, 0), (-0.02, 0.41, -0.006), (0.02, 0.41, -0.006)], [(0, 1, 2), (4, 3, 2), (3, 0, 2), (1, 4, 2)], "raw_timber", tint="#d8b684")
             M.box((0.13, 0.024, 0.022), (0, 0.045, 0), "walnut", bevel=0.005)
             M.cyl(0.011, 0.09, (0, -0.005, 0), "cloth", seg=10, tint="#7a1f22")
-        # one mitten, one ball, one umbrella
-        with M.at((0.08, 0.20, 0.09), (-30, -20, -14)):
-            M.cushion((0.085, 0.13, 0.035), (0, 0.04, 0), "cloth", puff=0.8, tint="#a8332c", div=6)
-            M.cushion((0.035, 0.065, 0.03), (0.050, 0.02, 0), "cloth", puff=0.8, tint="#a8332c", div=4, rot=(0, 0, -34))
-            M.cushion((0.080, 0.045, 0.040), (0, -0.030, 0), "cloth", puff=0.4, tint="#e4dcc6", div=4)
+        # one sandal, one ball, one umbrella
+        with M.at((0.060, 0.185, 0.092), (62, -24, 12)):
+            n, sole = 18, []
+            for i in range(n):
+                t = math.tau * i / n
+                z = 0.088 * math.cos(t)
+                sole.append(((0.029 + 0.0075 * math.cos(t) - 0.0065 * math.cos(2 * t)) * math.sin(t), z))
+            for y, d, c, k in ((0.0, 0.010, "#7a4a2c", 1.0), (0.010, 0.006, "#d8b27a", 0.95)):
+                V = [(x * k, y + e, z * k) for e in (0, d) for x, z in sole]
+                M.mesh(V, [tuple(range(n))[::-1], tuple(range(n, 2 * n))] + [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)][::-1], "white_gloss", tint=c)
+            for z, lift, half in ((0.040, 0.034, 0.033), (-0.034, 0.040, 0.027)):      # two straps, and a buckle on the one behind
+                strap = lambda s, t, z=z, lift=lift, half=half: (math.cos(math.pi * s) * half, 0.014 + math.sin(math.pi * s) * lift, z + (t - 0.5) * 0.020)
+                M.sheet(strap, 9, 1, "white_gloss", tint="#3f86b0", two_sided=True, thick=0.003)
+            M.box((0.014, 0.012, 0.003), (-0.026, 0.040, -0.034), "brass", rot=(0, 90, 34), bevel=0.001)
         M.ball(0.062, (0.165, 0.175, -0.05), "white_gloss", seg=22, rings=14, tint="#3a7f94", rot=(20, 0, 40))
         M.tube([(0.02, 0.10, -0.09), (-0.03, 0.42, -0.13)], [0.006, 0.022], "cloth", seg=9, tint="#27424a")
         M.tube([(-0.03, 0.42, -0.13), (-0.036, 0.47, -0.136), (-0.045, 0.51, -0.137), (-0.066, 0.525, -0.134), (-0.082, 0.507, -0.131), (-0.080, 0.485, -0.130)], 0.0085, "walnut", seg=8, smooth_path=3, tint=1.4)
@@ -1745,7 +1754,7 @@ tape((X1 - 0.008, -2.345, 0.33), (0, -90, -8), 0.04)
 def somebody_was_here(x, z, yaw):
     """The best seat in the hall: a cushion, a game in the hand, and a bun."""
     with M.at((x, FLOOR, z), (0, yaw, 0)):
-        M.cushion((0.48, 0.13, 0.42), (0, 0.066, 0), "cloth", puff=0.55, tint="#4d6b4f", div=7)
+        M.cushion((0.48, 0.13, 0.42), (0, 0.066, 0), "cloth", puff=0.55, tint="#3f6f86", div=7)
         M.cushion((0.36, 0.10, 0.30), (0.02, 0.150, -0.03), "cloth", rot=(-7, 24, 3), puff=0.6, tint="#b98a34", div=6)
         with M.at((0.03, 0.205, 0.035), (24, -16, 4)):
             M.box((0.165, 0.022, 0.088), (0, 0, 0), "white_gloss", tint="#c9c2ae", bevel=0.007, seg=2)
