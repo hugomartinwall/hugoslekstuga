@@ -15,7 +15,7 @@ import "./house.css";
 export const generateMetadata = withSiteImage(SITE_HEAD);
 
 export const viewport: Viewport = {
-  themeColor: "#0b1226",
+  themeColor: "#13200d",
   colorScheme: "dark",
   viewportFit: "cover",
 };
