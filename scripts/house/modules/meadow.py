@@ -51,7 +51,7 @@ def white_clover(rng):
         stalk, d = P.stem(rng, rng.uniform(0.8, 1.35), 0.15, 4)
         at = np.array([math.cos(q) * r, 0, math.sin(q) * r])
         o.put(P.tube(stalk, 0.018, 3, "#6a8f45", "#9ab56a"), at)
-        o.put(P.clover_head(rng, 0.19, False, 24, 1), at + stalk[-1] + d * 0.06, P.toward(d))
+        o.put(P.clover_head(rng, 0.19, False, 34, 2, True), at + stalk[-1] + d * 0.06, P.toward(d))
     for i in range(5):
         q, r = i * 1.257, rng.uniform(0.25, 0.75)
         e = np.array([math.cos(q) * r, rng.uniform(0.3, 0.6), math.sin(q) * r])

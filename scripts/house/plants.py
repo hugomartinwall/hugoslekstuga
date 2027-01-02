@@ -311,14 +311,20 @@ def buttercup(rng, h=7.0, fine=True):
     return o
 
 
-def clover_head(rng, r=0.27, pink=True, n=70, seg=2):
+def clover_head(rng, r=0.27, pink=True, n=70, seg=2, full=False):
+    """A ball of small narrow flowers. `full`: fewer and wider ones round a middle,
+    for the ones that are seen from afar. There the narrow ones look like sparks."""
     o = Plant()
     a, b = (paint("#f3d3e0"), paint("#c8417f")) if pink else (paint("#e7efcf"), paint("#fffdf2"))
+    if full:
+        o.put(dome(r * 0.70, r * 0.70, *(("#f3d3e0", "#b06a86") if pink else ("#f4f5e6", "#a9bd84")), 3, 8))
+        o.put(dome(r * 0.70, r * 0.56, "#8aa35c", "#b06a86" if pink else "#a9bd84", 2, 8), (0, 0, 0), turn("x", math.pi))
+    long, wide, tip, out, roll = (0.44, 0.40, 0.6, 0.52, 1.1) if full else (0.62, 0.20, 0.4, 0.42, 0)
     for i in range(n):
         y = 1 - 1.55 * (i + 0.5) / n
         s, q = math.sqrt(max(0, 1 - y * y)), i * 2.39996
         d = np.array([s * math.cos(q), y, s * math.sin(q)])
-        o.put(petal(r * 0.62, r * 0.20, 0.25, -0.1, a, b * rng.uniform(0.8, 1.15), seg, 0.4, 0), d * r * 0.42, toward(d) @ turn("z", math.pi / 2))
+        o.put(petal(r * long, r * wide, 0.25, -0.1, a, b * rng.uniform(0.8, 1.15), seg, tip, 0), d * r * out, toward(d) @ turn("y", i * roll) @ turn("z", math.pi / 2))
     return o
 
 
@@ -334,7 +340,7 @@ def clover(rng, h=4.6, r=0.27, pink=True, fine=True):
     o = Plant()
     P, d = stem(rng, h)
     o.put(tube(P, np.linspace(0.032, 0.024, len(P)), 5, "#46752b", "#74a044"))
-    o.put(clover_head(rng, r, pink) if fine else clover_head(rng, r, pink, 52, 1), P[-1] + d * r * 0.5, toward(d))
+    o.put(clover_head(rng, r, pink) if fine else clover_head(rng, r, pink, 48, 2, True), P[-1] + d * r * 0.5, toward(d))
     for k in (rng.uniform(0.2, 0.4), rng.uniform(0.5, 0.7), 0.97):
         i, q = int(k * (len(P) - 1)), rng.random() * 6.28
         e = P[i] + np.array([math.cos(q), 0.45, math.sin(q)]) * (0.6 if k < 0.9 else 0.25)

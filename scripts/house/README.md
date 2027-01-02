@@ -212,7 +212,7 @@ others have built. When a roof, a tent or a branch moves, those move with it: as
 ## Budgets
 
 Triangles: a room 60 to 140 thousand, the land 110, the yard 130, the shell 120,
-the leaves 40, the meadow 490 as planted (a phone plants 270). Spend them where
+the leaves 40, the meadow 515 as planted (a phone plants 290). Spend them where
 the eye goes. Hidden faces waste light-map space: use `skip=`, and do not model
 what can never be seen. Materials: reuse the kit's; tints are free (vertex
 colour), new materials cost a draw call. A picture (poster, wallpaper, label) is
