@@ -80,6 +80,17 @@ describe("the drawn sea", () => {
     expect(sheet.pictures - had).toBe(20);
   });
 
+  it("is painted no more often than the game is, whatever the screen asks for: nobody's laptop is to be warm before he has come in", () => {
+    for (const [hz, most] of [[60, 60], [120, 60], [144, 72], [240, 60]]) {
+      const { sheet, runner, frame } = open();
+      runner.tell({ k: "size", w: 1280, h: 720, dpr: 2 });
+      for (let i = 0; i < hz; i++) frame(1000 / hz);
+      const had = sheet.pictures;
+      for (let i = 0; i < hz * 2; i++) frame(1000 / hz);
+      expect(Math.abs((sheet.pictures - had) / 2 - most), `${hz}`).toBeLessThan(1);
+    }
+  });
+
   it("is drawn coarser for a machine that cannot keep up, and not for one whose window is pulled at", () => {
     const { sheet, runner, frame } = open();
     runner.tell({ k: "size", w: 1280, h: 720, dpr: 2 });

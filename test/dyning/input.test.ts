@@ -93,8 +93,11 @@ let root: El;
 /** What the hooks were asked for, in order. */
 let asked: string[];
 let playing: boolean;
+/** What the browser's clock says, ms: every picture takes its time. */
+let now: number;
 
 beforeEach(() => {
+  now = 1000;
   win = new EventTarget() as typeof win;
   win.matchMedia = () => ({ matches: false });
   doc = new EventTarget() as typeof doc;
@@ -147,20 +150,25 @@ const up = (code: string) => happen("keyup", { code, key: "" });
 /** A finger on the glass. */
 function finger(type: string, pointerId: number, clientX: number, clientY: number, more: Record<string, unknown> = {}): void {
   const e = new Event(type, { cancelable: true });
-  for (const [k, v] of Object.entries({ pointerId, clientX, clientY, pointerType: "touch", ...more })) Object.defineProperty(e, k, { value: v });
+  for (const [k, v] of Object.entries({ pointerId, clientX, clientY, pointerType: "touch", timeStamp: now, ...more })) Object.defineProperty(e, k, { value: v });
   root.dispatchEvent(e);
+}
+/** A picture later. */
+function read(h: Hands, dt: number): ReturnType<Hands["read"]> {
+  now += dt * 1000;
+  return h.read(dt);
 }
 /** Hold still for this long, at 60 frames a second. */
 function after(h: Hands, seconds: number): Controls {
   let c = h.read(0).surf;
-  for (let t = 0; t < seconds; t += 1 / 60) c = h.read(1 / 60).surf;
+  for (let t = 0; t < seconds; t += 1 / 60) c = read(h, 1 / 60).surf;
   return { ...c };
 }
 /** One frame more, on the board. */
-const surf = (h: Hands): Controls => ({ ...h.read(1 / 60).surf });
+const surf = (h: Hands): Controls => ({ ...read(h, 1 / 60).surf });
 
 /** One frame more, on his feet. */
-const foot = (h: Hands, dt = 1 / 60): Steps => ({ ...h.read(dt).foot });
+const foot = (h: Hands, dt = 1 / 60): Steps => ({ ...read(h, dt).foot });
 /** And so many seconds of it: the last frame, with every turn of the view in between added up. */
 function walk(h: Hands, seconds: number): Steps {
   let f = foot(h);
@@ -934,6 +942,39 @@ describe("two thumbs, on foot", () => {
     finger("pointerup", 2, 600, 100);
     expect(walk(h, 0.2).lookX).toBe(0);
     h.detach();
+  });
+
+  it("turns it as far on a glass that says where the thumb is twice for every picture", async () => {
+    /** Across the glass at so many px/s: what each px turned, and what it glided on for. */
+    const swipe = async (speed: number, glass: number, pictures: number): Promise<{ each: number; glide: number }> => {
+      const h = await hands();
+      foot(h);
+      let x = 420;
+      let turned = 0;
+      finger("pointerdown", 2, x, 200);
+      const n = glass / 5;
+      for (let i = 1; i <= n; i++) {
+        x += speed / glass;
+        // The picture comes after the last of them: the others are a little older.
+        const old = (((i * pictures) / glass) % 1) * (1000 / pictures);
+        finger("pointermove", 2, x, 200, { timeStamp: now + (old || 1000 / pictures) });
+        if (!old) turned += foot(h, 1 / pictures).lookX;
+      }
+      finger("pointerup", 2, x, 200);
+      const glide = walk(h, 1).lookX;
+      h.detach();
+      return { each: turned / (x - 420), glide };
+    };
+    for (const speed of [150, 320, 450, 600, 850]) {
+      const was = await swipe(speed, 60, 60);
+      // A telephone with a screen of 120 gets sixty pictures a second, and every move of the thumb all the same.
+      for (const [glass, pictures] of [[120, 60], [120, 120], [240, 60], [30, 30]]) {
+        const is = await swipe(speed, glass, pictures);
+        expect(is.each / was.each, `${speed} ${glass}/${pictures}`).toBeGreaterThan(0.97);
+        expect(is.each / was.each, `${speed} ${glass}/${pictures}`).toBeLessThan(1.03);
+        expect(Math.abs(is.glide - was.glide), `${speed} ${glass}/${pictures}`).toBeLessThan(0.03);
+      }
+    }
   });
 
   it("presses the keys, and slides off them to look without letting go", async () => {

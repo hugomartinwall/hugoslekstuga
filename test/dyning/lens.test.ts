@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { landing } from "../../lib/dyning/render/post";
+import { createPost, landing } from "../../lib/dyning/render/post";
 
 /** The glass before the eye, when it comes up out of the water: what runs down it is pretty, and he is what one looks at. */
 
@@ -41,5 +41,24 @@ describe("drops on the lens", () => {
     let thrown = 0;
     landing(0.03, [0.5, 0.5], 0.1, () => (thrown++, 0.5));
     expect(thrown).toBeLessThan(20);
+  });
+});
+
+describe("the picture behind the lens", () => {
+  it("has exactly the canvas's pixels, or every line of it would fall between two of them", () => {
+    let into: { width: number; height: number } | null = null;
+    const card = {
+      getContext: () => ({ getExtension: () => ({}), getInternalformatParameter: () => [4] }),
+      getRenderTarget: () => null,
+      setRenderTarget: (t: typeof into) => void (into = t ?? into),
+      compile: () => new Set(),
+    };
+    const post = createPost(card as never, "high");
+    for (const [w, h, dpr] of [[1511, 829, 1.6], [1512, 830, 1.6], [1535, 863, 1.25], [1279, 719, 1.5], [391, 845, 1.5]]) {
+      post.resize(w, h, dpr);
+      post.prepare({} as never, {} as never, {} as never);
+      // So three.js makes the canvas.
+      expect(into, `${w}x${h} ${dpr}`).toMatchObject({ width: Math.floor(w * dpr), height: Math.floor(h * dpr) });
+    }
   });
 });

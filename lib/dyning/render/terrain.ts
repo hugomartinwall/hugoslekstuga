@@ -29,6 +29,7 @@ import type { World } from "../sea/field";
 import type { Light, QualityTier } from "../types";
 import { LAMPLIGHT, LAMPLIGHT_GLSL, LAMPS_GLSL, LAMPS_ON, NEAREST } from "./lamps";
 import { dress } from "./light";
+import { BACK, TURN } from "./order";
 import { handOver } from "./pictures";
 import { SEABED_GLSL, SEABED_UNIFORMS, seabedWork } from "./seabed";
 import { SHADOW, SHADOW_GLSL } from "./shade";
@@ -1409,6 +1410,7 @@ export function* terrainWork(world: World, quality: QualityTier): Work<Terrain> 
 
   const material = new THREE.MeshLambertMaterial();
   material.name = "ground";
+  Object.assign(material, BACK);
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -1441,6 +1443,7 @@ export function* terrainWork(world: World, quality: QualityTier): Work<Terrain> 
   const mesh = new THREE.Mesh(makeGeometry(quality), material);
   mesh.name = "ground";
   mesh.frustumCulled = false;
+  mesh.renderOrder = TURN.ground;
   SURF.uSurfOn.value.y = quality === "low" ? 0 : 1;
 
   const eye = new THREE.Vector3();

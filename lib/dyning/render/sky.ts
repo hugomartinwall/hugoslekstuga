@@ -23,6 +23,7 @@
 import * as THREE from "three";
 import type { Light, QualityTier, V3 } from "../types";
 import { air, hour, PAINT_GLSL, settled, waterline } from "./light";
+import { TURN } from "./order";
 import { floatTarget } from "./pass";
 import { handOver } from "./pictures";
 
@@ -933,7 +934,7 @@ export function createSky(renderer: THREE.WebGLRenderer, quality: QualityTier): 
   mesh.name = "sky";
   mesh.frustumCulled = false;
   // Last of the solid things: whatever stands in front has already closed those pixels.
-  mesh.renderOrder = 1000;
+  mesh.renderOrder = TURN.sky;
   const mapM = pass(MAP_FRAG, { ...paint, ...show });
 
   // ---------- made again for each quality ----------

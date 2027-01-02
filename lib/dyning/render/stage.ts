@@ -28,6 +28,7 @@ import { lampSet, setLamplight, underLamps } from "./lamps";
 import { air, dress, setHour, settled } from "./light";
 import { createMopedsView, type MopedsSeen, type MopedsView } from "./moped";
 import { createNear, ringOf, type Near } from "./near";
+import { seaTurns } from "./order";
 import { createPeopleView, type PeopleView } from "./people";
 import { handOver, picturesOf, unpack } from "./pictures";
 import { closeModels } from "./planting";
@@ -284,6 +285,7 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
   );
   done.push(creatures.dispose);
   scene.add(creatures.group);
+  const takeTurns = seaTurns(water.mesh, creatures.laid);
 
   const spray = createSpray(sea, quality);
   done.push(spray.dispose);
@@ -554,6 +556,7 @@ async function build(o: StageOptions, done: (() => void)[], onStep: (k: number) 
       shade.update(light, at);
       if (glass && floatAt) glass.update(c.pos, light, frame.time, pixels, (i, out) => floatAt(i, frame.time, out), found ?? none);
       water.update(renderer, frame, shot.eye, frame.dt > 0 ? track(frame) : []);
+      takeTurns(frame);
 
       him.set(at[0], at[1] + 0.9, at[2]).project(camera);
       post.render(scene, camera, {

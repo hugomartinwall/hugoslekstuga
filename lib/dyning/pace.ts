@@ -148,6 +148,49 @@ export function createPace(first: QualityTier): Pace {
   };
 }
 
+export type Beat = {
+  /** Asked at every turn of the screen, with the time the browser gives for it, ms: is it time for another picture? */
+  due(now: number): boolean;
+};
+
+/** So many pictures a second are enough; more of them are only heat. */
+const ENOUGH = 52;
+/** It is after so many turns that it knows how quick the screen is. */
+const TURNS = 24;
+/** Until then: no two pictures closer than this, ms. */
+const APART = 9.5;
+
+/**
+ * How often to draw. Every MacBook Pro's screen asks for a hundred and twenty pictures a second, others for more, and a game that
+ * gives them keeps the card at full work for as long as it is open. Sixty move as well, for half of it. So every second turn of such
+ * a screen, or every third or fourth of a quicker one: always the same number, or it would stutter.
+ */
+export function createBeat(): Beat {
+  const gaps = new Float64Array(TURNS);
+  let n = 0;
+  let asked = 0;
+  let drawn = -Infinity;
+  let least = APART;
+  return {
+    due(now) {
+      const gap = now - asked;
+      asked = now;
+      if (gap > 0 && gap < HITCH) gaps[n++] = gap;
+      if (n === TURNS) {
+        n = 0;
+        const turn = middle(gaps, TURNS, 0.5);
+        const every = Math.floor(1000 / turn / ENOUGH);
+        // Half a turn to spare: no browser tells the time to the microsecond. And where every turn is drawn nothing is held back,
+        // for it may have been the machine that was slow and not the screen.
+        least = every > 1 ? (every - 0.5) * turn : 0;
+      }
+      if (now - drawn < least) return false;
+      drawn = now;
+      return true;
+    },
+  };
+}
+
 /** A first guess from what the browser says about itself. */
 export function guessTier(gpu: string, coarse: boolean, cores: number): QualityTier {
   if (/swiftshader|llvmpipe|software|basic render/i.test(gpu)) return "low";
@@ -160,16 +203,25 @@ export function guessTier(gpu: string, coarse: boolean, cores: number): QualityT
 /**
  * The most pixels worth asking for, and the most to each of the page's own. Every iPhone comes out as `low` (its browser says
  * four cores, whatever it has) and draws well for that: it gets half as many again to a side as the page has, or the small
- * things far away come and go. A phone that cannot do it says so in the first seconds, and gets fewer.
+ * things far away come and go. A phone that cannot do it says so in the first seconds, and gets fewer. A good computer never
+ * says so, it gets hot: so `high` stops where the eye does, a little short of the two a MacBook's screen has room for. Laid side by
+ * side, and twice as large as on the screen, the pictures could hardly be told apart.
  */
 const MOST: Record<QualityTier, { each: number; all: number }> = {
-  high: { each: 2, all: 4.4e6 },
-  medium: { each: 1.7, all: 2.4e6 },
+  // All: a screen of 2560 by 1440, dot for dot.
+  high: { each: 1.6, all: 3.69e6 },
+  medium: { each: 1.6, all: 2.4e6 },
   low: { each: 1.5, all: 1.1e6 },
 };
+/** A screen that gets this much of itself gets all of it: nobody draws a little less, and blurs every line, to save so little. */
+const NEARLY = 0.93;
 
 /** How many real pixels to draw for each of a page `w` by `h`. A wall of a screen gets no more than a card can fill. */
 export function pixelsFor(tier: QualityTier, scale: number, w: number, h: number, screen: number): number {
   const most = MOST[tier];
-  return Math.max(0.5, Math.min(screen || 1, most.each, Math.sqrt(most.all / Math.max(1, w * h))) * scale);
+  const own = screen || 1;
+  // Who makes the page larger in the browser looks at as fine a screen as before, and sees as much of it.
+  const each = tier === "high" ? Math.max(most.each, Math.min(2, own * 0.8)) : most.each;
+  const room = Math.min(each, Math.sqrt(most.all / Math.max(1, w * h)));
+  return Math.max(0.5, (room > own * NEARLY ? own : room) * scale);
 }

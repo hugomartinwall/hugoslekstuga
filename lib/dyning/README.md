@@ -66,7 +66,7 @@ swell to a lip that lands to white water.
 | `lib/dyning/game.ts` | the running game: `createDyning(root, canvas, opts)` gives a handle with `destroy()` |
 | `lib/dyning/load.ts` | what is fetched before one can play, and what comes after, the nearest first |
 | `lib/dyning/inflate.ts` | unpacks it: the browser's own way, and where a browser has none, the unpacker that comes with three, fetched only then |
-| `lib/dyning/pace.ts` | fewer pixels, then a plainer sea, when a machine drags |
+| `lib/dyning/pace.ts` | how many pictures a second and how many pixels are enough for anybody; fewer pixels, then a plainer sea, when a machine drags |
 
 **There is a photographer in the channel** (`render/photo.ts`). Once a
 frame it works out what the moment is worth; when it beats the best of
@@ -349,6 +349,27 @@ made beside the game. What will need a stuff only later (the first glass, a
 board) keeps one invisible mesh with it in its group from the start, or goes
 through `attire`. A phone looks at sixteen pictures in one shader and the ground
 uses all of them; it has room for 224 rows of uniforms.
+
+**A good computer gets hot before it gets slow.** A machine that drags says so, and gets
+fewer pixels. A good one gives what it is asked for until its fans run, and nothing in the
+game can hear them. So some limits hold for everybody. No more than about sixty pictures a
+second (`createBeat` in `pace.ts`, for the drawn sea behind the door as well): a MacBook's own
+screen asks for a hundred and twenty. No more pixels than an eye can use (`MOST`), though an
+ordinary screen gets every one of its dots. And nothing is painted only to be covered:
+`render/order.ts` says who goes before whom. A new thing says nothing and is painted with the
+houses; what is full of holes, like leaves, takes `TURN.plants`; what lies on the water goes
+into `laid` in `render/creatures.ts`, or the sea is painted over it as soon as he goes ashore,
+and wears `ON_WATER`, or it is painted on whoever sticks up out of the sea.
+At sea nineteen twentieths of a picture are the pixel shader in `render/water.ts`, and every
+line of it is paid for three million times. Slow noise is read there with `softly`, one look
+instead of up to sixteen aslant, and what is seen only close by or only in a barrel stands
+behind an `if`. What something costs can be measured without a graphics card: Chromium with
+`--use-angle=swiftshader` paints in the processor. Put up one moment, draw it with
+`draw(0)`, read one pixel back to wait for it, and compare with the same moment before the
+change, in time and pixel by pixel. Only remember what kind of stick it is: one look at a
+picture takes it as long as six hundred to two thousand sums, and a real card, which has
+workers of its own for that, perhaps sixty. So it says which of two ways of looking is the
+cheaper, and not whether a look is worth a sum.
 
 **The camera at sea never loses him** (`createSeaRig` in `render/camera.ts`). It stands
 on the wave with him, towards the beach, and lets go of a wave that has gone on without
