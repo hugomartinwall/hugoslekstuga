@@ -27,6 +27,7 @@ import type { Cue } from "../audio/cues";
 import type { Frame, QualityTier } from "../types";
 import { underLamps } from "./lamps";
 import { air, AIR_GLSL, dress } from "./light";
+import { ON_WATER } from "./order";
 import { dice, noise } from "./seabed";
 import { WIND } from "./spray";
 
@@ -448,6 +449,7 @@ function skinOf(name: Name, look: Look): THREE.MeshStandardMaterial {
 
 /** How things are laid over the sea: already multiplied, and in with the solid things, so that renderOrder alone says when. */
 const LAID = {
+  ...ON_WATER,
   glslVersion: THREE.GLSL3,
   transparent: false,
   depthWrite: false,

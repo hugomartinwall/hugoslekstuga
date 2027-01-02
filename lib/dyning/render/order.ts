@@ -14,12 +14,23 @@
  * land it lies behind the houses and under the ground he walks on, for the
  * sea is one sheet and goes on under the island: there it waits for them all.
  *
- * None of it changes the picture: whoever is in front stays in front.
+ * None of it changes the picture: whoever is in front stays in front. Only what
+ * is laid on the water has to be told so, for it is drawn on this side of its
+ * place (see `ON_WATER`).
  */
-import type { Object3D } from "three";
+import { EqualStencilFunc, ReplaceStencilOp, type Object3D } from "three";
 import type { Frame } from "../types";
 
 export const TURN = { plants: 0.3, ground: 0.5, sky: 1000 } as const;
+
+/** The sea leaves a mark wherever it shows. */
+export const WATER = { stencilWrite: true, stencilRef: 1, stencilZPass: ReplaceStencilOp } as const;
+/**
+ * And this is painted on that mark only. The sea is rough and an animal's drawing is flat, so it stands a hand's breadth on this
+ * side of its place, or the sea would hide it. Without the mark it came out before a pile that it swam behind, and lay like a veil over the
+ * dry shell of a turtle that was up for air.
+ */
+export const ON_WATER = { stencilWrite: true, stencilRef: 1, stencilFunc: EqualStencilFunc } as const;
 
 const AFLOAT = -1;
 const ASHORE = 0.7;

@@ -481,6 +481,8 @@ export function createPost(renderer: THREE.WebGLRenderer, quality: QualityTier):
     drop_();
     hdr = new THREE.WebGLRenderTarget(width, height, {
       type: deep, samples: Math.min(budget.samples, most), depthBuffer: true, resolveDepthBuffer: false,
+      // For the mark that the sea leaves (order.ts).
+      stencilBuffer: true,
     });
     for (let i = 0; i < budget.levels; i++) chain.push(small(width / (4 << i), height / (4 << i), deep));
     glass = small(width / 2, height / 2, THREE.UnsignedByteType);

@@ -22,6 +22,7 @@ import type { Frame, QualityTier } from "../types";
 import { CHOP_TILES, createChop, type Chop } from "./chop";
 import { createWake, drawFoamTile, type Cut, type Wake } from "./foam";
 import { air, AIR_GLSL } from "./light";
+import { WATER } from "./order";
 import { floatTarget } from "./pass";
 import { SEABED_GLSL, SEABED_UNIFORMS } from "./seabed";
 
@@ -616,6 +617,7 @@ export function createWater(renderer: THREE.WebGLRenderer, sea: SeaUniforms, qua
     fragmentShader: FRAG,
     uniforms,
     side: THREE.DoubleSide,
+    ...WATER,
   });
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
   mesh.frustumCulled = false;
