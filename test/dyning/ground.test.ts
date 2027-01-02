@@ -178,6 +178,9 @@ describe("the trees", () => {
     expect(seen.length).toBeGreaterThan(10);
     for (const m of seen) expect(m.renderOrder, m.name).toBe(TURN.plants);
     expect(ground.mesh.renderOrder).toBe(TURN.ground);
+    // From the mountain's top the depth cannot tell the ground from the paving that lies on it, and whoever is painted last wins: that
+    // was the paving once. So the ground stands back by the least there is (and the sea with it: order.test.ts).
+    expect(ground.mesh.material).toMatchObject({ polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 1, depthFunc: THREE.LessEqualDepth });
   });
 
   it("stand where nobody has cleared the ground, and not in the road", () => {

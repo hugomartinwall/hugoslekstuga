@@ -87,6 +87,8 @@ describe("what is laid on the water", () => {
     expect(sea.stencilRef).not.toBe(0);
     for (const { name, material } of flat)
       expect(material, name).toMatchObject({ stencilWrite: true, stencilFunc: EqualStencilFunc, stencilRef: sea.stencilRef, stencilZPass: KeepStencilOp, stencilFail: KeepStencilOp });
+    // It stands back as far as the ground does (ground.test.ts), or the line where the two meet would move up the beach.
+    expect(sea).toMatchObject({ polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 1 });
     // And the picture has room for the mark that the sea leaves.
     createPost(card, "high").prepare(new Object3D(), {} as never, {} as never);
     expect(into?.stencilBuffer).toBe(true);

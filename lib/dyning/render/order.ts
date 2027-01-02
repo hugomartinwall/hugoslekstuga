@@ -14,14 +14,22 @@
  * land it lies behind the houses and under the ground he walks on, for the
  * sea is one sheet and goes on under the island: there it waits for them all.
  *
- * None of it changes the picture: whoever is in front stays in front. Only what
- * is laid on the water has to be told so, for it is drawn on this side of its
+ * None of it changes the picture: whoever is in front stays in front. Two
+ * things have to be said for that. Far off the depth cannot always tell who is
+ * (see `BACK`), and what is laid on the water is drawn on this side of its
  * place (see `ON_WATER`).
  */
 import { EqualStencilFunc, ReplaceStencilOp, type Object3D } from "three";
 import type { Frame } from "../types";
 
 export const TURN = { plants: 0.3, ground: 0.5, sky: 1000 } as const;
+
+/**
+ * The ground and the sea stand back by the least there is. From the mountain's top the depth is good to a hand's breadth, no
+ * better, and where it cannot tell the ground from the paving that lies on it whoever is painted last has the spot. That is the
+ * ground now. The sea goes with it, or the line where the two meet would move up the beach.
+ */
+export const BACK = { polygonOffset: true, polygonOffsetUnits: 1 } as const;
 
 /** The sea leaves a mark wherever it shows. */
 export const WATER = { stencilWrite: true, stencilRef: 1, stencilZPass: ReplaceStencilOp } as const;
