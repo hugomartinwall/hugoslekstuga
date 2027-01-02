@@ -589,7 +589,8 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     idle = 0;
     // let go of, it turns on; taken over by the browser (a scroll, a pinch), it does not
     yawSpeed = e.type === "pointerup" ? clamp(pointer.vx, -6, 6) * 60 : 0;
-    if (e.type === "pointerup" && pointer.moved < 8 && !pointer.idle && ready) {
+    // (on the way into something nothing else is in reach: a second press would open what flies past)
+    if (e.type === "pointerup" && pointer.moved < 8 && !pointer.idle && ready && !flight) {
       aimRay(pointer.x, pointer.y);
       // Small things are pressed more than once, and some of them are off and
       // away at the first press. The second one is still meant for them, and not
