@@ -6,18 +6,23 @@ M = Module("attic")
 
 # The attic: the next room, half built, and the crane that feeds it.
 #
-# Whoever builds here has just gone out on the little roof to wave in the next
-# crate. The coffee is still warm. On the left the room is nearly a room: boards,
-# a chimney of new brick, five wallpapers to choose between, twelve colours tried
-# on the wall. To the right it stops being one: open joists, open studs, open
-# sky, and snow that has blown in over it. A bird has walked in with the snow and
-# has seen the bun.
+# Whoever builds here is out on the little roof in his vest, waving in the next
+# crate. The other one is on a break: she lies on a towel with a book, where the
+# sun comes in. The coffee is still warm. On the left the room is nearly a room:
+# boards, a chimney of new brick, five wallpapers to choose between, twelve
+# colours tried on the wall. To the right it stops being one: open joists, open
+# studs, open sky. There the low sun falls in and lays the shadow of every rafter
+# over the floor, and there the garden comes in, life-size: a birch leaf that does
+# for a carpet, a feather as tall as a palm. A swallow has walked in and has seen
+# the bun. Her two sit in the nest under the ridge and have seen it as well.
 #
 # Pictures: attic_papers.webp is one sheet with everything printed (wallpapers,
 # the plan, labels, end grain), attic_sign.webp the painted planks of the sign,
 # attic_wood.webp spruce three weeks out of the sawmill.
 
 import mathutils.noise as mn
+import pegs
+from surf_light import better_light
 
 R = M.rng
 uni = R.uniform
@@ -45,21 +50,23 @@ def sn(x, y):
 
 # ---------------------------------------------------------------- the surfaces
 
-WOOD = M.material("attic_wood", c="attic_wood", n="attic_wood_n", rough=1.0, tile=(0.55, 1.1))
+WOOD = M.material("attic_wood", c="attic_wood", n="attic_wood_n", color="#eeddbf", rough=1.0, tile=(0.55, 1.1))      # the sun has been at it
 PAPER = M.material("attic_papers", c="attic_papers", n="plaster", rough=0.95)
 SIGN = M.material("attic_sign", c="attic_sign", n="plaster", rough=0.8)
 SHADE = M.material("attic_shade", c="weave", n="weave", color="#e8806a", emit="#ff9252", gain=0.55, wake=False)
-# the page's metals show what they reflect, and that is the night: a saw that
-# hangs facing the viewer has to have a colour of its own
+# the page's metals show what they reflect, and facing the viewer that is the
+# dark side of the garden: a saw that hangs there has to have a colour of its own
 STEELY = M.material("attic_steel", c="metal", n="metal", rough=0.9)
-PAINT, METAL, CLOTH, LIME, SNOW = "white_gloss", "tin", "cloth", "plaster", "snow"
+PAINT, METAL, CLOTH, LIME = "white_gloss", "tin", "cloth", "plaster"
 
-# everything else is a tint, and tints are free. They look pale here: the lamp
-# is warm, the night is blue, and the page's film deepens both
+# everything else is a tint, and tints are free. They look pale here: the light
+# is warm, and the page's film deepens it
 IRON, STEEL, ZINC, BRASS = "#3d3d42", "#c4c7cb", "#a7abb0", "#cf9a3e"
 HONEY, USED, WALNUT = "#f3e6d0", "#cdb493", "#7a5a42"
-ROPE, SAWDUST = "#d6bd94", "#ffe4b4"
+OILED = "#dfc096"                            # the floor, and the sun shows on it
+ROPE, SAWDUST = "#d6bd94", "#f2cb88"
 YELLOW, RED, GREEN, BLUE, INK, ORANGE = "#ffe566", "#cb4f38", "#3f7a64", "#4a78a8", "#1d1b1c", "#e07c42"
+BARE, SKIN = "#fffaf4", "#e8c08c"            # people: the wood itself, and the same colour in paint
 CREAM, KRAFT, CLAY = "#f4ead6", "#d3b88c", "#e09a74"
 
 COLOURS = ["#e0674a", "#e9a93a", "#f1dcae", "#8fae7a", "#2f7d78", "#23446f",
@@ -217,9 +224,9 @@ def chain(a, b, link=0.030, r=0.0028, tint=IRON):
                 loop(ellipse(link * 0.34, link * 0.56, 10), r, METAL, seg=5, tint=tint)
 
 
-def prism(poly, z0, z1, mat, bevel=0.003, tint=None, grain="x", smooth=False, vary=0.0, skip="", drop=()):
+def prism(poly, z0, z1, mat, bevel=0.003, tint=None, grain="x", smooth=False, vary=0.0, skip=""):
     """An outline in x-y (counter-clockwise) pulled from z0 to z1, edges eased.
-    skip: as in M.box; drop: sides left out, by number, when nothing is eased."""
+    skip: as in M.box."""
     bm = bmesh.new()
     lo = [bm.verts.new((x, y, z0)) for x, y in poly]
     hi = [bm.verts.new((x, y, z1)) for x, y in poly]
@@ -227,8 +234,7 @@ def prism(poly, z0, z1, mat, bevel=0.003, tint=None, grain="x", smooth=False, va
     bm.faces.new(hi)
     bm.faces.new(lo[::-1])
     for i in range(n):
-        if i not in drop:
-            bm.faces.new((lo[i], lo[(i + 1) % n], hi[(i + 1) % n], hi[i]))
+        bm.faces.new((lo[i], lo[(i + 1) % n], hi[(i + 1) % n], hi[i]))
     if bevel:
         bmesh.ops.bevel(bm, geom=list(bm.edges), offset=bevel, segments=1, profile=0.5, affect="EDGES", clamp_overlap=True)
     bm.normal_update()
@@ -433,48 +439,6 @@ def flecks(x, z, r, n, y=FLOOR, stretch=1.0, turn=0.0, size=0.0050):
         M.mesh(V, F, LIME, tint=[tuple(c * t for c in srgb(SAWDUST)) for t in T])
 
 
-def settled(under, x, z, rx, rz, h, k=0.0, level=0.75):
-    """A patch of snow that knows what it lies on: under(x, z) is that surface.
-    It evens out the hollows in its middle and ends in a thin round rim."""
-    seg, rings = 16, 4
-    pts, ys = [(x, z)], []
-    for i in range(1, rings + 1):
-        for j in range(seg):
-            c, d = math.cos(2 * math.pi * j / seg), math.sin(2 * math.pi * j / seg)
-            q = i / rings * (1 + 0.36 * noise(c, d, 1.3, k) + 0.16 * noise(c, d, 3.1, k + 2))
-            pts.append((x + c * q * rx, z + d * q * rz))
-    base = [under(a, b) for a, b in pts]
-    mean = sum(base[: 1 + 3 * seg]) / (1 + 3 * seg)
-    for n, ((a, b), y) in enumerate(zip(pts, base)):
-        q = 0 if n == 0 else ((n - 1) // seg + 1) / rings
-        flat = level * (1 - q * q)
-        top = y * (1 - flat) + mean * flat + h * (1 - q ** 2.4) * (0.8 + 0.5 * noise(a, b, 14, k))
-        ys.append(max(top, y + 0.0025 * (1 - q)) - 0.0035 * q ** 5)
-    V = [(a, y, b) for (a, b), y in zip(pts, ys)]
-    F = [(0, 1 + (j + 1) % seg, 1 + j) for j in range(seg)]
-    for i in range(1, rings):
-        for j in range(seg):
-            o, p = 1 + i * seg + j, 1 + i * seg + (j + 1) % seg
-            F.append((o - seg, p - seg, p, o))
-    tu, tv = TILE["snow"]
-    M.mesh(V, F, SNOW, uvs=[[(V[n][0] / tu, V[n][2] / tv) for n in f] for f in F], smooth=True)
-
-
-def snow_cap(a, b, w, h=0.02, over=0.0):
-    """Snow lying along the top of a timber from a to b."""
-    a, b = Vector(a), Vector(b)
-    n = max(3, round((b - a).length / 0.09))
-    k = uni(0, 40)
-    with along(a, b) as L:
-        def f(s, t):
-            z = -L / 2 + L * t
-            e = min(1, 6 * min(t, 1 - t) + 0.15)
-            top = h * e * (0.8 + 0.7 * noise(z, 0, 3.0, k))
-            q = 2 * s - 1
-            return (-q * (w / 2 + over) * (0.9 + 0.2 * noise(z, 1, 5, k)), max(0.0, top) * (1 - abs(q) ** 2.4) - 0.002, z)
-        M.sheet(f, 5, n, SNOW)
-
-
 # ---------------------------------------------------------------- the floor
 # Boards on the left, laid from the wall outward and stopped where the last one
 # ran out. To the right one looks between the joists: rough boards, sawdust.
@@ -498,7 +462,7 @@ def floor():
         while x < end - 0.01:
             stops = [j for j in hidden if x + 0.9 < j <= min(end, x + 2.8)]
             nxt = R.choice(stops) if stops and end - x > 2.2 else end
-            timber((nxt - x - 0.0015, 0.025, BOARD), ((x + nxt) / 2, FLOOR - 0.0125 + uni(-0.0012, 0.0008), z), tint=HONEY, vary=0.09, bevel=0.003,
+            timber((nxt - x - 0.0015, 0.025, BOARD), ((x + nxt) / 2, FLOOR - 0.0125 + uni(-0.0012, 0.0008), z), tint=OILED, vary=0.09, bevel=0.003,
                    skip="b" if nxt == end else "bk" if i == 0 else "bfk", ends="r" if nxt == end else "")
             heads += [(j + uni(-0.006, 0.006), FLOOR, z + s) for j in hidden if x < j <= nxt + 0.01 for s in (-0.045, 0.045) if j > -2.7]
             x = nxt
@@ -511,10 +475,9 @@ def floor():
     for i, x in enumerate(JOISTS):
         timber((0.07, FLOOR - 0.025 - 6.668, 4.37), (x, (FLOOR - 0.025 + 6.668) / 2, -0.005), ends="f", red="f" if i in (1, 4) else "", skip="bk")
     timber((2.43, 0.034, 0.03), (1.545, 6.668, 2.163), bevel=0.003, skip="kb")
-    with laid_close("lrfk"):        # and between them only what sawdust and snow leave bare
-        for i, spans in enumerate((((1.86, 2.17),), ((0.24, 2.17),), ((-2.2, 2.17),), ((-2.2, -2.05), (2.02, 2.17)), ((2.02, 2.17),))):
-            for z0, z1 in spans:
-                M.boards("xz", JOISTS[i] + 0.035, (JOISTS + [2.835])[i + 1] - 0.035, z0, z1, SUB, WOOD, width=0.15, thick=0.016, run="u", gap=0.0, vary=0.09, tint="#d5b990")
+    with laid_close("lrfk"):        # and between them rough boards, where the sawdust leaves them bare
+        for i, z0 in enumerate((1.86, 0.24, -2.2, -2.2, -2.2)):
+            M.boards("xz", JOISTS[i] + 0.035, (JOISTS + [2.835])[i + 1] - 0.035, z0, 2.17, SUB, WOOD, width=0.15, thick=0.016, run="u", gap=0.0, vary=0.09, tint="#d5b990")
 
 
 floor()
@@ -529,7 +492,7 @@ def loose_board(a, b, w=0.142, y=None, tip=0.0, **k):
 
 loose_board((0.86, -1.98), (2.60, -1.93))          # the window stands on it
 loose_board((0.96, 0.745), (2.33, 0.76))           # the lamp stands on these two
-loose_board((0.48, 1.46), (2.20, 1.34), w=0.16)    # and the cable drum on this one
+loose_board((0.48, 1.405), (2.20, 1.34), w=0.16)   # and the cable drum on this one
 loose_board((0.94, -0.86), (2.30, -1.12), y=FLOOR + 0.001)
 
 # sawdust between the joists keeps the room below warm: two bays are filled
@@ -583,7 +546,7 @@ def roof():
         prism([(-a, y0), (a, y0), (b, y1), (-b, y1)], z + dz - 0.021, z + dz + 0.021, WOOD, bevel=0.004, vary=0.06)
         nails([(sx * (y0 + 0.05 - RIDGE) * RUN / RISE + sx * (0.12 + 0.03 * q), y0 + 0.035 + 0.034 * q, z + dz + 0.021) for sx in (-1, 1) for q in (0, 1)], "f")
 
-    # left: closed. No gaps, or the moon would draw lines on the floor
+    # left: closed. No gaps, or the sun would draw lines on the floor
     with slope(-1), laid_close("lr"):
         M.boards("xz", 0.03, 4.44, -2.2, 2.2, -0.0245, WOOD, width=0.135, thick=0.022, gap=0.0, run="v", face=-1, vary=0.07, lengths=2.6,
                  holes=[(1.50, 2.53, -2.2, -1.75)])
@@ -619,18 +582,7 @@ def open_slope():
         # the first boards by the ridge; the third is only held by its first nail
         timber((0.142, 0.022, 4.3), (0.115, -0.013, 0.02), ends="f")
         timber((0.142, 0.022, 2.35), (0.262, -0.013, 0.98), ends="fk")
-        # roofing felt rolled out over the rafters, as far as the roll
-        leaf(lambda a, b: (2.86 + 1.60 * b, -0.018 + 0.004 * noise(a * 5, b * 4, 1, 2) - 0.005 * math.sin(a * math.pi * 3) ** 2, -2.19 + 1.77 * a), 18, 10, CLOTH,
-             tint=lambda a, b: tuple(c * (0.9 + 0.25 * noise(a * 9, b * 5, 1, 3)) for c in srgb("#a3b3a6")))
-        with M.at((3.66, 0.029, -0.425), (0, 0, 90)):
-            M.lathe([(0, -0.79), (0.022, -0.79), (0.022, -0.80), (0.052, -0.80), (0.052, 0.80), (0.022, 0.80), (0.022, 0.79), (0, 0.79)], (0, 0, 0), CLOTH, seg=16, tint="#a9baad")
         nails(heads, "t")
-        # snow that has stayed on the battens
-        for _ in range(17):
-            s, a, b = R.choice(runs)
-            L = uni(0.25, 0.8)
-            z = uni(a, max(a + 0.01, b - L))
-            snow_cap((s, 0.0, z), (s, 0.0, min(b, z + L)), 0.036, uni(0.010, 0.024))
 
 
 open_slope()
@@ -641,88 +593,64 @@ TILE_LINE = [(-0.5, 0.004), (-0.40, 0.015), (-0.28, 0.021), (-0.16, 0.013), (-0.
 TILE_W, TILE_L, TILE_T = 0.205, 0.385, 0.013
 
 
-def tile_top(z):
-    """The height of a tile's upper face, z from its middle; beside it, nothing."""
-    for (a, y), (b, y1) in zip(TILE_LINE, TILE_LINE[1:]):
-        if a <= z / TILE_W <= b:
-            return TILE_T + y + (y1 - y) * (z / TILE_W - a) / (b - a)
-    return -0.02
-
-
-def powder(x, z, k, lip):
-    """How white a tile is there: dry snow runs into the hollow and stays under
-    the lip of the next tile up."""
-    hollow = max(0.0, 1 - ((z / TILE_W - 0.22) / 0.27) ** 2)
-    q = 0.95 * hollow + 0.65 * math.exp(-max(0.0, x - lip) / 0.045) + 1.2 * noise(x, z, 7, k) + 0.5 * noise(x, z, 23, k) - 0.48
-    return min(1.0, max(0.0, q * 2.0))
-
-
-def roof_tile(at, rot=(0, 0, 0), tint=None, snow=None, buried=False):
-    """A clay pantile, its length along x, its hollow side down. snow: where
-    the next tile's lip is, for one that lies out in the weather. buried: with
-    others below it in a pile."""
+def roof_tile(at, rot=(0, 0, 0), tint=None):
+    """A clay pantile, its length along x, its hollow side down."""
     w, L, th = TILE_W, TILE_L, TILE_T
     top = [(-u * w, y + th) for u, y in TILE_LINE]
     low = [(-u * w, y) for u, y in TILE_LINE]
     k = uni(0.80, 1.0)
     t = tint or tuple(c * k * uni(0.96, 1.0) for c in srgb(R.choice([CLAY, "#da9270", "#e8aa8a", "#d0886a"])))
-    with M.at(at, rot):
-        with M.at(rot=(0, 90, 0)):
-            n = len(TILE_LINE)
-            prism(top + low[::-1], -L / 2, L / 2, LIME, bevel=0, tint=t, smooth=True, grain="z",
-                  drop=(range(n - 1) if snow is not None else ()) if not buried else range(n, 2 * n - 1))
-        if snow is not None:   # its upper face once more, finer, to carry the powder
-            nx, nz, k, white = 9, len(TILE_LINE), uni(0, 60), srgb("#f4f8ff")
-            V = [(L * (i / nx - 0.5), y + th + 0.0007, u * w) for u, y in TILE_LINE for i in range(nx + 1)]
-            F = [(j * (nx + 1) + i, (j + 1) * (nx + 1) + i, (j + 1) * (nx + 1) + i + 1, j * (nx + 1) + i + 1) for j in range(nz - 1) for i in range(nx)]
-            q = [powder(x, z, k, snow) for x, y, z in V]
-            M.mesh(V, F, LIME, tint=[tuple(a + (b - a) * p for a, b in zip(t, white)) for p in q], smooth=True, uvs=[[(V[n][0], V[n][2]) for n in f] for f in F])
+    with M.at(at, rot), M.at(rot=(0, 90, 0)):
+        prism(top + low[::-1], -L / 2, L / 2, LIME, bevel=0, tint=t, smooth=True, grain="z")
 
 
 def tiles():
     with slope(1):
         # rows begun at the eaves, each hooked over its batten
-        rows = (8, 7, 5, 2)
-        spot = lambda row, c: (4.285 - row * 0.33 + 0.0016 * (c % 2), 0.031, 2.085 - c * 0.196)
-        for row, n in enumerate(rows):
+        for row, n in enumerate((8, 7, 5, 2)):
             for c in range(n):
-                last = c == n - 1
-                roof_tile(spot(row, c), (uni(-0.5, 0.5), uni(-0.8, 0.8) + (5 if last and row == 2 else 0), 3.4), snow=-0.137 if row < 3 and c < rows[row + 1] else -0.19)
-
-        # where more has blown in it has body, and lies long in the hollows
-        def under(row):
-            s0, n, z0 = spot(row, 0)
-            return lambda s, z: n + (s - s0) * math.tan(math.radians(3.4)) + max(tile_top(z - z0 + 0.196 * c) for c in range(rows[row]))
-        for row, c, down, rs, rz in ((0, 1, 0.03, 0.150, 0.040), (0, 4, 0.05, 0.125, 0.036), (0, 6, -0.03, 0.130, 0.042), (0, 7, -0.07, 0.110, 0.046),
-                                     (1, 0, 0.03, 0.140, 0.040), (1, 3, 0.05, 0.120, 0.038), (1, 5, -0.05, 0.125, 0.044), (2, 2, -0.06, 0.115, 0.044), (3, 0, -0.03, 0.140, 0.042)):
-            s0, _, z0 = spot(row, c)
-            settled(under(row), s0 + down, z0 + 0.045, rs, rz, 0.012, k=row * 7 + c * 3.1)
+                askew = 5 if row == 2 and c == n - 1 else 0
+                roof_tile((4.285 - row * 0.33 + 0.0016 * (c % 2), 0.031, 2.085 - c * 0.196), (uni(-0.5, 0.5), uni(-0.8, 0.8) + askew, 3.4))
         # and three piles waiting where a hand can reach them
         for s, z, n, turn in ((2.55, 1.86, 6, 3), (2.55, 1.30, 7, -5), (1.90, 1.60, 4, 7)):
             for i in range(n):
-                at, rot = (s + uni(-0.01, 0.01), 0.020 + i * 0.0185, z + uni(-0.008, 0.008)), (0, turn + uni(-2, 2), 0)
-                roof_tile(at, rot, snow=-0.19 if i == n - 1 else None, buried=0 < i < n - 1)
-            with M.at(at, rot):
-                settled(lambda a, b: tile_top(b), -0.04, 0.045, 0.125, 0.044, 0.014, k=s + z)
+                roof_tile((s + uni(-0.01, 0.01), 0.020 + i * 0.0185, z + uni(-0.008, 0.008)), (0, turn + uni(-2, 2), 0))
 
 
 tiles()
 
-# the tarpaulin: over the gap for the night, and one corner has worked loose
+# the tarpaulin: nobody thinks of rain today, so its lower half is turned back
 
-TARP = 0.44, 3.02, -0.90, 0.84      # down the slope from .. to, and in z
+TARP = 0.44, 3.02, -0.90, 0.84      # down the slope from .. to when it is spread, and in z
+FOLD, BEND = 1.80, 0.030            # how far down it turns, and how tightly
 EYES = [(a, b) for b in (0.0, 1.0) for a in (0.0, 0.34, 0.67, 1.0)] + [(0.0, 0.5), (1.0, 0.5)]
 
 
+def tarp_rows(t):
+    """Its rows lie closer where it turns: t over the grid, b down the cloth."""
+    whole = TARP[1] - TARP[0]
+    marks = (0, 0), (0.60, FOLD / whole), (0.76, (FOLD + math.pi * BEND) / whole), (1, 1)
+    for (a, b), (c, d) in zip(marks, marks[1:]):
+        if t <= c:
+            return b + (d - b) * (t - a) / (c - a)
+
+
 def tarp_at(a, b):
-    """Where the cloth is: a along the house, b down the slope."""
+    """Where the cloth is: a along the house, b down the cloth."""
     s0, s1, z0, z1 = TARP
-    z, s = z0 + (z1 - z0) * a, s0 + (s1 - s0) * b
+    z, run = z0 + (z1 - z0) * a, (s1 - s0) * b
+    # where it turns is not a ruled line
+    fold = FOLD + 0.075 * (a - 0.5) + 0.020 * math.sin(a * 7.0)
+    over = max(0.0, run - fold)
+    turn = min(math.pi, over / BEND)
+    back = max(0.0, over - math.pi * BEND)
+    s = s0 + min(run, fold) + BEND * math.sin(turn) - back
+    c = (s - s0) / (s1 - s0)
     # carried by the battens, sinking between them
     n = 0.016 + 0.009 * math.cos((s - 0.40) / 0.33 * 2 * math.pi)
     # folds that start at the knots above and run down
-    u = a * 4.6 + 0.35 * math.sin(b * 5.0) + 0.5 * noise(a * 3, b * 3, 1, 4)
-    n += (0.030 + 0.036 * b) * (1 - abs(math.sin(math.pi * u))) ** 2.2
+    u = a * 4.6 + 0.35 * math.sin(c * 5.0) + 0.5 * noise(a * 3, c * 3, 1, 4)
+    n += (0.030 + 0.036 * c) * (1 - abs(math.sin(math.pi * u))) ** 2.2
     # every eye pulls the cloth into a fan
     for i, (ea, eb) in enumerate(EYES):
         dz, ds = (a - ea) * (z1 - z0), (b - eb) * (s1 - s0)
@@ -733,42 +661,47 @@ def tarp_at(a, b):
     crease = lambda t: max(0.0, 1 - abs((t % 1.0) - 0.5) * 2 / 0.16)
     n += 0.009 * (crease(a * 4 + 0.5) + crease(b * 6 + 0.5))
     n = max(n, 0.004)
-    # the front lower corner lifts
-    q = max(0.0, (a - 0.30) / 0.70) ** 1.7 * max(0.0, (b - 0.42) / 0.58) ** 1.8
-    z += 0.05 * q - 0.014 * math.sin(b * 9) * a
-    return s - 0.27 * q, n + 0.47 * q + 0.055 * q * math.sin(a * 13 + b * 4), z
+    # the turned half lies on the other, with air in it, and its front corner stands up
+    n += BEND * (1 - math.cos(turn)) + 0.016 * min(1.0, back * 4) * (0.5 + 0.9 * abs(noise(a * 4, b * 9, 1, 12)))
+    q = max(0.0, (a - 0.58) / 0.42) ** 1.8 * min(1.0, back / 0.68) ** 1.9
+    z += 0.05 * q - 0.014 * math.sin(c * 9) * a
+    return s + 0.12 * q, n + 0.17 * q + 0.020 * q * math.sin(a * 13 + b * 4), z
 
 
 def tarp():
     s0, s1, z0, z1 = TARP
-    f = tarp_at
-    deep, pale = srgb("#78b6df"), srgb("#dceaf2")
+    f = lambda a, t: tarp_at(a, tarp_rows(t))
+    deep, pale, under = srgb("#78b6df"), srgb("#dceaf2"), srgb("#b4d3e0")
 
-    def tone(a, b):
-        worn = 0.55 * max(0.0, 1 - min(abs(a * 4 - round(a * 4)), abs(b * 6 - round(b * 6))) * 9) + 0.18 * noise(a * 8, b * 12, 1, 8)
-        k = min(1.0, max(0.0, worn))
-        # the shade in its folds, which nothing bakes for it
-        _, n, _ = tarp_at(a, b)
-        near = [tarp_at(a + da, b + db)[1] for da, db in ((-0.03, 0), (0.03, 0), (0, -0.02), (0, 0.02))]
-        shade = min(1.0, max(0.62, 0.92 + 14 * (n - sum(near) / 4)))
-        return tuple((p * (1 - k) + q * k) * (0.94 + 0.12 * noise(a * 20, b * 30, 1, 9)) * shade for p, q in zip(deep, pale))
+    def tone(c0):
+        def at(a, t):
+            b = tarp_rows(t)
+            worn = 0.55 * max(0.0, 1 - min(abs(a * 4 - round(a * 4)), abs(b * 6 - round(b * 6))) * 9) + 0.18 * noise(a * 8, b * 12, 1, 8)
+            k = min(1.0, max(0.0, worn))
+            # the shade in its folds, which nothing bakes for it
+            _, n, _ = tarp_at(a, b)
+            near = [tarp_at(a + da, b + db)[1] for da, db in ((-0.03, 0), (0.03, 0), (0, -0.02), (0, 0.02))]
+            shade = min(1.0, max(0.62, 0.92 + 14 * (n - sum(near) / 4)))
+            return tuple((p * (1 - k) + q * k) * (0.94 + 0.12 * noise(a * 20, b * 30, 1, 9)) * shade for p, q in zip(c0, pale))
+        return at
     top = Vector((s0 * CO + 0.03 * SI, RIDGE - s0 * SI + 0.03 * CO, (z0 + z1) / 2))
     with M.part("tarp", origin=top, baked=False):
         with slope(1):
-            leaf(f, 36, 42, CLOTH, tint=tone, gap=0.0015)
+            leaf(f, 32, 44, CLOTH, tint=tone(deep), back=tone(under), gap=0.0015)
             # brass eyes along the edges, rope at the corners
             for a, b in EYES:
-                p = Vector(f(min(0.975, max(0.025, a)), min(0.982, max(0.018, b))))
+                p = Vector(tarp_at(min(0.975, max(0.025, a)), min(0.982, max(0.018, b))))
                 with M.at(p + Vector((0, 0.004, 0)), (90, 0, 0)):
                     loop(ellipse(0.014, 0.014, 9), 0.0045, METAL, tint=BRASS)
-            p = Vector(f(0.98, 0.985))
-            tube([p, p + Vector((0.05, 0.06, 0.03)), p + Vector((0.12, 0.02, 0.12)), p + Vector((0.20, -0.10, 0.16)), p + Vector((0.31, -0.18, 0.14)), p + Vector((0.40, -0.25, 0.20))], 0.007, CLOTH, seg=5, tint=ROPE, smooth_path=4)
-            p = Vector(f(0.02, 0.985))
-            tube([p, p + Vector((0.18, 0.02, -0.02)), (4.33, 0.022, z0 + 0.01), (4.37, 0.004, z0)], 0.007, CLOTH, seg=5, tint=ROPE, smooth_path=3)
+            # the rope of the back corner lies down over the battens, the other one over the cloth
+            p = Vector(tarp_at(0.03, 0.98))
+            tube([p, p + Vector((0.20, 0.035, -0.05)), (2.36, 0.045, z0 - 0.05), (2.70, 0.008, z0 + 0.02), (3.05, 0.010, z0 - 0.06), (3.35, 0.008, z0 + 0.01)], 0.007, CLOTH, seg=5, tint=ROPE, smooth_path=4)
+            p = Vector(tarp_at(0.97, 0.985))
+            tube([p, p + Vector((0.05, 0.02, 0.03)), p + Vector((0.16, -0.10, 0.05)), p + Vector((0.34, -0.22, 0.02)), p + Vector((0.52, -0.27, 0.07))], 0.007, CLOTH, seg=5, tint=ROPE, smooth_path=4)
     # the upper corners are knotted to the ridge
     with slope(1):
         for a in (0.025, 0.34, 0.67, 0.975):
-            p = Vector(f(a, 0.018))
+            p = Vector(tarp_at(a, 0.018))
             tube([p, p + Vector((-0.12, 0.012, uni(-0.03, 0.03))), p + Vector((-0.30, -0.004, uni(-0.04, 0.04))), p + Vector((-0.37, -0.02, 0))], 0.007, CLOTH, seg=5, tint=ROPE, smooth_path=3)
 
 
@@ -776,7 +709,7 @@ tarp()
 
 # ---------------------------------------------------------------- the back gable
 # From the left: wool between the studs, the chimney, boards, wool again, and
-# then nothing but studs with the night behind them.
+# then nothing but studs with the garden behind them.
 
 BACK = -2.2
 
@@ -819,7 +752,7 @@ def batt(x0, x1, y0, y1, k, slab=0.50):
     print_wool(f, 10, 8 * n, n)
 
 
-def print_wool(f, nu, nv, n=1, turned=False):
+def print_wool(f, nu, nv, n=1):
     """The printed fibres, once per slab and never the same way round."""
     u0, v0, u1, v1 = WOOL
     ways = [(R.random() < 0.5, R.random() < 0.5) for _ in range(n)]
@@ -1004,10 +937,10 @@ def paint_tin(x, z, color, y=FLOOR, r=0.075, h=0.155, lid=False, turn=0):
     c = tuple(srgb(color))
     with M.at((x, y, z), (0, turn, 0)):
         M.lathe([(0, 0.003), (r - 0.004, 0.003), (r, 0), (r + 0.002, 0.004), (r, 0.009), (r, h - 0.010), (r + 0.003, h - 0.006), (r + 0.003, h), (r - 0.004, h)] +
-                ([(r - 0.007, h - 0.004), (0, h - 0.004)] if lid else [(r - 0.005, h - 0.03), (0, h - 0.028)]), (0, 0, 0), PAINT, seg=22,
+                ([(r - 0.007, h - 0.004), (0, h - 0.004)] if lid else [(r - 0.005, h - 0.03), (0, h - 0.028)]), (0, 0, 0), PAINT, seg=16,
                 tint=[ZINC] * 9 + ([ZINC, ZINC] if lid else [c, c]))
-        M.lathe([(r + 0.0012, 0.028), (r + 0.0012, h - 0.030)], (0, 0, 0), PAINT, seg=22, tint=CREAM)
-        M.lathe([(r + 0.0024, 0.045), (r + 0.0024, h - 0.055)], (0, 0, 0), PAINT, seg=22, tint=c)
+        M.lathe([(r + 0.0012, 0.028), (r + 0.0012, h - 0.030)], (0, 0, 0), PAINT, seg=16, tint=CREAM)
+        M.lathe([(r + 0.0024, 0.045), (r + 0.0024, h - 0.055)], (0, 0, 0), PAINT, seg=16, tint=c)
         if not lid:     # it always runs over at one side
             for _ in range(3):
                 a = math.radians(uni(-70, 70))
@@ -1112,7 +1045,6 @@ heap(0.10, -0.06, 0.15, 0.024, k=3, stretch=1.3, turn=40)
 heap(-0.15, WZ + 0.01, 0.055, 0.014, y=BENCH + 0.031, k=7, seg=16, rings=3)
 flecks(-0.26, 0.16, 0.62, 620, stretch=0.9)
 flecks(-1.35, 0.20, 0.26, 90)
-flecks(-0.56, 1.70, 0.36, 170, stretch=0.8)
 flecks(-0.12, WZ, 0.20, 60, y=BENCH + 0.031, stretch=0.45, size=0.004)
 
 
@@ -1134,10 +1066,10 @@ for x, z in ((-0.02, -0.06), (0.14, 0.08), (-0.42, 0.07)):
     shaving(x, BENCH + 0.030, z + WZ)
 
 # offcuts, and a pencil that has rolled as far as it could
-for x, z, a, b, c, t in ((-1.13, 1.94, 0.21, 0.045, 0.09, 12), (-1.02, 1.79, 0.13, 0.045, 0.09, 64), (0.30, 0.66, 0.12, 0.03, 0.10, 33), (-0.86, 2.02, 0.09, 0.09, 0.045, 80)):
-    timber((a, b, c), (x, FLOOR + b / 2, z), (0, t, 0), ends="lr", red="r" if a > 0.2 else "")
-timber((0.15, 0.045, 0.09), (-1.115, FLOOR + 0.0675, 1.955), (0, -28, 0), ends="lr")
-with loose(), M.at((0.20, FLOOR + 0.0045, 1.93), (0, 24, 0)):
+for x, z, a, b, c, t in ((0.00, 1.90, 0.21, 0.045, 0.09, 12), (0.13, 1.75, 0.13, 0.045, 0.09, 64), (-0.98, 0.42, 0.12, 0.03, 0.10, 33), (0.25, 1.95, 0.09, 0.09, 0.045, 80)):
+    timber((a, b, c), (x, FLOOR + b / 2, z), (0, t, 0), ends="lr", red="r" if a > 0.2 else "", tint="#ecd3a6")
+timber((0.15, 0.045, 0.09), (0.015, FLOOR + 0.0675, 1.915), (0, -28, 0), ends="lr", tint="#ecd3a6")
+with loose(), M.at((-0.06, FLOOR + 0.0045, 2.07), (0, 11, 0)):
     M.lathe([(0, -0.072), (0.0050, -0.070), (0.0050, 0.058), (0.0014, 0.073), (0, 0.075)], (0, 0, 0), PAINT, seg=6, rot=(0, 0, 90), tint=[RED, RED, YELLOW, "#ecd3a6", INK])
 
 
@@ -1154,9 +1086,9 @@ def plane(at, turn):
         leaf(lambda a, b: ((a - 0.5) * 0.040 + 0.030 * b, 0.066 + 0.030 * math.sin(b * 11) * (0.4 + 0.6 * b) + 0.030 * b, 0.018 + 0.026 * math.cos(b * 11) * (0.4 + 0.6 * b) + 0.035 * b), 1, 26, WOOD, tint="#fff2da")
 
 
-plane((-0.42, FLOOR, 1.70), 118)
-for x, z in ((-0.62, 1.62), (-0.70, 1.78), (-0.50, 1.90), (-0.80, 1.60), (-0.25, 1.86), (-0.58, 1.74)):
-    shaving(x, FLOOR, z)
+plane((0.66, BENCH + 0.0305, WZ + 0.005), 96)
+for x, z in ((0.34, 0.03), (0.42, -0.05), (0.50, 0.06), (0.84, -0.04), (0.88, 0.05)):
+    shaving(x, BENCH + 0.030, WZ + z)
 
 # ---------------------------------------------------------------- planks in stick, along the low wall
 
@@ -1223,7 +1155,7 @@ def helmet(at, turn, tint):
         tube([(0.108, 0.020, 0.020), (0.150, 0.006, 0.060), (0.168, 0.0045, 0.125), (0.120, 0.0045, 0.185), (0.060, 0.0045, 0.222)], 0.0036, CLOTH, seg=5, tint=INK, smooth_path=4)
 
 
-helmet((-2.33, STACK, 0.82), 38, "#4a9cff")
+helmet((-2.12, STACK, 0.72), 38, "#4a9cff")
 
 # ---------------------------------------------------------------- bags, bucket, trowel
 
@@ -1298,7 +1230,7 @@ def tea_crate(x, z, turn):
     return h - 0.001
 
 
-FX, FZ, FT = -1.04, 0.98, 20
+FX, FZ, FT = -1.24, 0.60, 20
 TOP = FLOOR + tea_crate(FX, FZ, FT)
 
 
@@ -1328,10 +1260,10 @@ def fika():
         with loose():
             for _ in range(9):  # crumbs
                 M.box((0.004, 0.003, 0.003), (uni(0.13, 0.20), 0.003, uni(-0.02, 0.11)), CLOTH, rot=(0, uni(0, 90), 0), bevel=0, tint="#b0743a")
-        # the thermos and its cup
-        g, c = GREEN, "#e9dcbd"
-        M.lathe([(0, 0), (0.038, 0), (0.041, 0.005), (0.041, 0.020), (0.0415, 0.022), (0.0415, 0.205), (0.041, 0.207), (0.036, 0.226), (0.033, 0.232), (0.036, 0.234), (0.036, 0.290), (0.032, 0.298), (0, 0.299)],
-                (-0.135, 0, -0.055), PAINT, seg=22, tint=[STEEL, STEEL, STEEL, STEEL, g, g, STEEL, STEEL, STEEL, c, c, c, c])
+        # the thermos, its stopper in and its own cup gone
+        g, c = "#6fb2d2", CREAM
+        M.lathe([(0, 0), (0.038, 0), (0.041, 0.005), (0.041, 0.020), (0.0415, 0.022), (0.0415, 0.205), (0.041, 0.207), (0.036, 0.226), (0.033, 0.232), (0.033, 0.252), (0.022, 0.253), (0.024, 0.272), (0.021, 0.276), (0, 0.277)],
+                (-0.135, 0, -0.055), PAINT, seg=22, tint=[STEEL, STEEL, STEEL, STEEL, g, g, STEEL, STEEL, STEEL, STEEL, "#c89a66", "#c89a66", "#c89a66", "#c89a66"])
         for y in (0.055, 0.170):
             M.lathe([(0.0424, y), (0.0424, y + 0.012)], (-0.135, 0, -0.055), PAINT, seg=22, tint=c)
         with M.at((-0.065, 0, 0.085), (0, -35, 0)):
@@ -1344,49 +1276,104 @@ def fika():
 fika()
 
 
-def bullfinch(her=False, fine=True):
-    """Turned from birch, painted in four colours. Origin between its feet."""
-    red, grey, cap, pale = "#b9a08a" if her else "#dd4a2c", "#9aa7b7", "#23242b", "#f3ede0"
-    A, B = (20, 10) if fine else (12, 7)
-    body = [(0, -0.062), (0.018, -0.058), (0.036, -0.040), (0.047, -0.014), (0.049, 0.010), (0.045, 0.034), (0.037, 0.052), (0.0345, 0.060), (0.036, 0.070), (0.035, 0.084), (0.027, 0.097), (0.013, 0.104), (0, 0.106)]
+def swallow(fine=True, lean=12, look=0, nod=0):
+    """Turned from birch and painted in three colours. Origin between its feet,
+    its front to z. lean: from bolt upright (0) to lying (90); the head is level
+    all the same. look: where the head turns, nod: how far down."""
+    blue, rust, pale = "#2b3c70", "#c2602f", "#fbeeda"
+    A, B = (18, 10) if fine else (12, 7)
+    body = [(0, -0.070), (0.015, -0.064), (0.030, -0.044), (0.040, -0.016), (0.0425, 0.010), (0.0395, 0.034), (0.0370, 0.044), (0.0365, 0.046), (0.0345, 0.055), (0.0340, 0.057), (0.0300, 0.066), (0.0200, 0.078), (0, 0.084)]
 
-    def coat(y, a):
-        if y > 0.080 or (y > 0.062 and abs(a) < 26):
-            return cap
-        if abs(a) < 82:
-            return red if y > -0.034 else pale
-        return grey if y > -0.045 else pale
-    with M.at((0, 0.064, 0), (27, 0, 0)):
+    def coat(y, a):     # a white front, a blue band, and the throat as red as the brow
+        if abs(a) < 62 and y > 0.056:
+            return rust
+        return pale if abs(a) < 88 and y < 0.045 else blue
+
+    def mask(y, a):
+        return rust if (y < 0.001 and abs(a) < 70) or (y < 0.012 and abs(a) < 25) else blue
+    with M.at((0, 0.0645, 0), (lean, 0, 0)):
         turned(body, (0, 0, 0), PAINT, coat, seg=A)
-        for s in (-1, 1):       # wings, a white bar across them, tail
-            with M.at((s * 0.043, -0.004, -0.018), (6, s * -14, s * -8)):
-                turned([(0, -0.052), (0.013, -0.044), (0.021, -0.012), (0.020, 0.012), (0.011, 0.028), (0, 0.033)], (0, 0, 0), PAINT, lambda y, a: pale if -0.004 < y < 0.012 else cap, seg=B)
-            with M.at((0, 0.081, 0)):
-                M.ball(0.0062, (s * 0.0250, 0.004, 0.0205), PAINT, seg=8, rings=6, tint="#6b6d78")
-                M.ball(0.0050, (s * 0.0268, 0.004, 0.0222), PAINT, seg=8, rings=6, tint="#070708")
+        for s in (-1, 1):
+            # the wings are long, and cross over the tail
+            with M.at((s * 0.037, 0.036, -0.012), (14 + s * 2, 0, s * -14), (0.55, 1, 1.15)):
+                turned([(0, -0.165), (0.006, -0.140), (0.014, -0.080), (0.019, -0.030), (0.018, -0.006), (0.010, 0.010), (0, 0.014)], (0, 0, 0), PAINT, lambda y, a: blue, seg=B)
+            # and the tail is a fork, held level when the bird leans
+            with M.at((0, -0.050, -0.010), (lean * 0.23, 0, 0)):
+                tube([(s * 0.006, 0.012, 0), (s * 0.016, -0.055, s * 0.004), (s * 0.034, -0.118, s * 0.010), (s * 0.050, -0.170, s * 0.017)], [0.0095, 0.0075, 0.0038, 0.0015], PAINT, seg=5, tint=blue)
+        with M.at((0, 0.082, 0.006), (-lean, 0, 0)), M.at(rot=(nod, look, 0)):
+            r, n = 0.0335, 10 if fine else 7
+            turned([(r * math.sin(math.pi * i / n), -r * math.cos(math.pi * i / n)) for i in range(n + 1)], (0, 0, 0), PAINT, mask, seg=A)
+            for s in (-1, 1):
+                M.ball(0.0052, (s * 0.0235, 0.0060, 0.0215), PAINT, seg=8 if fine else 6, rings=6 if fine else 4, tint="#070708")
                 if fine:
-                    M.ball(0.0015, (s * 0.0288, 0.0068, 0.0266), PAINT, seg=5, rings=4, tint="#ffffff")
-        M.box((0.026, 0.074, 0.007), (0, -0.082, -0.022), PAINT, rot=(14, 0, 0), bevel=0.002, tint=cap)
-        M.lathe([(0.0105, 0), (0.008, 0.008), (0, 0.021)], (0, 0.078, 0.031), PAINT, seg=8, rot=(80, 0, 0), tint="#5d5e66")
+                    M.ball(0.0015, (s * 0.0262, 0.0086, 0.0253), PAINT, seg=5, rings=4, tint="#ffffff")
+            M.lathe([(0.0090, 0), (0.0060, 0.007), (0, 0.015)], (0, -0.0015, 0.0310), PAINT, seg=8, rot=(88, 0, 0), tint="#2b2a30")
     for s in (-1, 1):
-        tube([(s * 0.015, 0.026, 0.006), (s * 0.017, 0.002, 0.010)], 0.0022, METAL, seg=5, tint="#5a3d2c")
+        tube([(s * 0.013, 0.030, 0.003), (s * 0.014, 0.002, 0.008)], 0.0022, METAL, seg=5, tint="#5a3d2c")
         for a in (-28, 0, 28, 180) if fine else ():
             q = math.radians(a)
-            tube([(s * 0.017, 0.002, 0.010), (s * 0.017 + math.sin(q) * 0.017, 0.0018, 0.010 + math.cos(q) * 0.017)], 0.0019, METAL, seg=4, tint="#5a3d2c")
+            tube([(s * 0.014, 0.002, 0.008), (s * 0.014 + math.sin(q) * 0.015, 0.0018, 0.008 + math.cos(q) * 0.015)], 0.0019, METAL, seg=4, tint="#5a3d2c")
 
 
-# its own part: it can hop, look round, and think better of it
-BIRD = (-1.115, BENCH + 0.0305, WZ + 0.075)
+# its own part: it can hop, look round, and think better of it. It stands where
+# its tail has room, and has turned its head to the bun
+BIRD = (-1.095, BENCH + 0.0305, WZ + 0.075)
 with M.part("bird", origin=BIRD):
-    with M.at(BIRD, (0, 16, 0), 1.15):
-        bullfinch()
+    with M.at(BIRD, (0, -50, 0), 1.30):
+        swallow(lean=66, look=38, nod=20)
+
+
+def nest(at, turn):
+    """A cup of mud, built one beakful after the other, and two who wait."""
+    with M.at(at, (0, turn, 0)):
+        prof = [(0.030, 0), (0.058, 0.006), (0.076, 0.028), (0.084, 0.052), (0.086, 0.074), (0.080, 0.083), (0.071, 0.080), (0.060, 0.062), (0, 0.050)]
+        seg, V, T, Q = 30, [], [], []
+        for i, (r, y) in enumerate(prof):
+            for j in range(seg):
+                a = 2 * math.pi * (j + 0.5 * (i % 2)) / seg
+                lump = 1 + (0.085 * math.sin(j * 2.1 + i * 1.7) + 0.05 * math.sin(j * 3.7 + i * 2.9)) * (i < 7)
+                V.append((math.sin(a) * r * lump, y + 0.004 * math.sin(j * 1.9 + i), math.cos(a) * r * lump))
+                k = 0.80 + 0.26 * noise(j * 0.9, i * 1.7, 1, 5)
+                T.append(tuple(c * k for c in srgb("#cfb08a" if i < 7 else "#e2cb9c")))
+        for i in range(len(prof) - 1):
+            for j in range(seg):
+                k = (j + 1) % seg
+                Q.append((i * seg + j, i * seg + k, (i + 1) * seg + k, (i + 1) * seg + j))
+        M.mesh(V, Q, LIME, tint=T, smooth=True)
+        with loose():
+            for i in range(16):       # straw in the mud, and hanging out of it
+                a, y = uni(-2.2, 2.2), uni(0.020, 0.078)
+                p = Vector((math.sin(a) * 0.082, y, math.cos(a) * 0.082))
+                M.tube([p, p + Vector((uni(-0.02, 0.02), uni(-0.035, 0.006), 0.010)), p + Vector((uni(-0.04, 0.04), uni(-0.06, 0.0), 0.012))], 0.0013, WOOD, seg=3, tint="#ffe9b0")
+            for x, turn_, back in ((-0.033, -12, -14), (0.034, 24, -6)):
+                with M.at((x, 0.100, 0.014), (back, turn_, 0), 1.12):
+                    M.ball(0.027, (0, 0, 0), PAINT, seg=12, rings=8, tint="#3a4a78")
+                    # a beak is four fifths of a young swallow, and it is open
+                    rim = [(-0.0255, 0.004, 0.019), (0, -0.0205, 0.047), (0.0255, 0.004, 0.019), (0, 0.0330, 0.043)]
+                    gape = [srgb("#c93a22")] + [srgb("#ff9a35")] * 4
+                    M.mesh([(0, 0.005, 0.0290)] + rim, [(0, k + 1, (k + 1) % 4 + 1) for k in range(4)], PAINT, tint=gape)
+                    M.mesh([(0, 0.005, 0.0240)] + rim, [(0, (k + 1) % 4 + 1, k + 1) for k in range(4)], PAINT, tint="#e8b32c")
+                    for k in range(4):
+                        M.tube([rim[k], rim[(k + 1) % 4]], 0.0036, PAINT, seg=5, tint="#ffdc45")
+                    for q in (-0.9, -0.2, 0.5, 1.1):      # and down that has not come off yet
+                        a = Vector((0.020 * math.sin(q), 0.0235, -0.008))
+                        M.tube([a, a * 1.35 + Vector((0, 0.004, -0.004)), a * 1.55 + Vector((0.006, 0.006, -0.012))], 0.0012, PAINT, seg=3, tint="#e9e4d8")
+
+
+NEST = (-0.232, 9.503, 2.058)
+with M.at(NEST, scale=1.42):
+    nest((0, 0, 0), 14)
+# what falls out of a nest, on the beam below it
+with loose():
+    for x, y, r, L in ((-0.222, 9.462, 0.0070, 0.036), (-0.188, 9.480, 0.0052, 0.018), (-0.268, 9.472, 0.0046, 0.014)):
+        M.mesh([(x + math.cos(k * math.pi / 5) * r, y + math.sin(k * math.pi / 5) * r - (L if 5 < k < 10 else 0) * (1 - abs(k - 7.5) / 3), RAFTERS[7] - 0.0253) for k in range(10)], [tuple(range(10))], PAINT, tint="#f6f2e6")
 
 # ---------------------------------------------------------------- on nails and on the stack: a coat, a broom, a wireless
 
 
 def raincoat(at, turn):
     """Yellow oilskin on a nail, still a little in the shape of its owner."""
-    yellow, dark, inside = "#ffe96e", "#d6ab4a", "#8a6a30"
+    yellow, dark, inside = "#ffd250", "#d09a3a", "#8a6230"
     L = 0.62
     with M.at(at, (0, turn, 0)):
         def f(s, t):
@@ -1415,7 +1402,7 @@ def raincoat(at, turn):
         M.cyl(0.0035, 0.07, (0, 0.008, -0.014), METAL, seg=6, rot=(82, 0, 0), tint=IRON)
 
 
-raincoat((-2.17, 8.035, RAFTERS[3] + 0.060), 12)
+raincoat((-2.17, 8.070, RAFTERS[3] + 0.060), 12)
 
 
 def broom(at, turn):
@@ -1428,7 +1415,7 @@ def broom(at, turn):
                 M.cyl(0.0125, 0.085, (-0.135 + i * 0.0193, -1.172, z * 1.25), CLOTH, r2=0.0085, seg=6, rot=(z * -260, 0, (i - 7) * 1.5), tint=R.choice(["#c99a55", "#b98746", "#d8ad69"]))
 
 
-broom((-1.62, 8.560, RAFTERS[5] + 0.036), 24)
+broom((-1.62, 8.560, RAFTERS[4] + 0.036), 24)
 
 
 def wireless(at, turn):
@@ -1447,12 +1434,15 @@ def wireless(at, turn):
         M.box((0.0026, 0.026, 0.0014), (0.0885, 0.146, 0.0572), PAINT, tint=RED, bevel=0, skip="k")
         for x, r in ((0.051, 0.0165), (0.101, 0.0165), (0.076, 0.010)):
             M.cyl(r, 0.018, (x, 0.088 if r > 0.012 else 0.058, 0.063), PAINT, seg=14, rot=(90, 0, 0), tint="#3a2a20", bevel=0.003)
-        tube([(-0.105, 0.198, 0), (-0.100, 0.232, 0), (0, 0.240, 0), (0.100, 0.232, 0), (0.105, 0.198, 0)], 0.0065, PAINT, seg=6, tint="#6b3f2a", smooth_path=3)
-        tube([(0.140, 0.190, -0.040), (0.215, 0.560, -0.060)], 0.0022, METAL, seg=5, tint=STEEL)
-        M.ball(0.0055, (0.215, 0.560, -0.060), METAL, seg=6, rings=5, tint=STEEL)
+        tube([(-0.105, 0.203, 0), (-0.100, 0.207, -0.036), (0, 0.207, -0.040), (0.100, 0.207, -0.036), (0.105, 0.203, 0)], 0.0065, PAINT, seg=6, tint="#6b3f2a", smooth_path=3)
+        # its aerial, drawn out as far as it goes: there is a football match on
+        a, b = Vector((0.140, 0.190, -0.040)), Vector((0.300, 0.930, -0.095))
+        for p, q, r in ((0, 0.36, 0.0044), (0.35, 0.70, 0.0034), (0.69, 1, 0.0024)):
+            tube([a.lerp(b, p), a.lerp(b, q)], r, METAL, seg=6, tint="#eef1f4")
+        M.ball(0.0075, b, METAL, seg=7, rings=5, tint="#eef1f4")
 
 
-wireless((-2.26, STACK, 0.02), 48)
+wireless((-2.30, STACK, -0.32), 48)
 printed(0.125, 0.167, CALENDAR, (-KNEE + 0.0022, 7.475, 1.02), (0, 90, 1.5), curl=0.012, nu=2)
 nails([(-KNEE + 0.003, 7.552, 1.02)], "r", r=0.005, tint=RED)
 # a drawing somebody small has made of it all
@@ -1593,23 +1583,23 @@ M.cyl(0.004, 0.045, (PLUMB[0] - 0.006, PLUMB[1] + 0.003, PLUMB[2]), METAL, seg=6
 
 def toolbox(x, z, turn):
     w, d, h, t = 0.46, 0.20, 0.17, 0.005
-    red = "#cf5842"
+    tin = "#4f8fb0"
     with M.at((x, FLOOR, z), (0, turn, 0)):
-        M.box((w, t, d), (0, 0.010, 0), PAINT, tint=red, bevel=0)
+        M.box((w, t, d), (0, 0.010, 0), PAINT, tint=tin, bevel=0)
         for s in (-1, 1):
-            M.box((w, h, t), (0, h / 2 + 0.008, s * (d / 2)), PAINT, tint=red, bevel=0.0015)
-            M.box((t, h, d), (s * (w / 2), h / 2 + 0.008, 0), PAINT, tint=red, bevel=0.0015)
+            M.box((w, h, t), (0, h / 2 + 0.008, s * (d / 2)), PAINT, tint=tin, bevel=0.0015)
+            M.box((t, h, d), (s * (w / 2), h / 2 + 0.008, 0), PAINT, tint=tin, bevel=0.0015)
             # a tray swung out on two arms to each side
             ty, tz = h + 0.055, s * (d / 2 + 0.055)
-            M.box((w - 0.02, t, 0.10), (0, ty, tz), PAINT, tint=red, bevel=0)
+            M.box((w - 0.02, t, 0.10), (0, ty, tz), PAINT, tint=tin, bevel=0)
             for q in (-1, 1):
-                M.box((w - 0.02, 0.045, 0.004), (0, ty + 0.022, tz + q * 0.05), PAINT, tint=red, bevel=0.001)
-                M.box((0.004, 0.044, 0.10), (q * (w / 2 - 0.01), ty + 0.0215, tz), PAINT, tint=red, bevel=0.001)
+                M.box((w - 0.02, 0.045, 0.004), (0, ty + 0.022, tz + q * 0.05), PAINT, tint=tin, bevel=0.001)
+                M.box((0.004, 0.044, 0.10), (q * (w / 2 - 0.01), ty + 0.0215, tz), PAINT, tint=tin, bevel=0.001)
                 a, b = Vector((q * (w / 2 + 0.006), h * 0.60, s * 0.040)), Vector((q * (w / 2 + 0.006), ty + 0.020, tz))
                 with along(a, b, up=(1, 0, 0)) as L:
                     M.box((0.016, 0.003, L), (0, 0, 0), METAL, tint=STEEL, bevel=0)
             for q in (-0.12, 0.02, 0.13):
-                M.box((0.003, 0.034, 0.094), (q, ty + 0.018, tz), PAINT, tint=red, bevel=0)
+                M.box((0.003, 0.034, 0.094), (q, ty + 0.018, tz), PAINT, tint=tin, bevel=0)
         # screws in one tray, a rule and pencils in the other
         with loose():
             for _ in range(26):
@@ -1628,7 +1618,7 @@ def toolbox(x, z, turn):
             M.lathe([(0, -0.050), (0.012, -0.050), (0.014, -0.044), (0.012, -0.026), (0.012, 0.018), (0.004, 0.062), (0, 0.063)], (0, 0.272, 0), METAL, seg=10, rot=(0, 0, 90), tint="#7f8287")
 
 
-toolbox(-0.04, 1.06, 24)
+toolbox(-0.06, -0.72, 14)
 
 # ---------------------------------------------------------------- out on the joists
 
@@ -1737,7 +1727,7 @@ cable_coil((2.30, 7.66, BACK), (0, 0, 3))
 
 LX, LZ = 1.45, 0.98
 HEADS = 7.98
-LAMP_YELLOW = "#ffd656"
+LAMP_YELLOW = "#ffc844"
 
 
 def work_lamp():
@@ -1809,79 +1799,324 @@ with M.part("lamp", origin=CORD):
 M.box((0.05, 0.05, 0.05), (0.035, 9.862, -0.62), PAINT, tint=INK, bevel=0.006)
 tube([(0.036, 9.88, -0.62), (0.036, 9.93, -0.60), (0.034, 9.95, -0.3), (0.034, 9.93, 0.5), (0.034, 9.96, 1.4), (0.034, 9.94, 2.1)], 0.0045, PAINT, seg=5, tint=INK, smooth_path=4)
 
-# ---------------------------------------------------------------- the weather comes in
+# ---------------------------------------------------------------- what comes in from the garden
+# The roof is open to it, and the garden is life-size.
 
 
-def drift(x, z):
-    """How high the snow lies over the rough boards."""
-    q = max(0.0, (x - 1.50 - 0.22 * math.sin(z * 2.1 + 0.6)) / 1.25)
-    a = 0.52 * math.exp(-((z - 0.72) / 0.78) ** 2) + 0.25 * math.exp(-((z + 1.35) / 0.45) ** 2) + 0.12
-    h = a * q ** 1.55
-    h *= max(0.0, min(1.0, (2.16 - z) * 2.2)) * max(0.0, min(1.0, (z + 2.24) * 5))
-    return h + (0.020 * noise(x, z, 3.2, 2) + 0.007 * noise(x, z, 11, 3)) * min(1, h * 14)
+def dust(x, z):
+    """How high the sawdust lies over the rough boards to the right: the wind
+    has swept it up against the low wall."""
+    q = max(0.0, (x - 1.58 - 0.20 * math.sin(z * 2.1 + 0.6)) / 1.13)
+    a = 0.30 * math.exp(-((z - 0.42) / 0.62) ** 2) + 0.20 * math.exp(-((z + 1.45) / 0.42) ** 2) + 0.05
+    h = a * q ** 1.45 * max(0.0, min(1.0, (1.95 - z) * 1.6)) * max(0.0, min(1.0, (z + 2.20) * 5))
+    return SUB - 0.006 + h + (0.016 * noise(x, z, 4.2, 2) + 0.006 * noise(x, z, 13, 3)) * min(1, h * 14)
 
 
-def snow_y(x, z):
-    """Its surface, running out to nothing at the edge."""
-    d = max(0.0, drift(x, z))
-    y = SUB - 0.010 + 0.048 * min(1.0, d * 16) ** 0.6 + d
-    if x > 2.72:                # out over the sill, to the snow on the small roof
-        k = min(1.0, (x - 2.72) / 0.30)
-        y += (6.90 - y) * k * k * (3 - 2 * k)
-    return y
+ground(dust, 1.50, 2.695, 17, -2.17, 1.95, 56, LIME, keep=lambda x, z, y: y > SUB - 0.004,
+       tint=lambda x, y, z: tuple(c * (0.88 + 0.20 * noise(x, z, 24, 4) - 0.10 * (y < SUB + 0.03)) for c in srgb(SAWDUST)))
+flecks(1.95, 0.55, 0.55, 260, y=SUB, stretch=1.3)
+flecks(2.05, -1.30, 0.40, 120, y=SUB, stretch=1.2)
+for x, z, s in ((2.05, 0.95, 1.5), (2.24, 0.10, 2.0), (2.36, 0.86, 1.4), (2.12, -1.20, 1.6), (2.58, 0.62, 1.7), (1.72, 1.50, 1.3), (2.30, 1.45, 1.5)):
+    shaving(x, max(SUB, dust(x, z)), z, big=s)
 
 
-def snow_in():
-    ground(snow_y, 1.44, 3.04, 44, -2.19, 2.17, 92, SNOW, keep=lambda x, z, y: y > SUB - 0.0095 and (x < 2.76 or z > 0.42), tint=(1, 1, 1))
-    # what lies on the boards and joists it has not covered yet
-    for x in JOISTS[2:4]:
-        snow_cap((x, FLOOR - 0.026, 0.05 if x < 1.8 else -0.55), (x, FLOOR - 0.026, 1.45), 0.060, 0.014 if x < 1.8 else 0.030)
-    snow_cap((1.92, FLOOR, 0.750), (2.33, FLOOR, 0.756), 0.12, 0.024)
-    snow_cap((1.82, FLOOR, 1.366), (2.19, FLOOR, 1.342), 0.13, 0.026)
-    snow_cap((KNEE + 0.028, 7.486, -2.1), (KNEE + 0.028, 7.486, 2.1), 0.054, 0.030)
+def feather(at, turn, L=1.66):
+    """What a gull has let go of. Somebody has planted it like a palm."""
+    n, P, D, p = 40, [], [], Vector((0, 0, 0))
+    for i in range(n + 1):
+        t = i / n
+        a = math.radians(-7 + 22 * t + 66 * t ** 2.6)
+        d = Vector((-math.sin(a), math.cos(a), 0.16 * math.sin(t * 3.4))).normalized()
+        P.append(p.copy())
+        D.append(d)
+        p = p + d * L / n
+
+    def on(t):
+        k = min(n - 1e-6, max(0.0, t * n))
+        i = int(k)
+        return P[i].lerp(P[i + 1], k - i), D[i].lerp(D[i + 1], k - i).normalized()
+
+    def under_roof(c):
+        """The tips of the barbs give way where they meet the boards."""
+        p = M.stack[-1] @ c
+        over = -p.x * SI + (p.y - RIDGE) * CO + 0.0285
+        return c - M.stack[-1].to_3x3().inverted() @ Vector((-SI, CO, 0)) * over if over > 0 else c
+
+    white, grey = srgb("#fffaf0"), srgb("#c9c2b8")
+    V, F, T = [], [], []
+    m, steps = 32, 3
+    with loose(), M.at(at, (0, turn, 0)):
+        for s in (-1, 1):
+            gap = 0.0
+            for i in range(m):
+                u = (i + 0.5) / m
+                q, t = on(0.17 + 0.82 * u)
+                face = Vector((0.20 * s, 0, 1)).normalized()
+                out = t.cross(face).normalized() * s
+                # the barbs cling to one another, and here and there they have let go
+                if R.random() < 0.20:
+                    gap = uni(4, 13)
+                gap *= 0.72
+                a = math.radians(44 - 16 * u - gap)
+                way = t * math.cos(a) + out * math.sin(a)
+                wide = L * (0.118 if s > 0 else 0.092) * min(1, (u / 0.16) ** 0.6) * (1 - max(0, (u - 0.66) / 0.34) ** 2.3) + 0.012
+                long, half = wide / math.sin(a), 0.82 * L / m * 0.56
+                tone = 0.10 + 0.55 * max(0.0, u - 0.62) + 0.06 * (i % 2) + uni(0, 0.06)
+                k0 = len(V)
+                for j in range(steps + 1):
+                    e = j / steps
+                    c = q + way * long * e - face * (0.20 * long * e * e) - Vector((0, 1, 0)) * 0.10 * long * e * e
+                    w = half * (1 - 0.30 * e ** 3)
+                    for h in (-1, 1):
+                        V.append(c + t * (h * w + (h > 0) * 0.3 * half * e ** 3))
+                        T.append(tuple(x + (y - x) * min(1, tone * (0.5 + e)) for x, y in zip(white, grey)))
+                for j in range(steps):
+                    F.append((k0 + 2 * j, k0 + 2 * j + 2, k0 + 2 * j + 3, k0 + 2 * j + 1))
+        M.mesh([under_roof(c) for c in V], F, "petal", tint=T, smooth=True, jitter=False)
+        # down, low on the quill
+        V, F = [], []
+        for i in range(22):
+            q, t = on(uni(0.115, 0.20))
+            a, r = uni(0, 2 * math.pi), uni(0.05, 0.12)
+            d = Vector((math.cos(a), uni(-0.1, 0.5), math.sin(a) * 0.7))
+            k0 = len(V)
+            for j in range(4):
+                e = j / 3
+                c = q + d * r * e + Vector((0, -0.05 * e * e, 0)) + Vector((math.sin(e * 5 + i), 0, math.cos(e * 4 + i))) * 0.012 * e
+                V += [c + Vector((0, 0.0045 * (1 - 0.7 * e), 0)), c - Vector((0, 0.0045 * (1 - 0.7 * e), 0))]
+            F += [(k0 + 2 * j, k0 + 2 * j + 2, k0 + 2 * j + 3, k0 + 2 * j + 1) for j in range(3)]
+        M.mesh(V, F, "petal", tint="#fffaf2", smooth=True, jitter=False)
+        M.tube(P[::2], [0.017 - 0.014 * (i / 20) ** 0.8 for i in range(21)], "petal", seg=7, tint=[c for i in range(21) for c in [srgb("#f3dfb8" if i < 4 else "#fff4dc")] * 7])
 
 
-snow_in()
+heap(-2.20, 1.95, 0.21, 0.060, k=9, stretch=0.8)
+flecks(-2.10, 1.96, 0.34, 150, stretch=0.6)
+feather((-2.20, FLOOR + 0.012, 1.945), 172)
 
 
-def footprints(path, step=0.094):
-    """Small birds hop: both feet side by side, three toes forward, one back.
-    They are drawn in the blue of a shadow, since they are too small to have one."""
-    P = [Vector(p) for p in path]
-    pts = []
-    for i in range(len(P) - 1):
-        p0, p1, p2, p3 = P[max(i - 1, 0)], P[i], P[i + 1], P[min(i + 2, len(P) - 1)]
-        for k in range(24):
-            t = k / 24
-            pts.append(0.5 * ((2 * p1) + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t ** 2 + (3 * p1 - p0 - 3 * p2 + p3) * t ** 3))
-    verts, faces, acc = [], [], step
-    for a, b in zip(pts, pts[1:]):
-        acc += (b - a).length
-        if acc < step:
-            continue
-        acc = uni(-0.010, 0.010)
-        d = (b - a).normalized()
-        for sd in (-1, 1):
-            c = b + Vector((-d.y, d.x)) * 0.021 * sd + d * uni(-0.005, 0.005)
-            for ang, L, w in ((0, 0.036, 0.0062), (34, 0.031, 0.0056), (-34, 0.031, 0.0056), (180, 0.021, 0.0052)):
-                q = math.radians(ang + uni(-4, 4))
-                t = Vector((d.x * math.cos(q) - d.y * math.sin(q), d.x * math.sin(q) + d.y * math.cos(q)))
-                o = Vector((-t.y, t.x))
-                k = len(verts)
-                for m, s in ((0, 0), (0.45, 1), (1.0, 0), (0.45, -1)):
-                    v = c + t * L * m + o * w * s
-                    verts.append((v.x, snow_y(v.x, v.y) + 0.0024, v.y))
-                faces.append((k, k + 1, k + 2, k + 3))
-    # wind the faces so that they look up
-    out = []
-    for f in faces:
-        a, b, c = (Vector(verts[f[i]]) for i in range(3))
-        out.append(f if (b - a).cross(c - a).y > 0 else f[::-1])
+def birch_leaf(at, turn, L=0.92):
+    """One leaf, a little early in its autumn. It came in through the roof and
+    was the right size for a carpet. Its stalk lies along -x."""
+    rows, cols = 42, 10
+    notch = lambda v, k: (v * k) % 1.0
+
+    def half(v, s):
+        w = 0.405 * (v / 0.20) ** 0.62 if v < 0.20 else 0.405 * (1 - ((v - 0.20) / 0.80) ** 1.35) ** 1.12 + 0.012 * (1 - v)
+        w *= 1 + 0.115 * (notch(v + 0.02 * s, 9) - 0.5) + 0.05 * (notch(v, 27) - 0.5)
+        if s > 0 and abs(v - 0.47) < 0.062:       # a caterpillar has been here
+            w -= 0.075 * (1 - ((v - 0.47) / 0.062) ** 2) ** 0.5
+        return max(0.0, w)
+
+    def place(u, v):
+        s = 1 if u >= 0 else -1
+        z = u * half(v, s) * L
+        vein = abs(math.sin((v + 0.55 * abs(u) * 0.4) * math.pi * 8))
+        y = 0.011 + 0.007 * vein * (1 - abs(u)) * min(1, abs(u) * 4)
+        y += (0.085 + 0.07 * math.sin(v * 7 + s * 1.1)) * max(0.0, abs(u) - 0.35) ** 2.2 * (1.5 if s < 0 else 1.0) * min(1, 6 * v)
+        y += 0.30 * max(0.0, v - 0.74) ** 1.5 + 0.02 * max(0.0, 0.10 - v) * 10 * abs(u)
+        return Vector(((v - 0.42) * L - 0.10 * max(0.0, v - 0.80), y, z))
+
+    green, gold, rust = srgb("#86a83c"), srgb("#e0c24a"), srgb("#a9752f")
+    V, T, F = [], [], []
+    for j in range(rows + 1):
+        for i in range(cols + 1):
+            u, v = 2 * i / cols - 1, 0.004 + 0.994 * j / rows
+            V.append(place(u, v))
+            g = min(1.0, max(0.0, 1.15 * abs(u) ** 3 + 0.9 * max(0, v - 0.62) + 0.9 * noise(u * 1.3, v * 3.1, 1, 6) - 0.05))
+            r = max(0.0, 2.6 * noise(u * 3, v * 9, 1, 9) - 0.95)
+            T.append(tuple((a + (b - a) * g) * (1 - r) + c * r for a, b, c in zip(green, gold, rust)))
+    for j in range(rows):
+        for i in range(cols):
+            a = j * (cols + 1) + i
+            F.append((a, a + cols + 1, a + cols + 2, a + 1))
+    with loose(), M.at(at, (0, turn, 0)):
+        M.mesh(V, F, "leaf", tint=T, smooth=True, jitter=False)
+        # midrib, eight pairs of veins, and the stalk it let go with
+        V, F = [], []
+        for s in (-1, 1):
+            for k in range(8):
+                v0 = 0.03 + k * 0.094
+                n0 = len(V)
+                for e in (0, 0.33, 0.66, 1):
+                    u, v = s * e * 0.94, v0 + 0.155 * e * (1 - 0.35 * v0)
+                    w = 0.0055 * (1 - 0.65 * e)
+                    for q in (-1, 1):
+                        V.append(place(u, min(0.97, v + q * w / L)) + Vector((0, 0.0035, 0)))
+                F += [(n0 + 2 * i, n0 + 2 * i + 1, n0 + 2 * i + 3, n0 + 2 * i + 2)[::s] for i in range(3)]
+        M.mesh(V, F, "leaf", tint="#d3dd8c", smooth=True, jitter=False)
+        M.tube([place(0, v) + Vector((0, 0.004, 0)) for v in (0.01, 0.25, 0.5, 0.75, 0.97)], [0.0105, 0.009, 0.007, 0.0045, 0.002], "leaf", seg=6, tint="#dfe29a", smooth_path=2)
+        a = place(0, 0.01)
+        M.tube([a + Vector((0, 0.004, 0)), a + Vector((-0.10, 0.030, 0.015)), a + Vector((-0.22, 0.095, 0.05)), a + Vector((-0.31, 0.175, 0.055)), a + Vector((-0.335, 0.190, 0.056))], [0.0105, 0.0098, 0.0098, 0.0115, 0.0150], "leaf", seg=6, tint="#c9a75a", smooth_path=3)
+
+
+birch_leaf((-0.80, FLOOR, 1.70), 166)
+
+
+def ant(at, rot, load=None):
+    """Life-size too: as long as the bun it has come for."""
+    with loose(), M.at(at, rot):
+        dark = "#3a2018"
+        for z, y, r, q in ((-0.026, 0.0200, 0.0135, 1.35), (0.000, 0.0175, 0.0070, 1.5), (0.0215, 0.0190, 0.0095, 1.1)):
+            with M.at((0, y, z), (90, 0, 0)):
+                M.ball(r, (0, 0, 0), PAINT, seg=8, rings=6, squash=q, tint=dark)
+        for s in (-1, 1):
+            for z0, z1 in ((0.006, 0.030), (0.0, -0.002), (-0.005, -0.036)):
+                M.tube([(s * 0.004, 0.017, z0), (s * 0.019, 0.029, (z0 + z1) / 2), (s * 0.031, 0.001, z1)], 0.0014, PAINT, seg=4, tint=dark)
+            M.tube([(s * 0.003, 0.024, 0.028), (s * 0.012, 0.036, 0.040), (s * 0.016, 0.026, 0.053)], 0.0010, PAINT, seg=4, tint=dark)
+        if load:
+            M.box((0.017, 0.014, 0.016), (0, 0.030, 0.040), CLOTH, rot=(20, 30, 10), bevel=0.002, tint=load)
+
+
+# three of them have heard about the sugar
+with M.at((FX, FLOOR, FZ), (0, FT, 0)):
+    ant((0.172, TOP - FLOOR, 0.102), (0, -132, 0))
+    ant((0.2375, 0.205, 0.060), (-90, 90, 0))
+ant((-1.20, FLOOR + 0.001, 1.33), (0, 64, 0), load="#fffdf6")
+
+# ---------------------------------------------------------------- the one who takes the sun
+
+
+@contextlib.contextmanager
+def our_paint():
+    """The people of pegs.py, in the materials this room has anyway: each one
+    more is a draw call."""
+    mesh, swap = M.mesh, dict(skin=(WOOD, BARE), black_gloss=(PAINT, INK))
+
+    def other(verts, faces, mat, *a, **k):
+        if mat in swap:
+            mat, k["tint"] = swap[mat]
+        mesh(verts, faces, mat, *a, **k)
+    M.mesh = other
+    try:
+        yield
+    finally:
+        del M.mesh
+
+
+def towel(long, wide, stripes):
+    """It lies as it fell, x along it: striped across, fringed at both ends."""
+    wave = lambda x, z: 0.012 + 0.006 * noise(x, z, 5, 3) + 0.010 * max(0.0, noise(x, z, 2.2, 8))
+    edges, x = [], -long / 2
+    while x < long / 2 - 1e-6:
+        w, c = stripes[len(edges) % len(stripes)]
+        edges.append((x, min(long / 2, x + w), c))
+        x += w
+    for a, b, c in edges:
+        M.sheet(lambda s, t: (a + (b - a) * s, wave(a + (b - a) * s, (0.5 - t) * wide) - 0.009 * abs(2 * t - 1) ** 8, (0.5 - t) * wide * (1 + 0.03 * math.sin(a * 6))), 1, 12, CLOTH, tint=c)
     with loose():
-        M.mesh(verts, out, LIME, tint="#40527a")
+        V, F = [], []
+        for s in (-1, 1):
+            for i in range(26):
+                z, k = (i / 25 - 0.5) * wide * 0.98, len(V)
+                x, L, q = s * (long / 2 - 0.004), uni(0.030, 0.045), uni(-0.010, 0.010)
+                V += [(x, 0.012, z - 0.0045), (x, 0.012, z + 0.0045), (x + s * L, 0.003, z + q + 0.003), (x + s * L, 0.003, z + q - 0.003)]
+                F.append((k, k + 1, k + 2, k + 3)[::s])
+        M.mesh(V, F, CLOTH, tint="#fff4da")
 
 
-footprints([(2.66, 1.02), (2.55, 1.30), (2.41, 1.55), (2.24, 1.70), (2.08, 1.69), (1.98, 1.56), (1.96, 1.44)])
+def book(at, rot, lean=16, part=25):
+    """Held up in both hands by its outer edges, its back on the floor: from where
+    we stand one sees a cover with a sun on it. And she is well into it."""
+    blue, sun = "#2d6fae", "#ffd069"
+    with M.at(at, rot), M.at((0, 0, 0), (lean, 0, 0)):
+        M.cyl(0.0050, 0.140, (0, 0.070, -0.0022), PAINT, seg=8, tint=blue)
+        for s in (-1, 1):             # each half is made lying down, and raised
+            with M.at((0, 0.070, 0), (0, s * part, 0)), M.at((0, 0, 0), (-90, 0, 0)):
+                M.box((0.100, 0.0045, 0.140), (s * 0.0530, 0.0030, 0), PAINT, tint=blue, bevel=0.001)
+                page = lambda a, b: (s * (0.0068 + 0.089 * a), 0.0062 + (0.013 if s < 0 else 0.019) * (math.sin(math.pi * min(1, a * 1.15 + 0.10)) ** 0.7) * (1 - 0.35 * a), (0.5 - b) * 0.130 * s)
+                M.sheet(page, 5, 1, LIME, tint="#fff8e6")
+                top = [page(k / 5, 0) for k in range(6)]
+                M.mesh([(x, y, 0.065) for x, h, _ in top for y in (0.0050, h)], [(2 * k, 2 * k + 2, 2 * k + 3, 2 * k + 1)[::s] for k in range(5)], LIME, tint="#efe4c8")
+                with loose():
+                    for i in range(7):     # there are words in it
+                        L = uni(0.045, 0.066) if i < 6 else 0.03
+                        z, a = 0.046 - i * 0.0145, 0.14 if s < 0 else 0.86 - L / 0.089
+                        y = [page(a + e * L / 0.089, 0.5)[1] + 0.0008 for e in (0, 0.5, 1)]
+                        x = [page(a + e * L / 0.089, 0.5)[0] for e in (0, 0.5, 1)]
+                        M.mesh([(x[j], y[j], z + q) for j in range(3) for q in (-0.0016, 0.0016)], [(0, 1, 3, 2)[::s], (2, 3, 5, 4)[::s]], LIME, tint="#8d8679")
+                    round_it = [(s * 0.055 + 0.027 * math.cos(q), 0.0002, 0.016 + 0.027 * math.sin(q)) for q in [k * math.pi / 6 for k in range(12)]]
+                    M.mesh(round_it, [tuple(range(12))], PAINT, tint=sun)
+                    M.mesh([(s * 0.055 + x, 0.0002, z) for z in (-0.044, -0.034) for x in (-0.030, 0.030)], [(0, 1, 3, 2)], PAINT, tint="#fff6e2")
+
+
+SUNNY = (-0.52, FLOOR, 0.96)        # her hip on the towel
+LIES = -18                          # the way she lies: her head to the right, nearer to us
+
+
+def reader():
+    """On her front, up on her elbows, with a straw hat and dark glasses."""
+    dress, cream = "#f2775a", "#fff3d6"
+    # from the hem by her knees to the top of her neck, and narrow at the waist
+    cut = [(0, -0.044), (0.126, -0.050), (0.1400, -0.063), (0.1450, -0.058), (0.1440, -0.046), (0.1430, -0.044), (0.1370, 0.010), (0.1320, 0.060), (0.1190, 0.125), (0.1060, 0.176), (0.1085, 0.178), (0.1085, 0.202), (0.1055, 0.204),
+           (0.1120, 0.245), (0.1205, 0.292), (0.1195, 0.302), (0.1185, 0.306), (0.1150, 0.330), (0.0920, 0.380), (0.0620, 0.412), (0.0570, 0.440), (0, 0.445)]
+
+    def cloth(y, a):
+        if y < -0.045 or 0.177 < y < 0.203 or 0.300 < y < 0.304:
+            return cream                 # the hem, the ribbon, and the edge at the top
+        bare = y > 0.304 and not (16 < abs(abs(a) - 90) < 54 and y < 0.390)
+        return SKIN if bare else dress
+
+    def on(y, a, out=0.0012):
+        """A place on the dress: so far up it, and this way round."""
+        r = next(r0 + (r1 - r0) * (y - y0) / (y1 - y0) for (r0, y0), (r1, y1) in zip(cut[3:], cut[4:]) if y0 <= y <= y1) + out
+        return Vector((r * math.sin(math.radians(a)), y, r * math.cos(math.radians(a))))
+    with M.at((0, 0.170, 0), (0, 0, 15 - 90)):
+        turned(cut, (0, 0, 0), PAINT, cloth, seg=22)
+        with loose():
+            # dots, where they can be seen: she lies on the others
+            for i, y in enumerate((-0.016, 0.034, 0.084, 0.134, 0.250)):
+                for k in range(7):
+                    a, r, n = -190 + 42 * (k + 0.5 * (i % 2)), 0.0135, 8
+                    wide = math.degrees(r / on(y, 0).z)
+                    M.mesh([on(y, a)] + [on(y + r * math.sin(q), a + wide * math.cos(q)) for q in [j * 2 * math.pi / n for j in range(n)]], [(0, 1 + j, 1 + (j + 1) % n) for j in range(n)], PAINT, tint=cream)
+            # and the ribbon is tied on her back
+            knot = on(0.190, -90, 0.008)
+            M.ball(0.0105, knot, CLOTH, seg=8, rings=6, tint=cream)
+            for s in (-1, 1):
+                M.tube([knot, knot + Vector((-0.021, 0.010, s * 0.024)), knot + Vector((-0.014, 0.006, s * 0.056)), knot + Vector((0.002, -0.008, s * 0.034)), knot], 0.0058, CLOTH, seg=5, tint=cream, smooth_path=3)
+                M.tube([knot, on(0.165, -90 + s * 9, 0.005), on(0.130, -90 + s * 17, 0.004), on(0.098, -90 + s * 20, 0.004)], 0.0054, CLOTH, seg=5, tint=cream, smooth_path=2)
+    with our_paint():
+        with M.at((0.548, 0.366, 0.0), (0, 90 + 20, 0)):
+            pegs.head(M, (0, 0, 0), tilt=17, hair="plaits", tint="#b5703a")
+            with M.at((0, 0, 0), (17, 0, 0)):
+                for s in (-1, 1):     # the glasses, over the eyes
+                    with M.at((s * 0.050, 0.014, 0.1445), (90 - 2, s * 17, 0)):
+                        M.cyl(0.037, 0.008, (0, 0.006, 0), PAINT, seg=14, tint="#1c2436", bevel=0.002)
+                    M.tube([(s * 0.082, 0.020, 0.136), (s * 0.128, 0.024, 0.085), (s * 0.150, 0.022, 0.020)], 0.0042, PAINT, seg=5, tint="#1c2436", smooth_path=2)
+                M.tube([(-0.020, 0.020, 0.156), (0, 0.025, 0.158), (0.020, 0.020, 0.156)], 0.0042, PAINT, seg=5, tint="#1c2436")
+                r, on_head, straw = 0.150, dict(at=(0, 0.030, -0.008), rot=(-13, 0, 6)), ("#ecc873", "#d3a955", "#f5d88c")
+                pegs.straw_hat(M, **on_head, r=r, band=straw[2], straw=straw, wide=1.62)
+                M.lathe([(r * 1.02, 0.073), (r * 1.06, 0.078), (r * 1.03, 0.104), (r * 0.98, 0.108)], mat=CLOTH, seg=22, tint="#4a98cc", **on_head)
+        for s in (-1, 1):             # up on her elbows
+            pegs.arm(M, (0.335, 0.240, s * 0.104), (0.660, 0.040, s * 0.088), r=0.023, tint=SKIN, bend=(0.430, 0.038, s * 0.165))
+    for s in (-1, 1):                 # and as far as the knees
+        M.tube([(0.02, 0.105, s * 0.062), (-0.10, 0.075, s * 0.070), (-0.235, 0.046, s * 0.072)], [0.043, 0.041, 0.037], WOOD, seg=10, tint=BARE, smooth_path=2)
+
+
+def reader_legs():
+    """From the knees, in canvas shoes: they swing while she reads."""
+    for s, x, z in ((-1, -0.045, 0.012), (1, 0.030, -0.018)):
+        knee, foot = Vector((0, 0, s * 0.072)), Vector((x, 0.235, z + s * 0.018))
+        M.tube([knee, knee.lerp(foot, 0.5), foot], [0.037, 0.035, 0.029], WOOD, seg=10, tint=BARE)
+        with M.at(foot + Vector((-0.016, 0.020, 0)), (0, 0, 62)):
+            M.ball(0.042, (0, 0, 0), PAINT, seg=12, rings=8, squash=1.45, tint="#3f86c6")
+            M.ball(0.036, (0.0110, 0, 0), PAINT, seg=12, rings=8, squash=1.52, tint=CREAM)      # the soles
+
+
+with M.at(SUNNY, (0, LIES, 0)):
+    with M.at((0.12, 0, 0.0), (0, 2.5, 0)):
+        towel(1.10, 0.52, ((0.085, "#5fa9cf"), (0.030, "#fff6e2"), (0.030, "#5fa9cf"), (0.085, "#fff6e2"), (0.030, "#f2a65a"), (0.085, "#fff6e2")))
+    with M.at((0, 0.008, 0)):
+        reader()
+        book((0.722, -0.0075, 0.0), (0, 92, 0))
+        with M.part("reader_legs", origin=(-0.235, 0.046, 0), moves=True):
+            with M.at((-0.235, 0.046, 0)):
+                reader_legs()
+        side = M._m().to_3x3() @ Vector((0, 0, 1))
+        M.anchor("reader_legs", (-0.235, 0.150, 0), axis=[round(c, 3) for c in side], degrees=24)
+    # the flask's own cup is hers
+    with M.at((0.30, 0.0, 0.400), (0, 40, 0)):
+        M.lathe([(0, 0), (0.031, 0), (0.033, 0.003), (0.036, 0.052), (0.0375, 0.055), (0.0350, 0.056), (0.0320, 0.030), (0, 0.030)], (0, 0, 0), PAINT, seg=18, tint=[CREAM, CREAM, CREAM, CREAM, CREAM, CREAM, "#3b2213", "#3b2213"])
 
 # ---------------------------------------------------------------- the sign on the front tie
 
@@ -1954,7 +2189,7 @@ STAY = HEAD + Vector((-0.08, -0.05, 0)), Vector((0.26, 9.955, -0.93))
 
 def crane():
     pine = "#f6e7c9"
-    # two sills on the roof, half in the snow
+    # two sills on the roof
     timber((0.12, 0.12, 1.80), (MX, DECK + 0.06, -0.50), ends="fk", tint=pine, skip="b")
     timber((1.06, 0.115, 0.12), (3.555, DECK + 0.058, MZ), ends="lr", tint=pine, skip="b")
     # mast, iron cap, straps
@@ -2008,21 +2243,134 @@ def crane():
         timber((0.075, 0.55, 0.045), (MX, DECK + 0.385, z), tint=pine, ends="t")
         M.box((0.080, 0.070, 0.050), (MX, 7.50, z), METAL, tint=IRON, bevel=0.003)
         stick((MX - 0.17, DECK + 0.125, z), (MX - 0.02, 7.34, z), 0.045, 0.05, up=(0, 0, 1), tint=pine)
-    # snow on what has stood still
-    snow_cap((MX, DECK + 0.120, 0.38), (MX, DECK + 0.120, -0.05), 0.11, 0.035)
-    snow_cap((MX, DECK + 0.120, -0.75), (MX, DECK + 0.120, -1.38), 0.11, 0.040)
-    snow_cap((3.72, DECK + 0.115, MZ), (3.98, DECK + 0.115, MZ), 0.11, 0.035)
-    for a, b in ((0.16, 0.34), (0.66, 0.84)):
-        for s in (-1, 1):
-            snow_cap(HEEL.lerp(TIP, a) + side * s * 0.04 + up * 0.052, HEEL.lerp(TIP, b) + side * s * 0.037 + up * 0.052, 0.030, 0.012)
 
 
 crane()
 
-for t, turn, her, size in ((0.335, -22, False, 1.05), (0.382, 24, True, 1.0), (0.505, 12, False, 1.02)):
+for t, turn, lean, size, look in ((0.335, -22, 12, 1.05, 38), (0.382, 34, 8, 1.0, -44), (0.505, 12, 14, 1.02, 30)):
     p = STAY[0].lerp(STAY[1], t) + Vector((0, -SAG * 4 * t * (1 - t) + 0.004, -0.008))
     with M.at(p, (0, turn, 0), size):
-        bullfinch(her, fine=False)
+        swallow(fine=False, lean=lean, look=look, nod=6)
+
+# ---------------------------------------------------------------- and on the jib's own stay the wash
+# The crane stands still most of the day, and no line hangs better in the sun.
+
+D = (TIP - HEEL).normalized()
+WASH = HEAD + Vector((0.085, -0.06, 0.01)), TIP + D * 0.02 + D.cross(Vector((0, 1, 0))).normalized().cross(D) * 0.075
+
+
+def panel(fn, bands, nu=6, rows=2):
+    """A piece of cloth, lit through: one band of colour under the other.
+    bands: where each one ends, 0 .. 1, and its colour."""
+    v0 = 0.0
+    for v1, c in bands:
+        k = max(1, round(rows * (v1 - v0) * 6))
+        V = [Vector(fn(i / nu, v0 + (v1 - v0) * j / k)) for j in range(k + 1) for i in range(nu + 1)]
+        M.mesh(V, [(j * (nu + 1) + i, (j + 1) * (nu + 1) + i, (j + 1) * (nu + 1) + i + 1, j * (nu + 1) + i + 1) for j in range(k) for i in range(nu)], "petal", tint=c, smooth=True, jitter=False)
+        v0 = v1
+
+
+def stripes(n, a, b, edge=None):
+    """n bands, a and b by turns, the last one a hem."""
+    return [((i + 1) / n, edge if edge and i == n - 1 else (a, b)[i % 2]) for i in range(n)]
+
+
+@contextlib.contextmanager
+def hung(t, *pegs_at):
+    """Somewhere on the line: x along it, hanging down from y = 0."""
+    a, b = WASH
+    yaw, fall = math.degrees(math.atan2(-(b.z - a.z), b.x - a.x)), math.degrees(math.atan2(b.y - a.y, math.hypot(b.x - a.x, b.z - a.z)))
+    with loose(), M.at(a.lerp(b, t) + Vector((0.006, -0.004, 0.018)), (0, yaw, 0)):
+        slope_ = math.tan(math.radians(fall))
+        for x in pegs_at:
+            with M.at((x, x * slope_, 0.0), (0, uni(-12, 12), uni(-6, 6))):
+                for s in (-1, 1):
+                    M.box((0.014, 0.062, 0.007), (0, -0.004, s * 0.0062), WOOD, rot=(s * -3, 0, 0), bevel=0.001, tint="#ffe2b0")
+        yield lambda x: x * slope_
+
+
+def breeze(x, y, k):
+    """What the evening does with it: out at the hem, and a fold or two."""
+    return 0.010 + 0.16 * y * y * 1.6 + 0.020 * math.sin(x * 21 + k + y * 5) * min(1, y * 6)
+
+
+def wash():
+    # the shirt he had on until dinner
+    with hung(0.235, -0.125, 0.125) as line:
+        w, h, blue, cream, cuff = 0.29, 0.36, "#5d9fce", "#fff7e6", "#3f7fb4"
+        collar = lambda x: 0.040 * math.exp(-(x / 0.050) ** 2)
+
+        def front(s, v):
+            x = (s - 0.5) * w * (1 + 0.10 * v)
+            y = h * v + collar(x) * (1 - v) ** 4
+            return x, line(x) * (1 - v) - y, breeze(x, y, 0.4)
+        panel(front, stripes(13, blue, cream, cuff), nu=10, rows=1)
+        for s in (-1, 1):
+            def sleeve(u, v, s=s):
+                u = u if s > 0 else 1 - u         # across the sleeve, v along it
+                top, low = Vector((s * w / 2, -0.004)), Vector((s * w * 0.515, -0.130))
+                end, cuff_ = Vector((s * (w / 2 + 0.105), -0.190)), Vector((s * (w / 2 + 0.028), -0.232))
+                p = (low.lerp(cuff_, v)).lerp(top.lerp(end, v), u)
+                return p.x, p.y + line(p.x) * (1 - v), breeze(p.x, -p.y, 1.7) + 0.022 * math.sin(math.pi * u)
+            panel(sleeve, stripes(7, blue, cream, cuff), nu=4, rows=1)
+    # his other trousers, cut off at the knee last week
+    with hung(0.535, -0.085, 0.085) as line:
+        w, h = 0.215, 0.30
+        for s in (-1, 1):
+            def leg(u, v, s=s):
+                x = s * (0.002 + 0.020 * max(0, v - 0.34)) + s * (u if s > 0 else 1 - u) * w / 2 * (1 + 0.24 * v)
+                return x, line(x) * (1 - v) - h * v, breeze(x, h * v, 2.6 + s * 0.5) + 0.018 * math.sin(math.pi * u)
+            panel(leg, [(0.10, "#c98a2e"), (0.90, "#f2b544"), (1.0, "#ffd98a")], nu=5, rows=1)
+    # and two socks that have never met before
+    for t, k, bands in ((0.715, 3.1, [(0.16, "#fff1dc"), (1.0, "#ffbe3c")]), (0.785, 4.4, [(0.14, "#3f6fae"), (0.30, "#fff1dc"), (0.44, "#3f6fae"), (0.58, "#fff1dc"), (1.0, "#3f6fae")])):
+        with hung(t, 0.0) as line:
+            way = [(0.0, 0.0), (0.0, -0.075), (0.004, -0.128), (0.036, -0.158), (0.072, -0.166)]
+
+            def sock(u, v):
+                q = v * (len(way) - 1)
+                i = min(len(way) - 2, int(q))
+                a, b = Vector(way[i]), Vector(way[i + 1])
+                d = (b - a).normalized()
+                p = a.lerp(b, q - i) + Vector((d.y, -d.x)) * -(u - 0.5) * 0.050 * (1 - 0.35 * max(0, v - 0.8) / 0.2)
+                return p.x, p.y, breeze(p.x, -p.y, k) + 0.012 * math.sin(math.pi * u)
+            panel(sock, bands, nu=3, rows=2)
+
+
+wash()
+
+
+def ladybird(at, rot, r=0.062):
+    """Life-size. He cannot hoist before she has flown."""
+    with M.at(at, rot):
+        red, ink = "#e8481f", "#17100f"
+        spots = [Vector(p).normalized() for p in ((0, 0.9, 0.52), (0.50, 0.72, 0.30), (-0.50, 0.72, 0.30), (0.34, 0.90, -0.28), (-0.34, 0.90, -0.28), (0.74, 0.46, -0.28), (-0.74, 0.46, -0.28), (0.36, 0.62, -0.66), (-0.36, 0.62, -0.66))]
+        V, T, Q, seg, rings = [], [], [], 20, 8
+        for i in range(rings + 1):
+            b = math.pi / 2 * i / rings
+            for j in range(seg):
+                a = 2 * math.pi * j / seg
+                d = Vector((math.cos(b) * math.sin(a), math.sin(b), math.cos(b) * math.cos(a)))
+                V.append(Vector((d.x * 0.90, d.y * 0.80 + 0.14, d.z * 1.08)) * r)
+                black = any((d - s).length < 0.20 for s in spots) or abs(d.x) < 0.03 and d.y < 0.98
+                T.append(srgb(ink if black else red))
+        for i in range(rings):
+            for j in range(seg):
+                k = (j + 1) % seg
+                Q.append((i * seg + j, i * seg + k, (i + 1) * seg + k, (i + 1) * seg + j))
+        M.mesh(V, Q, PAINT, tint=T, smooth=True)
+        with M.at((0, 0.20 * r, 0)):
+            M.ball(0.92 * r, (0, 0, 0), PAINT, seg=14, rings=6, squash=0.20, tint=ink)
+            M.ball(0.50 * r, (0, 0.18 * r, 0.96 * r), PAINT, seg=12, rings=8, squash=0.78, tint=ink)
+            with loose():
+                for s in (-1, 1):
+                    M.ball(0.15 * r, (s * 0.33 * r, 0.34 * r, 1.22 * r), PAINT, seg=7, rings=5, tint="#fff6e6")
+                    M.tube([(s * 0.14 * r, 0.28 * r, 1.36 * r), (s * 0.30 * r, 0.46 * r, 1.66 * r), (s * 0.42 * r, 0.44 * r, 1.84 * r)], 0.022 * r, PAINT, seg=4, tint=ink)
+                    for z, q in ((0.55, 0.28), (0.0, 0.0), (-0.5, -0.30)):
+                        M.tube([(s * 0.66 * r, 0.02 * r, z * r), (s * 1.08 * r, 0.10 * r, (z + q * 0.6) * r), (s * 1.24 * r, -0.19 * r, (z + q) * r)], 0.050 * r, PAINT, seg=5, tint=ink)
+
+
+with along(HEEL.lerp(TIP, 0.665), HEEL.lerp(TIP, 0.70)):
+    ladybird((0, 0.0545, 0), (0, 14, 0))
 
 AXLE = (MX, 7.50, -0.27)
 with M.part("winch", origin=AXLE):
@@ -2041,7 +2389,7 @@ with M.part("winch", origin=AXLE):
         M.cyl(0.007, 0.13, (0, 0.21, 0.06), METAL, seg=8, rot=(90, 0, 0), tint=STEEL)
         M.lathe([(0, 0), (0.015, 0.001), (0.018, 0.03), (0.016, 0.07), (0.019, 0.092), (0.013, 0.100), (0, 0.101)], (0, 0.21, 0.018), WOOD, seg=12, rot=(90, 0, 0), tint=RED)
 
-# a storm lantern under the jib
+# a storm lantern under the jib, lit in good time: the sun will not wait
 
 LANTERN_HOOK = HEEL.lerp(TIP, 0.50) + Vector((0, -0.055, 0))
 LANTERN = LANTERN_HOOK + Vector((0, -0.29, 0))
@@ -2049,8 +2397,8 @@ with M.part("lantern", origin=LANTERN_HOOK):
     x, y, z = LANTERN
     tube([LANTERN_HOOK, (x, y + 0.20, z)], 0.003, METAL, seg=5, tint=IRON)
     tube([(x - 0.052, y + 0.06, z), (x - 0.050, y + 0.15, z), (x, y + 0.205, z), (x + 0.050, y + 0.15, z), (x + 0.052, y + 0.06, z)], 0.003, METAL, seg=5, tint=IRON, smooth_path=3)
-    M.lathe([(0, -0.085), (0.056, -0.085), (0.060, -0.080), (0.060, -0.050), (0.040, -0.042), (0.034, -0.040)], (x, y, z), PAINT, seg=18, tint=RED)
-    M.lathe([(0.034, 0.050), (0.052, 0.056), (0.055, 0.062), (0.040, 0.078), (0.024, 0.090), (0.022, 0.108), (0.028, 0.112), (0.014, 0.124), (0, 0.126)], (x, y, z), PAINT, seg=18, tint=RED)
+    M.lathe([(0, -0.085), (0.056, -0.085), (0.060, -0.080), (0.060, -0.050), (0.040, -0.042), (0, -0.040)], (x, y, z), PAINT, seg=18, tint="#86b4c4")
+    M.lathe([(0, 0.050), (0.052, 0.056), (0.055, 0.062), (0.040, 0.078), (0.024, 0.090), (0.022, 0.108), (0.028, 0.112), (0.014, 0.124), (0, 0.126)], (x, y, z), PAINT, seg=18, tint="#86b4c4")
     M.lathe([(0.033, -0.040), (0.045, -0.015), (0.045, 0.015), (0.034, 0.050)], (x, y, z), "glass", seg=18)
     M.lathe([(0, -0.036), (0.010, -0.030), (0.015, -0.012), (0.012, 0.010), (0.004, 0.030), (0, 0.036)], (x, y, z), "bulb", seg=10)
     for k in range(4):
@@ -2128,7 +2476,7 @@ def crate():
             with M.at((-0.13, -0.10, -0.10), (-9, 0, 24)):
                 u0, v0, u1, v1 = CARPET
                 r, L = 0.072, 1.06
-                M.lathe([(0, L), (r * 0.25, L), (r * 0.25, L - 0.002), (r * 0.45, L), (r * 0.45, L - 0.004), (r * 0.72, L), (r * 0.72, L - 0.004), (r, L)][::-1], (0, 0, 0), CLOTH, seg=20, tint=["#a8403a", INK, "#a8403a", "#d9b77a", INK, "#a8403a", INK, "#a8403a"])
+                M.lathe([(0, L), (r * 0.25, L), (r * 0.25, L - 0.002), (r * 0.45, L), (r * 0.45, L - 0.004), (r * 0.72, L), (r * 0.72, L - 0.004), (r, L)][::-1], (0, 0, 0), CLOTH, seg=20, tint=["#e8b24a", "#a0602c", "#e8b24a", "#f6e6c0", "#a0602c", "#e8b24a", "#a0602c", "#e8b24a"])
                 n = 20
                 M.sheet(lambda s, t: (r * math.sin(s * 2 * math.pi), t * L, r * math.cos(s * 2 * math.pi)), n, 1, PAPER, uv=lambda s, t: (u0 + (u1 - u0) * s, v0 + (v1 - v0) * t))
                 for y in (0.46, 0.86):
@@ -2157,8 +2505,6 @@ def crate():
             cactus((-0.17, 0.09, 0.13), 20)
             # a globe hides behind the rest
             M.ball(0.105, (0.27, 0.245, -0.12), PAINT, seg=20, rings=14, tint=[tint_of("#3f7fa8" if i % 4 else "#c9b26a") for i in range(15)])
-            # snow has found it too
-            snow_cap((-w / 2, h / 2 - 0.028, d / 2 - 0.008), (w / 2, h / 2 - 0.028, d / 2 - 0.008), 0.016, 0.012)
         # four ropes up to the hook
         m = Matrix.Translation(BOX) @ Euler((math.radians(1.2), math.radians(17), math.radians(-1.6))).to_matrix().to_4x4()
         for sx in (-1, 1):
@@ -2173,10 +2519,16 @@ crate()
 # ---------------------------------------------------------------- the one who waves it in
 
 
+# He has turned to the crate, and leans back to see it. So he looks out past the
+# pole on the terrace, which would stand right in his face.
+TURNS, LEANS = 34, Matrix.Identity(4)
+LEANS[0][1], LEANS[2][1] = (-0.165 * f(math.radians(TURNS)) for f in (math.cos, math.sin))
+
+
 def builder():
-    """Turned and painted, about 1.15 tall with the cap on. Origin: the feet."""
-    overall, shirt, belt = "#7199b4", "#f4ead6", "#6b4a34"
-    body = [(0, 0), (0.128, 0), (0.142, 0.012), (0.148, 0.05), (0.146, 0.20), (0.138, 0.36), (0.137, 0.375), (0.139, 0.380), (0.139, 0.410), (0.136, 0.415), (0.126, 0.53), (0.110, 0.63), (0.085, 0.70), (0.058, 0.735), (0.050, 0.76), (0, 0.77)]
+    """Turned and painted, about 1.15 tall with the hat on. Origin: the feet."""
+    overall, vest, belt = "#7199b4", "#fff6e4", "#6b4a34"
+    body = [(0, 0), (0.128, 0), (0.142, 0.012), (0.148, 0.05), (0.146, 0.20), (0.138, 0.36), (0.137, 0.375), (0.139, 0.380), (0.139, 0.410), (0.136, 0.415), (0.126, 0.53), (0.1125, 0.615), (0.1100, 0.630), (0.085, 0.70), (0.058, 0.735), (0.050, 0.76), (0, 0.77)]
 
     def paint(y, a):
         if y < 0.03:
@@ -2187,50 +2539,48 @@ def builder():
             return belt
         if y < 0.60 and abs(a) < 50:
             return overall
-        return shirt
-    turned(body, (0, 0, 0), PAINT, paint, seg=26)
+        # a vest: bare above it, but for the two straps
+        return vest if y < 0.62 or (y < 0.71 and (24 < abs(a) < 62 or 118 < abs(a) < 156)) else SKIN
+    turned(body, (0, 0, 0), PAINT, paint, seg=30)
     for s in (-1, 1):       # braces
         tube([(s * 0.062, 0.56, 0.106), (s * 0.068, 0.66, 0.080), (s * 0.060, 0.715, 0.0), (s * 0.055, 0.64, -0.090), (s * 0.050, 0.42, -0.130)], 0.009, PAINT, seg=5, tint=overall, smooth_path=4)
         M.cyl(0.010, 0.006, (s * 0.062, 0.562, 0.114), METAL, seg=8, rot=(80, 0, 0), tint=BRASS)
     M.box((0.085, 0.07, 0.010), (0, 0.50, 0.127), PAINT, tint="#5f86a2", rot=(-6, 0, 0), bevel=0.003)
     M.lathe([(0.0035, 0), (0.0035, 0.09), (0, 0.105)], (0.020, 0.47, 0.135), PAINT, seg=6, tint=YELLOW)
     # head, turned to the crate and up
-    with M.at((0, 0.885, 0), (-11, 12, 4)):
-        wood_ball(0.142, (0, 0, 0), "#ffe6c6", squash=0.98)
+    with M.at((0, 0.885, 0)), frame(LEANS.inverted()), M.at(rot=(-11, 12, 4)):
+        wood_ball(0.142, (0, 0, 0), BARE, squash=0.98)
         for s in (-1, 1):
             M.ball(0.0135, (s * 0.046, 0.010, 0.1325), PAINT, seg=10, rings=8, tint=INK)
             dot_on(0.1430, (s * 0.60, -0.26, 0.80), 10.5, PAINT, "#f2a08c")
-        # a knitted cap with a bobble
-        M.lathe([(0.134, 0.040), (0.151, 0.042), (0.157, 0.058), (0.153, 0.078), (0.147, 0.082), (0.135, 0.105), (0.100, 0.142), (0.050, 0.165), (0, 0.170)], (0, 0, 0), CLOTH, seg=26, rot=(-6, 0, 0), tint=["#28476e"] * 4 + ["#e79a3a", "#e79a3a", "#f3e3bf", "#e79a3a", "#e79a3a"])
-        M.ball(0.034, (0, 0.188, -0.02), CLOTH, seg=12, rings=9, tint="#f3e3bf")
-    # scarf, one end blown back
-    M.lathe([(0.060, 0.725), (0.088, 0.728), (0.096, 0.748), (0.086, 0.770), (0.060, 0.774)], (0, 0, 0), CLOTH, seg=22, tint=RED)
-    leaf(lambda s, t: (-0.05 - 0.02 * t + 0.052 * s, 0.745 - 0.10 * t + 0.03 * math.sin(t * 5), -0.085 - 0.19 * t + 0.012 * math.sin(t * 9 + s * 2)), 3, 10, CLOTH, tint=RED, gap=0.002)
+        # his hair, and a hat folded from yesterday's paper
+        with M.at(rot=(-26, 0, 0)):
+            r, n = 0.142, 7
+            M.lathe([(r * 1.035 * math.cos(q), r * 1.035 * math.sin(q)) for q in [0.06 + (math.pi / 2 - 0.06) * i / n for i in range(n)]] + [(0, r * 1.035)], (0, 0, 0), PAINT, seg=20, tint="#c98b45")
+        pegs.paper_hat(M, (0, 0.012, -0.004), r=0.149, rot=(-4, 78, 5), tint="#f5eedd", print_tint="#c3bcab")
     # one hand rests on the hip
-    tube([(-0.105, 0.640, 0.0), (-0.215, 0.545, 0.02), (-0.165, 0.440, 0.075)], [0.031, 0.029, 0.027], PAINT, seg=10, tint=shirt, smooth_path=4)
-    wood_ball(0.040, (-0.150, 0.420, 0.090), "#ffe6c6", seg=14, rings=10)
+    tube([(-0.105, 0.640, 0.0), (-0.215, 0.545, 0.02), (-0.165, 0.440, 0.075)], [0.031, 0.029, 0.027], WOOD, seg=10, tint=BARE, smooth_path=4)
+    wood_ball(0.040, (-0.150, 0.420, 0.090), BARE, seg=14, rings=10)
 
 
-def signal_lamp(at):
-    """What one waves a crane in with, after dark."""
-    with M.at(at, scale=1.35):
-        tube([(-0.020, 0.024, 0), (-0.019, 0.050, 0), (0, 0.064, 0), (0.019, 0.050, 0), (0.020, 0.024, 0)], 0.0022, METAL, tint=IRON, smooth_path=3)
-        M.lathe([(0, -0.040), (0.026, -0.040), (0.028, -0.036), (0.028, -0.022), (0.020, -0.018)], (0, 0, 0), PAINT, seg=14, tint=YELLOW)
-        M.lathe([(0.020, -0.018), (0.024, 0.0), (0.020, 0.018)], (0, 0, 0), "bulb", seg=14)
-        M.lathe([(0.020, 0.018), (0.028, 0.019), (0.028, 0.024), (0.012, 0.036), (0, 0.037)], (0, 0, 0), PAINT, seg=14, tint=YELLOW)
-        M.light("aux", (0, 0, 0), watts=4.5, color="#ffb765", radius=0.014)
+def bat(at, rot):
+    """What one waves a crane in with: a round board on a stick, one colour on
+    each side. It has been used for table tennis as well."""
+    with M.at(at, rot):
+        M.lathe([(0, -0.085), (0.013, -0.083), (0.0145, -0.060), (0.0105, -0.030), (0.0125, 0.004)], (0, 0, 0), WOOD, seg=10, tint=HONEY)
+        with M.at((0, 0.082, 0), (90, 0, 0)):
+            M.lathe([(0, -0.0070), (0.078, -0.0070), (0.084, -0.0055), (0.084, 0.0055), (0.078, 0.0070), (0.050, 0.0071), (0.0495, 0.0072), (0, 0.0072)], (0, 0, 0), PAINT, seg=24, tint=[ORANGE, ORANGE, HONEY, HONEY, ORANGE, ORANGE, CREAM, CREAM])
 
 
 def waving_arm():
     """The other one waves the crate in. Its own part, about the shoulder."""
-    tube([(0.090, 0.630, 0.0), (0.235, 0.745, 0.035), (0.295, 0.930, 0.060)], [0.031, 0.029, 0.027], PAINT, seg=10, tint="#f0e4ca", smooth_path=4)
-    wood_ball(0.041, (0.303, 0.965, 0.063), "#ffe6c6", seg=14, rings=10)
-    M.lathe([(0.030, 0), (0.034, 0.010), (0.031, 0.022)], (0.288, 0.905, 0.058), PAINT, seg=10, rot=(8, 0, -18), tint=RED)
-    signal_lamp((0.322, 0.868, 0.124))
+    tube([(0.090, 0.630, 0.0), (0.235, 0.745, 0.035), (0.295, 0.930, 0.060)], [0.031, 0.029, 0.027], WOOD, seg=10, tint=BARE, smooth_path=4)
+    wood_ball(0.041, (0.303, 0.965, 0.063), BARE, seg=14, rings=10)
+    bat((0.312, 1.035, 0.070), (6, -14, -12))
 
 
-BUILDER = (3.945, DECK, 0.205)
-with M.at(BUILDER, (0, 34, 0)):
+BUILDER = (3.89, DECK, 0.205)
+with M.at(BUILDER, (0, TURNS, 0)), frame(LEANS):
     with M.part("builder"):
         builder()
     with M.part("builder_arm", origin=(0.105, 0.640, 0.0)):
@@ -2238,20 +2588,22 @@ with M.at(BUILDER, (0, 34, 0)):
 
 # ---------------------------------------------------------------- light
 
-M.light("lamp", LAMP_A, watts=235, color="#ffe9c8", radius=0.055, kind="SPOT", look=AIM_BACK, angle=128)
-M.light("lamp", LAMP_B, watts=125, color="#ffe9c8", radius=0.055, kind="SPOT", look=AIM_FRONT, angle=118)
-M.light("lamp", BULB, watts=30, color="#ffc98a", radius=0.035)
+# The sun does most of it. The lamps were lit this morning, under a tarpaulin, and
+# nobody has thought of them since: they reach the back wall, and not much more.
+M.light("lamp", LAMP_A, watts=66, color="#ffe3b8", radius=0.055, kind="SPOT", look=AIM_BACK, angle=128)
+M.light("lamp", LAMP_B, watts=11, color="#ffe3b8", radius=0.055, kind="SPOT", look=AIM_FRONT, angle=118)
+M.light("lamp", BULB, watts=10, color="#ffc98a", radius=0.035)
 # the lamp in the peak: a little on the sign, past the tie; and its glow on the
 # front of the floor, which comes from a place out in front where nothing is in
 # its way (nobody can see that it is cheating)
-M.light("lamp", (0, PEAK[1] - 0.030, PEAK[2] + 0.085), watts=9, color="#ffdcae", radius=0.025, kind="SPOT", look=(0, 9.20, 2.55), angle=112)
-M.light("lamp", (0.15, 9.72, 3.10), watts=155, color="#ffdcae", radius=0.32, kind="SPOT", look=(0.05, FLOOR, 1.05), angle=74)
+M.light("lamp", (0, PEAK[1] - 0.030, PEAK[2] + 0.085), watts=7, color="#ffdcae", radius=0.025, kind="SPOT", look=(0, 9.20, 2.55), angle=112)
+M.light("lamp", (0.15, 9.72, 3.10), watts=8, color="#ffdcae", radius=0.32, kind="SPOT", look=(0.05, FLOOR, 1.05), angle=74)
 # a lamp never lights itself: this is what the room throws back at it
-M.light("lamp", (0.95, 8.45, 2.75), watts=110, color="#ffe9c8", radius=0.22, kind="SPOT", look=(LX + 0.02, 7.62, LZ), angle=35)
+M.light("lamp", (0.95, 8.45, 2.75), watts=36, color="#ffe9c8", radius=0.22, kind="SPOT", look=(LX + 0.02, 7.62, LZ), angle=35)
 M.light("lamp", TINY, watts=0.3, color="#ffc98a", radius=0.006)
 M.light("aux", LANTERN, watts=26, color="#ffb765", radius=0.03)
 # and what the lanterns out there do to the tiles
-M.light("aux", (4.15, 8.95, 2.55), watts=30, color="#ffb765", radius=0.14, kind="SPOT", look=(2.72, 7.80, 1.40), angle=56)
+M.light("aux", (4.15, 8.95, 2.55), watts=12, color="#ffb765", radius=0.14, kind="SPOT", look=(2.72, 7.80, 1.40), angle=56)
 
 M.anchor("lamp", LAMP_A, look=list(AIM_BACK))
 M.anchor("lamp2", LAMP_B, look=list(AIM_FRONT))
@@ -2260,7 +2612,27 @@ M.anchor("bulb", BULB)
 M.anchor("lantern", tuple(LANTERN))
 M.anchor("crane", tuple(TIP))
 M.anchor("crate", tuple(BOX))
-M.anchor("snow_in", (2.35, 8.15, 1.15), toward=[-0.80, -0.55, -0.15])
 M.anchor("focus", (0, 8.15, -0.3))
 
+
+# Baked with the others round it (--with), the attic has the outer boards of the
+# house nailed up behind its studs, and they would keep two thirds of the sun off
+# this floor. The bars of light are what the room is about, so for the sun, and
+# for nothing else, those boards are not there.
+def the_sun_finds_its_way(names):
+    company(names)
+    outer = [o for o in M.others if o.get("module") == "shell"]
+    if not outer:
+        return
+    boards = bpy.data.collections.new("the sun does not see these")
+    for o in outer:
+        boards.objects.link(o)
+    M.key.light_linking.blocker_collection = boards
+    for o in boards.collection_objects:
+        o.light_linking.link_state = "EXCLUDE"
+
+
+company, M.company = M.company, the_sun_finds_its_way
+# in here it is the sun that draws the lines, so the sun gets the big map
+better_light(M, finer=dict.fromkeys(("reader_legs", "builder", "builder_arm", "bird"), 1.6), sharp="key")
 M.finish()

@@ -11,7 +11,7 @@ The attic's own surfaces and pictures (used by modules/attic.py).
 
 The papers and the sign are drawn on a canvas, in attic_papers.html and
 attic_sign.html beside this file, and photographed with Playwright, which is
-not one of the site's dependencies (poster.mjs says how to get it). The
+not one of the site's dependencies (README.md says how to get it). The
 lettering is Inter and Caladea, from the machine. Where each picture sits on
 the sheet is said in attic.py (WALLPAPERS and the lines below it).
 """
