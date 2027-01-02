@@ -1181,8 +1181,13 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     // somebody may have gone on to another page meanwhile, where one sees other rooms
     for (let more = missing(); more.length && !dead && !lost; more = missing()) await bring(more);
     if (dead || lost) return;
-    begun = true;
-    greet();
+    // (A moment ago the front page had every door open, and so has the picture of it
+    // that is shown meanwhile. That stays until the rooms are here.)
+    const ajar = opts.again && page() === "house";
+    if (!ajar) {
+      begun = true;
+      greet();
+    }
 
     // then the rooms, behind closed doors. One that does not come stays shut.
     const rest = known.filter((n) => !models.has(n));
@@ -1211,6 +1216,14 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     await compile(world);
     if (dead || lost) return;
     allHere = true;
+    if (ajar) {
+      begun = true;
+      if (models.has("surf")) {
+        opened.surf.set(1);
+        rise.set(1);
+      }
+      recount();
+    }
     if (!ready) return opts.onWait?.(false); // somebody stands before the one that did not come
     idle = 0;
     // and open them, one storey after the other

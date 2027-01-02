@@ -192,6 +192,12 @@ a {
   opacity: 0;
 }
 
+/* the graphics card was taken away: what the canvas shows now is a white sheet */
+.stage[data-phase="still"] canvas,
+.stage[data-phase="still"] .poster {
+  transition: none;
+}
+
 /* while the lamps are being lit: a thread of light along the bottom */
 .lighting {
   position: absolute;
