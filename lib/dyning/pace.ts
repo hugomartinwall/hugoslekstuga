@@ -208,13 +208,20 @@ export function guessTier(gpu: string, coarse: boolean, cores: number): QualityT
  * side, and twice as large as on the screen, the pictures could hardly be told apart.
  */
 const MOST: Record<QualityTier, { each: number; all: number }> = {
-  high: { each: 1.6, all: 3.6e6 },
+  // All: a screen of 2560 by 1440, dot for dot.
+  high: { each: 1.6, all: 3.69e6 },
   medium: { each: 1.6, all: 2.4e6 },
   low: { each: 1.5, all: 1.1e6 },
 };
+/** A screen that gets this much of itself gets all of it: nobody draws a little less, and blurs every line, to save so little. */
+const NEARLY = 0.93;
 
 /** How many real pixels to draw for each of a page `w` by `h`. A wall of a screen gets no more than a card can fill. */
 export function pixelsFor(tier: QualityTier, scale: number, w: number, h: number, screen: number): number {
   const most = MOST[tier];
-  return Math.max(0.5, Math.min(screen || 1, most.each, Math.sqrt(most.all / Math.max(1, w * h))) * scale);
+  const own = screen || 1;
+  // Who makes the page larger in the browser looks at as fine a screen as before, and sees as much of it.
+  const each = tier === "high" ? Math.max(most.each, Math.min(2, own * 0.8)) : most.each;
+  const room = Math.min(each, Math.sqrt(most.all / Math.max(1, w * h)));
+  return Math.max(0.5, (room > own * NEARLY ? own : room) * scale);
 }

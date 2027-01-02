@@ -227,4 +227,17 @@ describe("how many pixels", () => {
     for (const [w, h] of [[844, 390], [956, 440]]) expect(pixelsFor("low", 1, w, h, 3)).toBeCloseTo(1.5);
     expect(pixelsFor("low", 0.55, 3840, 2160, 1)).toBe(0.5);
   });
+
+  it("is every one of an ordinary screen's: where one can see the dots, a picture with a few fewer is blurred all over", () => {
+    for (const [w, h, screen] of [[1280, 720, 1.5], [1536, 864, 1.25], [1920, 1080, 1], [2048, 1152, 1.25], [2560, 1440, 1], [2560, 1600, 1]])
+      expect(pixelsFor("high", 1, w, h, screen), `${w}x${h} ${screen}`).toBe(screen);
+  });
+
+  it("is as fine for somebody who has made the page larger", () => {
+    // The browser's zoom on a MacBook: the page has fewer pixels of its own, and the screen has as many as before.
+    const share = (zoom: number): number => pixelsFor("high", 1, 1512 / zoom, 830 / zoom, 2 * zoom) / (2 * zoom);
+    for (const zoom of [0.9, 1.1, 1.25]) expect(share(zoom), `${zoom}`).toBeGreaterThan(0.79);
+    // But nowhere more than two to each of the page's, for that is a card's work again.
+    for (const [w, h] of [[390, 844], [820, 1180], [1008, 553]]) expect(pixelsFor("high", 1, w, h, 3)).toBeLessThanOrEqual(2);
+  });
 });
