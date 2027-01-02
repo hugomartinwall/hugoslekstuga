@@ -1125,6 +1125,8 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
         models.set(n, m);
         // (the surfer and whoever flies or crawls are somewhere else every moment)
         if (n !== "rider" && n !== "meadow" && n !== "critters") bounds.set(n, new THREE.Box3().setFromObject(m.root).expandByScalar(n === "leaves" || n === "attic" ? 4 : 0.4));
+        // (out of sight until there is a wave to stand on: until then he is nowhere)
+        if (n === "rider") rider = createRider(m);
         world.add(m.root);
         clearThings.add(panes);
         if (n === "cellar")
@@ -1193,8 +1195,6 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     const rest = known.filter((n) => !models.has(n));
     await Promise.allSettled(rest.map((n) => bring([n])));
     if (dead || lost || left) return;
-    const peg = models.get("rider");
-    if (peg) rider = createRider(peg);
     if (models.has("surf")) {
       await breath();
       const sea = createWave(shared, roomOf("surf"), foam, ripple, !light);
