@@ -116,6 +116,16 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   const cleanups: (() => void)[] = [];
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "high-performance", stencil: false, depth: false, failIfMajorPerformanceCaveat: opts.strict });
+  // The picture is kept in half floats all the way to the screen. A card that
+  // cannot draw into those would show a black one and never say why: then the
+  // still picture is better. And some take fewer samples of them than of bytes.
+  if (!renderer.extensions.has("EXT_color_buffer_float") && !renderer.extensions.has("EXT_color_buffer_half_float")) {
+    renderer.dispose();
+    renderer.forceContextLoss();
+    throw new Error("this graphics card does not draw in half floats");
+  }
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  const samples = Math.min(4, (gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES) as Int32Array | null)?.[0] ?? 0);
   // asking whether a shader is at fault makes the graphics card stop and answer
   renderer.debug.checkShaderErrors = !opts.strict;
   renderer.autoClear = false;
@@ -173,7 +183,7 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   sky.uniforms.uGlow.value.setRGB(1.0, 0.34, 0.1);
   world.add(sky.mesh);
 
-  const post = createPost(renderer, { lens: !light, levels: light ? 4 : 6, samples: Math.min(4, renderer.capabilities.maxSamples) });
+  const post = createPost(renderer, { lens: !light, levels: light ? 4 : 6, samples });
   const loader = createLoader({
     base: opts.base,
     stamps: opts.stamps,
@@ -636,6 +646,12 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
     pointed = null;
     opts.onPoint?.(null);
     for (const c of cleanups.splice(0)) c();
+    loader.halt();
+    if (!taken) {
+      // the graphics card is given back, when the last picture has faded out
+      const late = window.setTimeout(() => renderer.forceContextLoss(), 1500);
+      cleanups.push(() => window.clearTimeout(late));
+    }
     opts.onLost?.(taken);
   }
   const onLost = (e: Event) => {
@@ -986,6 +1002,8 @@ export function createHouse(canvas: HTMLCanvasElement, opts: HouseOptions) {
   function loop(ms: number): void {
     if (dead || lost) return;
     raf = requestAnimationFrame(loop);
+    // Firefox goes on asking a tab that nobody sees, more and more seldom. That is not a slow machine.
+    if (document.hidden) return void (last = 0);
     const dt = last ? Math.min((ms - last) / 1000, 0.1) : 1 / 60;
     const real = last ? ms - last : 16;
     last = ms;
